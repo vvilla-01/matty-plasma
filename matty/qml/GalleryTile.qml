@@ -5,6 +5,7 @@ import org.kde.kirigami as K
 Item {
     id: tile
     required property var file
+    readonly property bool gifReady: !!file.gif && still.gifReady
     signal openRequested()
     signal saveRequested()
     implicitHeight: preview.height + caption.height
@@ -39,6 +40,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 3
             path: tile.file.preview
+            playing: visible && (!tile.file.gif || client.settings.autoplayGifs !== false)
             opacity: status===Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 170 } }
         }

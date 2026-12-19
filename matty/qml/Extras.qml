@@ -117,152 +117,184 @@ Item {
 
     ExtraSheet {
         id: profileSheet
+        objectName: "profileSheet"
         title: hub.mine ? qsTr("Your profile") : qsTr("Profile")
         error: hub.state.profileError || ""
         preferred: 456
-        BannerPicture {
+        // The profile is one stable child of the sheet. Use an ordinary
+        // positioner for changing profile data, with one-way width -> height
+        // sizing for the banner, wrapped text, and multi-line button rows.
+        Column {
+            id: profileBody
+            objectName: "profileBody"
+            Layout.preferredWidth: profileSheet.bodyWidth
             Layout.fillWidth: true
-            Layout.preferredHeight: width / 3
-            visible: !!picture && !failed
-            playing: profileSheet.visible && !bannerEditor.visible
-            picture: profileSheet.visible ? (hub.activity.banner || "") : ""
-            crop: hub.activity.bannerCrop || []
-        }
-        RowLayout {
-            spacing: Math.round(14 * ui.scale)
-            Layout.fillWidth: true
-            Avatar {
-                size: Math.round(64 * ui.scale)
-                user: hub.person
-                Layout.preferredHeight: size
-                Layout.preferredWidth: size
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: implicitHeight
+            spacing: Math.round(10 * ui.scale)
+            BannerPicture {
+                objectName: "profileBanner"
+                width: profileBody.width
+                height: Math.round(profileSheet.bodyWidth / 3)
+                visible: !!picture && !failed
+                playing: profileSheet.visible && !bannerEditor.visible && client.settings.autoplayGifs
+                picture: profileSheet.visible ? (hub.activity.banner || "") : ""
+                crop: hub.activity.bannerCrop || []
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                ExtraText {
-                    text: hub.name
-                    font.pixelSize: Math.round(21 * ui.scale)
-                    font.weight: Font.DemiBold
+            Item {
+                width: profileBody.width
+                height: Math.max(avatar.height, names.implicitHeight)
+                Avatar {
+                    id: avatar
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: Math.round(64 * ui.scale)
+                    user: hub.person
                 }
-                ExtraText {
-                    color: ui.muted
-                    text: ["@" + (hub.person.username || ""), hub.words[hub.presence.indexOf(hub.state.presence)],
-                           hub.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
+                Column {
+                    id: names
+                    x: avatar.width + Math.round(14 * ui.scale)
+                    width: Math.max(0, parent.width - x)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    ExtraText {
+                        width: parent.width
+                        text: hub.name
+                        font.pixelSize: Math.round(21 * ui.scale)
+                        font.weight: Font.DemiBold
+                    }
+                    ExtraText {
+                        width: parent.width
+                        color: ui.muted
+                        text: ["@" + (hub.person.username || ""), hub.words[hub.presence.indexOf(hub.state.presence)],
+                               hub.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
+                    }
                 }
             }
-        }
-        ExtraText {
-            visible: !!text
-            text: hub.person.position || hub.person.bot_description || ""
-        }
-        ExtraText {
-            visible: !!text
-            text: [hub.state.custom.glyph || "", hub.state.custom.text].filter(Boolean).join(" ")
-        }
-        ExtraText { visible: !!text; text: hub.state.localTime || ""; color: ui.muted }
-        ExtraText {
-            readonly property double lastSeen: Math.max(hub.state.last || 0, hub.activity.seen || 0)
-            visible: hub.state.presence === "offline" && !hub.mine && !hub.person.is_bot && lastSeen > 0
-            text: qsTr("Last online %1").arg(extras.localDate(lastSeen))
-            color: ui.muted
-        }
-        ExtraText {
-            visible: !!text
-            color: ui.accent
-            font.weight: Font.DemiBold
-            text: [hub.activity.live ? qsTr("Live") : "",
-                    hub.activity.voice ? (hub.activity.muted ? qsTr("Voice muted") : qsTr("In voice")) : "",
-                    hub.activity.activity || (hub.activity.game ? qsTr("Playing %1").arg(hub.activity.game) : ""),
-                    hub.activity.badge].filter(Boolean).join(" · ")
-        }
-        Kirigami.Separator { Layout.fillWidth: true }
-        Flow {
-            visible: !hub.mine
-            Layout.fillWidth: true
-            spacing: 6
-            Button {
-                text: qsTr("Message")
-                icon.name: "mail-message-new"
-                highlighted: true
-                onClicked: { profileSheet.close(); client.direct(hub.person.id) }
+            ExtraText {
+                width: profileBody.width
+                visible: !!text
+                text: hub.person.position || hub.person.bot_description || ""
             }
-            Button {
-                text: qsTr("Mention")
-                icon.name: "mail-flag"
-                onClicked: { profileSheet.close(); client.mention(hub.person.username) }
+            ExtraText {
+                width: profileBody.width
+                visible: !!text
+                text: [hub.state.custom.glyph || "", hub.state.custom.text].filter(Boolean).join(" ")
             }
-            Button {
-                visible: hub.isAdmin && !hub.person.is_bot && !client.isDemo
-                text: qsTr("Manage")
-                icon.name: "configure"
-                onClicked: extras.openAdmin(hub.person.id)
-            }
-            Button {
-                visible: hub.isAdmin && !!hub.activity.hasBanner && !client.isDemo
-                text: qsTr("Remove banner")
-                onClicked: removeBanner.open()
-            }
-        }
-        RowLayout {
-            visible: hub.mine && !client.isDemo
-            Layout.fillWidth: true
-            enabled: !hub.state.saving
-            ComboBox {
-                Accessible.name: qsTr("Presence")
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                model: hub.words
-                currentIndex: hub.presence.indexOf(hub.state.presence)
-                displayText: currentIndex < 0 ? qsTr("Set presence") : currentText
-                onActivated: extras.setPresence(hub.presence[currentIndex])
-            }
-            Button { icon.name: "face-smile"; text: qsTr("Set status"); onClicked: hub.editStatus() }
-        }
-        Flow {
-            visible: hub.mine && !client.isDemo
-            Layout.fillWidth: true
-            spacing: 6
-            enabled: !hub.state.saving
-            Button { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
-            Button {
-                icon.name: "image-x-generic"
-                text: qsTr("Picture")
-                onClicked: { imageFile.banner = false; imageFile.open() }
-            }
-            Button {
-                visible: hub.canSetBanner
-                text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
-                icon.name: "image-x-generic"
-                onClicked: { imageFile.banner = true; imageFile.open() }
-            }
-            Button {
-                visible: hub.canSetBanner && hub.activity.bannerType === "image/gif"
-                enabled: !!hub.activity.banner
-                text: qsTr("Adjust banner")
-                icon.name: "transform-crop"
-                onClicked: plugin.bannerEditor.adjust()
-            }
-            Button { visible: !!hub.activity.hasBanner; text: qsTr("Remove banner"); onClicked: removeBanner.open() }
-            Button { text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
-            Button { visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
-        }
-        ExtraText {
-            visible: hub.mine && client.isDemo
-            color: ui.muted
-            text: qsTr("Sign in to change your picture, profile or status.")
-        }
-        ExtraText {
-            visible: !!text
-            text: (hub.activity.awards || []).join(" · ")
-            font.weight: Font.DemiBold
-        }
-        Repeater {
-            model: hub.activity.rows || []
-            delegate: ExtraText {
-                required property var modelData
-                text: [modelData.title, modelData.board, modelData.rank ? "#" + modelData.rank : ""].filter(Boolean).join(" · ")
+            ExtraText {
+                width: profileBody.width
+                visible: !!text
+                text: hub.state.localTime || ""
                 color: ui.muted
+            }
+            ExtraText {
+                width: profileBody.width
+                readonly property double lastSeen: Math.max(hub.state.last || 0, hub.activity.seen || 0)
+                visible: hub.state.presence === "offline" && !hub.mine && !hub.person.is_bot && lastSeen > 0
+                text: qsTr("Last online %1").arg(extras.localDate(lastSeen))
+                color: ui.muted
+            }
+            ExtraText {
+                width: profileBody.width
+                visible: !!text
+                color: ui.accent
+                font.weight: Font.DemiBold
+                text: [hub.activity.live ? qsTr("Live") : "",
+                        hub.activity.voice ? (hub.activity.muted ? qsTr("Voice muted") : qsTr("In voice")) : "",
+                        hub.activity.activity || (hub.activity.game ? qsTr("Playing %1").arg(hub.activity.game) : ""),
+                        hub.activity.badge].filter(Boolean).join(" · ")
+            }
+            Kirigami.Separator { width: profileBody.width }
+            Flow {
+                visible: !hub.mine
+                width: profileBody.width
+                spacing: 6
+                Button {
+                    text: qsTr("Message")
+                    icon.name: "mail-message-new"
+                    highlighted: true
+                    onClicked: { profileSheet.close(); client.direct(hub.person.id) }
+                }
+                Button {
+                    text: qsTr("Mention")
+                    icon.name: "mail-flag"
+                    onClicked: { profileSheet.close(); client.mention(hub.person.username) }
+                }
+                Button {
+                    visible: hub.isAdmin && !hub.person.is_bot && !client.isDemo
+                    text: qsTr("Manage")
+                    icon.name: "configure"
+                    onClicked: extras.openAdmin(hub.person.id)
+                }
+                Button {
+                    visible: hub.isAdmin && !!hub.activity.hasBanner && !client.isDemo
+                    text: qsTr("Remove banner")
+                    onClicked: removeBanner.open()
+                }
+            }
+            Flow {
+                id: statusActions
+                spacing: Math.round(8*ui.scale)
+                visible: hub.mine && !client.isDemo
+                width: profileBody.width
+                enabled: !hub.state.saving
+                ComboBox {
+                    Accessible.name: qsTr("Presence")
+                    width: statusActions.width >= statusButton.implicitWidth + 128*ui.scale
+                        ? statusActions.width - statusButton.implicitWidth - statusActions.spacing : statusActions.width
+                    model: hub.words
+                    currentIndex: hub.presence.indexOf(hub.state.presence)
+                    displayText: currentIndex < 0 ? qsTr("Set presence") : currentText
+                    onActivated: extras.setPresence(hub.presence[currentIndex])
+                }
+                Button { id: statusButton; icon.name: "face-smile"; text: qsTr("Set status"); onClicked: hub.editStatus() }
+            }
+            Flow {
+                visible: hub.mine && !client.isDemo
+                width: profileBody.width
+                spacing: 6
+                enabled: !hub.state.saving
+                Button { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
+                Button {
+                    icon.name: "image-x-generic"
+                    text: qsTr("Picture")
+                    onClicked: { imageFile.banner = false; imageFile.open() }
+                }
+                Button {
+                    visible: hub.canSetBanner
+                    text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
+                    icon.name: "image-x-generic"
+                    onClicked: { imageFile.banner = true; imageFile.open() }
+                }
+                Button {
+                    visible: hub.canSetBanner && hub.activity.bannerType === "image/gif"
+                    enabled: !!hub.activity.banner
+                    text: qsTr("Adjust banner")
+                    icon.name: "transform-crop"
+                    onClicked: plugin.bannerEditor.adjust()
+                }
+                Button { visible: !!hub.activity.hasBanner; text: qsTr("Remove banner"); onClicked: removeBanner.open() }
+                Button { text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
+                Button { visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
+            }
+            ExtraText {
+                width: profileBody.width
+                visible: hub.mine && client.isDemo
+                color: ui.muted
+                text: qsTr("Sign in to change your picture, profile or status.")
+            }
+            ExtraText {
+                width: profileBody.width
+                visible: !!text
+                text: (hub.activity.awards || []).join(" · ")
+                font.weight: Font.DemiBold
+            }
+            ExtraText {
+                objectName: "profileRanks"
+                width: profileBody.width
+                color: ui.muted
+                visible: !!text
+                text: (hub.activity.rows || []).map(row=>[row.title, row.board, row.rank ? "#"+row.rank : ""]
+                    .filter(Boolean).join(" · ")).filter(Boolean).join("\n")
             }
         }
     }

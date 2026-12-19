@@ -62,34 +62,98 @@ FocusScope {
     property real anchorOffset: 0
     property real scrollOffset: 0
     property var options: []
+    // A ListView with variable-height delegates estimates contentHeight. Layout
+    // notifications must never be mistaken for a request to read older posts.
+    property bool followingEnd: true
     property bool restoring: false
+    property string selectedPost: ""
     function enter() {
         chat.editing = ""
         compose.text = client.currentDraft()
         compose.cursorPosition=compose.length
-        chat.unread=0
-        jump()
-        if (client.bigscreen) { messages.currentIndex=messages.count-1; messages.forceActiveFocus(Qt.TabFocusReason) }
+        if (client.bigscreen) focusMessages()
         else compose.forceActiveFocus()
+        schedulePosition()
     }
     function jump() {
+        restoring=true
+        messages.cancelFlick()
         anchorPost=""
-        messages.positionViewAtEnd()
+        selectedPost=""
+        anchorOffset=0
+        followingEnd=true
         unread=0
-        chat.scrollOffset=0
+        scrollOffset=0
+        restoring=false
+        client.visibleState(visible,true)
+        schedulePosition()
     }
-    function keepPlace() {
-        if (restoring) return
-        chat.scrollOffset=Math.max(0,messages.contentHeight - messages.height - (messages.contentY-messages.originY))
-        const top=messages.itemAt(2,messages.contentY+1)
+    function schedulePosition() {
+        if (restoring || !visible || !messages || messages.interacting) return
+        // Coalesce model notifications and use current state, never a captured
+        // offset from the previously selected conversation.
+        Qt.callLater(chat.positionTimeline)
+        layoutPass.restart()
+    }
+    Timer {
+        id: layoutPass
+        interval: 20
+        onTriggered: chat.positionTimeline()
+    }
+    function positionTimeline() {
+        if (!visible || !messages.count || messages.height<=0 || messages.interacting || restoring) return
+        restoring=true
+        messages.forceLayout()
+        if (followingEnd) {
+            const index=messages.count-1
+            if (messages.currentIndex!==index) messages.currentIndex=index
+            messages.positionViewAtEnd()
+            messages.forceLayout()
+            const last=messages.itemAtIndex(index)
+            if (last) {
+                const end=Math.max(messages.originY,last.y+last.height-messages.height)
+                if (Math.abs(messages.contentY-end)>1) messages.contentY=end
+            }
+        } else if (anchorPost) {
+            const posts=client.posts
+            const index=posts.findIndex(p=>p.id===anchorPost)
+            const selected=selectedPost ? posts.findIndex(p=>p.id===selectedPost) : -1
+            if (selected>=0 && messages.currentIndex!==selected) messages.currentIndex=selected
+            if (index>=0) {
+                if (!messages.itemAtIndex(index)) messages.positionViewAtIndex(index,ListView.Beginning)
+                messages.forceLayout()
+                const top=messages.itemAtIndex(index)
+                if (top) {
+                    const y=top.y+Math.min(anchorOffset,top.height-1)
+                    if (Math.abs(messages.contentY-y)>1) messages.contentY=y
+                }
+            } else {
+                messages.contentY=messages.originY+Math.max(0,messages.contentHeight-messages.height-scrollOffset)
+                anchorPost=""
+            }
+        }
+        restoring=false
+    }
+    function keepPlace(remote=false) {
+        if (restoring || !messages.count) return
+        layoutPass.stop()
+        const last=messages.itemAtIndex(messages.count-1)
+        const bottom=messages.contentY+messages.height
+        const remaining=last ? last.y+last.height-bottom :
+            Math.max(20,messages.originY+messages.contentHeight-bottom)
+        scrollOffset=Math.max(0,remaining)
+        // The Earlier messages header can occupy the top pixel.
+        const top=messages.itemAt(2,messages.contentY+1) || messages.itemAtIndex(0)
         anchorPost=top?.modelData?.id || ""
         anchorOffset=top ? messages.contentY-top.y : 0
-        if (chat.scrollOffset<20) chat.unread=0
-        else if (chat.unread>0) {
-            const bottom=messages.indexAt(2, messages.contentY+messages.height-1)
-            if (bottom>=0) chat.unread=Math.min(chat.unread, messages.count-1-bottom)
+        selectedPost=remote ? messages.currentItem?.modelData?.id || "" : ""
+        followingEnd=scrollOffset<20 && (!remote || messages.currentIndex===messages.count-1)
+        if (followingEnd) unread=0
+        else if (unread>0) {
+            const index=messages.indexAt(2,bottom-1)
+            if (index>=0) unread=Math.min(unread,messages.count-1-index)
         }
-        client.visibleState(chat.visible,chat.scrollOffset<20)
+        client.visibleState(visible,followingEnd)
     }
     function menu(post,item) {
         chat.target = post
@@ -137,13 +201,18 @@ FocusScope {
         chat.options=[]
         if (!chat.editing) client.draft(emojiEditor.message())
     }
-    onVisibleChanged: client.visibleState(visible,chat.scrollOffset<20)
+    onVisibleChanged: {
+        client.visibleState(visible,followingEnd)
+        if (visible) schedulePosition()
+    }
     Connections {
         target: extras
         function onSuggestionsChanged() { chat.suggest() }
     }
     Connections {
         target: client
+        function onOpenChat() { chat.jump() }
+        function onTimeline() { chat.schedulePosition() }
         function onPosted() {
             const edit=chat.editing
             chat.editing=""
@@ -151,9 +220,16 @@ FocusScope {
             chat.options=[]
             jump()
         }
-        function onNewPost(mine) { if (mine) Qt.callLater(chat.jump); else if (chat.scrollOffset>=20) chat.unread++ }
+        function onNewPost(mine) {
+            if (mine) chat.jump()
+            else if (!chat.followingEnd) chat.unread++
+        }
         function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
         function onSessionEnded() {
+            layoutPass.stop()
+            chat.anchorPost=chat.selectedPost=""
+            chat.followingEnd=true
+            chat.scrollOffset=chat.unread=0
             viewer.reset()
             download.close()
             upload.close()
@@ -213,9 +289,14 @@ FocusScope {
                 property bool nativeKeys: true
                 model: client.posts
                 clip: true
-                cacheBuffer: 1400
-                onHeightChanged: if (visible && chat.scrollOffset<20) Qt.callLater(chat.jump)
-                onContentHeightChanged: if (visible && !moving && chat.scrollOffset<20) Qt.callLater(chat.jump)
+                // Keep animated media scoped to visible posts.
+                cacheBuffer: 0
+                readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
+                highlightMoveDuration: 0
+                onHeightChanged: chat.schedulePosition()
+                onWidthChanged: chat.schedulePosition()
+                onContentHeightChanged: chat.schedulePosition()
+                onCountChanged: chat.schedulePosition()
                 reuseItems: true
                 C.ScrollBar.vertical: C.ScrollBar {}
                 header: Item {
@@ -237,6 +318,7 @@ FocusScope {
                     required property var modelData
                     required property int index
                     width: messages.width
+                    onHeightChanged: if (index===messages.count-1 || modelData?.id===chat.anchorPost) chat.schedulePosition()
                     post: modelData
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(client.posts[index-1]?.create_at).toDateString()
                     selected: messages.activeFocus && messages.currentIndex===index && client.bigscreen
@@ -245,26 +327,11 @@ FocusScope {
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>viewer.present(files, position)
                 }
-                onMovementEnded: chat.keepPlace()
-                onContentYChanged: if (moving || C.ScrollBar.vertical.pressed || atYEnd) chat.keepPlace()
-                onCountChanged: {
-                    const offset=chat.scrollOffset
-                    const post=chat.anchorPost, dy=chat.anchorOffset
-                    chat.restoring=true
-                    Qt.callLater(()=>{
-                        messages.forceLayout()
-                        if (chat.tv && messages.activeFocus && offset<20) messages.currentIndex=messages.count-1
-                        const index=post && offset>=20 ? client.posts.findIndex(p=>p.id===post) : -1
-                        if (offset<20 || chat.scrollOffset<20) messages.positionViewAtEnd()
-                        else if (index>=0) {
-                            messages.positionViewAtIndex(index,ListView.Beginning)
-                            const item=messages.itemAtIndex(index)
-                            if (item) messages.contentY=Math.max(messages.originY,Math.min(item.y+dy,messages.originY+messages.contentHeight-messages.height))
-                        } else messages.contentY=Math.max(messages.originY,messages.originY+messages.contentHeight-messages.height-offset)
-                        chat.restoring=false
-                        chat.keepPlace()
-                    })
+                onMovementEnded: {
+                    forceLayout()
+                    chat.keepPlace()
                 }
+                onContentYChanged: if (interacting) chat.keepPlace()
                 Keys.onSpacePressed: if (currentItem?.galleryFiles.length) viewer.present(currentItem.galleryFiles, 0)
                 Keys.onLeftPressed: ui.back()
                 Keys.onRightPressed: if (compose.visible) compose.forceActiveFocus(Qt.TabFocusReason)
@@ -275,7 +342,7 @@ FocusScope {
                         pins.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted=true
                     }
-                    else if (chat.tv && event.key===Qt.Key_End) {
+                    else if (event.key===Qt.Key_End) {
                         currentIndex=count-1
                         chat.jump()
                         event.accepted=true
@@ -289,16 +356,17 @@ FocusScope {
                         } else pins.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted=true
                     }
-                    else if (chat.tv && (event.key===Qt.Key_Up || event.key===Qt.Key_Down)) {
+                    else if (count && (event.key===Qt.Key_Up || event.key===Qt.Key_Down)) {
                         currentIndex=Math.max(0, Math.min(count-1, currentIndex+(event.key===Qt.Key_Up ? -1 : 1)))
                         positionViewAtIndex(currentIndex,ListView.Contain)
-                        Qt.callLater(chat.keepPlace)
+                        chat.keepPlace(true)
                         event.accepted=true
                     }
                 }
             }
             C.Button {
                 anchors { bottom: parent.bottom; bottomMargin: 7; horizontalCenter: parent.horizontalCenter }
+                objectName: "jumpToPresent"
                 visible: chat.scrollOffset>150 || chat.unread>0
                 text: !chat.unread ? qsTr("Jump to present") : client.rootId
                       ? (chat.unread===1 ? qsTr("1 new reply") : qsTr("%1 new replies").arg(chat.unread))

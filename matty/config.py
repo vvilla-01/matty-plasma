@@ -23,9 +23,10 @@ DEFAULTS = {
     "preload": False,
     "colorNames": True,
     "members": True,
-    "remoteGifs": False,
-    "remember": False,
-    "autoConnect": False,
+    "autoplayGifs": True,
+    "remoteGifs": not QUBES,
+    "remember": not QUBES,
+    "autoConnect": not QUBES,
     "collapsed": True,
 }
 CHOICES = {
@@ -166,6 +167,47 @@ class Config:
                 self.warning = f"Cannot load {file.name}. {e}"
         if self.warning:
             self.settings["autoConnect"] = False
+
+    @property
+    def resume_file(self):
+        return self.path.with_name("last-session")
+
+    @property
+    def resume_site(self):
+        """Only a successful wallet-backed login can select a startup account."""
+        if (
+            self.template
+            or self.warning
+            or not (self.settings["remember"] and self.settings["autoConnect"])
+        ):
+            return ""
+        try:
+            with self.resume_file.open(encoding="utf-8") as marker:
+                site = marker.read(4096)
+        except (OSError, UnicodeError):
+            return ""
+        return site if any(s["url"] == site for s in self.servers) else ""
+
+    def last_login(self, site):
+        if self.template:
+            return
+        if not site:
+            self.resume_file.unlink(missing_ok=True)
+            return
+        if self.settings["remember"] and any(s["url"] == site for s in self.servers):
+            atomic(self.resume_file, site.encode("utf-8"))
+
+    def clear_login(self, site=None):
+        if self.template:
+            return
+        if site:
+            try:
+                with self.resume_file.open(encoding="utf-8") as marker:
+                    if marker.read(4096) != site:
+                        return
+            except FileNotFoundError:
+                return
+        self.last_login("")
 
     def load(self, data):
         self.settings.update(data["settings"])

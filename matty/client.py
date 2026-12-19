@@ -92,6 +92,7 @@ class Client(QObject):
     searching = prop("searching", bool, resultsChanged)
     emoji = prop("emoji", LIST, emojiChanged)
     canGif = prop("canGif", bool, prefs)
+    imageProxyEnabled = prop("imageProxyEnabled", bool, prefs)
     loading = prop("loading", bool, changed)
 
     def __init__(self, config, api, plugin, voice, extras, mode=""):
@@ -145,7 +146,7 @@ class Client(QObject):
         self.history = None
         self.flagged = set()
         self._giphy = ""
-        self._canGif = False
+        self._canGif = self._imageProxyEnabled = False
         self._last_type = 0
         self._memberIds = []
         self._last_channel = {}
@@ -195,6 +196,8 @@ class Client(QObject):
         if key in ("remember", "autoConnect") and not value and self._restoring:
             self.cancel()
         self.config.settings[key] = value
+        if key == "remember" and value:
+            self.config.settings["autoConnect"] = True
         if key == "mode":
             self.mode = ""
         if key == "allowWebRTC" and not value:
@@ -209,6 +212,8 @@ class Client(QObject):
                     self._wipe(s["url"])
         if key == "remember" and not value:
             self.config.settings.update(autoConnect=False, cache=False, preload=False)
+            self._cached_session = False
+            self._clear_login()
             self.history = None
             if not self._template and not self._demo:
                 for s in self._servers:
@@ -216,6 +221,14 @@ class Client(QObject):
         if key == "collapsed" and self._channelId:
             self._open(self._channelId)
         self._save()
+        if (
+            key in ("remember", "autoConnect")
+            and value
+            and self._signedIn
+            and not self._demo
+            and self._settings["remember"]
+        ):
+            self._remember_session()
 
     @Slot(str, str, str, result=str)
     @Slot(str, str, str, str, str, result=str)
@@ -281,6 +294,7 @@ class Client(QObject):
                 self.feedback.emit("Saved public server settings without credentials.")
             else:
                 self.config.load(read(path))
+                self._clear_login()
                 self._save()
                 self.feedback.emit("Settings imported.")
         except (OSError, ValueError) as e:
@@ -292,12 +306,21 @@ class Client(QObject):
         except OSError:
             self.feedback.emit("Could not clear the encrypted history.")
 
+    def _clear_login(self, site=None):
+        if self._demo or self._template:
+            return
+        try:
+            self.config.clear_login(site)
+        except (OSError, UnicodeError):
+            self.feedback.emit("Could not clear the startup account. Check your settings directory.")
+
     @Slot(str)
     def forget(self, site):
         if self._template or self._demo or not site:
             return
         if site == self._site and self._restoring:
             self.cancel()
+        self._clear_login(site)
         self._wipe(site)
         try:
             Wallet().forget(site)
@@ -321,6 +344,13 @@ class Client(QObject):
         if not self._signedIn:
             self.api.reset()
         self._fail("")
+
+    def restore(self):
+        if self._demo or self._template or self._signedIn or self._busy or self.api.offline:
+            return
+        site = self.config.resume_site
+        if site:
+            self.login(site, "wallet", "", "", "")
 
     @Slot(str, str, str, str, str)
     def login(self, site, method, login, secret, mfa):
@@ -355,6 +385,8 @@ class Client(QObject):
             try:
                 session = Wallet().get(self._site)
                 self._pat = session.get("personal", False)
+                if not session.get("token"):
+                    self._clear_login(self._site)
                 self._token(session.get("token", ""))
             except Exception:
                 self._fail("Could not open the desktop wallet.")
@@ -404,6 +436,8 @@ class Client(QObject):
             self._restore_delay = min(self._restore_delay * 2, 60)
             self.changed.emit()
             return
+        if self._restoring and status in (401, 403):
+            self._clear_login(self._site)
         self._end_restore()
         if error or not isinstance(user, dict) or not user.get("id"):
             self.api.token = ""
@@ -420,22 +454,7 @@ class Client(QObject):
         self.changed.emit()
         self.userData.emit()
         if self._settings["remember"]:
-            try:
-                wallet = Wallet()
-                existing = wallet.get(self.api.base)
-                key = existing.get("key") if existing.get("uid") == self._myId else None
-                key = key or secrets.token_hex(32)
-                wallet.save(
-                    self.api.base,
-                    {"token": self.api.token, "personal": self._pat, "uid": self._myId, "key": key},
-                )
-                self._cached_session = True
-                if self._settings["cache"]:
-                    self.history = History(self._site, self._myId, key)
-            except Exception:
-                self.feedback.emit(
-                    "Desktop wallet or encrypted cache unavailable. Check your wallet settings."
-                )
+            self._remember_session()
         self.req("GET", "/users/me/teams", self._got_teams)
         self.req("GET", "/users/me/preferences", self._got_preferences)
         self.req("GET", "/config/client?format=old", self._got_config)
@@ -444,6 +463,44 @@ class Client(QObject):
         self.extras.start()
         self.api.listen()
         self.refreshTimer.start()
+
+    def _remember_session(self):
+        if (
+            self._demo
+            or self._template
+            or not self._signedIn
+            or not self.api.token
+            or self.api.base != self._site
+        ):
+            return
+        try:
+            # Never restore an unrelated account if the newest wallet write fails.
+            self.config.clear_login()
+            if not any(server["url"] == self._site for server in self.config.servers):
+                entry = {"url": self._site, "name": urlsplit(self._site).hostname[:80]}
+                self.config.servers = validate({"servers": [*self.config.servers, entry]})["servers"]
+                self.config.default = self.config.default or self._site
+                self._preferences()
+            self.config.save()
+            wallet = Wallet()
+            existing = wallet.get(self._site)
+            key = existing.get("key") if existing.get("uid") == self._myId else None
+            key = key or secrets.token_hex(32)
+            wallet.save(
+                self._site, {"token": self.api.token, "personal": self._pat, "uid": self._myId, "key": key}
+            )
+            self._cached_session = True
+            self.config.last_login(self._site)
+        except Exception:
+            self.feedback.emit(
+                "Signed in for now. Could not save a session in the desktop wallet or settings directory."
+            )
+            return
+        if self._settings["cache"]:
+            try:
+                self.history = History(self._site, self._myId, key)
+            except Exception:
+                self.feedback.emit("Session saved. Encrypted message history is unavailable.")
 
     def _got_config(self, data, error, status=0, headers=None):
         if not error and isinstance(data, dict):
@@ -461,6 +518,9 @@ class Client(QObject):
                     )
                 except (ValueError, TypeError, OverflowError, OSError):
                     self._clock_offset = 0
+            self._imageProxyEnabled = (
+                str(data.get("HasImageProxy", data.get("ImageProxyEnabled", "false"))).lower() == "true"
+            )
             self._giphy = (
                 data.get("GiphySdkKey", "")
                 if str(data.get("EnableGifPicker", "true")).lower() == "true"
@@ -563,6 +623,7 @@ class Client(QObject):
         if self._demo:
             self.disconnectServer()
             return
+        self._clear_login(self._site)
         if self._cached_session:
             self.forget(self._site)
         if self._pat:

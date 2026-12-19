@@ -7,6 +7,9 @@ Dialog {
     id: sheet
     default property alias elements: body.data
     property int preferred: 480
+    // Keep wrapping independent of scrollbar visibility. Otherwise a taller
+    // form can make its own width oscillate during Qt's layout pass.
+    readonly property real bodyWidth: Math.max(0, availableWidth - Math.ceil(20 * ui.scale))
     property string primary: ""
     property bool busy: false
     property bool canSubmit: true
@@ -54,7 +57,7 @@ Dialog {
         ColumnLayout {
             id: body
             spacing: Math.round(10 * ui.scale)
-            width: view.availableWidth - Math.max(12, view.effectiveScrollBarWidth)
+            width: sheet.bodyWidth
         }
         // Keep the keyboard and remote focus inside the visible part of a long form.
         Connections {

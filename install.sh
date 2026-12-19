@@ -11,15 +11,39 @@ cp -R matty/. "$dir/matty/"
 find "$dir/matty" -type d -name __pycache__ -prune -exec rm -r -- {} +
 install -Dm755 matty-plasma "$dest/bin/matty-plasma"
 install -Dm644 matty/matty.svg "$dest/share/icons/hicolor/scalable/apps/$app.svg"
-install -Dm644 "data/$app.desktop" "$dest/share/applications/$app.desktop"
 for file in data/icons/*.png; do
     size=$(basename "$file" .png)
     install -Dm644 "$file" "$dest/share/icons/hicolor/${size}x${size}/apps/$app.png"
 done
+# A running Plasma shell can remember an earlier failed theme lookup. Point
+# the launcher at the actual SVG while retaining the named icons for Qt.
+# Use the runtime prefix here. DESTDIR is only the RPM staging directory.
+install -d "$dest/share/applications"
+python3 - "$prefix" "$app" "$dest/share/applications/$app.desktop" <<'PY'
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+prefix, name, target = sys.argv[1:]
+prefix = Path(prefix).absolute()
+svg = prefix / "share/icons/hicolor/scalable/apps" / (name + ".svg")
+entry = Path("data", name + ".desktop").read_text(encoding="utf-8")
+entry = entry.replace("Icon=" + name + "\n", "Icon=" + str(svg).replace("\\", "\\\\") + "\n", 1)
+if prefix != Path("/usr"):
+    executable = str(prefix / "bin/matty-plasma").replace("%", "%%")
+    for special in ('\\', '"', '$', '`'):
+        executable = executable.replace(special, '\\' + special)
+    executable = executable.replace('\\', '\\\\')
+    entry = entry.replace("Exec=matty-plasma", f'Exec="{executable}"')
+with tempfile.NamedTemporaryFile("w", dir=Path(target).parent, delete=False, encoding="utf-8") as file:
+    file.write(entry)
+    os.fchmod(file.fileno(), 0o644)
+os.replace(file.name, target)
+PY
 install -Dm644 "data/$app.metainfo.xml" "$dest/share/metainfo/$app.metainfo.xml"
 install -Dm644 data/matty-plasma.notifyrc "$dest/share/knotifications6/matty-plasma.notifyrc"
 if [ "$prefix" != /usr ] && [ -z "${DESTDIR:-}" ]; then
-    sed -i "s|^Exec=matty-plasma|Exec=\"$prefix/bin/matty-plasma\"|" "$dest/share/applications/$app.desktop"
     touch "$dest/share/icons/hicolor"
     if command -v kbuildsycoca6 >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
         kbuildsycoca6 --noincremental >/dev/null 2>&1 || echo "Refresh the KDE application cache after login." >&2

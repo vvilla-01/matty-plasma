@@ -60,6 +60,10 @@ class History:
         data = json.dumps({"posts": recent, "people": public}).encode()
         if len(data) > 7 * 1024 * 1024:
             return
+        # mkdir(parents=True) only applies mode to its final component.
+        # Both the site and user directories must be private.
+        self.directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.directory.mkdir(mode=0o700, exist_ok=True)
         nonce = os.urandom(12)
         atomic(self.path(channel), nonce + self.cipher.encrypt(nonce, data, channel.encode()))
         for file in sorted(self.directory.glob("*.enc"), key=lambda f: f.stat().st_mtime, reverse=True)[

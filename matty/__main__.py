@@ -25,7 +25,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.3.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.3.1")
     return parser.parse_args()
 
 
@@ -70,7 +70,7 @@ def main():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.3.0")
+    app.setApplicationVersion("0.3.1")
     icon = application_icon()
     app.setWindowIcon(icon)
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
@@ -227,8 +227,8 @@ def main():
     win.installEventFilter(remote)
     if args.demo:
         QTimer.singleShot(0, client.demo)
-    elif not args.template and cfg.settings["autoConnect"] and cfg.settings["remember"] and cfg.default:
-        QTimer.singleShot(0, lambda: client.login(cfg.default, "wallet", "", "", ""))
+    elif not args.template:
+        QTimer.singleShot(0, client.restore)
     result = app.exec()
     win.removeEventFilter(remote)
     client.disconnectServer()

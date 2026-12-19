@@ -2,7 +2,7 @@
 
 A private test build of Matty for Fedora 45 KDE Plasma and Plasma Bigscreen. The interface uses Qt Quick, Kirigami, KDE desktop controls and optional Plasma Bigscreen controls. It talks to Mattermost directly over REST and WebSocket. A separate, temporary Qt WebEngine profile handles GitLab sign-in.
 
-[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md)
+[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md) · [SELinux checks](docs/selinux.md)
 
 ## Start
 
@@ -16,6 +16,8 @@ matty-plasma --template
 ```
 
 Enter your Mattermost site URL, including any deployment subpath. **Save server** works offline. A star marks the default. Choose a server to sign in with a password and optional second factor, a personal access token, GitLab, or a session saved in your desktop wallet. HTTPS is required except for local development on loopback.
+
+On Fedora, Matty saves the session token in the desktop wallet after a successful sign-in. The next launch restores the last account you connected to, even if a different server has the star. Saving a server address alone never starts a login. You can turn off automatic sign-in or wallet storage in **Settings → Sessions and storage**. Previous settings and explicit template choices are respected. On Qubes the built-in defaults leave both choices off.
 
 With a saved wallet session, Matty retries temporary connection failures at startup. Choose **Retry now** to skip the wait or **Cancel** to return to the server list. Passwords and two-factor codes are never replayed.
 
@@ -43,6 +45,10 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
 ## Chat and media
+
+Channels and threads open at the latest message. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
+
+GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
@@ -73,7 +79,7 @@ The workspace menu contains server plugins, account controls and server switchin
 The local RPM is an unsigned development package. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.3.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.3.1-1.fc45.noarch.rpm
 ```
 
 For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.

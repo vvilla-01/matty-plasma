@@ -15,6 +15,26 @@ Item {
     signal reactionRequested()
     signal saveRequested(var file)
     readonly property var galleryFiles: media.galleryFiles(post.files || [])
+    property var readyGifs: []
+    // Defer a media update until the delegates exist, cancel it when the
+    // post is discarded, and avoid scheduling work on text-only posts.
+    Timer { id: gifUpdate; interval: 0; onTriggered: row.refreshGifText() }
+    function scheduleGifUpdate() {
+        if (gifUpdate && (post?.inlineGifs?.length || readyGifs?.length)) gifUpdate.restart()
+    }
+    Component.onCompleted: scheduleGifUpdate()
+    function refreshGifText() {
+        if (!inlineImages || !galleryTiles || !readyGifs) return
+        const ready = []
+        for (let i=0; i<inlineImages.count; ++i) {
+            const image = inlineImages.itemAt(i)
+            if (!image) continue
+            if (image.decoded || (image.tileIndex >= 0 && galleryTiles.itemAt(image.tileIndex)?.gifReady))
+                ready.push(image.modelData.url)
+        }
+        if (ready.length !== readyGifs.length || ready.some((url, i) => readyGifs[i] !== url))
+            readyGifs = ready
+    }
     signal viewRequested(var files, int position)
     implicitHeight: items.implicitHeight+(row.grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
     HoverHandler { id: hover }
@@ -74,6 +94,7 @@ Item {
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
+                        visible: !item?.emptyText
                         sourceComponent: modelData.code !== undefined ? snippet : prose
                         Component {
                             id: snippet
@@ -84,12 +105,15 @@ Item {
                             TextEdit {
                                 id: bodyText
                                 property int revision: 0
+                                readonly property string rendered: segment.modelData.gifText && row.readyGifs.length ?
+                                    media.gifHtml(segment.modelData.gifText, row.post.custom, row.readyGifs) : (segment.modelData.html || "")
+                                readonly property bool emptyText: !rendered
                                 font.pixelSize: (row.post.largeEmoji ? 32 : row.tv ? 18 : 15)*row.u
                                 readOnly: true; selectByMouse: true
                                 textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
                                 text: {
                                     const rev=revision
-                                    const content=segment.modelData.html?.replace(/#0000ff/g,ui.accent.toString())||""
+                                    const content=rendered.replace(/#0000ff/g,ui.accent.toString())
                                     return row.post.custom.length ? emojiEditor.inlineBody(content,row.post.custom,Math.round(1.3*font.pixelSize)) : content
                                 }
                                 color: ui.fg; selectionColor: ui.accent
@@ -103,18 +127,37 @@ Item {
                         }
                     }
                 }
-                AnimatedImage {
-                    visible: client.settings.remoteGifs && !client.isDemo && !!row.post.gif
-                    source: visible ? row.post.gif : ""
-                    playing: visible; cache: false
-                    Layout.preferredHeight: 160*row.u; Layout.fillWidth: true
-                    fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft
+                Repeater {
+                    id: inlineImages
+                    model: row.post.inlineGifs || []
+                    onCountChanged: row.scheduleGifUpdate()
+                    delegate: Picture {
+                        required property var modelData
+                        readonly property string key: {
+                            const settings = client.settings
+                            const proxy = client.imageProxyEnabled
+                            return client.isDemo ? "" : media.gifKey(modelData.source)
+                        }
+                        readonly property int tileIndex: key ? row.galleryFiles.findIndex(f => f.gif && f.preview === key) : -1
+                        path: tileIndex < 0 ? key : ""
+                        readonly property bool decoded: !!path && gifReady
+                        onDecodedChanged: row.scheduleGifUpdate()
+                        onTileIndexChanged: row.scheduleGifUpdate()
+                        visible: decoded
+                        playing: visible && client.settings.autoplayGifs !== false
+                        Layout.preferredHeight: Math.round(Math.max(80 * row.u, Math.min(290 * row.u,
+                            width * implicitHeight / Math.max(1, implicitWidth))))
+                        Layout.maximumWidth: 380 * row.u
+                        Layout.minimumWidth: 0
+                        Layout.fillWidth: true
+                        horizontalAlignment: Image.AlignLeft
+                    }
                 }
                 C.Button { visible: !!row.post.clip || !!row.post.plan; text: row.post.clip ? qsTr("Open clip") : qsTr("Open plan"); icon.name: row.post.clip ? "media-playback-start" : "view-calendar"; onClicked: ui.showPlugin(row.post.clip?"clip":"plan",row.post.clip||row.post.plan) }
                 Loader {
                     id: linkPreview
                     active: !!row.post.linkCard?.url
-                    visible: active
+                    visible: active && !row.readyGifs.includes(row.post.linkCard.url)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: 490 * row.u
@@ -136,8 +179,11 @@ Item {
                     columnSpacing: 8*row.u
                     rowSpacing: 6*row.u
                     Repeater {
+                        id: galleryTiles
                         model: row.galleryFiles
+                        onCountChanged: row.scheduleGifUpdate()
                         GalleryTile {
+                            onGifReadyChanged: row.scheduleGifUpdate()
                             required property int index
                             required property var modelData
                             file: modelData

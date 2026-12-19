@@ -84,10 +84,16 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
     Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    readonly property bool popupFocused: {
+        const overlay = C.Overlay.overlay
+        for (let item = activeFocusItem; item; item = item.parent)
+            if (item === overlay) return true
+        return false
+    }
     Shortcut {
         sequence: "Escape"
         // In the TV workspace the focused surface owns Back, including modal popups.
-        enabled: !(client.bigscreen && client.signedIn) && !setup.confirming && !quitTv.visible
+        enabled: !ui.popupFocused && !(client.bigscreen && client.signedIn) && !setup.confirming && !quitTv.visible
                  && !keyboard.visible && !chat.menuOpen && !sidebar.menuOpen && !restore.visible
                  && !preferences.visible && !finder.visible && !directPane.visible && !openLink.visible
                  && !voiceLogin.visible && !playback.expanded && !chat.galleryOpen && !chat.pasteOpen

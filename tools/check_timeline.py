@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Exercise the actual Qt Quick timeline with delayed, variable-height local posts."""
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.__main__ import main
+
+original = QApplication.exec
+errors = []
+tv = "--bigscreen" in sys.argv
+
+
+def post(channel, index, root=""):
+    return dict(
+        id=channel + str(index),
+        channel_id=channel,
+        user_id="finn" if index % 2 else "mara",
+        create_at=1700000000000 + index * 60000,
+        root_id=root,
+        message=f"{index} · "
+        + ("A varied group of messages with wrapping and emoji :wave: " * (1 + index % 4)),
+    )
+
+
+def run(*_):
+    window = next(w for w in QApplication.topLevelWindows() if isinstance(w, QQuickWindow))
+    timeline = window.findChild(QObject, "timeline")
+    client = QQmlEngine.contextForObject(window).contextProperty("client")
+
+    def qml(code, root=window):
+        expr = QQmlExpression(QQmlEngine.contextForObject(root), root, code)
+        value, undefined = expr.evaluate()
+        if expr.hasError():
+            raise AssertionError(expr.error().toString())
+        return value
+
+    def snapshot():
+        return json.loads(
+            qml(
+                """JSON.stringify({
+          count: count, index: currentIndex,
+          last: itemAtIndex(count-1)?.modelData?.id,
+          bottom: itemAtIndex(count-1) ? itemAtIndex(count-1).y+itemAtIndex(count-1).height-contentY-height : null,
+          top: itemAt(2,contentY+1)?.modelData?.id || "",
+          dy: contentY-(itemAt(2,contentY+1)?.y||0),
+          atEnd:atYEnd, height:height,total:contentHeight, offset:contentY-originY
+        })""",
+                timeline,
+            )
+        )
+
+    def latest(label):
+        QTest.qWait(260)
+        state = snapshot()
+        assert state.get("last") == client.posts[-1]["id"], (label, state)
+        assert state["bottom"] is not None and abs(state["bottom"]) < 2, (label, state)
+        assert client.atEnd and qml("chat.scrollOffset") < 20, (label, state, qml("chat.scrollOffset"))
+        assert not tv or state["index"] == len(client.posts) - 1, (label, state)
+        assert qml("chat.unread") == 0
+        print("PASS", label, flush=True)
+
+    def history():
+        qml("positionViewAtIndex(19,ListView.Beginning); contentY+=8", timeline)
+        qml("chat.keepPlace()")
+        QTest.qWait(170)
+        anchor = snapshot()
+        assert anchor["top"] and not client.atEnd, anchor
+        return anchor
+
+    def same(label, anchor):
+        QTest.qWait(200)
+        current = snapshot()
+        assert current["top"] == anchor["top"] and abs(current["dy"] - anchor["dy"]) < 2, (
+            label,
+            anchor,
+            current,
+        )
+        assert not client.atEnd, (label, current)
+        print("PASS", label, flush=True)
+
+    def replace(posts):
+        client.raw = {p["id"]: p for p in posts}
+        client._render()
+
+    def execute():
+        try:
+            window.setVisibility(QQuickWindow.Visibility.Windowed)
+            window.resize(1170, 680)
+            window.requestActivate()
+            QTest.qWait(200)
+            for name in ("lounge", "gaming", "music"):
+                client._demoPosts[name] = [post(name, i) for i in range(84)]
+            client.selectChannel("lounge")
+            latest("opening a long channel")
+            point = timeline.mapToScene(QPointF(30, 120))
+            QTest.wheelEvent(window, point, QPoint(0, 960))
+            # Let the real wheel animation finish even when software rendering
+            # variable-height delegates takes more than one frame.
+            for _ in range(60):
+                QTest.qWait(50)
+                if not timeline.property("moving") and not client.atEnd:
+                    break
+            QTest.qWait(100)
+            wheel = snapshot()
+            assert not client.atEnd and qml("chat.scrollOffset") >= 20, (
+                wheel,
+                client.atEnd,
+                qml("chat.scrollOffset"),
+                timeline.property("moving"),
+            )
+            client.updatePost(post("lounge", 84))
+            same("mouse wheel reading position", wheel)
+            client.selectChannel("gaming")
+            latest("switch from older messages")
+            QTest.wheelEvent(window, point, QPoint(0, 960))
+            QTest.qWait(20)
+            client.selectChannel("lounge")
+            latest("switch during a wheel scroll")
+            history()
+            client.selectChannel("lounge")
+            client.selectChannel("gaming")
+            client.selectChannel("music")
+            latest("rapid switches")
+            history()
+            with patch.object(client, "load"):
+                client.selectChannel("lounge")
+            QTest.qWait(110)
+            assert not client.posts
+            replace([post("lounge", i) for i in range(54)])
+            latest("delayed first page")
+            replace([post("lounge", i) for i in range(10, 64)])
+            latest("same-size cache refresh")
+            qml("itemAtIndex(count-1).height+=650", timeline)
+            latest("late media layout")
+            window.resize(970, 580)
+            latest("reflow after resize")
+            anchor = history()
+            replace([post("lounge", i) for i in range(11, 65)])
+            same("same-size refresh while reading", anchor)
+            client.updatePost(post("lounge", 65))
+            same("incoming post while reading", anchor)
+            assert qml("chat.unread") == 1
+            replace([post("lounge", i) for i in range(0, 66)])
+            same("older page prepended", anchor)
+            button = window.findChild(QObject, "jumpToPresent")
+            assert button.property("visible")
+            button.click()
+            latest("jump to present")
+            client.updatePost(post("lounge", 66))
+            latest("incoming post at end")
+            history()
+            own = post("lounge", 67)
+            own["user_id"] = client.myId
+            client.updatePost(own)
+            latest("own post")
+            root = "lounge10"
+            client._demoPosts["lounge"] += [post("lounge", i, root) for i in range(100, 160)]
+            client.thread(root)
+            latest("open thread")
+            client.updatePost(post("lounge", 160, root))
+            latest("thread reply at end")
+            anchor = history()
+            client.updatePost(post("lounge", 161, root))
+            same("thread reply while reading", anchor)
+            client.thread("")
+            latest("return from thread")
+            if tv:
+                for _ in range(6):
+                    QTest.keyClick(window, Qt.Key_Up)
+                    QTest.qWait(45)
+                QTest.qWait(200)
+                assert not client.atEnd, snapshot()
+                anchor = snapshot()
+                client.updatePost(post("lounge", 162))
+                same("remote reading position", anchor)
+                assert snapshot()["index"] == anchor["index"], snapshot()
+                QTest.keyClick(window, Qt.Key_End)
+                latest("remote return to latest")
+        except Exception as exc:
+            import traceback
+
+            traceback.print_exc()
+            errors.append(exc)
+        finally:
+            client.disconnectServer()
+            QTest.qWait(240)
+            QApplication.quit()
+
+    QTimer.singleShot(280, execute)
+    return original()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ["XDG_CACHE_HOME"] = os.environ["XDG_CONFIG_HOME"] = temp
+        QApplication.exec = run
+        sys.argv[1:] = ["--demo", "--bigscreen" if tv else "--desktop"]
+        sys.exit(main() or int(bool(errors)))

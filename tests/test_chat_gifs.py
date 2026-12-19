@@ -1,0 +1,135 @@
+"""Simulated signed-in GIF responses. No third-party requests are made."""
+
+import base64
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtNetwork import QNetworkRequest
+from PySide6.QtWidgets import QApplication
+
+from matty.formatting import beside_gifs, decorate
+from matty.media import Media, anonymous_request, giphy_asset
+from matty.network import Transport
+
+URL = "https://media3.giphy.com/media/xyz123/200.gif?cid=abc"
+SITE = "https://chat.example.org/site"
+GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+
+
+class Client(QObject):
+    sessionEnded = Signal()
+    prefs = Signal()
+
+
+class ChatGifs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.c = Client()
+        self.c.api = Transport()
+        self.c.api.my_id = "alice"
+        self.c.api.base = SITE
+        self.c.api.token = "private"
+        self.c.imageProxyEnabled = False
+        self.c.settings = {"remoteGifs": True}
+        self.c.req = Mock(return_value=None)
+        self.m = Media(self.c)
+        self.addCleanup(self.m.clear)
+
+    def test_only_matching_rendered_parts_disappear(self):
+        for token in [
+            URL,
+            "<" + URL + ">",
+            "![gif](" + URL + ")",
+            "![A wave](" + URL + ")",
+            "[GIF](" + URL + ")",
+        ]:
+            message = "Hello " + token + " https://example.org"
+            item = decorate({"id": "p", "message": message}, {}, set())
+            self.assertEqual(item["message"], message)
+            self.assertEqual(item["inlineGifs"], [{"url": URL, "source": URL}])
+            self.assertIn("giphy.com", item["parts"][0]["html"])
+            rendered = self.m.gifHtml(item["parts"][0]["gifText"], [], [URL])
+            self.assertNotIn("giphy.com", rendered)
+            self.assertIn("https://example.org", rendered)
+            self.assertIn("Hello", rendered)
+        for text in ["`" + URL + "`", "[Descriptive link](" + URL + ")"]:
+            self.assertEqual(beside_gifs(text, [URL]), text)
+        self.assertFalse(decorate({"id": "p", "message": "```\n" + URL + "\n```"}, {}, set())["inlineGifs"])
+
+    def test_embedded_link_and_share_page(self):
+        page = "https://giphy.com/gifs/a-wave-xyz123"
+        meta = {
+            "embeds": [
+                {"type": "opengraph", "url": page, "data": {"images": [{"url": URL}], "title": "GIF"}}
+            ]
+        }
+        row = decorate({"id": "e", "message": page, "metadata": meta}, {}, set())
+        self.assertEqual(row["inlineGifs"], [{"url": page, "source": URL}])
+        self.assertFalse(self.m.gifHtml(row["parts"][0]["gifText"], [], [page]))
+        self.assertEqual(
+            decorate({"id": "r", "message": page}, {}, set())["inlineGifs"][0]["source"],
+            "https://media.giphy.com/media/xyz123/giphy.gif",
+        )
+
+    def test_external_policy_and_anonymous_request(self):
+        self.assertTrue(giphy_asset(URL))
+        self.assertEqual(self.m.gifKey(URL), "public:" + URL)
+        tenor = "https://media.tenor.com/abcd1234/game-night.gif"
+        self.assertEqual(self.m.gifKey(tenor), "public:" + tenor)
+        self.assertFalse(self.m.gifKey("https://media.tenor.com.other.invalid/abcd/game-night.gif"))
+        request = anonymous_request(URL)
+        self.assertFalse(request.hasRawHeader("Authorization"))
+        self.assertEqual(
+            request.attribute(QNetworkRequest.RedirectPolicyAttribute), QNetworkRequest.ManualRedirectPolicy
+        )
+        for address in [
+            "https://host.test/photo.gif",
+            "http://media.giphy.com/1.gif",
+            "https://media.giphy.com.evil.test/1.gif",
+            "https://user@media.giphy.com/media/a.gif",
+            "https://media.giphy.com:8192/media/a.gif",
+        ]:
+            self.assertFalse(self.m.gifKey(address))
+        self.c.settings["remoteGifs"] = False
+        self.c.prefs.emit()
+        self.assertFalse(self.m.gifKey(URL))
+        self.assertFalse(self.m.image("public:" + URL))
+        self.c.req.assert_not_called()
+
+    def test_proxy_callback_invalid_response_and_session_change(self):
+        self.c.imageProxyEnabled = True
+        address = "https://media.example.org/image.gif"
+        key = self.m.gifKey(address)
+        self.m.image(key)
+        req = self.c.req.call_args
+        self.assertEqual(req.args[0], "GET")
+        self.assertEqual(urlsplit(req.args[1]).path, "/image")
+        self.assertEqual(parse_qs(urlsplit(req.args[1]).query), {"url": [address]})
+        req.args[2]({"message": "no"}, "no", 403, {})
+        self.assertFalse(self.m.cache)
+        self.m.image(key)
+        late = self.c.req.call_args.args[2]
+        self.c.sessionEnded.emit()
+        late(GIF, "", 200, {})
+        self.assertFalse(self.m.cache)
+
+    def test_authenticated_gif_uses_seekable_private_memory(self):
+        self.c.settings["remoteGifs"] = False
+        key = self.m.gifKey(SITE + "/api/v4/files/abc")
+        self.assertEqual(key, "files/abc")
+        self.m.image(key)
+        self.assertEqual(self.c.req.call_args.args[:2], ("GET", "/files/abc"))
+        self.c.req.call_args.args[2](GIF, "", 200, {})
+        path = Path(QUrl(self.m.image(key)).toLocalFile())
+        self.assertEqual(path.read_bytes(), GIF)
+        self.c.sessionEnded.emit()
+        self.assertFalse(path.exists())

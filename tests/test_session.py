@@ -230,6 +230,105 @@ class SessionTests(unittest.TestCase):
             self.client.login(self.server.url, "password", "iris", "for-test-only", "123456")
         self.until(lambda: self.client.online and self.client.posts and not self.client.api.replies)
 
+    def test_last_successful_server_wins_over_the_star_and_unsuccessful_logins(self):
+        c = self.client
+        c.setting("remember", True)
+        saved = {}
+        with patch("matty.client.Wallet") as wallet:
+            vault = wallet.return_value
+            vault.get.side_effect = lambda url: saved.get(url, {})
+            vault.save.side_effect = lambda url, state: saved.update({url: state})
+            vault.forget.side_effect = lambda url: saved.pop(url, None)
+            c.saveServer("Chat", self.server.url, "")
+            self.assertFalse(c.config.resume_site)
+            self.login("password")
+            self.assertEqual(self.server.url, Config().resume_site)
+            self.assertEqual(c.config.resume_file.stat().st_mode & 0o777, 0o600)
+            c.disconnectServer()
+            c.saveServer("Other", "https://other.invalid", "")
+            self.assertEqual("https://other.invalid", Config().default)
+            self.assertEqual(self.server.url, Config().resume_site)
+            with patch.object(c, "req") as send:
+                c.login("https://other.invalid", "password", "unknown", "bad", "")
+                send.call_args.args[2](None, "Invalid", 401, {})
+            self.assertEqual(self.server.url, Config().resume_site)
+            self.client = fresh = self.make_client()
+            fresh.config.settings.update(remember=True, autoConnect=True)
+            fresh._preferences()
+            self.server.calls.clear()
+            fresh.restore()
+            self.until(lambda: fresh.online and fresh.posts and not fresh.api.replies)
+            self.assertEqual(self.server.calls[0][:2], ("GET", "/users/me"))
+            self.assertNotIn("/users/login", [call[1] for call in self.server.calls])
+            self.assertEqual(fresh.site, self.server.url)
+            for path in (fresh.config.path, fresh.config.resume_file):
+                self.assertNotIn("for-test-only", path.read_text())
+                self.assertNotIn(self.server.token, path.read_text())
+            fresh.logout()
+            self.until(lambda: not fresh.signedIn)
+            self.assertFalse(Config().resume_site)
+            self.assertNotIn(self.server.url, saved)
+
+    def test_resume_disabled_or_expired_and_template_does_not_read_wallet(self):
+        c = self.client
+        c.setting("remember", True)
+        c.saveServer("Chat", self.server.url, "")
+        c.config.last_login(self.server.url)
+        with patch("matty.client.Wallet") as wallet:
+            template = self.make_client(template=True)
+            template.restore()
+            template.disconnectServer()
+            c.setting("autoConnect", False)
+            c.restore()
+            wallet.assert_not_called()
+            self.assertTrue(c.config.resume_file.exists())
+            c.setting("autoConnect", True)
+            wallet.return_value.get.return_value = {"token": "expired"}
+            c.restore()
+            self.until(lambda: not c.busy)
+            self.assertFalse(c.signedIn)
+            self.assertFalse(c.config.resume_file.exists())
+            c.restore()
+            self.assertEqual(wallet.return_value.get.call_count, 1)
+
+    def test_wallet_unavailable_never_writes_token_or_reuses_previous_site(self):
+        c = self.client
+        c.setting("remember", True)
+        c.saveServer("Chat", self.server.url, "")
+        old = c.saveServer("Previously used", "https://old.invalid", "")
+        c.config.last_login(old)
+        with patch("matty.client.Wallet", side_effect=RuntimeError):
+            self.login()
+        self.assertTrue(c.signedIn)
+        self.assertFalse(Config().resume_site)
+        self.assertNotIn(self.server.token, c.config.path.read_text())
+        self.assertTrue(any("wallet" in message for message in self.feedback))
+
+    def test_remember_can_be_enabled_later_and_forgotten(self):
+        c = self.client
+        self.login()
+        self.assertFalse(c.config.resume_site)
+        with patch("matty.client.Wallet") as wallet:
+            wallet.return_value.get.return_value = {}
+            c.setting("remember", True)
+            self.assertEqual(Config().resume_site, self.server.url)
+            c.setting("remember", False)
+            self.assertFalse(Config().resume_site)
+            wallet.return_value.forget.assert_called_once_with(self.server.url)
+
+    def test_image_proxy_default_and_config(self):
+        c = self.client
+        self.assertTrue(c.settings["autoplayGifs"])
+        self.assertFalse(c.imageProxyEnabled)
+        c._got_config({"ImageProxyEnabled": "true"}, "")
+        self.assertTrue(c.imageProxyEnabled)
+        c._got_config({"HasImageProxy": "false", "ImageProxyEnabled": "true"}, "")
+        self.assertFalse(c.imageProxyEnabled)
+        c._got_config({"HasImageProxy": True}, "")
+        self.assertTrue(c.imageProxyEnabled)
+        c.disconnectServer()
+        self.assertFalse(c.imageProxyEnabled)
+
     def test_wallet_restore_backoff_and_retry_with_real_loopback(self):
         c = self.client
         with patch("matty.client.Wallet") as wallet:

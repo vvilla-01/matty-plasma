@@ -198,22 +198,23 @@ C.Dialog {
             Option { key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
             Section { text: qsTr("Sessions and storage") }
             Option { key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
-            Option { key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Connect to the default server on startup") }
+            Option { key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Sign in to the last connected server on startup") }
             Option { key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt and keep recent messages after sign-in") }
             Option { key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 conversations ahead") }
             Hint {
                 text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
-                    qsTr("Wallet and storage changes apply at sign-in. Switching off storage clears cached messages. Switching off the wallet also removes saved sessions.")
+                    qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages. Switching off the wallet also removes saved sessions.")
             }
             Section { text: qsTr("Privacy and Qubes OS") }
             Option { key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
             Option { key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
-            Option { key: "remoteGifs"; text: qsTr("Allow GIF searches and images from Giphy") }
+            Option { key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
+            Option { key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
             Option { key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
             Hint { text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
             Option { key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
             K.Separator { Layout.fillWidth: true }
-            C.Label { text: "Matty Plasma 0.3.0   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+            C.Label { text: "Matty Plasma 0.3.1   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
         }
     }
 }

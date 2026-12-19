@@ -43,7 +43,7 @@ def markdown(text, custom=None):
     text = TOKENS.sub(inline, text)
     # No raw HTML and no image sources. Even reference-style images must not cause
     # a request from a TextEdit, so remove all images from the parsed document.
-    text = re.sub(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", r"[\1](\2)", text)
+    text = re.sub(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
     doc = QTextDocument()
     doc.setMarkdown(
         text,
@@ -344,6 +344,106 @@ def beside_card(message, card):
     return "\n".join(kept).strip("\r\n").rstrip()
 
 
+# Keep Markdown labels, code, and other URLs separate from the address the image replaces.
+_GIF_TOKEN = re.compile(
+    r"(?P<code>`+[^`]*`+)|"
+    r"(?P<image>!?)\[(?P<label>[^\]\n]*)\]\((?P<markdown>(?:https?://|/api/v4/)[^\s)<>]+)(?:\s+\"[^\"]*\")?\)|"
+    r"<(?P<angle>https?://[^\s<>]+)>|"
+    r"(?<![\w/\[(])(?P<bare>https?://[^\s<>`]+)",
+    re.I,
+)
+
+
+def _gif_address(token):
+    if token["code"]:
+        return ""
+    return token["markdown"] or token["angle"] or token["bare"].rstrip(".,!?:;)]}")
+
+
+def inline_gifs(text, meta):
+    """Match post images with their displayed URLs. The media loader applies the network policy."""
+    sources = {}
+    images = meta.get("images")
+    if isinstance(images, dict):
+        for url, info in images.items():
+            if isinstance(info, dict) and str(info.get("format", "")).lower() == "gif":
+                sources[url] = url
+
+    def is_gif(url):
+        return isinstance(url, str) and bool(re.search(r"\.gif(?:[?#]|$)", url, re.I) or url in sources)
+
+    embeds = meta.get("embeds")
+    previews = []
+    for embed in embeds if isinstance(embeds, list) else []:
+        if not isinstance(embed, dict) or embed.get("type") not in ("image", "opengraph", "link"):
+            continue
+        url = embed.get("url")
+        if not isinstance(url, str) or not _web(url):
+            continue
+        data = embed.get("data") or {}
+        if isinstance(data, dict):
+            if str(data.get("format", "")).lower() == "gif":
+                sources[url] = url
+            pictures = data.get("images")
+            if not is_gif(url) and isinstance(pictures, list):
+                for picture in pictures[:4]:
+                    if not isinstance(picture, dict):
+                        continue
+                    src = picture.get("secure_url") or picture.get("url")
+                    if is_gif(src) and not _media_link(_web(url)):
+                        sources[url] = src
+                        break
+        if is_gif(url):
+            previews.append(url)
+
+    files = meta.get("files") or []
+    uploaded = {
+        f.get("id")
+        for f in files
+        if isinstance(f, dict)
+        and isinstance(f.get("id"), str)
+        and (
+            str(f.get("mime_type")).lower().startswith("image/gif")
+            or str(f.get("name")).lower().endswith(".gif")
+        )
+    }
+    matches = {}
+    for part in _GIF_TOKEN.finditer(text):
+        url = _gif_address(part)
+        if not url or len(url) > 4096:
+            continue
+        file = re.search(r"/api/v4/files/([A-Za-z0-9]+)$", url)
+        share = re.fullmatch(
+            r"https://(?:www\.)?giphy\.com/gifs/(?:[A-Za-z0-9_-]+-)?([A-Za-z0-9]{5,64})(?:\?[^\s]+)?", url
+        )
+        if is_gif(url) or file and (file[1] in uploaded or part["image"]):
+            matches[url] = sources.get(url, url)
+        elif share:
+            matches[url] = f"https://media.giphy.com/media/{share[1]}/giphy.gif"
+        if len(matches) >= 8:
+            break
+    if not text.strip():
+        for url in previews[:8]:
+            matches[url] = sources.get(url, url)
+    return [{"url": url, "source": source} for url, source in matches.items()]
+
+
+def beside_gifs(text, ready):
+    """Change presentation only after the corresponding image has decoded."""
+
+    def omit(match):
+        address = _gif_address(match)
+        if not address or address not in ready:
+            return match[0]
+        if match["markdown"] and not match["image"]:
+            label = match["label"].strip()
+            if label != address and label.lower() not in ("", "gif", "giphy"):
+                return match[0]
+        return match[0][len(address) :] if match["bare"] else ""
+
+    return _GIF_TOKEN.sub(omit, text).strip()
+
+
 def decorate(post, users, saved, body=None, custom=None):
     p = dict(post)
     p["author"] = dict(
@@ -365,8 +465,6 @@ def decorate(post, users, saved, body=None, custom=None):
         for n in dict.fromkeys(re.findall(r":([a-zA-Z0-9_+-]+):", p["message"]))
         if n in custom
     ][:20]
-    match = re.search(r"!\[[^\]]*\]\((https://[a-zA-Z0-9.-]+\.giphy\.com/[^\s)<>]+)\)", p["message"])
-    p["gif"] = match[1] if match else ""
     p["files"] = meta.get("files") or [{"id": x, "name": "Attachment"} for x in p.get("file_ids") or []]
     p["attachments"] = [v for v in props.get("attachments") or [] if isinstance(v, dict)]
     p["saved"] = p["id"] in saved
@@ -383,6 +481,27 @@ def decorate(post, users, saved, body=None, custom=None):
     shown = beside_card(p["message"], p["linkCard"])
     shown_body = p["body"] if shown == p["message"] else markdown(shown, custom) if shown else ""
     p["parts"] = rich_parts(shown, shown_body, custom)
+    p["inlineGifs"] = []
+    if "http" in shown.lower() or "/api/v4/files/" in shown or meta.get("embeds"):
+        if not shown.strip() and not p["linkCard"].get("provider"):
+            # Some integrations send only an image embed. Always leave a usable fallback.
+            previews = inline_gifs("", meta)
+            if previews:
+                shown = "\n".join(item["url"] for item in previews)
+                p["parts"] = [{"html": markdown(shown, custom)}]
+        prose = []
+        cursor = 0
+        for fence in FENCE.finditer(shown):
+            prose.append(shown[cursor : fence.start()].strip("\n"))
+            cursor = fence.end()
+        prose.append(shown[cursor:].strip("\n"))
+        for part, raw in zip((p for p in p["parts"] if "html" in p), filter(None, prose)):
+            gifs = inline_gifs(raw, meta)
+            if gifs:
+                part["gifText"] = raw
+                for item in gifs:
+                    if item not in p["inlineGifs"] and len(p["inlineGifs"]) < 8:
+                        p["inlineGifs"].append(item)
     names = re.findall(r":([a-zA-Z0-9_+-]+):", p["message"])
     p["largeEmoji"] = bool(
         0 < len(names) <= 4

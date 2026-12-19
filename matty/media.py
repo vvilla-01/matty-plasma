@@ -1,4 +1,4 @@
-"""Authenticated in-memory attachments and separate opt-in Giphy searches."""
+"""Authenticated in-memory media and isolated public GIF requests."""
 
 import base64
 import json
@@ -12,6 +12,37 @@ from PySide6.QtCore import QBuffer, QIODevice, QObject, QStandardPaths, Qt, QTim
 from PySide6.QtGui import QImageReader
 from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+
+from .banner import GifPreview
+from .formatting import _web, beside_gifs, markdown
+
+
+def giphy_asset(url):
+    return (
+        isinstance(url, str)
+        and bool(
+            re.fullmatch(
+                r"https://(?:media[0-9]*|i)\.giphy\.com/(?:media/)?[a-zA-Z0-9_./~-]+\.gif(?:\?[^\s\\<>#()]*)?",
+                url,
+            )
+        )
+        and ".." not in url.split("?", 1)[0].split("/")
+    )
+
+
+def anonymous_request(url):
+    request = QNetworkRequest(QUrl(url))
+    request.setTransferTimeout(15000)
+    attr = QNetworkRequest.Attribute
+    request.setAttribute(attr.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+    for policy in (
+        attr.CookieLoadControlAttribute,
+        attr.CookieSaveControlAttribute,
+        attr.AuthenticationReuseAttribute,
+    ):
+        request.setAttribute(policy, QNetworkRequest.LoadControl.Manual)
+    return request
+
 
 MIB = 1024 * 1024
 IMAGE_LIMIT = 16 * MIB
@@ -37,6 +68,8 @@ def image_source(data, pixels=40_000_000):
         return ""
     size = reader.size()
     if size.isEmpty() or size.width() * size.height() > pixels:
+        return ""
+    if kind == b"gif" and (size.width() * size.height() > 12_000_000 or reader.read().isNull()):
         return ""
     return f"data:image/{kind.decode()};base64," + base64.b64encode(data).decode()
 
@@ -97,6 +130,10 @@ class Media(QObject):
         self.client = client
         self.cache = OrderedDict()
         self.pending = set()
+        self.animations = {}
+        self.external = set()
+        if hasattr(client, "prefs"):
+            client.prefs.connect(self._preferences_changed)
         self.http = QNetworkAccessManager(self)
         self.fd = self.play_reply = None
         self.play_serial = self.generation = self.session = 0
@@ -111,6 +148,10 @@ class Media(QObject):
     def clear(self):
         self.session += 1
         self.generation += 1
+        self._cancel_external()
+        for movie in self.animations.values():
+            movie.clear()
+        self.animations.clear()
         self.cache.clear()
         self.pending.clear()
         self.stills.clear()
@@ -132,6 +173,8 @@ class Media(QObject):
             if not isinstance(f, dict) or not re.fullmatch(r"[a-zA-Z0-9]+", str(f.get("id") or "")):
                 continue
             mime = str(f.get("mime_type") or "").lower().split(";")[0]
+            if mime in ("", "application/octet-stream") and str(f.get("name", "")).lower().endswith(".gif"):
+                mime = "image/gif"
             if not mime.startswith(("image/", "video/")):
                 continue
             key = str(f["id"])
@@ -149,6 +192,7 @@ class Media(QObject):
                     id=key,
                     name=filename(f.get("name")),
                     video=video,
+                    gif=mime == "image/gif",
                     preview=path,
                     aspect=aspect,
                     size=size if type(size) is int and 0 < size < 2**53 else 0,
@@ -157,26 +201,109 @@ class Media(QObject):
             )
         return result
 
+    @Slot(str, "QVariantList", "QVariantList", result=str)
+    def gifHtml(self, source, custom, ready):
+        shown = beside_gifs(source, set(ready))
+        return markdown(shown, {entry["name"]: entry["id"] for entry in custom}) if shown else ""
+
+    @Slot(str, result=str)
+    def gifKey(self, url):
+        """Return a restricted loader key, never a URL to be opened by QML."""
+        api = self.client.api
+        if not url or api.demo or api.offline or not api.my_id:
+            return ""
+        prefix = api.base + "/api/v4/"
+        for root in (prefix, "/api/v4/"):
+            if url.startswith(root):
+                key = url[len(root) :]
+                return key if re.fullmatch(r"files/[A-Za-z0-9]+", key) else ""
+        if not self.client.settings.get("remoteGifs"):
+            return ""
+        address = _web(url)
+        if not address or address.scheme != "https" or address.port not in (443, None):
+            return ""
+        if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", address.hostname):
+            return ""
+        if getattr(self.client, "imageProxyEnabled", False):
+            return "proxy:" + url
+        if giphy_asset(url) or re.fullmatch(
+            r"https://media[0-9]*\.tenor\.com/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.~-]+\.gif(?:\?[^\s\\<>#()]*)?", url
+        ):
+            return "public:" + url
+        return ""
+
+    def _cancel_external(self):
+        for reply in list(self.external):
+            if reply.isRunning():
+                reply.abort()
+        self.external.clear()
+
+    def _preferences_changed(self):
+        if not self.client.settings.get("remoteGifs"):
+            self.generation += 1
+            self._cancel_external()
+            self.gifs.emit([])
+
+    def _external_gif(self, key, got):
+        url = key.split(":", 1)[1]
+        if key.startswith("proxy:"):
+            reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        else:
+            request = anonymous_request(url)
+            reply = self.http.get(request)
+
+            def done():
+                status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
+                ok = status == 200 and not reply.error().value and not reply.property("oversize")
+                got(bytes(reply.readAll()) if ok else None, "" if ok else "GIF unavailable.")
+                reply.deleteLater()
+
+            reply.finished.connect(done)
+        if reply is not None:
+            self.external.add(reply)
+            reply.finished.connect(lambda: self.external.discard(reply))
+        return reply
+
+    def _cached_source(self, key):
+        src = self.cache[key]
+        if src.startswith("data:image/gif;base64,"):
+            # AnimatedImage with cache disabled needs a seekable stream to repeat frames.
+            if key not in self.animations:
+                self.animations[key] = GifPreview()
+            return self.animations[key].show(src)
+        return src
+
     def _remember(self, key, src):
         self.cache[key] = src
-        while sum(map(len, self.cache.values())) > 40 * MIB:
-            self.cache.popitem(last=False)
-        self.ready.emit(key, src)
+        while sum(map(len, self.cache.values())) > 40 * MIB or len(self.animations) >= 64:
+            oldest, _ = self.cache.popitem(last=False)
+            movie = self.animations.pop(oldest, None)
+            if movie:
+                movie.clear()
+        self.ready.emit(key, self._cached_source(key))
 
     @Slot(str, result=str)
     def image(self, key):
         if not key or self.client.api.demo or not self.client.api.my_id:
             return ""
+        external = key.startswith(("public:", "proxy:"))
+        if external and self.gifKey(key.split(":", 1)[1]) != key:
+            return ""
         if key in self.cache:
             self.cache.move_to_end(key)
-            return self.cache[key]
+            return self._cached_source(key)
         if re.fullmatch(r"files/[a-zA-Z0-9]+/still", key):
             if key != self.still_key and key not in self.no_still and len(self.stills) < 32:
                 self.stills[key] = None
                 self._next_still()
             return ""
-        if key in self.pending or not re.fullmatch(
-            r"(?:users|files|emoji|teams)/[a-zA-Z0-9]+(?:/(?:preview|thumbnail|image))?(?:\?_=\d+)?", key
+        if (
+            key in self.pending
+            or not external
+            and not re.fullmatch(
+                r"(?:users|files|emoji|teams)/[a-zA-Z0-9]+(?:/(?:preview|thumbnail|image))?(?:\?_=\d+)?",
+                key,
+            )
         ):
             return ""
         self.pending.add(key)
@@ -186,6 +313,12 @@ class Media(QObject):
             if session != self.session:
                 return
             self.pending.discard(key)
+            if external and (
+                not self.client.settings.get("remoteGifs")
+                or not isinstance(data, bytes)
+                or not data.startswith((b"GIF87a", b"GIF89a"))
+            ):
+                error = "GIF unavailable."
             src = image_source(data) if not error else ""
             if src:
                 self._remember(key, src)
@@ -194,7 +327,12 @@ class Media(QObject):
                     key, error or "Picture unavailable or too large. Try saving the file."
                 )
 
-        bound_reply(self.client.req("GET", "/" + key, got, raw=True, media=True), IMAGE_LIMIT)
+        reply = (
+            self._external_gif(key, got)
+            if external
+            else self.client.req("GET", "/" + key, got, raw=True, media=True)
+        )
+        bound_reply(reply, IMAGE_LIMIT)
         return ""
 
     def _next_still(self):
@@ -364,18 +502,23 @@ class Media(QObject):
 
     @Slot(str)
     def searchGif(self, term):
-        if not self.client.canGif:
+        if (
+            not self.client.canGif
+            or self.client.api.demo
+            or self.client.api.offline
+            or not self.client.settings.get("remoteGifs")
+        ):
             return
         self.generation += 1
         gen = self.generation
         params = urlencode(dict(api_key=self.client._giphy, q=term, rating="g", limit=18))
         url = "https://api.giphy.com/v1/gifs/" + ("search" if term else "trending") + "?" + params
-        req = QNetworkRequest(QUrl(url))
-        req.setTransferTimeout(15000)
-        req.setAttribute(req.Attribute.RedirectPolicyAttribute, req.RedirectPolicy.ManualRedirectPolicy)
-        reply = self.http.get(req)
+        reply = self.http.get(anonymous_request(url))
+        self.external.add(reply)
+        bound_reply(reply, 2 * MIB)
 
         def done():
+            self.external.discard(reply)
             reply.deleteLater()
             if gen != self.generation or not self.client.canGif:
                 return
@@ -385,7 +528,7 @@ class Media(QObject):
                 for item in items:
                     pic = item["images"]["fixed_height"]["url"]
                     thumb = item["images"]["fixed_height_small"]["url"]
-                    if all(re.fullmatch(r"https://[\w.-]+\.giphy\.com/[^\s()]+", v) for v in (pic, thumb)):
+                    if all(giphy_asset(v) for v in (pic, thumb)):
                         result.append({"url": pic, "thumb": thumb})
                 self.gifs.emit(result)
             except (ValueError, TypeError, KeyError):

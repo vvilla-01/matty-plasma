@@ -311,12 +311,10 @@ Popup {
                         }
                         Component {
                             id: gif
-                            AnimatedImage {
+                            Picture {
                                 visible: picker.visible && picker.allowGifs
-                                source: visible ? (cell.entry.thumb || "") : ""
-                                fillMode: Image.PreserveAspectFit
-                                cache: false
-                                playing: visible
+                                path: visible ? media.gifKey(cell.entry.thumb || "") : ""
+                                playing: visible && client.settings.autoplayGifs !== false
                             }
                         }
                     }

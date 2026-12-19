@@ -314,7 +314,7 @@ Rectangle {
                     Field { id: user; objectName: "username"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Username or email"); onAccepted: secret.forceActiveFocus() }
                     Field { id: secret; objectName: "loginSecret"; visible: setup.auth && kind.currentIndex<2; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: kind.currentIndex===0 ? qsTr("Password") : qsTr("Access token"); onAccepted: setup.signIn() }
                     Field { id: mfa; objectName: "loginMfa"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Two-factor code, if enabled"); onAccepted: setup.signIn() }
-                    Toggle { visible: setup.auth; text: qsTr("Remember session in desktop wallet"); checked: client.settings.remember; onToggled: client.setting("remember",checked) }
+                    Toggle { visible: setup.auth; text: client.settings.autoConnect ? qsTr("Stay signed in using the desktop wallet") : qsTr("Remember session in desktop wallet"); checked: client.settings.remember; onToggled: client.setting("remember",checked) }
                     C.Label { visible: !!client.error; color: K.Theme.negativeTextColor; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: client.error }
                     RowLayout {
                         Layout.topMargin: 7

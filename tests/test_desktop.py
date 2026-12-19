@@ -74,6 +74,9 @@ class Offline(unittest.TestCase):
                 {"friend": {"username": "tom", "email": "a@example.org"}},
             )
             self.assertNotIn(b"a private message", h.path("channel").read_bytes())
+            self.assertEqual(h.directory.parent.stat().st_mode & 0o077, 0)
+            self.assertEqual(h.directory.stat().st_mode & 0o077, 0)
+            self.assertEqual(h.path("channel").stat().st_mode & 0o177, 0)
             self.assertEqual(h.get("channel")["people"]["friend"], {"username": "tom"})
             self.assertEqual(History(site, "me", "bb" * 32).get("channel"), {})
             self.assertEqual(History(site, "other", "aa" * 32).get("channel"), {})

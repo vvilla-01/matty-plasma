@@ -21,7 +21,7 @@ For the user-local install on the development machine, the launcher also looks u
 
 ## Plasma launcher and taskbar
 
-The launcher ID, Qt desktop file, X11 class, application name and named theme icon use `ceo.villa.MattyPlasma`. The app requests the named icon with the bundled SVG as fallback. Both installation paths include hicolor SVG and PNG assets. If the launcher artwork changes, regenerate the PNG files with `python3 tools/export_icons.py`. A user-local install refreshes the Plasma service cache when available. Run `kiconfinder6 ceo.villa.MattyPlasma` to check icon discovery.
+The launcher ID, Qt desktop file, X11 class, application name and named theme icon use `ceo.villa.MattyPlasma`. The app requests the named icon with the bundled SVG as fallback. The installer writes an absolute SVG path for the main launcher icon so Plasma’s application list and search work even after a cached lookup failure. Both installation paths include hicolor SVG and PNG assets. If the launcher artwork changes, regenerate the PNG files with `python3 tools/export_icons.py`. A user-local install refreshes the Plasma service cache when available. Run `kiconfinder6 ceo.villa.MattyPlasma` to check icon discovery.
 
 ## Code map
 
@@ -46,6 +46,12 @@ python3 tools/smoke.py --demo --bigscreen
 python3 tools/smoke.py --panel
 python3 tools/smoke.py --panel --bigscreen
 python3 tools/smoke.py --restore
+python3 tools/check_launcher.py
+python3 tools/check_gifs.py
+python3 tools/check_timeline.py
+python3 tools/check_timeline.py --bigscreen
+python3 tools/check_profile.py
+python3 tools/check_profile.py --bigscreen
 python3 tools/check_tv.py
 python3 tools/check_tv.py --desktop
 python3 tools/check_tv_setup.py
@@ -58,7 +64,9 @@ python3 tools/test-whep.py
 
 The Python checks need the runtime dependencies on their module path. The optional Murmur check needs `mumble-server` and OpenSSL. It starts its own server on loopback with an isolated database and never modifies a running server. The plugin voice check uses the companion checkout, Go and the plugin's pinned modules. See [voice testing](voice.md). The WHEP test uses an in-process GStreamer sender with VP8 test video and silent audio.
 
-On this Fedora 45 KDE host, 100 unit and loopback tests and seven QML smoke scenarios passed. Additional offscreen TV checks exercised automatic selection, the desktop override, remote typing and password masking, settings, teams, search, the plugin and voice rooms. The local Wayland run emitted the named icon and app ID, and an X11 check verified both WM_CLASS fields. The mock Mattermost service checked password/MFA and token flows, WebSocket events and reconnects, uploads and message actions. The comparison matched 32 shared files. The QML tests used simulated panel calls to check voice selection, password prompts and remote keys. A separate real loopback Murmur test joined the selected channel with WebRTC disabled, decoded synthetic speech on another client and checked the move to root, deafen and leave. The plugin bridge exchanged Opus in both directions using four returning tracks. The live player decoded five synthetic 320 × 180 frames. These tests do not establish end-to-end operation with production servers, real microphones, a physical TV remote, Qubes or every authentication provider.
+On this Fedora 45 KDE host, 110 unit and loopback tests and seven QML smoke scenarios passed. Additional offscreen TV checks exercised automatic selection, the desktop override, remote typing and password masking, settings, teams, search, the plugin and voice rooms. The local Wayland run emitted the named icon and app ID, and an X11 check verified both WM_CLASS fields. The mock Mattermost service checked password/MFA and token flows, WebSocket events and reconnects, uploads and message actions. The comparison matched 32 shared files. The QML tests used simulated panel calls to check voice selection, password prompts and remote keys. A separate real loopback Murmur test joined the selected channel with WebRTC disabled, decoded synthetic speech on another client and checked the move to root, deafen and leave. The plugin bridge exchanged Opus in both directions using four returning tracks. The live player decoded five synthetic 320 × 180 frames. These tests do not establish end-to-end operation with production servers, real microphones, a physical TV remote, Qubes or every authentication provider.
+
+The profile test switches account details, GIF banners, board rankings and window sizes. It fails on repeated Qt layout updates or binding errors. Additional checks on Fedora 45 used a separate KWin Wayland session for profiles and a temporary Secret Service wallet on an isolated D-Bus session to test login, restart and logout with a loopback server. See [SELinux verification](selinux.md) for read-only file and package checks.
 
 ## Build the local RPM
 
