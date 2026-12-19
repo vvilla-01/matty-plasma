@@ -22,6 +22,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -131,8 +132,16 @@ def run(command):
         return None
 
 
-def live(start, pid):
-    audit = run(["/usr/bin/ausearch", "--input-logs", "-m", "AVC,USER_AVC", "-ts", start])
+def live(start, pid, since=None):
+    if since is None:
+        audit_time, journal_time = [start], START[start]
+    else:
+        stamp = time.localtime(since)
+        # ausearch uses the C locale's short date, including its two-digit year.
+        audit_time = [time.strftime("%m/%d/%y", stamp), time.strftime("%H:%M:%S", stamp)]
+        journal_time = ("--since", f"@{since}")
+        start = " ".join(audit_time)
+    audit = run(["/usr/bin/ausearch", "--input-logs", "-m", "AVC,USER_AVC", "-ts", *audit_time])
     if audit:
         # Exit 1 also means access or argument errors. Accept only the explicit
         # C-locale no-match diagnostic with no additional warnings.
@@ -151,7 +160,7 @@ def live(start, pid):
             "-o",
             "json",
             "--output-fields=MESSAGE,_AUDIT_ID,_AUDIT_TYPE_NAME,_BOOT_ID",
-            *START[start],
+            *journal_time,
             "_TRANSPORT=audit",
             "+",
             "_TRANSPORT=kernel",
@@ -169,13 +178,16 @@ def main(argv=None):
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--start", choices=START, default="recent")
+    group.add_argument("--since", type=int, help="Start at this Unix timestamp, in seconds.")
     group.add_argument("--input", metavar="FILE", help="Read an audit or kernel log, or - for stdin.")
     parser.add_argument("--pid", type=int, help="Also include this unconfined Matty process.")
     args = parser.parse_args(argv)
     if args.pid is not None and args.pid <= 0:
         parser.error("PID must be positive")
     if args.input is None:
-        found, partial = live(args.start, args.pid)
+        if args.since is not None and not 0 < args.since <= time.time():
+            parser.error("--since must be a positive Unix timestamp in the past")
+        found, partial = live(args.start, args.pid, args.since)
     else:
         print("Source  offline records only")
         try:

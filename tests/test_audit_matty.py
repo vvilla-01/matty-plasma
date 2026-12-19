@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 import unittest
 from contextlib import redirect_stdout
 from subprocess import CompletedProcess
@@ -107,6 +108,15 @@ class AuditTests(unittest.TestCase):
             run.call_args.args[0],
             ["/usr/bin/ausearch", "--input-logs", "-m", "AVC,USER_AVC", "-ts", "recent"],
         )
+
+    @patch("tools.audit_matty.subprocess.run")
+    def test_exact_installer_window_uses_local_audit_date_and_journal_epoch(self, run):
+        run.side_effect = [reply(1, err="Permission denied"), reply(0)]
+        when = 1700000000
+        self.assertEqual(invoke("--since", str(when))[0], 2)
+        stamp = time.strftime("%m/%d/%y %H:%M:%S", time.localtime(when))
+        self.assertEqual(run.call_args_list[0].args[0][-2:], stamp.split())
+        self.assertEqual(run.call_args_list[1].args[0][5:7], ["--since", f"@{when}"])
 
     @patch("tools.audit_matty.subprocess.run")
     def test_ausearch_denials_and_partial_results(self, run):

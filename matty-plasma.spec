@@ -1,6 +1,6 @@
 Name:           matty-plasma
 Version:        0.4.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense
 Source0:        %{name}-%{version}.tar.gz

@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.4.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.4.0-2.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-2.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -62,7 +62,7 @@ sudo semodule -lfull | grep matty_plasma
 sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py
 ```
 
-The audit tool searches recent AVC and USER_AVC events, including the browser domain, by source or target type, trusted launcher path or a supplied PID. It groups companion records and prints permissions, types and classes without paths or arguments. Use `--start boot` for a longer window or `--input FILE` for an exported audit log. A journal fallback always reports partial coverage.
+The audit tool searches recent AVC and USER_AVC events, including the browser domain, by source or target type, trusted launcher path or a supplied PID. Use `--since UNIX_SECONDS` to review only operations from a recorded start time. The installer uses this to exclude older runs. It groups companion records and prints permissions, types and classes without paths or arguments. Use `--start boot` for a longer window or `--input FILE` for an exported audit log. A journal fallback always reports partial coverage.
 
 | Exit | Result |
 |---|---|
@@ -86,7 +86,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.4.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.4.0-2.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

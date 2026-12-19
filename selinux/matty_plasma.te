@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.4.0)
+policy_module(matty_plasma, 0.4.1)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;
@@ -48,7 +48,7 @@ allow matty_plasma_t matty_plasma_sso_t:process { signal sigkill signull };
 allow matty_plasma_sso_t self:user_namespace create;
 allow matty_plasma_sso_t self:cap_userns { sys_admin sys_chroot sys_ptrace };
 allow matty_plasma_sso_t self:process { getcap setcap };
-allow matty_plasma_sso_t tmpfs_t:filesystem getattr;
+allow matty_plasma_gui tmpfs_t:filesystem getattr;
 allow matty_plasma_sso_t matty_plasma_t:dir search;
 allow matty_plasma_sso_t matty_plasma_t:lnk_file { getattr read };
 allow matty_plasma_sso_t matty_plasma_t:file read;
@@ -83,6 +83,7 @@ dev_rw_zero(matty_plasma_gui)
 fs_getattr_xattr_fs(matty_plasma_gui)
 kernel_read_system_state(matty_plasma_gui)
 kernel_read_kernel_sysctls(matty_plasma_gui)
+kernel_read_device_sysctls(matty_plasma_gui)
 kernel_read_network_state(matty_plasma_gui)
 selinux_get_enforce_mode(matty_plasma_gui)
 userdom_use_inherited_user_terminals(matty_plasma_gui)
@@ -91,6 +92,10 @@ allow matty_plasma_gui self:fifo_file rw_fifo_file_perms;
 allow matty_plasma_gui self:unix_stream_socket create_stream_socket_perms;
 allow matty_plasma_gui self:unix_dgram_socket create_socket_perms;
 allow matty_plasma_gui self:shm create_shm_perms;
+# The Intel media driver synchronizes hardware decoding with a SysV
+# semaphore owned by the desktop session. No access to its shared memory.
+allow matty_plasma_t self:sem create_sem_perms;
+allow matty_plasma_t unconfined_t:sem { associate getattr read unix_read unix_write write };
 
 # Shared settings are read-only. Add new Matty subdirectories using named
 # transitions even when an empty home has no XDG roots yet.

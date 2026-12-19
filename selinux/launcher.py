@@ -11,6 +11,28 @@ enabled = selinux.is_selinux_enabled()
 if enabled < 0 or (enabled and selinux.getcon()[1].split(":")[2] != "matty_plasma_t"):
     sys.exit("Matty could not enter its SELinux domain. Check matty-plasma-selinux and the launcher label.")
 
+# The system app and Breeze icons are installed under /usr. Avoid probing or
+# trying to update the separate Flatpak export caches in a Plasma session.
+data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+os.environ["XDG_DATA_DIRS"] = (
+    ":".join(
+        path
+        for path in data_dirs.split(":")
+        if path and not path.rstrip("/").endswith("/flatpak/exports/share")
+    )
+    or "/usr/local/share:/usr/share"
+)
+
+# Native Wayland needs no Xwayland cookie. Do not grant the whole session's
+# writable temporary-file type to open one Xauthority file.
+platform = os.environ.get("QT_QPA_PLATFORM", "").split(":")[0]
+if os.environ.get("WAYLAND_DISPLAY") and (
+    platform == "wayland" or (not platform and os.environ.get("XDG_SESSION_TYPE") == "wayland")
+):
+    os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
+    os.environ.pop("DISPLAY", None)
+    os.environ.pop("XAUTHORITY", None)
+
 # Use the interpreters for QML and regular expressions.
 os.environ["QV4_FORCE_INTERPRETER"] = "1"
 os.environ["QT_ENABLE_REGEXP_JIT"] = "0"

@@ -79,7 +79,7 @@ The workspace menu contains server plugins, account controls and server switchin
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.4.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.4.0-2.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-2.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

@@ -12,7 +12,7 @@ if grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 if (($# == 0)); then
-    set -- "$root/../matty-plasma-0.4.0-1.fc45.noarch.rpm" "$root/../matty-plasma-selinux-0.4.0-1.fc45.noarch.rpm"
+    set -- "$root/../matty-plasma-0.4.0-2.fc45.noarch.rpm" "$root/../matty-plasma-selinux-0.4.0-2.fc45.noarch.rpm"
 fi
 if (($# != 2)); then
     echo "Usage: $0 [APP.rpm POLICY.rpm]" >&2
@@ -48,6 +48,8 @@ if [[ -n ${WAYLAND_DISPLAY:-} ]]; then platform=wayland
 elif [[ -n ${DISPLAY:-} ]]; then platform=xcb
 fi
 status=0
+started=$(date +%s)
 QT_QPA_PLATFORM=$platform /usr/bin/matty-plasma --self-test-selinux || status=$?
-sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py || status=$?
+sleep 1
+sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py --since "$started" || status=$?
 exit "$status"
