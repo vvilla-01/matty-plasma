@@ -1,0 +1,385 @@
+"""A receive-only Broadcast Box peer. All UI and HTTP work stays on Qt's main thread."""
+
+import re
+from time import monotonic
+
+from PySide6.QtCore import Property, QBuffer, QIODevice, QObject, QRectF, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
+from PySide6.QtQml import QmlElement
+from PySide6.QtQuick import QQuickPaintedItem
+
+QML_IMPORT_NAME = "Matty.Playback"
+QML_IMPORT_MAJOR_VERSION = 1
+
+AUDIO = (
+    "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,"
+    "clock-rate=(int)48000,encoding-params=(string)2,stereo=(string)1,sprop-stereo=(string)1"
+)
+VIDEO = ";".join(
+    "application/x-rtp,media=video,clock-rate=(int)90000," + codec
+    for codec in [
+        "encoding-name=VP8,payload=(int)96",
+        "encoding-name=H264,payload=(int)102,packetization-mode=(string)1,"
+        "profile-level-id=(string)42e01f,level-asymmetry-allowed=(string)1",
+        "encoding-name=H264,payload=(int)104,packetization-mode=(string)1,"
+        "profile-level-id=(string)64001f,level-asymmetry-allowed=(string)1",
+        "encoding-name=VP9,payload=(int)98",
+        "encoding-name=AV1,payload=(int)45",
+    ]
+)
+
+
+@QmlElement
+class SoftwareVideoFrame(QQuickPaintedItem):
+    """VideoOutput needs shaders. Raster-only Qt Quick sessions can paint the same sink."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._sink = None
+
+    @Slot(QObject)
+    def attach(self, sink):
+        if self._sink:
+            self._sink.videoFrameChanged.disconnect(self.update)
+        self._sink = sink
+        if sink:
+            sink.videoFrameChanged.connect(self.update)
+        self.update()
+
+    def paint(self, painter):
+        if not self._sink:
+            return
+        frame = self._sink.videoFrame()
+        if not frame.isValid():
+            return
+        image = frame.toImage()
+        if image.isNull():
+            return
+        bounds = self.boundingRect()
+        target = QRectF(image.rect())
+        target.setSize(target.size().scaled(bounds.size(), Qt.KeepAspectRatio))
+        target.moveCenter(bounds.center())
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawImage(target, image)
+
+
+def _gst():
+    import gi
+
+    for module in ("Gst", "GstWebRTC", "GstSdp"):
+        gi.require_version(module, "1.0")
+    from gi.repository import Gst, GstSdp, GstWebRTC
+
+    Gst.init(None)
+    if not all(Gst.ElementFactory.find(i) for i in ("webrtcbin", "nicesrc", "appsink")):
+        raise ImportError("Missing GStreamer WebRTC support")
+    return Gst, GstWebRTC, GstSdp
+
+
+class Player(QObject):
+    changed = Signal()
+    opening = Signal()
+    progress = Signal()
+    _offer = Signal(int, object)
+    _problem = Signal(int, str)
+
+    def __init__(self, plugin):
+        super().__init__(plugin)
+        self.plugin = plugin
+        self.serial = 0
+        self.pipe = self.pc = self.audio = self.video = self.sink = None
+        self.media = self.output = self.buffer = None
+        self.handle = self._clip_path = self._title = self._error = ""
+        self._active = self._ready = self._muted = self._paused = False
+        self.ticker = QTimer(self, interval=20)
+        self.ticker.timeout.connect(self._poll)
+        self._offer.connect(self._post_offer)
+        self._problem.connect(self._failure)
+
+    active = Property(bool, lambda self: self._active, notify=changed)
+    ready = Property(bool, lambda self: self._ready, notify=changed)
+    paused = Property(bool, lambda self: self._paused, notify=changed)
+    muted = Property(bool, lambda self: self._muted, notify=changed)
+    live = Property(bool, lambda self: bool(self.handle), notify=changed)
+    title = Property(str, lambda self: self._title, notify=changed)
+    error = Property(str, lambda self: self._error, notify=changed)
+    position = Property(int, lambda self: self.media.position() if self.media else 0, notify=progress)
+    duration = Property(int, lambda self: self.media.duration() if self.media else 0, notify=progress)
+
+    @Slot(QObject)
+    def attach(self, sink):
+        if sink is self.sink:
+            return
+        self.sink = sink
+        if self.media:
+            self.media.setVideoSink(sink)
+
+    @Slot()
+    def toggleMute(self):
+        self._muted = not self._muted
+        if self.output:
+            self.output.setMuted(self._muted)
+        if self.audio:
+            self.audio.set_property("mute", self._muted)
+        self.changed.emit()
+
+    @Slot()
+    def togglePause(self):
+        if self.media:
+            if self.media.isPlaying():
+                self.media.pause()
+            else:
+                self.media.play()
+
+    @Slot()
+    def interrupt(self):
+        """A chat video is taking the audio focus. Resume only on user input."""
+        if not self.active or self.error:
+            return
+        if self.live:
+            if not self.muted:
+                self.toggleMute()
+        elif self.media:
+            if self.media.isPlaying():
+                self.media.pause()
+        else:
+            # The clip may still be downloading when the gallery starts.
+            self._paused = True
+            self.changed.emit()
+
+    @Slot(int)
+    def seek(self, ms):
+        if self.media and self.media.isSeekable():
+            self.media.setPosition(max(0, min(ms, self.media.duration())))
+
+    def _open(self, title, *, handle="", path=""):
+        self.stop()
+        self._title = title
+        self.handle = handle
+        self._clip_path = path
+        self._active = True
+        self.changed.emit()
+        self.opening.emit()
+        return self.serial
+
+    @Slot()
+    def stop(self):
+        self.serial += 1
+        self._active = False
+        self._dispose()
+        self._error = self.handle = self._clip_path = self._title = ""
+        self.changed.emit()
+
+    def _dispose(self):
+        self.ticker.stop()
+        pipe, self.pipe = self.pipe, None
+        if pipe:
+            pipe.set_state(self.Gst.State.NULL)
+        self.pc = self.ice = self.audio = self.video = None
+        if self.media:
+            media, self.media = self.media, None
+            media.stop()
+            media.setVideoSink(None)
+            media.setSource(QUrl())
+            media.deleteLater()
+            self.output = self.buffer = None
+        if self.sink:
+            self.sink.setVideoFrame(QVideoFrame())
+            self.sink = None
+        self._ready = self._paused = False
+        self.progress.emit()
+
+    @Slot(int, str)
+    def _failure(self, serial, message):
+        if serial == self.serial:
+            self.serial += 1
+            self._dispose()
+            self._error = message or "Could not open this stream"
+            self.changed.emit()
+
+    def clip(self, title, path):
+        # Reopening the current card should expand the same playback session,
+        # including a paused clip or one still downloading.
+        if self.active and not self.error and self._clip_path == path:
+            self.opening.emit()
+            return
+        serial = self._open(title, path=path)
+
+        def loaded(data, error, status, headers):
+            if serial != self.serial:
+                return
+            if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
+                self._failure(serial, error or "The server did not send an MP4 clip.")
+                return
+            self.media = media = QMediaPlayer(self)
+            self.output = QAudioOutput(media)
+            self.output.setMuted(self._muted)
+            media.setAudioOutput(self.output)
+            media.setVideoSink(self.sink)
+            self.buffer = QBuffer(media)
+            self.buffer.setData(data)
+            self.buffer.open(QIODevice.ReadOnly)
+
+            def state_changed(*_):
+                if serial == self.serial:
+                    self._paused = not media.isPlaying()
+                    self._ready = True
+                    self.changed.emit()
+
+            media.durationChanged.connect(lambda _: self.progress.emit())
+            media.positionChanged.connect(lambda _: self.progress.emit())
+            media.playbackStateChanged.connect(state_changed)
+            media.errorOccurred.connect(lambda _, msg: self._problem.emit(serial, msg))
+            media.setSourceDevice(self.buffer, QUrl("clip.mp4"))
+            if self._paused:
+                media.pause()
+            else:
+                media.play()
+
+        self.plugin.load_media(path, loaded)
+
+    def watch(self, title, handle):
+        if not self.plugin.api.allow_webrtc:
+            self.plugin.notice.emit("Enable WebRTC in Settings to watch a live stream.")
+            return
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", handle):
+            self.plugin.notice.emit("Invalid stream handle.")
+            return
+        if self.active and not self.error and self.handle == handle:
+            self.opening.emit()
+            return
+        serial = self._open(title, handle=handle)
+        try:
+            self.Gst, self.rtc, self.sdp = _gst()
+            self._start_peer(serial)
+        except (ImportError, ValueError, RuntimeError, TypeError, AttributeError):
+            self._failure(serial, "Live video needs GStreamer WebRTC and libnice-gstreamer1.")
+
+    def _start_peer(self, serial):
+        Gst, rtc = self.Gst, self.rtc
+        self.pipe = pipe = Gst.Pipeline.new(None)
+        from gi.repository import GObject
+
+        # Construct the ICE agent ourselves. In GStreamer 1.28 the default ICE
+        # object's floating reference can be consumed by PyGObject on lookup.
+        Gst.ElementFactory.make("webrtcbin")  # Register the concrete ICE class.
+        self.ice = GObject.new(GObject.type_from_name("GstWebRTCNice"), name="ice")
+        self.pc = pc = Gst.ElementFactory.make_with_properties("webrtcbin", ["ice-agent"], [self.ice])
+        pipe.add(pc)
+        pc.set_property("bundle-policy", rtc.WebRTCBundlePolicy.MAX_BUNDLE)
+        self.ice.get_property("agent").set_property("upnp", False)
+        pc.connect("pad-added", self._incoming, serial)
+        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("Could not start GStreamer")
+        for caps in (AUDIO, VIDEO):
+            pc.emit(
+                "add-transceiver", rtc.WebRTCRTPTransceiverDirection.RECVONLY, Gst.Caps.from_string(caps)
+            )
+
+        def offered(promise, *_):
+            reply = promise.get_reply()
+            offer = reply.get_value("offer") if reply else None
+            if offer:
+                self._offer.emit(serial, offer.copy())
+            else:
+                self._problem.emit(serial, "Could not prepare a WebRTC offer.")
+
+        self.started = monotonic()
+        self.ticker.start()
+        pc.emit("create-offer", None, Gst.Promise.new_with_change_func(offered, None))
+
+    @Slot(int, object)
+    def _post_offer(self, serial, offer):
+        if serial != self.serial:
+            return
+        # Broadcast Box is ICE-lite. No STUN server or local candidates go into our HTTP offer.
+        body = offer.sdp.as_text().encode("ascii")
+        self.pc.emit("set-local-description", offer, None)
+
+        def answer(data, error, status, headers):
+            if serial != self.serial:
+                return
+            if error or not isinstance(data, bytes) or not data.startswith(b"v=0") or len(data) > 65536:
+                self._failure(serial, error or "No valid WebRTC answer from Broadcast Box.")
+                return
+            try:
+                result, message = self.sdp.SDPMessage.new_from_text(data.decode("utf-8"))
+                if result != self.sdp.SDPResult.OK:
+                    raise ValueError("Invalid SDP")
+                remote = self.rtc.WebRTCSessionDescription.new(self.rtc.WebRTCSDPType.ANSWER, message)
+                self.pc.emit("set-remote-description", remote, None)
+            except (TypeError, ValueError, RuntimeError):
+                self._failure(serial, "Broadcast Box sent an invalid session description.")
+
+        self.plugin.offer(body, self.handle, answer)
+
+    def _incoming(self, pc, pad, serial):
+        """GStreamer streaming thread. Link before the first RTP packet arrives."""
+        Gst, pipe = self.Gst, self.pipe
+        if serial != self.serial or not pipe or pad.get_direction() != Gst.PadDirection.SRC:
+            return
+        try:
+            caps = pad.get_current_caps()
+            kind = caps.get_structure(0).get_string("media") if caps else ""
+            if kind == "audio":
+                tail = "audioconvert ! audioresample ! volume name=vol ! autoaudiosink"
+            elif kind == "video":
+                tail = (
+                    "videoconvert ! video/x-raw,format=BGRA ! "
+                    "appsink name=screen max-buffers=1 drop=true sync=true"
+                )
+            else:
+                return
+            # decodebin links to the converter dynamically, so explicitly expose
+            # the input queue rather than letting parse_bin pick the converter.
+            branch = Gst.parse_bin_from_description("queue name=rtp ! decodebin ! " + tail, False)
+            entry = branch.get_by_name("rtp").get_static_pad("sink")
+            branch.add_pad(Gst.GhostPad.new("sink", entry))
+            if serial != self.serial:
+                return
+            if kind == "audio":
+                self.audio = branch.get_by_name("vol")
+                self.audio.set_property("mute", self._muted)
+            else:
+                self.video = branch.get_by_name("screen")
+            pipe.add(branch)
+            link = pad.link(branch.get_static_pad("sink"))
+            if link != Gst.PadLinkReturn.OK:
+                raise RuntimeError("Could not link stream")
+            branch.sync_state_with_parent()
+        except Exception:
+            self._problem.emit(serial, "Could not decode the live stream.")
+
+    def _poll(self):
+        if not self.pipe:
+            return
+        if not self.plugin.api.allow_webrtc:
+            self.stop()
+            return
+        Gst = self.Gst
+        if self.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR | Gst.MessageType.EOS):
+            self._failure(self.serial, "The stream ended or a media decoder is unavailable.")
+            return
+        if self.pc.get_property("connection-state").value_nick in ("failed", "closed"):
+            self._failure(self.serial, "WebRTC could not reach Broadcast Box.")
+            return
+        if not self._ready and monotonic() - self.started > 30:
+            self._failure(self.serial, "Timed out waiting for live media.")
+            return
+        if not self._ready and (self.audio or self.video):
+            self._ready = True
+            self.changed.emit()
+        if not self.video or not self.sink:
+            return
+        sample = self.video.emit("try-pull-sample", 0)
+        if not sample:
+            return
+        fmt = sample.get_caps().get_structure(0)
+        w, h = fmt.get_value("width"), fmt.get_value("height")
+        buffer = sample.get_buffer()
+        if w * h > 16777216 or buffer.get_size() != w * h * 4:
+            self._failure(self.serial, "The stream resolution is unsupported.")
+            return
+        pixels = buffer.extract_dup(0, buffer.get_size())
+        self.sink.setVideoFrame(QVideoFrame(QImage(pixels, w, h, w * 4, QImage.Format_ARGB32).copy()))

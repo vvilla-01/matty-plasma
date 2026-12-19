@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Name=Matty
+GenericName=Mattermost Client
+Comment=Chat, watch streams and talk on Mumble
+Icon=ceo.villa.MattyPlasma
+Exec=matty-plasma
+Terminal=false
+Categories=Network;InstantMessaging;Chat;Qt;KDE;
+Keywords=Mattermost;Mumble;chat;streams;Bigscreen;
+StartupNotify=true
+StartupWMClass=ceo.villa.MattyPlasma
+Actions=Bigscreen;Template;Demo;
+
+[Desktop Action Bigscreen]
+Name=Open on Plasma Bigscreen
+Icon=video-display
+Exec=matty-plasma --bigscreen
+
+[Desktop Action Template]
+Name=Edit offline template defaults
+Icon=configure
+Exec=matty-plasma --template
+
+[Desktop Action Demo]
+Name=Explore local demo
+Icon=view-preview
+Exec=matty-plasma --demo

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+base=$(dirname "$(readlink -f "$0")")
+if [ -d "$base/matty" ]; then
+    app="$base"
+else
+    app="$base/../share/matty-plasma"
+fi
+runtime="$app/runtime"
+if [ ! -d "$runtime" ] && [ -d "$base/matty" ]; then
+    runtime="$HOME/.local/share/matty-plasma/runtime"
+fi
+export PYTHONPATH="$app"
+if [ -d "$runtime" ]; then
+    export LD_LIBRARY_PATH="$runtime/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export PYTHONPATH="$app:$runtime/lib/python3.15/site-packages:$runtime/lib64/python3.15/site-packages"
+    export GST_PLUGIN_PATH_1_0="$runtime/lib64/gstreamer-1.0${GST_PLUGIN_PATH_1_0:+:$GST_PLUGIN_PATH_1_0}"
+fi
+exec /usr/bin/python3 -BsP -m matty "$@"

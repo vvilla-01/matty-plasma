@@ -1,0 +1,214 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import org.kde.kirigami as K
+Item {
+    id: row
+    readonly property bool nativeKeys: true
+    required property var post
+    property bool first
+    property bool selected
+    readonly property real u: ui.scale
+    readonly property bool tv: client.bigscreen
+    readonly property bool grouped: !first && !!post.grouped
+    signal menuRequested(var button)
+    signal reactionRequested()
+    signal saveRequested(var file)
+    readonly property var galleryFiles: media.galleryFiles(post.files || [])
+    signal viewRequested(var files, int position)
+    implicitHeight: items.implicitHeight+(row.grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
+    HoverHandler { id: hover }
+    TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menuRequested(more) }
+    TapHandler { onDoubleTapped: client.react(row.post.id,"thumbsup"); onLongPressed: if (!linkPreview.item?.pressed) row.menuRequested(more) }
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: row.selected ? Math.round(row.u) : 0
+        radius: row.selected ? 9*row.u : 0
+        border.color: ui.accent
+        border.width: row.selected ? Math.ceil(2*row.u) : 0
+        color: row.selected ? ui.tint : hover.hovered ? Qt.alpha(ui.fg,.04) : row.post.message.includes("@"+client.me.username) ? "#15f5aa18" : "transparent"
+    }
+    ColumnLayout {
+        id: items
+        anchors { left: parent.left; right: parent.right; leftMargin: 17*row.u; rightMargin: 17*row.u; verticalCenter: parent.verticalCenter }
+        spacing: 5*row.u
+        RowLayout {
+            visible: row.first
+            Layout.fillWidth: true
+            Layout.bottomMargin: 10*row.u
+            Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+            C.Label {
+                font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted
+                text: new Date().toDateString()===new Date(row.post.create_at).toDateString() ? qsTr("Today") : Qt.formatDate(new Date(row.post.create_at),"ddd, d MMM yyyy")
+            }
+            Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+        }
+        RowLayout {
+            spacing: 12*row.u; Layout.fillWidth: true
+            Item {
+                Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
+                Avatar { user: row.post.author; size: 39*row.u; visible: !row.grouped }
+                TapHandler { onTapped: ui.profile(row.post.author) }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 4*row.u
+                RowLayout {
+                    visible: !row.grouped
+                    spacing: 9*row.u; Layout.fillWidth: true
+                    C.Label {
+                        Layout.maximumWidth: Math.max(70,row.width*.45)
+                        text: ui.fullname(row.post.author); font.pixelSize: (row.tv ? 16 : 14.5)*row.u; font.weight: Font.DemiBold
+                        elide: Text.ElideRight; textFormat: Text.PlainText
+                        color: client.settings.colorNames ? ui.personColor(row.post.user_id) : ui.fg
+                        TapHandler { onTapped: ui.profile(row.post.author) }
+                    }
+                    C.Label { text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
+                    K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: 15; implicitHeight: 15 }
+                    K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: 15; implicitHeight: 15 }
+                    Item { Layout.fillWidth: true }
+                }
+                Repeater {
+                    model: row.post.parts || []
+                    Loader {
+                        id: segment
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        sourceComponent: modelData.code !== undefined ? snippet : prose
+                        Component {
+                            id: snippet
+                            CodeBlock { language: segment.modelData.language; code: segment.modelData.code }
+                        }
+                        Component {
+                            id: prose
+                            TextEdit {
+                                id: bodyText
+                                property int revision: 0
+                                font.pixelSize: (row.post.largeEmoji ? 32 : row.tv ? 18 : 15)*row.u
+                                readOnly: true; selectByMouse: true
+                                textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
+                                text: {
+                                    const rev=revision
+                                    const content=segment.modelData.html?.replace(/#0000ff/g,ui.accent.toString())||""
+                                    return row.post.custom.length ? emojiEditor.inlineBody(content,row.post.custom,Math.round(1.3*font.pixelSize)) : content
+                                }
+                                color: ui.fg; selectionColor: ui.accent
+                                onLinkActivated: link=>{if (!link.startsWith("matty-emoji:")) client.openLink(link)}
+                                Connections {
+                                    target: emojiEditor
+                                    enabled: !!row.post.custom.length
+                                    function onImageAvailable(key) { if (row.post.custom.some(e=>e.id===key)) bodyText.revision++ }
+                                }
+                            }
+                        }
+                    }
+                }
+                AnimatedImage {
+                    visible: client.settings.remoteGifs && !client.isDemo && !!row.post.gif
+                    source: visible ? row.post.gif : ""
+                    playing: visible; cache: false
+                    Layout.preferredHeight: 160*row.u; Layout.fillWidth: true
+                    fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignLeft
+                }
+                C.Button { visible: !!row.post.clip || !!row.post.plan; text: row.post.clip ? qsTr("Open clip") : qsTr("Open plan"); icon.name: row.post.clip ? "media-playback-start" : "view-calendar"; onClicked: ui.showPlugin(row.post.clip?"clip":"plan",row.post.clip||row.post.plan) }
+                Loader {
+                    id: linkPreview
+                    active: !!row.post.linkCard?.url
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: 490 * row.u
+                    sourceComponent: LinkCard {
+                        card: row.post.linkCard
+                        onMenuRequested: row.menuRequested(more)
+                    }
+                }
+                Repeater {
+                    model: row.post.attachments
+                    AttachmentCard { required property var modelData; Layout.fillWidth: true; attachment: modelData; postId: row.post.id }
+                }
+                GridLayout {
+                    id: grid
+                    visible: row.galleryFiles.length>0
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: (columns===1 ? 360 : 570)*row.u
+                    columns: row.galleryFiles.length>1 ? 2 : 1
+                    columnSpacing: 8*row.u
+                    rowSpacing: 6*row.u
+                    Repeater {
+                        model: row.galleryFiles
+                        GalleryTile {
+                            required property int index
+                            required property var modelData
+                            file: modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            Layout.alignment: Qt.AlignTop
+                            onOpenRequested: row.viewRequested(row.galleryFiles, index)
+                            onSaveRequested: row.saveRequested(modelData)
+                        }
+                    }
+                }
+                Repeater {
+                    model: (row.post.files || []).filter(file=>!row.galleryFiles.some(m=>m.id===file.id))
+                    RowLayout {
+                        id: file
+                        required property var modelData
+                        Layout.fillWidth: true
+                        K.Icon { source: "mail-attachment"; implicitWidth: 16*row.u; implicitHeight: implicitWidth }
+                        C.Label { text: file.modelData.name || qsTr("Attachment"); textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        ActionIcon { glyph: "document-save"; tip: qsTr("Save file"); onClicked: row.saveRequested(file.modelData) }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 5; visible: row.post.reacts.length>0 || (row.post.reply_count>0 && !client.rootId)
+                    Repeater {
+                        model: row.post.reacts
+                        C.Button {
+                            id: react
+                            leftPadding: 10*row.u; rightPadding: 10*row.u
+                            required property var modelData
+                            implicitWidth: reactionLabel.implicitWidth+20*row.u; implicitHeight: 27*row.u
+                            property bool mine: modelData.ids.includes(client.myId)
+                            C.ToolTip.visible: hovered; C.ToolTip.text: modelData.users.join(", ")
+                            onClicked: client.react(row.post.id,modelData.name)
+                            background: Rectangle { radius: height/2; color: react.mine ? ui.tint : ui.subtle; border.width: react.mine || react.hovered || react.visualFocus ? 1 : 0; border.color: ui.accent }
+                            contentItem: RowLayout {
+                                id: reactionLabel
+                                spacing: 5*row.u
+                                Picture {
+                                    visible: !!react.modelData.image
+                                    path: visible ? "emoji/"+react.modelData.image+"/image" : ""
+                                    Layout.preferredWidth: 17*row.u
+                                    Layout.preferredHeight: 17*row.u
+                                }
+                                C.Label {
+                                    color: ui.fg; font.pixelSize: 13*row.u; textFormat: Text.PlainText
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: (react.modelData.image ? "" : react.modelData.emoji+"  ")+react.modelData.ids.length
+                                }
+                            }
+                        }
+                    }
+                    C.ToolButton {
+                        visible: row.post.reply_count>0 && !client.rootId
+                        font.pixelSize: row.tv ? 14*row.u : ui.font.pixelSize
+                        implicitHeight: 27*row.u; text: row.post.reply_count===1 ? qsTr("1 reply") : qsTr("%1 replies").arg(row.post.reply_count)
+                        icon.name: "mail-reply-sender"; onClicked: client.thread(row.post.id)
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        anchors { top: parent.top; right: parent.right; rightMargin: 10; topMargin: 2 }
+        width: tools.implicitWidth; height: tools.implicitHeight; radius: 7; color: ui.panel
+        visible: (!row.tv && hover.hovered) || tools.activeFocus
+        Row {
+            id: tools
+            ActionIcon { glyph: "smiley-add"; tip: qsTr("React"); onClicked: row.reactionRequested() }
+            ActionIcon { glyph: "mail-reply-sender"; tip: qsTr("Reply"); onClicked: client.thread(row.post.root_id || row.post.id) }
+            ActionIcon { id: more; glyph: "application-menu"; tip: qsTr("Message actions"); onClicked: row.menuRequested(more) }
+        }
+    }
+}

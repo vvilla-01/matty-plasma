@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Real main-window startup, D-pad focus and settings using isolated demo data."""
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_FORCE_STDERR_LOGGING="1")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtQml import QQmlEngine
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.__main__ import main
+
+real = QApplication.exec
+errors = []
+
+
+def run(*_):
+    window = next(w for w in QApplication.topLevelWindows() if isinstance(w, QQuickWindow))
+    client = QQmlEngine.contextForObject(window).contextProperty("client")
+
+    def key(button, wait=75):
+        QTest.keyClick(window, button)
+        QTest.qWait(wait)
+
+    def focused(name):
+        item = window.activeFocusItem()
+        assert item and item.objectName() == name, (name, item)
+        top = item.mapToScene(QPointF(0, 0)).y()
+        assert 0 <= top and top + item.height() <= window.height() + 1, (name, top)
+
+    def execute():
+        try:
+            window.requestActivate()
+            QTest.qWait(250)
+            focused("mainActionButton")
+            key(Qt.Key_Select)
+            focused("address")
+            key(Qt.Key_Back)
+            focused("mainActionButton")
+            key(Qt.Key_Down)
+            focused("demoButton")
+            key(Qt.Key_Down)
+            focused("settingsButton")
+            key(Qt.Key_Select, 350)
+            focused("choice_mode")
+            key(Qt.Key_Down)
+            focused("choice_theme")
+            before = client.settings["theme"]
+            key(Qt.Key_Right)
+            assert client.settings["theme"] != before
+            key(Qt.Key_Left)
+            assert client.settings["theme"] == before
+            for _ in range(25):
+                if window.activeFocusItem().objectName() == "option_voiceSounds":
+                    break
+                key(Qt.Key_Down, 40)
+            focused("option_voiceSounds")
+            before = client.settings["voiceSounds"]
+            key(Qt.Key_Select)
+            assert client.settings["voiceSounds"] != before
+            key(Qt.Key_Back, 350)
+            focused("settingsButton")
+            key(Qt.Key_Up)
+            key(Qt.Key_Select, 300)
+            assert client.isDemo and client.signedIn
+            client.disconnectServer()
+            QTest.qWait(150)
+            # Populate fixtures while the add-server form is open. Back
+            # should select the default server instead of quitting the app.
+            focused("mainActionButton")
+            key(Qt.Key_Select)
+            focused("address")
+            for i in range(10):
+                client.saveServer("Example " + str(i), f"https://chat{i}.example.org", "")
+            key(Qt.Key_Back)
+            QTest.qWait(170)
+            focused("server9")
+            key(Qt.Key_Up)
+            focused("server8")
+            key(Qt.Key_Right)
+            key(Qt.Key_Left)
+            focused("server8")
+            key(Qt.Key_Select)
+            focused("loginMethod")
+            key(Qt.Key_Right)
+            key(Qt.Key_Down)
+            focused("loginSecret")
+            key(Qt.Key_Back)
+            focused("server8")
+            print("PASS — TV startup, preferences, demo, server list, sign-in choices and Back")
+        except Exception as exc:
+            import traceback
+
+            traceback.print_exc()
+            errors.append(exc)
+        finally:
+            QApplication.quit()
+
+    QTimer.singleShot(300, execute)
+    return real()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = temp
+        sys.argv[1:] = ["--bigscreen"]
+        QApplication.exec = run
+        result = main()
+        sys.exit(result or int(bool(errors)))

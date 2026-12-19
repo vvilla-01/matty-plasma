@@ -1,0 +1,241 @@
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from .config import Config, read
+from .desktop import APP_ID, application_icon
+
+
+def arguments():
+    parser = argparse.ArgumentParser(prog="matty-plasma", description="Native Mattermost client for Plasma")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--bigscreen", action="store_true", help="Full-screen remote control layout")
+    group.add_argument("--desktop", action="store_true", help="Desktop layout")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--template",
+        action="store_true",
+        help="Offline editor, ignores personal settings and never accesses the wallet",
+    )
+    mode.add_argument("--demo", action="store_true", help="Open a local sample workspace")
+    parser.add_argument(
+        "--defaults", metavar="PATH", help="Load a public configuration over system defaults"
+    )
+    parser.add_argument(
+        "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
+    )
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.3.0")
+    return parser.parse_args()
+
+
+def main():
+    args = arguments()
+    if args.validate_config:
+        try:
+            cfg = read(args.validate_config)
+            print(f"Valid configuration with {len(cfg['servers'])} server(s).")
+            return 0
+        except (OSError, ValueError) as e:
+            print(e, file=sys.stderr)
+            return 1
+    if args.defaults and not Path(args.defaults).is_file():
+        print("Defaults file not found.", file=sys.stderr)
+        return 1
+
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
+    from PySide6.QtGui import QIcon, QKeyEvent
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickWindow
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+    from .client import Client
+    from .composer import EmojiEditor
+    from .extras import Extras
+    from .media import Media
+    from .mumble import Mumble
+    from .network import Transport
+    from .plugin import Plugin
+    from .routing import PanelVoice
+    from .voice import Voice
+
+    root = Path(__file__).resolve().parent
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    # argv[0] supplies the X11 instance, which otherwise comes out as __main__.py.
+    app = QApplication([APP_ID])
+    if not QIcon.themeName():
+        QIcon.setThemeName("breeze")
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName("Matty")
+    app.setOrganizationDomain("villa.ceo")
+    app.setDesktopFileName(APP_ID)
+    app.setApplicationVersion("0.3.0")
+    icon = application_icon()
+    app.setWindowIcon(icon)
+    if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
+        QQuickStyle.setStyle(
+            "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
+        )
+    cfg = Config(args.defaults, args.template)
+    api = Transport(args.template)
+    plugin = Plugin(api)
+    extras = Extras(api)
+    voice = Voice(api)
+    plugin.voice = voice
+    client = Client(
+        cfg,
+        api,
+        plugin,
+        voice,
+        extras,
+        "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else "",
+    )
+    plugin.notice.connect(client.feedback)
+    media = Media(client)
+    editor = EmojiEditor(media)
+    mumble = Mumble(api, voice)
+    mumble.notice.connect(client.feedback)
+    client.sessionEnded.connect(mumble.leave)
+    routing = PanelVoice(client, mumble)
+    engine = QQmlApplicationEngine()
+    for name, obj in dict(
+        client=client,
+        plugin=plugin,
+        extras=extras,
+        voice=voice,
+        media=media,
+        mumble=mumble,
+        routing=routing,
+        emojiEditor=editor,
+    ).items():
+        engine.rootContext().setContextProperty(name, obj)
+    engine.load(QUrl.fromLocalFile(str(root / "qml/Main.qml")))
+    if not engine.rootObjects():
+        return 1
+    win = client.window = engine.rootObjects()[0]
+    if not isinstance(win, QQuickWindow):
+        raise RuntimeError("Matty requires a Qt Quick window.")
+    win.setIcon(icon)
+    win.activeChanged.connect(lambda: mumble.hold(False) if not win.isActive() else None)
+    tray = QSystemTrayIcon(app.windowIcon(), app)
+    tray.setToolTip("Matty")
+    menu = QMenu()
+
+    def show(*_):
+        win.show()
+        win.raise_()
+        win.requestActivate()
+
+    menu.addAction("Show Matty", show)
+    menu.addAction("Quit Matty", app.quit)
+    tray.setContextMenu(menu)
+    tray.activated.connect(
+        lambda reason: show() if reason == QSystemTrayIcon.ActivationReason.Trigger else None
+    )
+
+    def sync():
+        tray.setVisible(client.signedIn and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable())
+        win.setProperty("canHide", tray.isVisible() and client.settings["stayOpen"])
+
+    client.changed.connect(sync)
+    client.prefs.connect(sync)
+
+    class Remote(QObject):
+        def eventFilter(self, target, event):
+            if (
+                target is win
+                and mumble.holdMode
+                and event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
+                and event.key() == Qt.Key_F8
+            ):
+                if not event.isAutoRepeat():
+                    mumble.hold(event.type() == QEvent.Type.KeyPress and win.isActive())
+                return True
+            if not client.bigscreen or target is not win or event.type() != QEvent.Type.KeyPress:
+                return False
+            key = event.key()
+            # A Media Center remote can report XF86OK as Return, Select, or an unknown key.
+            item = win.activeFocusItem()
+            remote_ok = event.nativeVirtualKey() == 0x10081160 or event.nativeScanCode() == 360
+            if (
+                (remote_ok or key == Qt.Key_Select)
+                and item
+                and item.property("cursorPosition") is not None
+                and not (
+                    item.property("nativeKeys") or item.property("handlesDpad") or item.property("readOnly")
+                )
+            ):
+                if not event.isAutoRepeat():
+                    client.tvKeyboard.emit(item)
+                return True
+            if remote_ok and key not in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select):
+                QCoreApplication.postEvent(
+                    win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Return, Qt.NoModifier)
+                )
+                return True
+            if key in (Qt.Key_Back, Qt.Key_Cancel, Qt.Key_Close):
+                QCoreApplication.postEvent(
+                    win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.NoModifier)
+                )
+                return True
+            if key not in (
+                Qt.Key_Up,
+                Qt.Key_Down,
+                Qt.Key_Left,
+                Qt.Key_Right,
+                Qt.Key_Select,
+                Qt.Key_Enter,
+                Qt.Key_Return,
+            ):
+                return False
+            if not item or item.property("nativeKeys") or item.property("handlesDpad"):
+                return False
+            name = item.metaObject().className()
+            if "MenuItem" in name or (
+                any(k in name for k in ("ComboBox", "SpinBox", "Slider"))
+                and key not in (Qt.Key_Up, Qt.Key_Down)
+            ):
+                return False
+            text = item.property("cursorPosition") is not None
+            if key in (Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return):
+                if text or "Bigscreen" in name:
+                    return False
+                if hasattr(item, "click"):
+                    item.click()
+                    return True
+                return False
+            if text and key in (Qt.Key_Left, Qt.Key_Right):
+                return False
+            # Explicit neighbours are useful at column boundaries. Otherwise walk
+            # the tool kit's focus chain, which also respects modal popups.
+            prop = {
+                Qt.Key_Up: "tvUp",
+                Qt.Key_Down: "tvDown",
+                Qt.Key_Left: "tvLeft",
+                Qt.Key_Right: "tvRight",
+            }[key]
+            dest = item.property(prop)
+            if not dest:
+                dest = item.nextItemInFocusChain(key in (Qt.Key_Down, Qt.Key_Right))
+            if dest:
+                dest.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+                return True
+            return False
+
+    remote = Remote()
+    win.installEventFilter(remote)
+    if args.demo:
+        QTimer.singleShot(0, client.demo)
+    elif not args.template and cfg.settings["autoConnect"] and cfg.settings["remember"] and cfg.default:
+        QTimer.singleShot(0, lambda: client.login(cfg.default, "wallet", "", "", ""))
+    result = app.exec()
+    win.removeEventFilter(remote)
+    client.disconnectServer()
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

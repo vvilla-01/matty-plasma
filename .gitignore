@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.ruff_cache/
+*.rpm
+*.tar.gz
+runtime/
+.venv/

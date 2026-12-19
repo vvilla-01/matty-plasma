@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ceo.villa.MattyPlasma</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <url type="homepage">https://github.com/vvilla-01/matty</url>
+  <developer id="ceo.villa"><name>Matty contributors</name></developer>
+  <name>Matty</name>
+  <summary>Chat on Mattermost and talk on Mumble</summary>
+  <description>
+    <p>Matty connects to self-hosted Mattermost servers from KDE Plasma and Plasma Bigscreen.
+    Follow conversations, share files, and join voice channels using the integrated Mumble client.</p>
+    <p>The optional Matty Plugin adds live streams, clips, and community plans.
+    The offline template editor prepares public settings for use in Qubes OS.</p>
+  </description>
+  <launchable type="desktop-id">ceo.villa.MattyPlasma.desktop</launchable>
+  <releases><release version="0.3.0" type="development" date="2026-12-20"/><release version="0.2.0" type="development" date="2026-12-20"/><release version="0.1.0" type="development" date="2026-12-19"/></releases>
+  <supports><control>keyboard</control><control>pointing</control><control>tv-remote</control></supports>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+  </content_rating>
+</component>

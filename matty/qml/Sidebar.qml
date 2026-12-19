@@ -1,0 +1,349 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import org.kde.kirigami as K
+Rectangle {
+    id: nav
+    color: ui.panel
+    readonly property bool tv: client.bigscreen
+    Keys.onShortcutOverride: event=>{
+        if (client.bigscreen && event.key===Qt.Key_Escape) event.accepted=true
+    }
+    Keys.onEscapePressed: event=>{
+        event.accepted=client.bigscreen
+        if (event.accepted) ui.back()
+    }
+    readonly property bool menuOpen: account.visible
+    readonly property color onAccent: ui.accent.hslLightness>.56 ? "#111723" : "white"
+    readonly property var team: client.teams.find(t=>t.id===client.teamId) || ({})
+    readonly property real u: ui.scale
+    readonly property var rooms: plugin.enabled ? voice.channels.filter(c=>c.number>=0) : []
+    readonly property var conversations: {
+        const channels=client.channels
+        const direct=channels.findIndex(c=>["D","G"].includes(c.type))
+        const place=direct<0 ? channels.length : direct
+        return channels.slice(0,place).concat(rooms.map(r=>({type:"V",room:r})), channels.slice(place))
+    }
+    function focusItem(item) {
+        if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function shortcuts() {
+        return [workspace,search,threads,saved,voiceButton,panel].filter(item=>item.visible)
+    }
+    function moveFocus(index) {
+        if (index<0) {
+            const list=shortcuts()
+            focusItem(tv ? list[list.length-1] : search)
+            return
+        }
+        if (index>=channelList.count) { focusItem(newMessage); return }
+        channelList.positionViewAtIndex(index,ListView.Contain)
+        channelList.forceLayout()
+        const item=channelList.itemAtIndex(index)
+        if (item) item.focusEntry()
+    }
+    function focusActive() {
+        const index=nav.conversations.findIndex(c=>c.id===client.channelId)
+        if (index>=0) moveFocus(index)
+        else focusItem(search)
+    }
+    function railItems() {
+        const list=[servers]
+        for (let i=0; i<teamButtons.count; i++) {
+            const team=teamButtons.itemAt(i)
+            if (team) list.push(team)
+        }
+        return list.concat([browseTeams,settingsButton,profile])
+    }
+    function focusRail(item) {
+        const target=item || railItems().find(team=>team.chosen) || servers
+        if (target.parent===teamsColumn) {
+            const view=teamsView.contentItem
+            view.contentY=Math.max(0, Math.min(target.y, Math.max(view.contentY,target.y+target.height-view.height)))
+        }
+        focusItem(target)
+    }
+    function handleBack() {
+        const item=ui.activeFocusItem
+        if (!nav.visible || !item) return false
+        if (railItems().includes(item) || shortcuts().includes(item) || item===newMessage) {
+            focusActive()
+            return true
+        }
+        if (channelList.activeFocus && client.channelId) {
+            if (ui.narrow) ui.showNav=false
+            chat.focusMessages()
+            return true
+        }
+        return false
+    }
+    function navigate(item,event) {
+        if (!tv) return
+        const key=event.key
+        const rail=railItems()
+        const i=rail.indexOf(item)
+        if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) item.click()
+        else if (key===Qt.Key_Left) {
+            if (i<0) focusRail()
+        } else if (key===Qt.Key_Right) {
+            if (i>=0) focusActive()
+            else item.click()
+        } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
+            const step=key===Qt.Key_Up ? -1 : 1
+            if (i>=0) focusRail(rail[(i+step+rail.length)%rail.length])
+            else if (item===newMessage) {
+                if (step<0) moveFocus(channelList.count-1)
+                else focusItem(workspace)
+            } else {
+                const list=shortcuts()
+                const j=list.indexOf(item)+step
+                if (j<0) focusItem(newMessage)
+                else if (j===list.length) moveFocus(0)
+                else focusItem(list[j])
+            }
+        } else return
+        event.accepted=true
+    }
+    component RailButton: C.ToolButton {
+        id: railControl
+        readonly property bool nativeKeys: nav.tv
+        Keys.onPressed: event=>nav.navigate(railControl,event)
+        C.ToolTip.visible: hovered || (nav.tv && activeFocus)
+        C.ToolTip.text: Accessible.name
+        Rectangle {
+            anchors.fill: parent
+            visible: nav.tv && parent.activeFocus
+            color: "transparent"
+            radius: 11*nav.u
+            border.width: Math.round(3*nav.u)
+            border.color: ui.accent
+        }
+    }
+    component SideAction: ActionIcon {
+        id: sideControl
+        readonly property bool nativeKeys: nav.tv
+        Keys.onPressed: event=>nav.navigate(sideControl,event)
+    }
+    component NavItem: C.ItemDelegate {
+        id: link
+        readonly property bool nativeKeys: nav.tv
+        readonly property bool focused: nav.tv && activeFocus
+        readonly property color symbol: focused ? nav.onAccent : chosen ? ui.accent : ui.muted
+        Keys.onPressed: event=>nav.navigate(link,event)
+        property string glyph
+        property bool chosen: false
+        property int count: 0
+        property bool bold: false
+        property var person
+        width: parent ? parent.width : 0
+        implicitHeight: Math.round((person ? 46 : nav.tv ? 40 : 36)*nav.u)
+        leftPadding: 10*nav.u
+        rightPadding: 9*nav.u
+        background: Rectangle {
+            radius: 7
+            color: link.focused ? ui.accent : link.chosen ? ui.tint : link.hovered || link.down ? Qt.alpha(ui.fg,.065) : "transparent"
+            border.width: link.visualFocus ? 2 : 0
+            border.color: ui.accent
+        }
+        contentItem: RowLayout {
+            spacing: 10*nav.u
+            Avatar { visible: !!link.person; user: link.person || ({}); size: 28*nav.u }
+            K.Icon { source: link.glyph || "user"; visible: !!link.glyph; implicitWidth: 17*nav.u; implicitHeight: implicitWidth; isMask: true; color: link.symbol }
+            C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: 19*nav.u; color: link.symbol; Layout.preferredWidth: 17*nav.u; horizontalAlignment: Text.AlignHCenter }
+            C.Label {
+                text: link.text; textFormat: Text.PlainText
+                font.pixelSize: (nav.tv ? 16 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold ? Font.DemiBold : Font.Normal
+                color: link.focused ? nav.onAccent : nav.tv || link.chosen || link.bold || !!link.glyph ? ui.fg : ui.muted
+                Layout.fillWidth: true; elide: Text.ElideRight
+            }
+            Rectangle {
+                visible: link.count>0; implicitWidth: Math.max(19*nav.u,badge.implicitWidth+10); implicitHeight: 19*nav.u
+                radius: height/2; color: "#d93a54"
+                C.Label { id: badge; text: link.count; anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
+            }
+            Rectangle { visible: !link.count && link.bold && !link.chosen && !link.focused; implicitHeight: 7; implicitWidth: 7; radius: 4; color: ui.accent }
+        }
+    }
+    RowLayout {
+        anchors.fill: parent; spacing: 0
+        Rectangle {
+            Layout.fillHeight: true; implicitWidth: 63*nav.u; color: ui.rail
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 7*nav.u; spacing: 8*nav.u
+                RailButton {
+                    id: servers
+                    objectName: "servers"
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 45*nav.u; implicitHeight: implicitWidth
+                    Accessible.name: qsTr("Servers")
+                    contentItem: Image { source: "../matty.svg"; sourceSize.width: 96; fillMode: Image.PreserveAspectFit }
+                    onClicked: account.open()
+                }
+                Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+                C.ScrollView {
+                    id: teamsView
+                    Layout.fillHeight: true; Layout.fillWidth: true; clip: true
+                    contentWidth: availableWidth
+                    Column {
+                        id: teamsColumn
+                        width: teamsView.availableWidth; spacing: 8*nav.u
+                        Repeater {
+                            id: teamButtons
+                            model: client.teams
+                            delegate: RailButton {
+                                id: teamItem
+                                objectName: "team-"+modelData.id
+                                required property var modelData
+                                readonly property bool chosen: client.teamId===modelData.id
+                                width: 46*nav.u; height: width
+                                Accessible.name: modelData.display_name
+                                onClicked: client.selectTeam(modelData.id)
+                                background: Rectangle {
+                                    radius: teamItem.chosen ? 13*nav.u : width/2
+                                    color: teamItem.chosen ? "#356acc" : Qt.alpha(ui.fg,teamItem.hovered ? .19 : .09)
+                                    border.color: ui.accent; border.width: teamItem.visualFocus ? 3 : 0
+                                }
+                                contentItem: C.Label {
+                                    color: teamItem.chosen ? "white" : ui.fg; font.bold: true; font.pixelSize: 18*nav.u
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    textFormat: Text.PlainText
+                                    text: teamItem.modelData.display_name.slice(0,2).toUpperCase()
+                                }
+                                Picture { anchors.fill: parent; anchors.margins: 5; path: teamItem.modelData.last_team_icon_update ? "teams/"+teamItem.modelData.id+"/image" : "" }
+                                Rectangle { anchors { right: parent.right; bottom: parent.bottom } height: 12; width: 12; radius: 6; color: "#dc405a"; visible: !!teamItem.modelData.mentions }
+                            }
+                        }
+                        SideAction { id: browseTeams; objectName: "browseTeams"; glyph: "list-add"; tip: qsTr("Browse teams"); onClicked: ui.search("teams"); x: (parent.width-width)/2 }
+                    }
+                }
+                SideAction { id: settingsButton; objectName: "workspaceSettings"; Layout.alignment: Qt.AlignHCenter; glyph: "configure"; tip: qsTr("Settings"); onClicked: ui.settings() }
+                RailButton {
+                    id: profile
+                    objectName: "myProfile"
+                    Layout.alignment: Qt.AlignHCenter; Accessible.name: qsTr("My profile")
+                    contentItem: Avatar { user: client.me; size: 37*nav.u }
+                    onClicked: ui.profile(client.me)
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillHeight: true; Layout.fillWidth: true; spacing: 0
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 62*nav.u; Layout.leftMargin: 16; Layout.rightMargin: 7
+                C.Label { text: nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: 18*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                SideAction { id: workspace; objectName: "workspaceMenu"; glyph: "application-menu"; tip: qsTr("Workspace menu"); onClicked: account.open() }
+            }
+            Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line }
+            Column {
+                Layout.margins: 8*nav.u; Layout.fillWidth: true
+                NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
+                NavItem { id: threads; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
+                NavItem { id: saved; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
+                NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: mumble.active; onClicked: ui.directVoice() }
+                NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
+            }
+            Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line; Layout.leftMargin: 12; Layout.rightMargin: 12 }
+            ListView {
+                id: channelList
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 8*nav.u
+                clip: true
+                model: nav.conversations
+                spacing: 2
+                C.ScrollBar.vertical: C.ScrollBar {}
+                delegate: Column {
+                    id: entry
+                    required property int index
+                    required property var modelData
+                    readonly property bool audio: modelData.type==="V"
+                    readonly property var room: modelData.room || ({})
+                    readonly property var call: routing.direct ? mumble : voice
+                    readonly property bool here: audio && !routing.mismatch && call.connected && call.channel===room.number
+                    readonly property bool dm: ["D","G"].includes(modelData.type)
+                    width: channelList.width-(channelList.contentHeight>channelList.height ? 13 : 0)
+                    function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
+                    RowLayout {
+                        width: parent.width
+                        visible: entry.index===0 || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
+                            || (entry.dm && !["D","G"].includes(nav.conversations[entry.index-1]?.type))
+                        C.Label {
+                            Layout.fillWidth: true; Layout.leftMargin: 9
+                            font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: 13*nav.u
+                            text: entry.audio ? qsTr("Voice channels") : entry.dm ? qsTr("Direct messages") : qsTr("Channels")
+                        }
+                        ActionIcon {
+                            glyph: entry.audio ? "go-next" : "list-add"
+                            tip: entry.audio ? qsTr("Open voice panel") : entry.dm ? qsTr("New message") : qsTr("Browse channels")
+                            onClicked: entry.audio ? ui.panelVoice() : ui.search(entry.dm ? "people" : "channels")
+                        }
+                    }
+                    NavItem {
+                        id: row
+                        objectName: entry.audio ? "room-"+entry.room.number : "channel-"+entry.modelData.id
+                        text: entry.audio ? entry.room.name : entry.modelData.display_name || entry.modelData.name
+                        leftPadding: (10 + (entry.audio ? Math.min(entry.room.depth,3)*10 : 0))*nav.u
+                        glyph: entry.audio ? "audio-volume-high" : entry.modelData.type==="P" ? "lock" : entry.modelData.type==="G" ? "group" : ""
+                        person: entry.modelData.person
+                        chosen: entry.audio ? entry.here || (ui.showingPlugin && plugin.section===3 && ui.voiceSelection===entry.room.number) : client.channelId===entry.modelData.id && !ui.showingPlugin
+                        bold: !!entry.modelData.unread
+                        count: entry.modelData.mentions || 0
+                        onClicked: entry.audio ? ui.panelVoice(entry.room.number) : client.selectChannel(entry.modelData.id)
+                        Keys.onReturnPressed: click()
+                        Keys.onEnterPressed: click()
+                        Keys.onPressed: event=>{ if (event.key===Qt.Key_Select) { click(); event.accepted=true } }
+                        Keys.onUpPressed: nav.moveFocus(entry.index-1)
+                        Keys.onDownPressed: nav.moveFocus(entry.index+1)
+                        Keys.onRightPressed: { if (client.bigscreen) click() }
+                        Keys.onLeftPressed: nav.tv ? nav.focusRail() : search.forceActiveFocus(Qt.TabFocusReason)
+                        onActiveFocusChanged: if (activeFocus) channelList.positionViewAtIndex(entry.index,ListView.Contain)
+                    }
+                    Repeater {
+                        model: entry.audio ? (entry.room.people||[]) : []
+                        delegate: RowLayout {
+                            id: occupant
+                            required property var modelData
+                            property bool talking: !routing.mismatch && entry.call.connected && entry.call.talking.includes(modelData.session)
+                            width: entry.width
+                            height: 24*nav.u
+                            spacing: 6*nav.u
+                            Rectangle {
+                                Layout.leftMargin: (33 + Math.min(entry.room.depth,3)*10)*nav.u
+                                implicitWidth: 7*nav.u; implicitHeight: implicitWidth; radius: width/2
+                                color: occupant.talking ? "#23b781" : ui.muted
+                            }
+                            C.Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: occupant.modelData.name || ""
+                                color: occupant.talking ? ui.fg : ui.muted
+                                font.pixelSize: 12*nav.u; font.bold: occupant.talking
+                            }
+                            K.Icon {
+                                visible: !!occupant.modelData.muted || !!occupant.modelData.deaf
+                                implicitWidth: 15*nav.u; implicitHeight: implicitWidth
+                                color: ui.muted; isMask: true
+                                source: occupant.modelData.deaf ? "audio-volume-muted" : "microphone-sensitivity-muted"
+                            }
+                            TapHandler { onTapped: ui.panelVoice(entry.room.number) }
+                        }
+                    }
+                }
+            }
+            NavItem { id: newMessage; Layout.fillWidth: true; Layout.margins: 8; text: qsTr("New message"); glyph: "document-edit"; onClicked: ui.search("people") }
+        }
+    }
+    C.Menu {
+        id: account
+        font.pixelSize: nav.tv ? Math.round(16*nav.u) : ui.font.pixelSize
+        onOpened: if (nav.tv) itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        x: 45*nav.u; y: 48*nav.u
+        C.MenuItem { text: qsTr("My profile"); icon.name: "user-identity"; onTriggered: ui.profile(client.me) }
+        C.MenuItem { text: qsTr("Browse channels"); onTriggered: ui.search("channels") }
+        C.MenuItem { text: qsTr("People"); onTriggered: ui.search("people") }
+        C.MenuItem { text: qsTr("Server plugins"); onTriggered: extraUI.plugins() }
+        C.MenuItem { text: qsTr("Server admin"); visible: (client.me.roles||"").split(" ").includes("system_admin"); height: visible ? implicitHeight : 0; onTriggered: extraUI.admin() }
+        C.MenuItem { text: qsTr("Settings"); icon.name: "configure"; onTriggered: ui.settings() }
+        C.MenuSeparator {}
+        C.MenuItem { text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.disconnectServer() }
+        C.MenuItem { visible: !client.isDemo; height: visible ? implicitHeight : 0; text: qsTr("Sign out"); icon.name: "system-log-out"; onTriggered: client.logout() }
+        C.MenuItem { visible: client.bigscreen; height: visible ? implicitHeight : 0; text: qsTr("Quit Matty"); icon.name: "application-exit"; onTriggered: Qt.quit() }
+    }
+}

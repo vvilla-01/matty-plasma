@@ -1,0 +1,411 @@
+"""Render untrusted Markdown with Qt's native parser, without remote resources."""
+
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+
+from PySide6.QtGui import QTextDocument
+
+from .composer import TOKENS
+from .emoji import EMOJI
+
+
+def display(user):
+    return (
+        user.get("nickname")
+        or " ".join(filter(None, [user.get("first_name"), user.get("last_name")]))
+        or user.get("username")
+        or "Unknown"
+    )
+
+
+def status_text(user):
+    try:
+        obj = json.loads((user.get("props") or {}).get("customStatus") or "{}")
+        return (EMOJI.get(obj.get("emoji"), "") + " " + obj.get("text", "")).strip()
+    except (AttributeError, TypeError, ValueError):
+        return ""
+
+
+def markdown(text, custom=None):
+    def inline(match):
+        if match["mention"]:
+            return f"[{match[0]}](matty:{match[0]})"
+        name = match["name"]
+        if not name:
+            return match[0]
+        if name in EMOJI:
+            return EMOJI[name]
+        if custom and name in custom and re.fullmatch(r"[a-zA-Z0-9]+", custom[name]):
+            return f"[{match[0]}](matty-emoji:{custom[name]})"
+        return match[0]
+
+    text = TOKENS.sub(inline, text)
+    # No raw HTML and no image sources. Even reference-style images must not cause
+    # a request from a TextEdit, so remove all images from the parsed document.
+    text = re.sub(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", r"[\1](\2)", text)
+    doc = QTextDocument()
+    doc.setMarkdown(
+        text,
+        QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML,
+    )
+    body = doc.toHtml().split("<body", 1)[-1].partition(">")[2].split("</body>", 1)[0]
+    body = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
+    body = re.sub(r"margin-(top|bottom):[\d.]+px;", r"margin-\1:0px;", body)
+    return body
+
+
+FENCE = re.compile(
+    r"(?m)^ {0,3}(?P<mark>`{3,}+|~{3,}+)[ \t]*(?P<lang>[a-zA-Z0-9_.+#-]{0,40})[^\n]*\n(?P<code>[\s\S]*?)^ {0,3}(?P=mark)[`~]*[ \t]*(?:\n|$)"
+)
+
+
+def rich_parts(text, body, custom):
+    """Separate complete fenced blocks for the native KDE highlighter."""
+    if "```" not in text and "~~~" not in text:
+        return [{"html": body}] if text else []
+    result = []
+    cursor = 0
+    for m in FENCE.finditer(text):
+        prefix = text[cursor : m.start()].strip("\n")
+        if prefix:
+            result.append({"html": markdown(prefix, custom)})
+        result.append({"code": m["code"].removesuffix("\n"), "language": m["lang"]})
+        cursor = m.end()
+        if len(result) > 60:
+            break
+    tail = text[cursor:].strip("\n")
+    if tail:
+        result.append({"html": markdown(tail, custom)})
+    return result
+
+
+YOUTUBE = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "www.youtube-nocookie.com",
+}
+SPOTIFY = {"open.spotify.com", "play.spotify.com"}
+SPOTIFY_KINDS = {
+    "track": "Song",
+    "artist": "Artist",
+    "album": "Album",
+    "playlist": "Playlist",
+    "show": "Podcast",
+    "episode": "Podcast episode",
+    "audiobook": "Audiobook",
+    "chapter": "Chapter",
+}
+
+
+def _web(value):
+    """Parse only web addresses. A site's label never comes from its preview text."""
+    if (
+        not isinstance(value, str)
+        or len(value) > 4096
+        or re.search(r'[\s\x00-\x1f\x7f\\<>"\u202a-\u202e\u2066-\u2069]', value)
+    ):
+        return None
+    try:
+        parts = urlsplit("https://" + value if value.lower().startswith("www.") else value)
+        if (
+            parts.scheme in ("https", "http")
+            and parts.hostname
+            and parts.username is None
+            and parts.port != 0
+        ):
+            return parts
+    except ValueError:
+        pass
+    return None
+
+
+def _start_at(value):
+    if re.fullmatch(r"[0-9]{1,5}", value):
+        return int(value)
+    match = re.fullmatch(r"(?:([0-9]{1,2})h)?(?:([0-9]{1,4})m)?(?:([0-9]{1,5})s)?", value)
+    if not match:
+        return 0
+    h, m, s = (int(v or 0) for v in match.groups())
+    return h * 3600 + m * 60 + s
+
+
+def _media_link(parts):
+    """Make the action URL from a recognized service, kind and id. Drop share parameters."""
+    if not parts or parts.port not in (None, 443 if parts.scheme == "https" else 80):
+        return None
+    host = parts.hostname.rstrip(".")
+    path = parts.path.strip("/").split("/")
+    if host in SPOTIFY:
+        if re.fullmatch(r"intl-[a-z]{2}(?:-[a-zA-Z]{2,4})?", path[0]):
+            path = path[1:]
+        if len(path) == 3 and path[0] == "embed":
+            path = path[1:]
+        if len(path) == 4 and path[0] == "user" and path[2] == "playlist":
+            path = path[2:]
+        if len(path) == 2 and path[0] in SPOTIFY_KINDS and re.fullmatch("[0-9A-Za-z]{22}", path[1]):
+            return "Spotify", SPOTIFY_KINDS[path[0]], f"https://open.spotify.com/{path[0]}/{path[1]}"
+        return None
+    if host not in YOUTUBE:
+        return None
+    site = "https://music.youtube.com" if host == "music.youtube.com" else "https://www.youtube.com"
+    query = parse_qs(parts.query, keep_blank_values=True)
+    kind = "Video"
+    if host == "youtu.be" and len(path) == 1:
+        ident = path[0]
+    elif host == "youtu.be":
+        return None
+    elif path == ["playlist"]:
+        ident = query.get("list", [""])[0]
+        if re.fullmatch(r"[0-9A-Za-z_-]{13,64}", ident):
+            return "YouTube", "Playlist", site + "/playlist?list=" + ident
+        return None
+    elif path == ["watch"]:
+        ident = query.get("v", [""])[0]
+    elif len(path) == 2 and path[0] in ("live", "shorts", "v", "embed"):
+        ident = path[1]
+        kind = {"live": "Live", "shorts": "Shorts"}.get(path[0], kind)
+    else:
+        return None
+    if not re.fullmatch(r"[0-9A-Za-z_-]{11}", ident):
+        return None
+    if kind == "Shorts":
+        return "YouTube", kind, "https://www.youtube.com/shorts/" + ident
+    start = _start_at(query.get("t", query.get("start", [""]))[0])
+    suffix = f"&t={start}s" if 1 <= start <= 86400 and kind == "Video" else ""
+    return "YouTube", kind, site + "/watch?v=" + ident + suffix
+
+
+def _artwork(images):
+    # QML compares the prefix against the active Mattermost installation, including its subpath.
+    # Only the relative key is ever passed to the existing authenticated media loader.
+    result = []
+    for image in images[:4] if isinstance(images, list) else []:
+        if not isinstance(image, dict):
+            continue
+        for key in ("secure_url", "url"):
+            url = image.get(key)
+            if not isinstance(url, str) or len(url) > 4096:
+                continue
+            site, sep, path = url.partition("/api/v4/")
+            if (
+                sep
+                and (not site or _web(site))
+                and re.fullmatch(
+                    r"(?:files/[a-zA-Z0-9]+(?:/preview|/thumbnail)?|(?:users|teams|emoji)/[a-zA-Z0-9]+/image)(?:\?_=[0-9]+)?",
+                    path,
+                )
+            ):
+                result.append({"site": site, "path": path})
+    return result
+
+
+def _line(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", value[:limit]).split())
+
+
+def link_card(embeds):
+    """Only use preview data delivered with this post. Keep ordinary web previews as a fallback."""
+    fallback = {}
+    for embed in embeds if isinstance(embeds, list) else []:
+        if not isinstance(embed, dict) or embed.get("type") not in (None, "", "opengraph"):
+            continue
+        og = embed.get("data")
+        parts = _web(embed.get("url"))
+        if not parts or not isinstance(og, dict) or not (title := _line(og.get("title"), 300)):
+            continue
+        description = _line(og.get("description"), 512)
+        media = _media_link(parts)
+        if not media:
+            if not fallback:
+                fallback = dict(
+                    title=title,
+                    description=description,
+                    url=parts.geturl(),
+                    domain=parts.hostname,
+                    provider="",
+                    kind="",
+                    artwork=[],
+                )
+            continue
+        provider, kind, url = media
+        if og.get("url"):
+            target = _web(og["url"])
+            if not target or target.hostname.rstrip(".") not in (
+                SPOTIFY if provider == "Spotify" else YOUTUBE
+            ):
+                continue
+        if provider == "Spotify":
+            wrapper = re.fullmatch(r"Listen to (.+) \| (?:Spotify|.+ on Spotify)", title)
+            if wrapper:
+                title = re.sub(
+                    r" - (?:Album|Single|EP|Song|Compilation|Playlist|Podcast|Episode|Audiobook|Chapter) by .+$",
+                    "",
+                    wrapper[1],
+                )
+            description = description.removesuffix("[...]").split(" on Spotify. ")[-1].strip()
+            description = re.split(
+                r" · (?:song|album|single|ep|playlist|artist|episode|podcast)(?= · |$)",
+                description,
+                flags=re.I,
+            )[0]
+        return dict(
+            title=title,
+            description=description,
+            url=url,
+            domain=urlsplit(url).hostname,
+            provider=provider,
+            kind=kind,
+            artwork=_artwork(og.get("images")),
+        )
+    return fallback
+
+
+_BLOCK = re.compile(r"^(?:\t| {4}| {0,3}(?:[#>]|[-+*]\s|[0-9]+[.)]\s|[-=*~`_]{3,}))")
+
+
+def beside_card(message, card):
+    """Hide a matching bare address only at a plain text edge or on its own line."""
+    if not card.get("provider"):
+        return message
+    lines = message.split("\n")
+    nonblank = [i for i, line in enumerate(lines) if line.strip()]
+    kept = []
+    changed = False
+    fence = ""
+    inline_code = False
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence or marker:
+            if not fence:
+                fence = marker[1]
+            elif stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = ""
+            kept.append(line)
+            continue
+        if "`" in line and len(re.findall(r"`+", line)) % 2:
+            inline_code = not inline_code
+        if (
+            not stripped
+            or inline_code
+            or _BLOCK.match(line)
+            or any(c in line for c in ("|", "`", "![", "]("))
+        ):
+            kept.append(line)
+            continue
+        words = list(re.finditer(r"\S+", line))
+        left, right = 0, len(line)
+        for word in words[:1] if len(words) == 1 else [words[0], words[-1]]:
+            first = i == nonblank[0] and word is words[0]
+            last = i == nonblank[-1] and word is words[-1]
+            if not (first or last or len(words) == 1):
+                continue
+            addr = word[0]
+            if addr.startswith("<") and addr.endswith(">"):
+                addr = addr[1:-1]
+            if addr.endswith((".", ",", "!", "?", ":", ";", ")", "]", "*", "`")):
+                continue
+            media = _media_link(_web(addr))
+            if not media or media[2] != card["url"]:
+                continue
+            if len(words) == 1:
+                right = 0
+            elif first:
+                left = words[1].start()
+            elif last:
+                right = words[-2].end()
+        remaining = line[left:right]
+        if remaining == line or _BLOCK.match(remaining):
+            kept.append(line)
+            continue
+        if (
+            not remaining
+            and i + 1 < len(lines)
+            and _BLOCK.match(lines[i + 1])
+            and lines[i + 1].startswith(("    ", "\t"))
+        ):
+            kept.append(line)
+            continue
+        changed = True
+        if remaining:
+            kept.append(remaining)
+        elif i + 1 < len(lines) and not lines[i + 1].strip():
+            while kept and not kept[-1].strip():
+                kept.pop()
+    if not changed:
+        return message
+    return "\n".join(kept).strip("\r\n").rstrip()
+
+
+def decorate(post, users, saved, body=None, custom=None):
+    p = dict(post)
+    p["author"] = dict(
+        users.get(
+            p.get("user_id"),
+            {
+                "id": p.get("user_id", ""),
+                "username": (p.get("props") or {}).get("override_username") or "…",
+            },
+        )
+    )
+    meta = p.get("metadata") or {}
+    props = p.get("props") or {}
+    p["message"] = p.get("message") or ""
+    p["body"] = body if body is not None else markdown(p["message"], custom)
+    custom = custom or {}
+    p["custom"] = [
+        {"name": n, "id": custom[n]}
+        for n in dict.fromkeys(re.findall(r":([a-zA-Z0-9_+-]+):", p["message"]))
+        if n in custom
+    ][:20]
+    match = re.search(r"!\[[^\]]*\]\((https://[a-zA-Z0-9.-]+\.giphy\.com/[^\s)<>]+)\)", p["message"])
+    p["gif"] = match[1] if match else ""
+    p["files"] = meta.get("files") or [{"id": x, "name": "Attachment"} for x in p.get("file_ids") or []]
+    p["attachments"] = [v for v in props.get("attachments") or [] if isinstance(v, dict)]
+    p["saved"] = p["id"] in saved
+    p["linkCard"] = link_card(meta.get("embeds"))
+    if (
+        not p["message"]
+        and not p["files"]
+        and not p["attachments"]
+        and p.get("type", "").startswith("custom_")
+    ):
+        p["message"] = p["type"].replace("_", " ")
+        p["body"] = markdown(p["message"])
+    # The client caches body by the original text. Two identical messages can have different embeds.
+    shown = beside_card(p["message"], p["linkCard"])
+    shown_body = p["body"] if shown == p["message"] else markdown(shown, custom) if shown else ""
+    p["parts"] = rich_parts(shown, shown_body, custom)
+    names = re.findall(r":([a-zA-Z0-9_+-]+):", p["message"])
+    p["largeEmoji"] = bool(
+        0 < len(names) <= 4
+        and all(name in EMOJI or name in custom for name in names)
+        and not re.sub(r":[a-zA-Z0-9_+-]+:", "", p["message"]).strip()
+    )
+    p["clip"] = props.get("villanet_clip_id", "")
+    p["plan"] = props.get("villanet_plan_id", "")
+    reactions = {}
+    for r in meta.get("reactions") or []:
+        name = r.get("emoji_name", "")
+        entry = reactions.setdefault(
+            name,
+            {
+                "name": name,
+                "emoji": EMOJI.get(name, ":" + name + ":"),
+                "image": custom.get(name, ""),
+                "users": [],
+                "ids": [],
+            },
+        )
+        uid = r["user_id"]
+        entry["users"].append(display(users.get(uid, {})))
+        entry["ids"].append(uid)
+    p["reacts"] = list(reactions.values())
+    return p

@@ -1,0 +1,1713 @@
+"""Qt application model. Only an explicit sign-in or a saved opt-in starts a session."""
+
+import json
+import mimetypes
+import re
+import secrets
+import subprocess
+import time
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+
+from .config import Wallet, atomic, normalize, read, validate
+from .desktop import bigscreen_mode
+from .emoji import PICKABLE
+from .formatting import decorate, display, status_text
+from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
+from .plugin import looks_like_token
+from .sample import sample
+from .storage import History
+
+API = "/api/v4"
+MAP = "QVariantMap"
+LIST = "QVariantList"
+
+
+def prop(key, t, signal):
+    return Property(t, lambda self: getattr(self, "_" + key), notify=signal)
+
+
+def clock():
+    return int(time.time() * 1000)
+
+
+def postlist(doc):
+    posts = doc.get("posts") or {}
+    return [posts[k] for k in doc.get("order") or posts if k in posts and not posts[k].get("delete_at")]
+
+
+class Client(QObject):
+    changed = Signal()
+    prefs = Signal()
+    userData = Signal()
+    navigation = Signal()
+    timeline = Signal()
+    roster = Signal()
+    emojiChanged = Signal()
+    resultsChanged = Signal()
+    feedback = Signal(str)
+    focusComposer = Signal(str)
+    tvKeyboard = Signal(QObject)
+    posted = Signal()
+    newPost = Signal(bool)
+    notify = Signal(str, str, str)
+    notification = Signal(str, str, str, str, str)
+    linkRequest = Signal(str)
+    showProfile = Signal(dict)
+    showPanel = Signal(str, str)
+    openChat = Signal()
+    sessionEnded = Signal()
+    fileReady = Signal(str, str)
+    servers = prop("servers", LIST, prefs)
+    settings = prop("settings", MAP, prefs)
+    defaultServer = prop("defaultServer", str, prefs)
+    bigscreen = prop("bigscreen", bool, prefs)
+    template = prop("template", bool, prefs)
+    isDemo = prop("demo", bool, changed)
+    signedIn = prop("signedIn", bool, changed)
+    busy = prop("busy", bool, changed)
+    restoring = prop("restoring", bool, changed)
+    retrying = prop("retrying", bool, changed)
+    sending = prop("sending", bool, changed)
+    online = prop("online", bool, changed)
+    error = prop("error", str, changed)
+    site = prop("site", str, changed)
+    me = prop("me", MAP, userData)
+    myId = prop("myId", str, userData)
+    teams = prop("teams", LIST, navigation)
+    teamId = prop("teamId", str, navigation)
+    channels = prop("channels", LIST, navigation)
+    channelId = prop("channelId", str, navigation)
+    channel = prop("channel", MAP, navigation)
+    members = prop("members", LIST, roster)
+    posts = prop("posts", LIST, timeline)
+    typing = prop("typing", str, changed)
+    rootId = prop("rootId", str, navigation)
+    following = prop("following", bool, navigation)
+    attachments = prop("attachments", LIST, changed)
+    results = prop("results", LIST, resultsChanged)
+    searching = prop("searching", bool, resultsChanged)
+    emoji = prop("emoji", LIST, emojiChanged)
+    canGif = prop("canGif", bool, prefs)
+    loading = prop("loading", bool, changed)
+
+    def __init__(self, config, api, plugin, voice, extras, mode=""):
+        super().__init__()
+        self.config, self.api, self.plugin, self.voice, self.extras = config, api, plugin, voice, extras
+        self.mode = mode
+        self._template = config.template
+        self._error = config.warning
+        self.window = None
+        self.sso = None
+        self.restoreTimer = QTimer(self, singleShot=True)
+        self.restoreTimer.timeout.connect(self.retryNow)
+        self._reset()
+        self._preferences()
+        api.connection.connect(self._connection)
+        api.expired.connect(self._expired)
+        api.realtime.connect(self.receive)
+        extras.postUpdated.connect(self.updatePost)
+        extras.pluginInstalling.connect(voice.leave)
+        extras.pluginInstalled.connect(self._plugin_restart)
+        self.typingTimer = QTimer(self, singleShot=True, interval=5000)
+        self.typingTimer.timeout.connect(self._clear_typing)
+        self.refreshTimer = QTimer(self, interval=45000)
+        self.refreshTimer.timeout.connect(self._sync)
+
+    def _end_restore(self):
+        self.restoreTimer.stop()
+        self._restoring = self._retrying = False
+        self._restore_delay = 2
+
+    def _reset(self):
+        self._paste = None
+        self._end_restore()
+        self._demo = self._signedIn = self._busy = self._sending = self._online = self._searching = (
+            self._loading
+        ) = False
+        self._site = self._myId = self._teamId = self._channelId = self._rootId = self._typing = ""
+        self._following = False
+        self._me, self._channel, self.users, self.raw, self.drafts, self._uploads = {}, {}, {}, {}, {}, {}
+        self._teams, self._channels, self._members, self._results, self._posts, self._attachments = (
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+        )
+        self._edit_seconds = None
+        self._clock_offset = 0
+        self._emoji = list(PICKABLE)
+        self.history = None
+        self.flagged = set()
+        self._giphy = ""
+        self._canGif = False
+        self._last_type = 0
+        self._memberIds = []
+        self._last_channel = {}
+        self._demoPosts = {}
+        self._gen = 0
+        self._search = 0
+        self._cached_session = False
+        self._synced = False
+        self.atEnd = True
+        self.visibleChat = True
+        self._pat = False
+        self._requestedUsers = set()
+        self._html = {}
+        self._custom = {}
+        self._older = False
+        self._viewed = ""
+        self._counts = {}
+
+    def _preferences(self):
+        self._servers = self.config.servers
+        self._settings = self.config.settings
+        self._defaultServer = self.config.default
+        mode = self.mode or self._settings["mode"]
+        self._bigscreen = bigscreen_mode(mode)
+        self.api.allow_webrtc = self._settings["allowWebRTC"]
+        self.voice.sounds = self._settings["voiceSounds"]
+        self.voice.changed.emit()
+        self._canGif = bool(self._giphy and self._settings["remoteGifs"])
+        self.prefs.emit()
+
+    def _save(self):
+        if self._demo:
+            self._preferences()
+            return
+        try:
+            self.config.save()
+        except (ValueError, OSError) as exc:
+            self.feedback.emit(str(exc))
+        self._preferences()
+
+    @Slot(str, "QVariant")
+    def setting(self, key, value):
+        try:
+            validate({"settings": {key: value}})
+        except ValueError:
+            return
+        if key in ("remember", "autoConnect") and not value and self._restoring:
+            self.cancel()
+        self.config.settings[key] = value
+        if key == "mode":
+            self.mode = ""
+        if key == "allowWebRTC" and not value:
+            if self.voice.active:
+                self.voice.leave()
+            if self.plugin.player.live:
+                self.plugin.player.stop()
+        if key == "cache" and not value:
+            self.history = None
+            if not self._template and not self._demo:
+                for s in self._servers:
+                    self._wipe(s["url"])
+        if key == "remember" and not value:
+            self.config.settings.update(autoConnect=False, cache=False, preload=False)
+            self.history = None
+            if not self._template and not self._demo:
+                for s in self._servers:
+                    self.forget(s["url"])
+        if key == "collapsed" and self._channelId:
+            self._open(self._channelId)
+        self._save()
+
+    @Slot(str, str, str, result=str)
+    @Slot(str, str, str, str, str, result=str)
+    def saveServer(self, name, address, old, mumble=None, pin=""):
+        try:
+            url = normalize(address)
+            entry = {"name": name.strip() or urlsplit(url).netloc, "url": url}
+            if mumble is None:
+                saved = next((s for s in self._servers if s["url"] == url), {})
+                mumble, pin = saved.get("mumble", ""), saved.get("sha256", "")
+            if mumble or pin:
+                entry.update(mumble=mumble.strip(), sha256=pin.strip())
+            servers = [s for s in self._servers if s["url"] not in (url, old)] + [entry]
+            servers = validate({"servers": servers})["servers"]
+            if old and old != url and not self._template:
+                self.forget(old)
+            self.config.servers = servers
+            self.config.default = url
+            self._save()
+            self._fail("")
+            return url
+        except ValueError as exc:
+            self._fail(str(exc))
+            return ""
+
+    @Slot(str, str, result=bool)
+    def saveMumble(self, server, pin):
+        current = next((s for s in self._servers if s["url"] == self._site), None)
+        if current:
+            try:
+                entry = dict(current, mumble=server.strip(), sha256=pin.strip())
+                clean = validate({"servers": [entry]})["servers"][0]
+                self.config.servers = [clean if s is current else s for s in self._servers]
+                self._save()
+                return True
+            except ValueError as exc:
+                self.feedback.emit(str(exc))
+        return False
+
+    @Slot(str)
+    def setDefault(self, url):
+        if any(s["url"] == url for s in self._servers):
+            self.config.default = url
+            self._save()
+
+    @Slot(str)
+    def removeServer(self, url):
+        if not self._template:
+            self.forget(url)
+        self.config.servers = [s for s in self._servers if s["url"] != url]
+        if self.config.default == url:
+            self.config.default = next(iter(s["url"] for s in self.config.servers), "")
+        self._save()
+
+    @Slot(QUrl, bool)
+    def configFile(self, url, export):
+        if not url.isLocalFile():
+            return
+        try:
+            path = Path(url.toLocalFile())
+            if export:
+                self.config.save(path)
+                self.feedback.emit("Saved public server settings without credentials.")
+            else:
+                self.config.load(read(path))
+                self._save()
+                self.feedback.emit("Settings imported.")
+        except (OSError, ValueError) as e:
+            self.feedback.emit(str(e))
+
+    def _wipe(self, site):
+        try:
+            History.wipe(site)
+        except OSError:
+            self.feedback.emit("Could not clear the encrypted history.")
+
+    @Slot(str)
+    def forget(self, site):
+        if self._template or self._demo or not site:
+            return
+        if site == self._site and self._restoring:
+            self.cancel()
+        self._wipe(site)
+        try:
+            Wallet().forget(site)
+        except Exception:
+            self.feedback.emit("Could not confirm removal of the session in the wallet.")
+
+    def _fail(self, message):
+        self._end_restore()
+        self._error = message
+        self._busy = False
+        self.changed.emit()
+
+    @Slot()
+    def cancel(self):
+        if self.sso:
+            from shiboken6 import isValid
+
+            if isValid(self.sso):
+                self.sso.close()
+            self.sso = None
+        if not self._signedIn:
+            self.api.reset()
+        self._fail("")
+
+    @Slot(str, str, str, str, str)
+    def login(self, site, method, login, secret, mfa):
+        if self._signedIn or self._template or self._busy:
+            return
+        self.api.reset()
+        try:
+            self.api.base = normalize(site)
+        except ValueError as exc:
+            self._fail(str(exc))
+            return
+        self._site = self.api.base
+        self._busy = True
+        self._error = ""
+        self._pat = method == "token"
+        self._restoring = method == "wallet" and not self.api.offline
+        self.changed.emit()
+        if method == "password":
+            body = {"login_id": login.strip(), "password": secret}
+            if mfa.strip():
+                body["token"] = mfa.strip()
+            self.req("POST", "/users/login", self._accept, body)
+        elif method == "gitlab":
+            try:
+                from .sso import SignIn
+
+                self.sso = SignIn(self._site, self._token, self._fail)
+                self.sso.show()
+            except Exception:
+                self._fail("GitLab sign-in requires Qt WebEngine.")
+        elif method == "wallet":
+            try:
+                session = Wallet().get(self._site)
+                self._pat = session.get("personal", False)
+                self._token(session.get("token", ""))
+            except Exception:
+                self._fail("Could not open the desktop wallet.")
+        else:
+            self._token(secret.strip())
+
+    def _token(self, token):
+        if not token or not re.fullmatch(r"[!-~]{1,2048}", token):
+            self._fail("No valid token was found. Sign in again.")
+            return
+        self.api.token = token
+        self.req("GET", "/users/me", self._accept)
+
+    @Slot()
+    def retryNow(self):
+        if not self._restoring or not self._retrying:
+            return
+        if (
+            self._template
+            or self.api.offline
+            or self.api.demo
+            or self.api.base != self._site
+            or not self.api.token
+            or self.signedIn
+        ):
+            self.cancel()
+            return
+        self.restoreTimer.stop()
+        self._retrying = False
+        self._error = ""
+        self.changed.emit()
+        self.req("GET", "/users/me", self._accept)
+
+    def _accept(self, user, error, status, headers):
+        self.sso = None
+        if (
+            error
+            and self._restoring
+            and self.api.token
+            and self.api.base == self._site
+            and not (self._template or self.api.offline or self.api.demo)
+            and (getattr(headers, "transient", False) or status in (408, 502, 503, 504))
+        ):
+            self._retrying = True
+            self._error = str(error)
+            self.restoreTimer.start(self._restore_delay * 1000)
+            self._restore_delay = min(self._restore_delay * 2, 60)
+            self.changed.emit()
+            return
+        self._end_restore()
+        if error or not isinstance(user, dict) or not user.get("id"):
+            self.api.token = ""
+            self._fail(error or "Invalid account response.")
+            return
+        self.api.token = headers.get("token") or self.api.token
+        if not self.api.token:
+            self._fail("No session token returned by the server.")
+            return
+        self.api.my_id = self._myId = user["id"]
+        self.users[self._myId] = self._me = user
+        self._busy = False
+        self._signedIn = True
+        self.changed.emit()
+        self.userData.emit()
+        if self._settings["remember"]:
+            try:
+                wallet = Wallet()
+                existing = wallet.get(self.api.base)
+                key = existing.get("key") if existing.get("uid") == self._myId else None
+                key = key or secrets.token_hex(32)
+                wallet.save(
+                    self.api.base,
+                    {"token": self.api.token, "personal": self._pat, "uid": self._myId, "key": key},
+                )
+                self._cached_session = True
+                if self._settings["cache"]:
+                    self.history = History(self._site, self._myId, key)
+            except Exception:
+                self.feedback.emit(
+                    "Desktop wallet or encrypted cache unavailable. Check your wallet settings."
+                )
+        self.req("GET", "/users/me/teams", self._got_teams)
+        self.req("GET", "/users/me/preferences", self._got_preferences)
+        self.req("GET", "/config/client?format=old", self._got_config)
+        self.req("GET", "/emoji?per_page=200&sort=name", self._got_emoji)
+        self.plugin.start()
+        self.extras.start()
+        self.api.listen()
+        self.refreshTimer.start()
+
+    def _got_config(self, data, error, status=0, headers=None):
+        if not error and isinstance(data, dict):
+            try:
+                limit = int(data.get("PostEditTimeLimit", -1))
+                self._edit_seconds = limit if limit >= 0 else None
+            except (TypeError, ValueError):
+                self._edit_seconds = None
+            if (headers or {}).get("date"):
+                from email.utils import parsedate_to_datetime
+
+                try:
+                    self._clock_offset = (
+                        round(parsedate_to_datetime(headers["date"]).timestamp() * 1000) - clock()
+                    )
+                except (ValueError, TypeError, OverflowError, OSError):
+                    self._clock_offset = 0
+            self._giphy = (
+                data.get("GiphySdkKey", "")
+                if str(data.get("EnableGifPicker", "true")).lower() == "true"
+                else ""
+            )
+            self._preferences()
+
+    def _got_preferences(self, data, error, *_):
+        if not error and isinstance(data, list):
+            self.flagged = {
+                p["name"] for p in data if p.get("category") == "flagged_post" and p.get("value") == "true"
+            }
+            self._render()
+
+    def _got_emoji(self, data, error, *_, page=0):
+        if error or not isinstance(data, list):
+            return
+        fresh = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            name, ident = item.get("name", ""), item.get("id", "")
+            if not (
+                isinstance(name, str)
+                and isinstance(ident, str)
+                and re.fullmatch(r"[a-zA-Z0-9_+-]{1,128}", name)
+                and re.fullmatch("[a-zA-Z0-9]+", ident)
+            ):
+                continue
+            if name not in self._custom:
+                self._custom[name] = ident
+                fresh.append({"name": name, "id": ident, "symbol": ":" + name + ":"})
+        if fresh:
+            self._emoji.extend(fresh)
+            self._html.clear()
+            self._render()
+            self.emojiChanged.emit()
+        if fresh and len(data) == 200 and page < 99:
+            self.req(
+                "GET",
+                f"/emoji?page={page + 1}&per_page=200&sort=name",
+                lambda *args: self._got_emoji(*args, page=page + 1),
+            )
+
+    @Slot(str, result=str)
+    def editReason(self, pid):
+        post = self.raw.get(pid)
+        if not post or post.get("user_id") != self._myId:
+            return "Only your own messages can be edited."
+        limit = self._edit_seconds
+        if limit is not None and clock() + self._clock_offset > post.get("create_at", 0) + 1000 * limit:
+            if not limit:
+                return "Editing is disabled on this server."
+            amount, unit = next(
+                (limit // size, name)
+                for size, name in ((86400, "day"), (3600, "hour"), (60, "minute"), (1, "second"))
+                if limit % size == 0
+            )
+            return f"Editing is limited to {amount} {unit}{'s' if amount != 1 else ''} after posting."
+        return ""
+
+    @Slot(str, result=str)
+    def channelDescription(self, text):
+        from .formatting import markdown
+
+        return markdown(text) if text else ""
+
+    @Slot(str)
+    def copyCode(self, text):
+        QGuiApplication.clipboard().setText(text)
+        self.feedback.emit("Code copied.")
+
+    def _plugin_restart(self):
+        self.voice.reset()
+        self.plugin.reset()
+        self.plugin.start()
+
+    @Slot()
+    def refreshMe(self):
+        if self._demo:
+            return
+
+        def update(user, error, *_):
+            if not error:
+                self._me = self.users[self._myId] = user
+                self.userData.emit()
+                self._people()
+
+        self.req("GET", "/users/me", update)
+
+    def _expired(self):
+        if self._signedIn:
+            if self._cached_session:
+                self.forget(self._site)
+            self.disconnectServer()
+            self._fail("Session expired. Sign in again.")
+
+    @Slot()
+    def logout(self):
+        if self._demo:
+            self.disconnectServer()
+            return
+        if self._cached_session:
+            self.forget(self._site)
+        if self._pat:
+            self.disconnectServer()
+        else:
+            self._busy = True
+            self.changed.emit()
+
+            def done(_, err, *args):
+                self.disconnectServer()
+                if err:
+                    self._fail("Signed out locally. The server could not confirm logout.")
+
+            self.req("POST", "/users/logout", done)
+
+    @Slot()
+    def disconnectServer(self):
+        if self._demo:
+            self.config.settings = self._beforeDemo
+            self._preferences()
+        self.refreshTimer.stop()
+        self.typingTimer.stop()
+        self.voice.reset()
+        self.plugin.reset()
+        self.extras.reset()
+        self.api.reset()
+        self._reset()
+        self._error = ""
+        self.sessionEnded.emit()
+        for signal in (
+            self.changed,
+            self.userData,
+            self.navigation,
+            self.timeline,
+            self.roster,
+            self.emojiChanged,
+            self.resultsChanged,
+            self.prefs,
+        ):
+            signal.emit()
+
+    @Slot()
+    def demo(self):
+        if self._template or self._signedIn:
+            return
+        self.cancel()
+        self._beforeDemo = self.config.settings.copy()
+        self._demo = self.api.demo = True
+        sample(self)
+        self._myId = self.api.my_id = "leo"
+        self._me = self.users["leo"]
+        self._site = "Local demo"
+        self._signedIn = True
+        self.userData.emit()
+        self.changed.emit()
+        self.plugin.demo()
+        self.selectTeam("north")
+
+    def req(self, method, path, cb, body=None, **kw):
+        return self.api.request(method, API + path, cb, body, **kw)
+
+    def _connection(self, online):
+        self._online = online
+        self.changed.emit()
+        if online and self._synced:
+            self._sync(True)
+        if online:
+            self._synced = True
+
+    def _sync(self, force=False):
+        if not self._signedIn or self._demo:
+            return
+        if self._teamId:
+            self._channelsForTeam(self._teamId, False)
+            self._unreads()
+            if self._channelId and (force or not self._online):
+                self.load()
+        else:
+            self.req("GET", "/users/me/teams", self._got_teams)
+
+    @Slot()
+    def refresh(self):
+        self._sync(True)
+        self.api.listen()
+
+    def _got_teams(self, data, error, *_):
+        if error:
+            self.feedback.emit(error)
+        elif isinstance(data, list):
+            self._teams = data
+            self.navigation.emit()
+            if data:
+                self.selectTeam(data[0]["id"])
+                self._unreads()
+
+    def _unreads(self):
+        def counts(data, err, *_):
+            if err:
+                return
+            by_id = {m["team_id"]: m for m in data or []}
+            for team in self._teams:
+                team["mentions"] = by_id.get(team["id"], {}).get("mention_count", 0)
+            self.navigation.emit()
+
+        self.req("GET", "/users/me/teams/unread", counts)
+
+    @Slot(str)
+    def selectTeam(self, tid):
+        if not tid:
+            return
+        self._gen += 1
+        self.api.team_id = self._teamId = tid
+        self._rootId = self.api.channel_id = self._channelId = ""
+        self._channel = {}
+        self._channels = []
+        self._counts = {}
+        self._members = []
+        self._posts = []
+        self.navigation.emit()
+        self.timeline.emit()
+        self.roster.emit()
+        if self._demo:
+            self._channels = [
+                {
+                    "id": x,
+                    "name": x,
+                    "display_name": x,
+                    "type": "O",
+                    "header": "Game nights, plans and everything in between" if x == "lounge" else "",
+                    "unread": x in ("gaming", "music"),
+                    "mentions": 2 if x == "gaming" else 0,
+                }
+                for x in self._demoChannels[tid]
+            ]
+            self._channels.extend(
+                {"id": "dm" + u, "type": "D", "peer": u, "display_name": display(self.users[u]), "name": u}
+                for u in ("mara", "finn", "sofia")
+            )
+            self._open(self._last_channel.get(tid, self._channels[0]["id"]))
+        else:
+            self._channelsForTeam(tid, True)
+
+    def _channelsForTeam(self, tid, select):
+        def memberCounts(data, error, *_):
+            if tid == self._teamId and not error:
+                self._counts = {m["channel_id"]: m for m in data or []}
+                self._label_channels()
+
+        def channels(data, error, *_):
+            if tid != self._teamId:
+                return
+            if error:
+                self.feedback.emit(error)
+                return
+            self._channels = [c for c in data or [] if not c.get("delete_at")]
+            peers = []
+            for c in self._channels:
+                if c.get("type") == "D":
+                    c["peer"] = next((i for i in c["name"].split("__") if i != self._myId), self._myId)
+                    peers.append(c["peer"])
+            self._label_channels()
+            self._fetchUsers(peers)
+            if (select or not self._channelId) and self._channels:
+                chosen = self._last_channel.get(tid)
+                if chosen not in {c["id"] for c in self._channels}:
+                    chosen = next(
+                        (c["id"] for c in self._channels if c.get("name") == "town-square"),
+                        self._channels[0]["id"],
+                    )
+                self._open(chosen)
+            if self.history and self._settings["preload"] and select:
+                self._preload()
+
+        self.req("GET", f"/users/me/teams/{tid}/channels?include_deleted=false", channels)
+        self.req("GET", f"/users/me/teams/{tid}/channels/members", memberCounts)
+
+    def _label_channels(self):
+        for c in self._channels:
+            if c["id"] == self._channelId:
+                self._channel = c
+            if c.get("peer"):
+                peer = self.users.get(c["peer"], {})
+                c["display_name"] = display(peer) if peer else "Direct message"
+                c["person"] = peer
+            m = self._counts.get(c["id"])
+            if m:
+                c["unread"] = m.get("msg_count", 0) < c.get("total_msg_count", 0)
+                c["mentions"] = m.get("mention_count", 0)
+        if not self._demo:
+            self._channels.sort(
+                key=lambda c: (
+                    c["type"] in ("D", "G"),
+                    -c.get("last_post_at", 0) if c["type"] in ("D", "G") else 0,
+                    c["display_name"].lower(),
+                )
+            )
+        self.navigation.emit()
+
+    def _people(self):
+        people = [self.users[i] for i in self._memberIds if i in self.users]
+        for u in people:
+            u["subtitle"] = status_text(u)
+        self._members = sorted(
+            people,
+            key=lambda u: (
+                {"online": 0, "away": 1, "dnd": 2}.get(u.get("status"), 3),
+                display(u).casefold(),
+            ),
+        )
+        self._label_channels()
+        self.roster.emit()
+        self._render()
+
+    def _fetchUsers(self, ids):
+        want = [i for i in set(ids) if i and i not in self._requestedUsers and i not in self.users]
+        if not want or self._demo:
+            return
+        self._requestedUsers.update(want)
+        for start in range(0, len(want), 100):
+            batch = want[start : start + 100]
+
+            def accept(data, err, *_, batch=batch):
+                self._requestedUsers.difference_update(batch)
+                if not err:
+                    self.users.update({u["id"]: u for u in data or []})
+                    self._people()
+
+            self.req("POST", "/users/ids", accept, batch)
+
+    def _loadMembers(self, cid):
+        def statuses(data, error, *_):
+            if cid != self._channelId or error:
+                return
+            for entry in data or []:
+                if entry["user_id"] in self.users:
+                    self.users[entry["user_id"]].update(entry)
+            self._people()
+
+        def accepted(data, error, *_):
+            if cid != self._channelId or error:
+                return
+            self.users.update({u["id"]: u for u in data or []})
+            self._memberIds = [u["id"] for u in data or []]
+            self._people()
+            if self._memberIds:
+                self.req("POST", "/users/status/ids", statuses, self._memberIds)
+
+        self.req("GET", f"/users?in_channel={cid}&page=0&per_page=200&sort=status", accepted)
+
+    @Slot(str)
+    def selectChannel(self, cid):
+        self._open(cid)
+
+    @Slot(str)
+    def thread(self, root):
+        self._open(self._channelId, root)
+
+    def _open(self, cid, root=""):
+        if not cid:
+            return
+        self._gen += 1
+        gen = self._gen
+        self._channel = next(
+            (c for c in self._channels if c["id"] == cid), {"id": cid, "display_name": "Conversation"}
+        )
+        self._last_channel[self._teamId] = cid
+        different = cid != self._channelId
+        self._channelId = self.api.channel_id = cid
+        self._rootId = root
+        self._following = False
+        self._attachments = self._uploads.setdefault((cid, root), [])
+        self._typing = ""
+        self._posts = []
+        self.raw = {}
+        self._older = False
+        self._viewed = ""
+        self.atEnd = True
+        if different:
+            self._memberIds = []
+            self._members = []
+            self.roster.emit()
+        self.timeline.emit()
+        self.navigation.emit()
+        self.changed.emit()
+        self.openChat.emit()
+        if self._demo:
+            self._channel.update(unread=False, mentions=0)
+            self._memberIds = (
+                list(self.users) if not self._channel.get("peer") else ["leo", self._channel["peer"]]
+            )
+            self._people()
+            self.navigation.emit()
+        else:
+            if self.history and not root:
+                snapshot = self.history.get(cid)
+                self.raw = {p["id"]: p for p in snapshot.get("posts", [])}
+                for uid, user in snapshot.get("people", {}).items():
+                    self.users.setdefault(uid, user)
+                self._render()
+            if different or not self._members:
+                self._loadMembers(cid)
+            if root:
+
+                def following(data, error, *_):
+                    if gen == self._gen and not error:
+                        self._following = data.get("is_following", False)
+                        self.navigation.emit()
+
+                self.req("GET", self._thread_path(), following)
+        self.load()
+
+    def _thread_path(self):
+        return f"/users/{self._myId}/teams/{self._teamId}/threads/{self._rootId}"
+
+    @Slot()
+    def follow(self):
+        desired = not self._following
+        gen = self._gen
+
+        def done(data, error, *_):
+            if error:
+                self.feedback.emit(error)
+            elif gen == self._gen:
+                self._following = desired
+                self.navigation.emit()
+
+        if self._demo:
+            done({}, "")
+        else:
+            self.req("PUT" if desired else "DELETE", self._thread_path() + "/following", done)
+
+    def _postpath(self, cid):
+        return (
+            f"/channels/{cid}/posts?per_page=60&skipFetchThreads=false&collapsedThreads="
+            + str(self._settings["collapsed"]).lower()
+        )
+
+    def _preload(self):
+        pending = [
+            c["id"]
+            for c in sorted(self._channels, key=lambda c: not c.get("unread"))
+            if c["id"] != self._channelId
+        ][:12]
+        tid = self._teamId
+
+        def step():
+            if not (
+                pending
+                and self.history
+                and tid == self._teamId
+                and self._settings["preload"]
+                and self.window
+                and self.window.isActive()
+            ):
+                return
+            cid = pending.pop(0)
+
+            def got(data, error, *_):
+                if not error and self.history and cid != self._channelId:
+                    self._cache(cid, postlist(data))
+                step()
+
+            self.req("GET", self._postpath(cid), got)
+
+        step()
+
+    def _cache(self, cid, posts):
+        if self.history:
+            try:
+                self.history.put(cid, posts, self.users)
+            except OSError:
+                self.history = None
+                self.feedback.emit("Cache unavailable. Continuing in memory.")
+
+    @Slot()
+    def older(self):
+        if self._posts and not self._loading and not self._demo and not self._rootId:
+            self.load(self._posts[0]["id"])
+
+    def load(self, before=""):
+        gen = self._gen
+        cid, root = self._channelId, self._rootId
+        if not cid:
+            return
+
+        def got(data, error, *_):
+            if gen != self._gen:
+                return
+            self._loading = False
+            self.changed.emit()
+            if error:
+                self.feedback.emit(error)
+                return
+            posts = postlist(data)
+            if before and not posts:
+                self.feedback.emit("Beginning of conversation")
+                return
+            if root and (data.get("posts") or {}).get(root):
+                posts.append(data["posts"][root])
+            fresh = {p["id"]: p for p in posts}
+            if before:
+                self.raw = {**fresh, **self.raw}
+            else:
+                self.raw = fresh
+            self._render()
+            if not self._demo:
+                self._fetchUsers(
+                    [p["user_id"] for p in posts]
+                    + [
+                        r["user_id"]
+                        for p in posts
+                        for r in (p.get("metadata") or {}).get("reactions") or []
+                    ]
+                )
+                if not before and not root:
+                    self._cache(cid, posts)
+                self.markViewed()
+
+        if self._demo:
+            posts = self._demoPosts.get(cid, [])
+            if root:
+                posts = [p for p in posts if p["id"] == root or p.get("root_id") == root]
+            got({"posts": {p["id"]: p for p in posts}}, "")
+        else:
+            self._loading = True
+            self.changed.emit()
+            path = (
+                f"/posts/{root}/thread?skipFetchThreads=false&collapsedThreads=true&direction=down&perPage=200"
+                if root
+                else self._postpath(cid) + ("&before=" + quote(before, safe="") if before else "")
+            )
+            self.req("GET", path, got)
+
+    def _render(self):
+        items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
+        if self._settings["collapsed"] and not self._rootId:
+            items = [p for p in items if not p.get("root_id")]
+        out = []
+        rendered = {}
+        for p in items:
+            text = p.get("message") or ""
+            row = decorate(p, self.users, self.flagged, self._html.get(text), self._custom)
+            rendered[text] = row["body"]
+            row["grouped"] = bool(
+                out
+                and out[-1]["user_id"] == p["user_id"]
+                and p["create_at"] - out[-1]["create_at"] < 300000
+            )
+            out.append(row)
+        self._html = rendered
+        if self._posts != out:
+            self._posts = out
+            self.timeline.emit()
+
+    @Slot(bool, bool)
+    def visibleState(self, chat, end):
+        self.visibleChat, self.atEnd = chat, end
+        self.markViewed()
+
+    @Slot()
+    def markViewed(self):
+        if (
+            self._demo
+            or not self._signedIn
+            or not self._channelId
+            or not self.window
+            or not self.window.isActive()
+            or not self.atEnd
+            or not self.visibleChat
+            or not self._posts
+            or self._loading
+        ):
+            return
+        latest = self._posts[-1]["id"]
+        if latest == self._viewed:
+            return
+        self._viewed = latest
+        cid = self._channelId
+        if self._rootId:
+            self.req("PUT", self._thread_path() + "/read/" + str(clock()), lambda *_: None)
+        else:
+
+            def done(data, err, *_):
+                if not err and cid == self._channelId:
+                    self._counts.pop(cid, None)
+                    self._channel.update(unread=False, mentions=0)
+                    for entry in self._channels:
+                        if entry["id"] == cid:
+                            entry.update(unread=False, mentions=0)
+                    self.navigation.emit()
+
+            self.req(
+                "POST",
+                "/channels/members/me/view",
+                done,
+                {"channel_id": cid, "collapsed_threads_supported": True},
+            )
+
+    def receive(self, event, data):
+        if event.startswith("custom_ceo.villa.matty_"):
+            self.plugin.event(event, data)
+        self.extras.event(event, data)
+
+        def decoded(k):
+            try:
+                obj = json.loads(data[k]) if isinstance(data.get(k), str) else data.get(k)
+                return obj if isinstance(obj, dict) else {}
+            except ValueError:
+                return {}
+
+        if event in ("posted", "post_edited", "post_deleted", "ephemeral_message"):
+            p = decoded("post")
+            if not p.get("id"):
+                return
+            if event == "post_deleted":
+                p["delete_at"] = clock()
+            self.updatePost(p)
+            if event == "posted" and p["user_id"] != self._myId:
+                cid = p["channel_id"]
+                visible = bool(
+                    cid == self._channelId
+                    and self.visibleChat
+                    and self.atEnd
+                    and self.window
+                    and self.window.isActive()
+                )
+                mention = self._myId in (data.get("mentions") or [])
+                if not visible:
+                    for c in self._channels:
+                        if c["id"] == cid:
+                            c["unread"] = True
+                            c["mentions"] = c.get("mentions", 0) + int(mention)
+                            self._counts.pop(cid, None)
+                    self.navigation.emit()
+                    if self._settings["notifications"] and (
+                        mention or data.get("channel_type") in ("D", "G")
+                    ):
+                        title = (
+                            data.get("sender_name", "Mattermost") if self._settings["previews"] else "Matty"
+                        )
+                        body = p["message"][:200] if self._settings["previews"] else "New message"
+                        self.notify.emit(title, body, cid)
+                        import html
+
+                        self.notification.emit(
+                            html.escape(title), html.escape(body), cid, p.get("root_id", ""), p["id"]
+                        )
+        elif event in ("reaction_added", "reaction_removed"):
+            reaction = decoded("reaction")
+            self._reaction(reaction, event == "reaction_added")
+        elif event == "status_change" and data.get("user_id") in self.users:
+            self.users[data["user_id"]]["status"] = data.get("status")
+            self._people()
+        elif (
+            event == "typing"
+            and data.get("channel_id") == self._channelId
+            and data.get("user_id") != self._myId
+        ):
+            self._typing = display(self.users.get(data.get("user_id"), {})) + " is typing…"
+            self.changed.emit()
+            self.typingTimer.start()
+        elif event in (
+            "channel_created",
+            "channel_deleted",
+            "direct_added",
+            "group_added",
+            "user_added",
+            "user_removed",
+        ):
+            self._sync()
+            if self._channelId:
+                self._loadMembers(self._channelId)
+        elif event == "user_updated":
+            user = decoded("user")
+            if user.get("id"):
+                self.users[user["id"]] = user
+                self._people()
+
+    @Slot(str, str, str, str, str)
+    def notificationAction(self, action, channel, root, post, text):
+        if not self._signedIn or self._demo or not channel:
+            return
+
+        def result(data, error, *_):
+            if error:
+                self.feedback.emit(error)
+
+        if action == "reply":
+            if not text.strip() or looks_like_token(text) or self.api.token in text:
+                self.feedback.emit("Empty messages and credentials cannot be posted.")
+                return
+            self.req(
+                "POST",
+                "/posts?set_online=false",
+                result,
+                {"channel_id": channel, "root_id": root, "message": text},
+            )
+        elif action == "read":
+            self.req(
+                "POST",
+                "/channels/members/me/view",
+                result,
+                {"channel_id": channel, "collapsed_threads_supported": True},
+            )
+        elif action == "open":
+            self._open(channel, root)
+
+    def _clear_typing(self):
+        self._typing = ""
+        self.changed.emit()
+
+    def updatePost(self, p):
+        if not p.get("id"):
+            return
+        if p.get("channel_id") != self._channelId:
+            if self.history and p.get("channel_id"):
+                self.history.path(p["channel_id"]).unlink(missing_ok=True)
+            return
+        pid = p["id"]
+        new = pid not in self.raw
+        if p.get("delete_at"):
+            self.raw.pop(pid, None)
+            if self._demo:
+                self._demoPosts[self._channelId] = [
+                    v for v in self._demoPosts[self._channelId] if v["id"] != pid
+                ]
+        elif not self._rootId or self._rootId in (pid, p.get("root_id")):
+            if new and p.get("root_id") in self.raw:
+                parent = self.raw[p["root_id"]]
+                parent["reply_count"] = parent.get("reply_count", 0) + 1
+            if self._demo and new:
+                self._demoPosts.setdefault(self._channelId, []).append(p)
+            self.raw[pid] = p
+            self._fetchUsers([p["user_id"]])
+        self._render()
+        if self._rootId and self.history:
+            self.history.path(self._channelId).unlink(missing_ok=True)
+        elif self.history:
+            self._cache(self._channelId, self.raw.values())
+        if (
+            new
+            and pid in self.raw
+            and (self._rootId or not p.get("root_id") or not self._settings["collapsed"])
+        ):
+            self.newPost.emit(p.get("user_id") == self._myId)
+            self.markViewed()
+
+    @Slot(str)
+    def draft(self, text):
+        self.drafts[(self._channelId, self._rootId)] = text
+        if text and not self._demo and self._channelId and time.monotonic() - self._last_type > 4:
+            self.api.send("user_typing", {"channel_id": self._channelId, "parent_id": self._rootId})
+            self._last_type = time.monotonic()
+
+    @Slot(result=str)
+    def currentDraft(self):
+        return self.drafts.get((self._channelId, self._rootId), "")
+
+    @Slot(str, str)
+    def send(self, message, edit):
+        if self._sending or not self._channelId or not (message.strip() or self._attachments):
+            return
+        if edit and (reason := self.editReason(edit)):
+            self.feedback.emit(reason)
+            return
+        if looks_like_token(message) or (self.api.token and self.api.token in message):
+            self.feedback.emit("This looks like a token. Use the plugin unlock or sign-in field.")
+            return
+        if any(not f.get("id") for f in self._attachments):
+            self.feedback.emit("Wait for uploads to finish.")
+            return
+        cid, root = self._channelId, self._rootId
+        self._sending = True
+        self.changed.emit()
+
+        def sent(post, error, *_):
+            self._sending = False
+            if error:
+                self.feedback.emit(error)
+            else:
+                if not edit:
+                    self.drafts.pop((cid, root), None)
+                    self._uploads.setdefault((cid, root), []).clear()
+                if post:
+                    self.updatePost(post)
+                if (cid, root) == (self._channelId, self._rootId):
+                    self.posted.emit()
+            self.changed.emit()
+
+        if edit:
+            if self._demo:
+                self.raw[edit].update(message=message, edit_at=clock())
+                sent(self.raw[edit], "")
+            else:
+                self.req("PUT", f"/posts/{edit}/patch", sent, {"message": message})
+        elif message.startswith("/"):
+            if self._demo:
+                sent(None, "Slash commands need a server.")
+            else:
+                self.extras.execute(message, root, lambda err: sent(None, err))
+        else:
+            payload = {
+                "message": message,
+                "channel_id": cid,
+                "root_id": root,
+                "file_ids": [f["id"] for f in self._attachments],
+            }
+            payload["pending_post_id"] = self._myId + ":" + str(clock())
+            if self._demo:
+                sent(dict(payload, id=secrets.token_hex(8), create_at=clock(), user_id=self._myId), "")
+            else:
+                self.req("POST", "/posts", sent, payload)
+
+    @Slot(str, str)
+    def postAction(self, pid, action):
+        p = self.raw.get(pid)
+        if not p:
+            return
+
+        def done(data, error, *_):
+            if error:
+                self.feedback.emit(error)
+                return
+            if action == "delete":
+                self.updatePost(dict(p, delete_at=clock()))
+            elif action == "pin":
+                p["is_pinned"] = not p.get("is_pinned")
+            elif action == "save":
+                self.flagged.symmetric_difference_update({pid})
+            elif action == "unread":
+                self._counts.pop(self._channelId, None)
+                self._channel["unread"] = True
+                self.navigation.emit()
+            self._render()
+
+        if action in ("copy", "link"):
+            team = next((t["name"] for t in self._teams if t["id"] == self._teamId), "")
+            QGuiApplication.clipboard().setText(
+                p["message"] if action == "copy" else f"{self._site}/{team}/pl/{pid}"
+            )
+            self.feedback.emit("Copied to clipboard")
+        elif self._demo:
+            done({}, "")
+        elif action == "delete":
+            self.req("DELETE", f"/posts/{pid}", done)
+        elif action == "pin":
+            self.req("POST", f"/posts/{pid}/" + ("unpin" if p.get("is_pinned") else "pin"), done)
+        elif action == "save":
+            delete = pid in self.flagged
+            self.req(
+                "POST" if delete else "PUT",
+                f"/users/{self._myId}/preferences" + ("/delete" if delete else ""),
+                done,
+                [{"user_id": self._myId, "category": "flagged_post", "name": pid, "value": "true"}],
+            )
+        elif action == "unread":
+            self.req(
+                "POST",
+                f"/users/{self._myId}/posts/{pid}/set_unread",
+                done,
+                {"collapsed_threads_supported": True},
+            )
+
+    def _reaction(self, r, add):
+        p = self.raw.get(r.get("post_id"))
+        if not p:
+            return
+        meta = p.get("metadata") or {}
+        p["metadata"] = meta
+        entries = [
+            v
+            for v in meta.get("reactions") or []
+            if (v["user_id"], v["emoji_name"]) != (r["user_id"], r["emoji_name"])
+        ]
+        if add:
+            entries.append(r)
+        meta["reactions"] = entries
+        self._render()
+
+    @Slot(str, str)
+    def react(self, pid, name):
+        if pid not in self.raw:
+            return
+        r = {"emoji_name": name, "post_id": pid, "user_id": self._myId}
+        add = not any(
+            v["user_id"] == self._myId and v["emoji_name"] == name
+            for v in (self.raw[pid].get("metadata") or {}).get("reactions") or []
+        )
+
+        def done(data, error, *_):
+            if error:
+                self.feedback.emit(error)
+            else:
+                self._reaction(r, add)
+
+        if self._demo:
+            done({}, "")
+        elif add:
+            self.req("POST", "/reactions", done, r)
+        else:
+            self.req("DELETE", f"/users/{self._myId}/posts/{pid}/reactions/" + quote(name, safe=""), done)
+
+    @Slot(str, str)
+    def search(self, mode, query):
+        self._search += 1
+        gen = self._search
+        self._results = []
+        self._searching = True
+        self.resultsChanged.emit()
+
+        def got(data, error, *_):
+            if gen != self._search:
+                return
+            self._searching = False
+            if error:
+                self.feedback.emit(error)
+            elif mode in ("people", "channels", "teams"):
+                self._results = [
+                    p
+                    for p in (data or [])
+                    if query.lower()
+                    in (p.get("display_name", "") + " " + p.get("username", "") + " " + display(p)).lower()
+                ]
+            elif mode == "threads":
+                self._results = [t["post"] for t in (data.get("threads") or []) if t.get("post")]
+            else:
+                self._results = postlist(data)
+            self.resultsChanged.emit()
+
+        if self._demo:
+            if mode in ("channels", "people", "teams"):
+                got(
+                    {"channels": self._channels, "people": list(self.users.values()), "teams": self._teams}[
+                        mode
+                    ],
+                    "",
+                )
+            else:
+                items = [
+                    p for v in self._demoPosts.values() for p in v if query.lower() in p["message"].lower()
+                ]
+                if mode == "saved":
+                    items = [p for p in items if p["id"] in self.flagged]
+                if mode == "pinned":
+                    items = [p for p in items if p.get("is_pinned") and p["channel_id"] == self._channelId]
+                got(
+                    {
+                        "posts": {p["id"]: p for p in items},
+                        "threads": [{"post": p} for p in items if p.get("reply_count")],
+                    },
+                    "",
+                )
+        elif mode == "people":
+            self.req(
+                "POST", "/users/search", got, {"term": query, "team_id": self._teamId, "limit": 60}
+            ) if query else self.req("GET", "/users?per_page=60", got)
+        elif mode == "channels":
+            self.req("GET", f"/teams/{self._teamId}/channels?page=0&per_page=200", got)
+        elif mode == "teams":
+            self.req("GET", "/teams?page=0&per_page=100", got)
+        elif mode == "threads":
+            self.req(
+                "GET",
+                f"/users/{self._myId}/teams/{self._teamId}/threads?extended=true&deleted=false&per_page=60",
+                got,
+            )
+        elif mode == "saved":
+            self.req("GET", f"/users/{self._myId}/posts/flagged?per_page=60", got)
+        elif mode == "pinned":
+            self.req("GET", f"/channels/{self._channelId}/pinned", got)
+        elif query.strip():
+            self.req(
+                "POST",
+                f"/teams/{self._teamId}/posts/search",
+                got,
+                {"terms": query, "is_or_search": False, "page": 0, "per_page": 60},
+            )
+        else:
+            got({}, "")
+
+    @Slot(str, str)
+    def result(self, kind, key):
+        row = next((r for r in self._results if r["id"] == key), None)
+        if not row:
+            return
+        if kind == "people":
+            self.users[key] = row
+            self.showProfile.emit(row)
+        elif kind == "channels":
+            if any(c["id"] == key for c in self._channels):
+                self._open(key)
+            else:
+                self.req(
+                    "POST",
+                    f"/channels/{key}/members",
+                    lambda d, e, *_: self.feedback.emit(e) if e else self._addChannel(row, ""),
+                    {"user_id": self._myId},
+                )
+        elif kind == "teams":
+            if any(t["id"] == key for t in self._teams):
+                self.selectTeam(key)
+            else:
+
+                def joined(data, error, *_):
+                    if error:
+                        self.feedback.emit(error)
+                    else:
+                        self._teams.append(row)
+                        self.selectTeam(key)
+
+                self.req("POST", f"/teams/{key}/members", joined, {"team_id": key, "user_id": self._myId})
+        else:
+            self._open(row["channel_id"], row.get("root_id") or key)
+
+    def _addChannel(self, data, error, *_):
+        if error:
+            self.feedback.emit(error)
+        else:
+            if not any(c["id"] == data["id"] for c in self._channels):
+                self._channels.append(data)
+            self._open(data["id"])
+            self._sync()
+
+    @Slot(str, bool)
+    def createChannel(self, title, private):
+        name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+        payload = {
+            "team_id": self._teamId,
+            "name": name,
+            "display_name": title,
+            "type": "P" if private else "O",
+        }
+        if not name or len(name) > 64:
+            self.feedback.emit("Enter a channel name with 1 to 64 letters or digits.")
+        elif self._demo:
+            self._addChannel(dict(payload, id=name), "")
+        else:
+            self.req("POST", "/channels", self._addChannel, payload)
+
+    @Slot(str)
+    def direct(self, uid):
+        existing = next((c["id"] for c in self._channels if c.get("peer") == uid), None)
+        if existing:
+            self._open(existing)
+        elif self._demo:
+            self._addChannel(
+                dict(id="dm" + uid, name=uid, display_name=display(self.users[uid]), type="D", peer=uid), ""
+            )
+        else:
+            self.req("POST", "/channels/direct", self._addChannel, [self._myId, uid])
+
+    @Slot(LIST)
+    def group(self, uids):
+        if self._demo:
+            self._addChannel(
+                dict(id=secrets.token_hex(8), name="group", display_name=", ".join(uids), type="G"), ""
+            )
+        else:
+            self.req("POST", "/channels/group", self._addChannel, list(dict.fromkeys([self._myId] + uids)))
+
+    @Slot(str)
+    def mention(self, name):
+        self.focusComposer.emit("@" + name + " ")
+
+    @Slot(str)
+    def openLink(self, text):
+        if self._template:
+            return
+        if text.startswith("matty:@"):
+            found = next((u for u in self.users.values() if u.get("username") == text[7:]), None)
+            if found:
+                self.showProfile.emit(found)
+            elif not self._demo:
+                self.req(
+                    "GET",
+                    "/users/username/" + quote(text[7:], safe=""),
+                    lambda d, e, *_: self.feedback.emit(e) if e else self.showProfile.emit(d),
+                )
+            return
+        if text.startswith("matty:~"):
+            found = next((c for c in self._channels if c["name"] == text[7:]), None)
+            if found:
+                self._open(found["id"])
+            return
+        if not self._demo and text.startswith(self._site + "/"):
+            match = re.fullmatch(
+                r"/plug/ceo\.villa\.(?:matty|villanet)/(clip|plan)/([\w-]+)", text[len(self._site) :]
+            )
+            if match:
+                self.showPanel.emit(*match.groups())
+                return
+        if self._settings["confirmLinks"]:
+            self.linkRequest.emit(text)
+        else:
+            self.launch(text)
+
+    @Slot(str)
+    def launch(self, text):
+        url = QUrl(text, QUrl.ParsingMode.StrictMode)
+        if (
+            self._template
+            or self._demo
+            or not url.isValid()
+            or url.scheme() not in ("https", "http")
+            or not url.host()
+            or url.userInfo()
+        ):
+            self.feedback.emit("Only web links can be opened in an online session.")
+            return
+        if self._settings["disposableLinks"]:
+            try:
+                subprocess.Popen(
+                    ["/usr/bin/qvm-open-in-dvm", bytes(url.toEncoded()).decode()], close_fds=True
+                )
+            except OSError:
+                self.feedback.emit("Cannot launch qvm-open-in-dvm. Link kept closed.")
+        elif not QDesktopServices.openUrl(url):
+            self.feedback.emit("No web browser found.")
+
+    def _paste_context(self):
+        return self.api.epoch, self._gen, self._site, self._myId, self._channelId, self._rootId
+
+    def _can_upload(self):
+        return (
+            self._signedIn
+            and not (self._demo or self._template or self.api.demo or self.api.offline)
+            and bool(self._channelId)
+        )
+
+    @Slot(result=MAP)
+    def previewPaste(self):
+        self._paste = None
+        context = self._paste_context()
+        try:
+            prepared = prepare(QGuiApplication.clipboard().mimeData(), len(self._attachments))
+        except (ValueError, OSError) as exc:
+            self.feedback.emit(str(exc))
+            return {"handled": True}
+        if prepared is None:
+            return {}
+        if not self._can_upload() or self._sending or context != self._paste_context():
+            self.feedback.emit("File sharing requires an active server conversation.")
+            return {"handled": True}
+        files, preview = prepared
+        self._paste = context, files
+        return dict(
+            handled=True,
+            names=[item.name for item in files],
+            preview=preview,
+            destination=self._channel.get("display_name") or self._channelId,
+            thread=bool(self._rootId),
+            site=self._site,
+        )
+
+    @Slot()
+    def cancelPaste(self):
+        self._paste = None
+
+    @Slot()
+    def confirmPaste(self):
+        pending, self._paste = self._paste, None
+        if not pending or not self._can_upload() or self._sending:
+            return
+        context, files = pending
+        if context != self._paste_context():
+            return
+        if len(files) + len(self._attachments) > MAX_FILES:
+            self.feedback.emit(LIMIT_MESSAGE)
+            return
+        for item in files:
+            if context != self._paste_context():
+                return
+            try:
+                self._upload_bytes(item.name, item.read())
+            except (ValueError, OSError) as exc:
+                self.feedback.emit(str(exc))
+
+    @Slot(QUrl)
+    def upload(self, url):
+        if not self._can_upload() or not url.isLocalFile():
+            self.feedback.emit("File sharing requires a server and a local file.")
+            return
+        path = Path(url.toLocalFile())
+        try:
+            if len(self._attachments) >= MAX_FILES:
+                raise ValueError(LIMIT_MESSAGE)
+            self._upload_bytes(upload_name(path.name), read_file(path))
+        except (ValueError, OSError) as exc:
+            self.feedback.emit(str(exc))
+
+    def _upload_bytes(self, name, file):
+        items = self._attachments
+        if len(items) >= MAX_FILES or len(file) > MAX_BYTES:
+            raise ValueError(LIMIT_MESSAGE)
+        boundary = secrets.token_hex(16)
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        body = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{self._channelId}\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n'
+            ).encode()
+            + file
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        item = {"name": name, "pending": boundary}
+        items.append(item)
+        self.changed.emit()
+
+        def done(data, err, *_):
+            if item not in items:
+                return
+            if err or not data.get("file_infos"):
+                items.remove(item)
+                self.feedback.emit(err or "Upload failed.")
+            else:
+                item["id"] = data["file_infos"][0]["id"]
+            self.changed.emit()
+
+        self.req(
+            "POST",
+            "/files",
+            done,
+            body,
+            headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
+        )
+
+    @Slot(int)
+    def removeUpload(self, index):
+        if 0 <= index < len(self._attachments):
+            self._attachments.pop(index)
+            self.changed.emit()
+
+    @Slot(str, QUrl)
+    def download(self, key, url):
+        if not url.isLocalFile() or not re.fullmatch(r"[a-zA-Z0-9]+", key):
+            return
+
+        def done(data, error, *_):
+            if error:
+                self.feedback.emit(error)
+                return
+            try:
+                atomic(Path(url.toLocalFile()), data)
+                self.feedback.emit("Attachment saved.")
+            except OSError as exc:
+                self.feedback.emit(str(exc))
+
+        self.req("GET", "/files/" + key, done, raw=True, media=True)

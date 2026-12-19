@@ -1,0 +1,176 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+
+// Optional D-pad keyboard. Keys edit the original field directly, so rich emoji,
+// selections and password echo rules stay with the control that owns the input.
+C.Popup {
+    id: pad
+    objectName: "tvKeyboard"
+    parent: C.Overlay.overlay
+    x: Math.round((parent.width-width)/2)
+    y: Math.round((parent.height-height)/2)
+    width: Math.min(ui.width-48,714*u)
+    height: Math.min(ui.height-32,426*u)
+    readonly property real u: Math.min(ui.scale,ui.height/452)
+    padding: 18*u
+    property var field: null
+    property bool upper: false
+    onVisibleChanged: if (visible && !client.bigscreen) close()
+    Connections {
+        target: client
+        function onPrefs() { if (pad.visible && !client.bigscreen) pad.close() }
+    }
+    property bool punctuation: false
+    property int row: 1
+    property int col: 0
+    property int cursor: 0
+    property int rangeEnd: 0
+    readonly property var labels: [
+        "1234567890".split(""),
+        (punctuation ? "!@#$%^&*()" : upper ? "QWERTYUIOP" : "qwertyuiop").split(""),
+        (punctuation ? "-_=+[]{}|~" : upper ? "ASDFGHJKL:" : "asdfghjkl:").split(""),
+        (punctuation ? "\\;'\"<>,.?`" : upper ? "ZXCVBNM./@" : "zxcvbnm./@").split(""),
+        [upper ? "abc" : "ABC", punctuation ? "a…z" : "#+=", qsTr("Space"), "⌫", qsTr("Done")]
+    ]
+    readonly property bool secret: field && field.echoMode !== undefined && field.echoMode !== TextInput.Normal
+    focus: true
+    modal: true
+    closePolicy: C.Popup.CloseOnEscape
+    background: Rectangle { radius: 16*pad.u; color: ui.bg; border.color: ui.line }
+    function typeIn(target) {
+        if (visible || !target || !target.visible || !target.enabled || target.readOnly) return
+        field=target
+        cursor=target.selectionStart
+        rangeEnd=target.selectionEnd
+        upper=false
+        punctuation=false
+        row=1
+        col=0
+        open()
+        Qt.inputMethod.hide()
+        surface.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function choose(r,c) {
+        if (!field || !field.visible || !field.enabled || field.readOnly) { close(); return }
+        if (r===4) {
+            if (c===0) { upper=!upper; punctuation=false; return }
+            if (c===1) { punctuation=!punctuation; return }
+            if (c===4) { close(); return }
+        }
+        let current=field
+        const erase=r===4 && c===3
+        if (cursor===rangeEnd) cursor=rangeEnd=current.cursorPosition
+        if (erase && cursor===rangeEnd && cursor>0) {
+            cursor--
+            const x=current.text.charCodeAt(cursor)
+            if (cursor>0 && x>=0xdc00 && x<=0xdfff) cursor--
+        }
+        if (cursor<rangeEnd) current.remove(cursor,rangeEnd)
+        current.cursorPosition=cursor
+        if (!erase) current.insert(cursor, r===4 ? " " : labels[r][c])
+        cursor=rangeEnd=current.cursorPosition
+        if (typeof current.textEdited==="function") current.textEdited()
+    }
+    function step(dx,dy) {
+        const before=labels[row].length
+        const next=(row+dy+labels.length)%labels.length
+        const after=labels[next].length
+        col=(Math.floor((col+0.5)*after/before)+dx+after)%after
+        row=next
+    }
+    onClosed: {
+        const target=field
+        field=null
+        if (target && target.visible && target.enabled)
+            target.forceActiveFocus(Qt.TabFocusReason)
+    }
+    Connections {
+        target: pad.field
+        ignoreUnknownSignals: true
+        function onVisibleChanged() { if (!pad.field || !pad.field.visible) pad.close() }
+        function onEnabledChanged() { if (!pad.field || !pad.field.enabled) pad.close() }
+    }
+    contentItem: FocusScope {
+        id: surface
+        objectName: "tvKeyboardKeys"
+        readonly property bool nativeKeys: true
+        focus: true
+        Keys.onPressed: event=>{
+            const key=event.key
+            if (key===Qt.Key_Up) pad.step(0,-1)
+            else if (key===Qt.Key_Down) pad.step(0,1)
+            else if (key===Qt.Key_Left) pad.step(-1,0)
+            else if (key===Qt.Key_Right) pad.step(1,0)
+            else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) pad.choose(pad.row,pad.col)
+            else if (key===Qt.Key_Backspace) pad.choose(4,3)
+            else if (key===Qt.Key_Back || key===Qt.Key_Escape) pad.close()
+            else return
+            event.accepted=true
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 7*pad.u
+            C.Label {
+                Layout.fillWidth: true
+                color: ui.muted
+                font.pixelSize: 15*pad.u
+                text: pad.field?.placeholderText || qsTr("Enter text")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+            C.Label {
+                objectName: "keyboardPreview"
+                Layout.fillWidth: true
+                font.pixelSize: 21*pad.u
+                textFormat: Text.PlainText
+                text: !pad.field ? "" : pad.secret ? "•".repeat(Math.min(pad.field.length,40)) :
+                    pad.field.text.slice(0,pad.field.cursorPosition)+"│"+pad.field.text.slice(pad.field.cursorPosition)
+                color: ui.fg
+                maximumLineCount: 1
+                elide: Text.ElideLeft
+                Layout.bottomMargin: 7*pad.u
+            }
+            Repeater {
+                model: pad.labels
+                delegate: RowLayout {
+                    id: strip
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 7*pad.u
+                    Repeater {
+                        model: strip.modelData
+                        delegate: Rectangle {
+                            id: keycap
+                            required property string modelData
+                            required property int index
+                            property bool chosen: strip.index===pad.row && index===pad.col
+                            Layout.preferredWidth: 1
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: chosen ? ui.accent : ui.subtle
+                            radius: 7*pad.u
+                            border.width: chosen ? 2 : 1
+                            border.color: chosen ? ui.fg : ui.line
+                            Accessible.role: Accessible.Button
+                            Accessible.name: index===3 && strip.index===4 ? qsTr("Backspace") : modelData
+                            Accessible.focused: chosen
+                            Accessible.onPressAction: pad.choose(strip.index,index)
+                            C.Label {
+                                anchors.centerIn: parent
+                                font.pixelSize: (strip.index===4 ? 17 : 21)*pad.u
+                                font.weight: Font.DemiBold
+                                color: keycap.chosen ? (ui.accent.hslLightness>.6 ? "#111111" : "white") : ui.fg
+                                textFormat: Text.PlainText
+                                text: keycap.modelData
+                            }
+                            TapHandler { onTapped: {pad.row=strip.index; pad.col=keycap.index; pad.choose(strip.index,keycap.index)} }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

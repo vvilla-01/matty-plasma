@@ -1,0 +1,214 @@
+"""Public, offline configuration, and opt-in per-user secret storage."""
+
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
+DEFAULTS = {
+    "mode": "Auto",
+    "theme": "System",
+    "accent": "System",
+    "notifications": True,
+    "previews": not QUBES,
+    "stayOpen": False,
+    "confirmLinks": True,
+    "disposableLinks": QUBES,
+    "allowWebRTC": not QUBES,
+    "voiceSounds": True,
+    "cache": False,
+    "preload": False,
+    "colorNames": True,
+    "members": True,
+    "remoteGifs": False,
+    "remember": False,
+    "autoConnect": False,
+    "collapsed": True,
+}
+CHOICES = {
+    "mode": ("Auto", "Desktop", "Bigscreen"),
+    "theme": ("System", "Light", "Dim", "OLED"),
+    "accent": ("System", "Blue", "Red"),
+}
+
+
+def normalize(value):
+    """Only accept HTTPS site roots or explicit loopback development servers."""
+    value = value.strip().rstrip("/")
+    if not value or any(c.isspace() or ord(c) < 32 or c in "\\?#@" for c in value):
+        raise ValueError("Enter a server address without credentials, spaces, query or fragment.")
+    parsed = urlsplit(value if "://" in value else "https://" + value)
+    host = parsed.hostname
+    if not host or not re.fullmatch(r"[a-zA-Z0-9._:\-]+", host):
+        raise ValueError("Enter a valid server name or IP address.")
+    if parsed.scheme != "https" and not (
+        parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1")
+    ):
+        raise ValueError("Use HTTPS for this server.")
+    if (
+        not re.fullmatch(r"[/A-Za-z0-9_.~\-]*", parsed.path)
+        or ".." in parsed.path.split("/")
+        or "." in parsed.path.split("/")
+    ):
+        raise ValueError("Invalid server path.")
+    netloc = "[" + host + "]" if ":" in host else host
+    if parsed.port is not None and (parsed.scheme, parsed.port) not in (("https", 443), ("http", 80)):
+        netloc += f":{parsed.port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+
+
+def address(value):
+    if not value or not re.fullmatch(r"[a-zA-Z0-9._:\[\]-]+", value):
+        raise ValueError("Use a Mumble hostname or host:port.")
+    uri = urlsplit("//" + value)
+    if not uri.hostname or uri.port == 0:
+        raise ValueError("Invalid Mumble address.")
+    return uri.hostname, uri.port or 64738
+
+
+def fingerprint(text):
+    pin = re.sub(r"[:\s]", "", text).lower()
+    if pin and not re.fullmatch("[0-9a-f]{64}", pin):
+        raise ValueError("Use a SHA-256 certificate fingerprint (64 hex digits).")
+    return pin
+
+
+def validate(data):
+    if (
+        not isinstance(data, dict)
+        or set(data) - {"servers", "default", "settings", "version"}
+        or data.get("version", 1) != 1
+    ):
+        raise ValueError("Unknown configuration format.")
+    if not isinstance(data.get("servers", []), list) or not isinstance(data.get("settings", {}), dict):
+        raise ValueError("Expected a server list and settings object.")
+    clean = {"version": 1, "servers": [], "settings": {}}
+    seen = set()
+    for server in data.get("servers", []):
+        if (
+            not isinstance(server, dict)
+            or not {"name", "url"} <= set(server)
+            or set(server) - {"name", "url", "mumble", "sha256"}
+            or not all(isinstance(v, str) for v in server.values())
+        ):
+            raise ValueError("Expected name and url, with optional mumble and sha256.")
+        name = server["name"].strip()
+        url = normalize(server["url"])
+        if not name or len(name) > 80 or url in seen or not name.isprintable():
+            raise ValueError("Use a unique server address and a short display name.")
+        seen.add(url)
+        entry = {"name": name, "url": url}
+        if server.get("mumble"):
+            address(server["mumble"])
+            entry["mumble"] = server["mumble"]
+            entry["sha256"] = fingerprint(server.get("sha256", ""))
+        elif server.get("sha256"):
+            raise ValueError("A certificate pin requires a Mumble address.")
+        clean["servers"].append(entry)
+    default = data.get("default", "")
+    if not isinstance(default, str) or (default and normalize(default) not in seen):
+        raise ValueError("The default must be on the server list.")
+    clean["default"] = normalize(default) if default else next(iter(s["url"] for s in clean["servers"]), "")
+    for key, v in data.get("settings", {}).items():
+        if (
+            key not in DEFAULTS
+            or type(v) is not type(DEFAULTS[key])
+            or (key in CHOICES and v not in CHOICES[key])
+        ):
+            raise ValueError("Unknown or invalid setting: " + str(key))
+        clean["settings"][key] = v
+    return clean
+
+
+def read(path):
+    if path.stat().st_size > 256000:
+        raise ValueError("Configuration file too large.")
+    return validate(json.loads(path.read_text()))
+
+
+def atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        try:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+class Config:
+    def __init__(self, path=None, template=False):
+        self.path = (
+            Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+            / "matty-plasma/settings.json"
+        )
+        self.template = template
+        self.warning = ""
+        self.settings = DEFAULTS.copy()
+        self.servers = []
+        self.default = ""
+        paths = [Path("/etc/xdg/matty-plasma/defaults.json")]
+        if path:
+            paths.append(Path(path))
+        if not template:
+            paths.append(self.path)
+        for file in paths:
+            if not file.exists():
+                continue
+            try:
+                self.load(read(file))
+            except (OSError, ValueError) as e:
+                self.warning = f"Cannot load {file.name}. {e}"
+        if self.warning:
+            self.settings["autoConnect"] = False
+
+    def load(self, data):
+        self.settings.update(data["settings"])
+        self.default = data["default"]
+        self.servers = data["servers"]
+
+    def save(self, destination=None):
+        data = validate(
+            {"version": 1, "servers": self.servers, "default": self.default, "settings": self.settings}
+        )
+        if destination or not self.template:
+            atomic(
+                destination or self.path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+            )
+
+
+class Wallet:
+    """KWallet's Secret Service API. Never fall back to plaintext storage."""
+
+    def __init__(self):
+        import gi
+
+        gi.require_version("Secret", "1")
+        from gi.repository import Secret
+
+        self.secret = Secret
+        self.schema = Secret.Schema.new(
+            "ceo.villa.MattyPlasma", Secret.SchemaFlags.NONE, {"site": Secret.SchemaAttributeType.STRING}
+        )
+
+    def get(self, site):
+        return json.loads(self.secret.password_lookup_sync(self.schema, {"site": site}, None) or "{}")
+
+    def save(self, site, obj):
+        if not self.secret.password_store_sync(
+            self.schema,
+            {"site": site},
+            self.secret.COLLECTION_DEFAULT,
+            "Matty Plasma · " + site,
+            json.dumps(obj),
+            None,
+        ):
+            raise RuntimeError("The wallet could not save this session.")
+
+    def forget(self, site):
+        self.secret.password_clear_sync(self.schema, {"site": site}, None)

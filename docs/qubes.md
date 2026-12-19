@@ -1,0 +1,30 @@
+# Qubes OS
+
+Qubes templates share the root filesystem with their app qubes. A template's home directory is a poor location for application defaults because the app qube uses its own home. Install the application and public configuration in the template. Keep accounts, secrets and personal preferences in each app qube. See [Qubes templates](https://doc.qubes-os.org/en/latest/user/templates/templates.html).
+
+## Prepare the template offline
+
+1. Install the application in the Fedora 45 TemplateVM, for example through your normal local RPM workflow. Dependency installation may need the Qubes update proxy or a prepared package repository. Matty itself does not need a connection for configuration. A per-user installation in the template will not propagate to the app qubes.
+2. Run `matty-plasma --template` as an ordinary user. This mode skips personal preferences, sign-in, wallet access and the demo. It blocks Mattermost and voice connections. You can import the [example](../data/defaults.example.json), add or edit servers, check **Use direct Mumble for plugin voice channels**, enter a reachable host and optional certificate fingerprint, and set a default with the star. Use Settings for layout, appearance and privacy.
+3. Save each edited server. Click **Export** and choose `defaults.json`. Changes in the template editor stay in memory until export. Only public settings go in this file. Keep passwords, tokens, private keys, invite URLs and personal information out of names, hostnames and site paths.
+4. In the template, validate the exported file, then install it on the shared root filesystem. Run the following in the export directory.
+
+```sh
+matty-plasma --validate-config defaults.json
+sudo install -D -m 0644 defaults.json /etc/xdg/matty-plasma/defaults.json
+```
+
+5. Shut down the template, restart the affected app qubes and refresh their application menu if necessary. Launch Matty in the intended networked app qube. Authenticate there. No template changes are needed for a new personal session.
+
+## Configuration and isolation
+
+- Settings load in order from built-in defaults, `/etc/xdg/matty-plasma/defaults.json`, an optional `--defaults PATH` file and then `$XDG_CONFIG_HOME/matty-plasma/settings.json` (normally under `~/.config`). Each later file supplies the complete server list and overrides individual settings. Personal changes save a full snapshot. Existing personal settings can therefore retain earlier defaults. Import a new public file to replace that snapshot. These are defaults, not a mandatory security policy.
+- Unknown fields, duplicate server addresses, malformed pins and embedded URL credentials are rejected. The editor exports neither session tokens nor Mumble passwords. A template administrator can validate a file without a GUI. Public configuration is readable by other users of that template.
+- On detecting Qubes, built-in defaults hide notification previews, turn WebRTC off and route web links to `/usr/bin/qvm-open-in-dvm`. If that program is unavailable the link stays closed. Confirm links before opening. [Qubes disposable documentation](https://doc.qubes-os.org/en/latest/user/how-to-guides/how-to-use-disposables.html) describes disposable qubes and their setup. The helper is for external links. GitLab authentication uses a temporary browser in the current qube. Giphy is off by default.
+- All network actions still depend on the app qube's routing and firewall. Direct Mumble uses a separate outbound TLS connection to the configured endpoint on TCP 64738 by default. It requires a deliberate join and works independently of the WebRTC setting. The optional plugin bridge and live video require WebRTC and direct media connectivity. Disable those on networks that must avoid peer connections. A proxy or VPN on another machine does not automatically cover an app qube.
+- Microphone access must be available to the app qube for speech. Leave it detached for listen-only use. Mute is the initial state for both voice paths. Closing to the tray can leave an active call running. Use **Leave** or quit before switching security contexts.
+- A saved Mumble address makes the built-in client the default for eligible panel joins in that app qube. The app never tries the WebRTC bridge after a failed direct join. Allow the chosen Mumble endpoint separately. Keep the microphone detached when only listening.
+- Ctrl+V inside the composer reads the app qube’s local clipboard on demand. Check the target channel and file names or image preview before choosing Upload. The normal Qubes transfer step between qubes stays under your control.
+- Saved sessions use the Secret Service desktop wallet in the app qube. There is no plaintext token fallback. Optional recent history uses AES-GCM with a random key in the wallet. It stores a maximum of 60 recent posts from each of up to 40 conversations per account in `$XDG_CACHE_HOME/matty-plasma`. Attachments saved explicitly to disk are ordinary local files. Avoid enabling saved sessions and caching in disposable workflows.
+
+Tested with isolated settings, blocked app transport and a loopback server on Fedora 45. A real Qubes TemplateVM/AppVM pair, qrexec policy, disposable launches and microphone attachment still need a Qubes-host test.

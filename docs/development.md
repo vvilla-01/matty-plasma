@@ -1,0 +1,73 @@
+# Developing Matty Plasma
+
+This is an independent desktop project. No remote is required to build it. Android, plugin and desktop can be kept in separate sibling checkouts.
+
+## Fedora 45 environment
+
+Use the distribution's Qt bindings so Kirigami, KDE controls and Plasma Bigscreen use matching Qt libraries.
+
+```sh
+sudo dnf install python3-pyside6 python3-gobject python3-cryptography python3-protobuf \
+  qt6-qtdeclarative qt6-qtsvg qt6-qtwebsockets qt6-qtmultimedia qt6-qtwebengine \
+  kf6-kirigami kf6-syntax-highlighting kf6-qqc2-desktop-style kf6-knotifications breeze-icon-theme \
+  libsecret openssl opus gstreamer1-plugins-base gstreamer1-plugins-good \
+  gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-libs libnice-gstreamer1
+./matty-plasma --demo
+```
+
+Plasma Bigscreen provides the optional `org.kde.bigscreen` components. Install `plasma-bigscreen` for the TV shell. The desktop uses the OS icon theme and Qt controls. The Fedora Bigscreen startup script sets `PLASMA_PLATFORM=mediacenter`, `PLASMA_DEFAULT_SHELL=org.kde.plasma.bigscreen` and `QT_FILE_SELECTORS=mediacenter`. Auto mode checks those and the desktop session names. An explicit layout wins. Merely installing Bigscreen does not activate TV mode. Codec availability varies by installation. GStreamer needs a suitable video decoder for the live source. Qt Multimedia handles chat video and clips.
+
+For the user-local install on the development machine, the launcher also looks under `~/.local/share/matty-plasma/runtime` for private Fedora dependencies. They were extracted from signature-checked Fedora RPMs. They are outside the source archive and only used for the development tree and per-user launcher. The system RPM uses normal distro dependencies. Do not mix independent pip builds of Qt with the system's KDE libraries.
+
+## Plasma launcher and taskbar
+
+The launcher ID, Qt desktop file, X11 class, application name and named theme icon use `ceo.villa.MattyPlasma`. The app requests the named icon with the bundled SVG as fallback. Both installation paths include hicolor SVG and PNG assets. If the launcher artwork changes, regenerate the PNG files with `python3 tools/export_icons.py`. A user-local install refreshes the Plasma service cache when available. Run `kiconfinder6 ceo.villa.MattyPlasma` to check icon discovery.
+
+## Code map
+
+- `matty/__main__.py` initializes Qt, QML, tray integration and remote navigation. `matty/qml` contains the workspace, TV controls, dialogs and views.
+- `client.py` manages application and conversation state. `network.py` scopes authentication to a selected server and invalidates outstanding callbacks when switching. `config.py` and `storage.py` separate public config, wallet entries and encrypted snapshots.
+- `extras.py` and `extra_admin.py` handle interactive integrations, profiles and admin workflows. `plugin.py`, `release.py` and `whep.py` implement the Matty Plugin panel and player.
+- `composer.py` preserves emoji shortcodes in Qt text documents. `formatting.py` renders message parts, code and link cards. `paste.py`, `media.py` and `banner.py` handle clipboard review, the attachment gallery and profile banners.
+- `routing.py` binds plugin channel IDs to the current account and its saved voice endpoint. `mumble.py` implements direct voice. `voice.py` and `voice_peer.py` implement the separate optional plugin bridge. Only the latter uses a WebRTC audio worker.
+- `matty/Mumble_pb2.py` was generated with Fedora's protoc 33.5 from the accompanying Mumble 1.4.287 definitions. Regenerate with `protoc -I matty --python_out=matty matty/Mumble.proto`. Keep the BSD license. Emoji provenance is in `matty/emoji-NOTICE.txt`. The app icon, voice sounds, local contract fixtures and public signing certificates are from the two Unlicense Matty repositories. Their public keys verify the server plugin manifest, and do not sign this client.
+
+## Companion check and tests
+
+The compatibility baselines are Android commit `130fa5081dcbb2047b52de190a2e76e640cb715f` and plugin commit `dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
+
+```sh
+python3 tools/check_companions.py ../matty ../matty-plugin
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
+python3 tools/smoke.py
+python3 tools/smoke.py --template
+python3 tools/smoke.py --demo
+python3 tools/smoke.py --demo --bigscreen
+python3 tools/smoke.py --panel
+python3 tools/smoke.py --panel --bigscreen
+python3 tools/smoke.py --restore
+python3 tools/check_tv.py
+python3 tools/check_tv.py --desktop
+python3 tools/check_tv_setup.py
+python3 tools/check_remote.py
+python3 tools/check_panel_keys.py
+python3 tools/check_mumble.py /usr/bin/mumble-server
+python3 tools/check_voice.py ../matty-plugin
+python3 tools/test-whep.py
+```
+
+The Python checks need the runtime dependencies on their module path. The optional Murmur check needs `mumble-server` and OpenSSL. It starts its own server on loopback with an isolated database and never modifies a running server. The plugin voice check uses the companion checkout, Go and the plugin's pinned modules. See [voice testing](voice.md). The WHEP test uses an in-process GStreamer sender with VP8 test video and silent audio.
+
+On this Fedora 45 KDE host, 100 unit and loopback tests and seven QML smoke scenarios passed. Additional offscreen TV checks exercised automatic selection, the desktop override, remote typing and password masking, settings, teams, search, the plugin and voice rooms. The local Wayland run emitted the named icon and app ID, and an X11 check verified both WM_CLASS fields. The mock Mattermost service checked password/MFA and token flows, WebSocket events and reconnects, uploads and message actions. The comparison matched 32 shared files. The QML tests used simulated panel calls to check voice selection, password prompts and remote keys. A separate real loopback Murmur test joined the selected channel with WebRTC disabled, decoded synthetic speech on another client and checked the move to root, deafen and leave. The plugin bridge exchanged Opus in both directions using four returning tracks. The live player decoded five synthetic 320 × 180 frames. These tests do not establish end-to-end operation with production servers, real microphones, a physical TV remote, Qubes or every authentication provider.
+
+## Build the local RPM
+
+The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils` and `appstream`. From the extracted source tree, with the source archive in the parent directory, run the following.
+
+```sh
+desktop-file-validate data/*.desktop
+appstreamcli validate --no-net data/*.xml
+rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
+```
+
+For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. This development RPM is unsigned. No signing key from the existing Matty projects is involved.

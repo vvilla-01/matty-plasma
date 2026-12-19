@@ -1,0 +1,282 @@
+"""Authenticated attachments, gallery controls, cancellation and session isolation."""
+
+import base64
+import os
+import shutil
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from PySide6.QtCore import Property, QBuffer, QEvent, QIODevice, QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QImage
+from PySide6.QtNetwork import QHostAddress, QTcpServer
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.media import STILL_LIMIT, VIDEO_LIMIT, Media, filename, image_source, video_format
+from matty.network import Transport
+from matty.whep import SoftwareVideoFrame  # noqa: F401 - registers the software video output with QML
+
+
+def png():
+    image = QImage(40, 30, QImage.Format_RGB32)
+    image.fill(Qt.blue)
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    assert image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+class Client(QObject):
+    sessionEnded = Signal()
+    bigscreen = Property(bool, lambda self: True, constant=True)
+
+    def __init__(self):
+        super().__init__()
+        self.api = Transport()
+        self.api.my_id = "me"
+        self.pending = []
+
+    def req(self, method, path, callback, **kw):
+        if self.api.base:
+            return self.api.request(method, "/api/v4" + path, callback, **kw)
+        self.pending.append((path, callback, kw))
+
+
+class MediaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.client = Client()
+        self.media = Media(self.client)
+        self.addCleanup(self.media.clear)
+        self.addCleanup(self.client.api.reset)
+
+    def until(self, condition):
+        until = time.monotonic() + 6
+        while not condition():
+            if time.monotonic() > until:
+                self.fail("Timed out waiting for media")
+            QTest.qWait(20)
+
+    def test_gallery_order_miniature_and_safe_filename(self):
+        sample = png()
+        mini = base64.b64encode(sample).decode()
+        files = [
+            dict(id="doc", mime_type="text/plain"),
+            dict(id="a", mime_type="image/gif", width=400, height=300, mini_preview=mini),
+            dict(id="b", mime_type="video/mp4", name="../bad\u202ename.mp4"),
+            dict(id="../elsewhere", mime_type="video/mp4"),
+            dict(id="c", mime_type="video/webm", has_preview_image=True),
+        ]
+        rows = self.media.galleryFiles(files)
+        self.assertEqual([r["preview"] for r in rows], ["files/a", "files/b/still", "files/c/preview"])
+        self.assertEqual(rows[0]["aspect"], 4 / 3)
+        self.assertEqual(rows[0]["miniature"], image_source(sample))
+        self.assertTrue(rows[0]["miniature"].startswith("data:image/png;base64,"))
+        self.assertFalse(image_source(sample, pixels=10))
+        self.assertFalse(image_source(b"<svg/>"))
+        self.assertEqual(rows[1]["name"], "_bad_name.mp4")
+        self.assertEqual(self.media.saveTarget(files[2]["name"]).fileName(), rows[1]["name"])
+        self.assertEqual(filename(".."), "Attachment")
+
+    def test_clear_disregards_late_callbacks_and_same_id(self):
+        m = self.media
+        m.image("files/x")
+        m.image("files/x")
+        m.image("files/v/still")
+        m.play("movie")
+        self.assertEqual(len(self.client.pending), 3)
+        img, probe, movie = self.client.pending
+        self.client.sessionEnded.emit()
+        self.assertIsNone(m.fd)
+        self.assertFalse(m.pending)
+        m.image("files/x")
+        m.image("files/v/still")
+        img[1](png(), "", 200, {})
+        probe[1](b"old reply", "", 206, {})
+        movie[1](b"\x00\x00\x00\x18ftypisom", "", 200, {})
+        self.assertFalse(m.cache)
+        self.assertEqual(m.pending, {"files/x"})
+        self.assertEqual(m.still_key, "files/v/still")
+        self.assertIsNone(m.fd)
+        self.client.pending[3][1](png(), "", 200, {})
+        self.assertTrue(m.image("files/x"))
+        self.client.sessionEnded.emit()
+        self.assertFalse(m.cache)
+
+    def test_playback_cancel_oversize_and_invalid_bytes(self):
+        m = self.media
+        played = []
+        errors = []
+        m.video.connect(played.append)
+        m.videoFailed.connect(errors.append)
+        m.play("../notafile")
+        m.play("big", VIDEO_LIMIT + 1)
+        self.assertEqual(len(errors), 2)
+        self.assertFalse(self.client.pending)
+        m.play("first")
+        m.play("second")
+        self.client.pending[0][1](b"\x00\x00\x00\x18ftypisom", "", 200, {})
+        self.assertFalse(played)
+        self.client.pending[1][1](b"#EXTM3U\nhttps://example.org/", "", 200, {})
+        self.assertIsNone(m.fd)
+        self.assertFalse(played)
+        self.assertEqual(len(errors), 3)
+        self.assertFalse(video_format(b"RIFF....WEBP"))
+
+    def test_still_budget_queue_and_failed_probe(self):
+        m = self.media
+        for key in ["files/a/still", "files/b/still", "files/a/still"]:
+            self.assertFalse(m.image(key))
+        self.assertEqual(len(self.client.pending), 1)
+        path, done, kw = self.client.pending[0]
+        self.assertEqual(path, "/files/a")
+        self.assertEqual(kw["headers"]["Range"], f"bytes=0-{STILL_LIMIT - 1}")
+        done(b"invalid video", "", 206, {})
+        self.assertEqual(self.client.pending[1][0], "/files/b")
+        self.client.pending[1][1](None, "Server busy", 503, {})
+        m.image("files/a/still")
+        m.image("files/b/still")
+        self.assertEqual([r[0] for r in self.client.pending], ["/files/a", "/files/b", "/files/b"])
+
+    def test_loopback_incremental_and_oversize(self):
+        """Test the real transport. An ignored Range with a huge Content-Length must abort early."""
+        server = QTcpServer()
+        self.assertTrue(server.listen(QHostAddress.SpecialAddress.LocalHost, 0))
+        self.addCleanup(server.close)
+        self.client.api.base = f"http://127.0.0.1:{server.serverPort()}"
+        self.client.api.token = "session"
+        sent = b"\x00\x00\x00\x18ftypisom" + b"x" * (STILL_LIMIT + 52)
+        requests = []
+
+        def answer(socket):
+            if b"\r\n\r\n" not in bytes(socket.peek(socket.bytesAvailable())):
+                return
+            request = bytes(socket.readAll()).lower()
+            requests.append(request)
+            probe = b"range:" in request
+            socket.write(f"HTTP/1.1 200 OK\r\nContent-Length: {len(sent)}\r\n\r\n".encode())
+            if not probe:
+                socket.write(sent)
+                socket.disconnectFromHost()
+            socket.flush()
+
+        def accepted():
+            socket = server.nextPendingConnection()
+            socket.readyRead.connect(lambda: answer(socket))
+            answer(socket)
+
+        server.newConnection.connect(accepted)
+        m = self.media
+        m.image("files/v/still")
+        self.until(lambda: not m.still_key)
+        self.assertIn("files/v/still", m.no_still)
+        played = []
+        m.video.connect(played.append)
+        m.play("v")
+        self.until(lambda: played)
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(all(b"authorization: bearer session" in r for r in requests))
+        self.assertIn(b"range: bytes=0-", requests[0])
+        self.assertNotIn(b"range:", requests[1])
+        self.assertEqual(Path(QUrl(played[0]).toLocalFile()).read_bytes(), sent)
+        m.closeVideo()
+        self.assertIsNone(m.fd)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Optional test fixture generation requires ffmpeg")
+    def test_webm_still(self):
+        data = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:size=160x90:rate=5",
+                "-frames:v",
+                "4",
+                "-c:v",
+                "libvpx",
+                "-threads",
+                "1",
+                "-f",
+                "webm",
+                "pipe:1",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        ).stdout
+        key = "files/movie/still"
+        self.media.image(key)
+        self.client.pending[0][1](data, "", 206, {})
+        self.until(lambda: not self.media.still_key)
+        self.assertTrue(self.media.image(key).startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(self.client.pending), 1)
+        self.assertIsNone(self.media.decoder)
+
+    def test_gallery_remote_keyboard_and_cleanup(self):
+        engine = QQmlApplicationEngine()
+        engine.rootContext().setContextProperty("client", self.client)
+        engine.rootContext().setContextProperty("media", self.media)
+        qml = Path(__file__).resolve().parents[1] / "matty/qml/MediaHarness.qml"
+        engine.loadData(
+            b"""
+            import QtQuick
+            import QtQuick.Controls as C
+            C.ApplicationWindow {
+                id: ui
+                property real scale: 1
+                property color accent: "blue"
+                property color tint: "#224488"
+                property color fg: "white"
+                property string saved: ""
+                width: 720; height: 480; visible: true
+                Gallery { id: gallery; onSaveRequested: file=>ui.saved=file.id }
+                Component.onCompleted: gallery.present(media.galleryFiles([
+                    {id:"a", name:"A", mime_type:"image/png"},
+                    {id:"b", name:"B", mime_type:"video/mp4"},
+                    {id:"c", name:"C", mime_type:"image/png"}
+                ]), 0)
+            }
+        """,
+            QUrl.fromLocalFile(str(qml)),
+        )
+        self.assertTrue(engine.rootObjects())
+        win = engine.rootObjects()[0]
+        try:
+            win.requestActivate()
+            gallery = win.findChild(QObject, "attachmentGallery")
+            self.client.pending[0][1](png(), "", 200, {})
+            self.until(lambda: gallery.property("loaded"))
+            QTest.keyClick(win, Qt.Key_Select)
+            self.assertEqual(gallery.property("zoom"), 2)
+            QTest.keyClick(win, Qt.Key_Right)
+            self.assertEqual(gallery.property("position"), 0)
+            QTest.keyClick(win, Qt.Key_Select)
+            QTest.keyClick(win, Qt.Key_Right)
+            self.assertEqual(gallery.property("position"), 1)
+            self.assertIsNotNone(self.media.fd)
+            QTest.keyClick(win, Qt.Key_Right)
+            self.assertIsNone(self.media.fd)
+            self.assertEqual(gallery.property("position"), 2)
+            self.client.pending[-1][1](png(), "", 200, {})
+            self.until(lambda: gallery.property("loaded"))
+            QTest.keyClick(win, Qt.Key_Down)
+            QTest.keyClick(win, Qt.Key_Select)
+            self.assertEqual(win.property("saved"), "c")
+            QTest.keyClick(win, Qt.Key_Back)
+            self.until(lambda: not gallery.property("visible"))
+            self.assertEqual(gallery.property("position"), -1)
+        finally:
+            win.hide()
+            engine.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)

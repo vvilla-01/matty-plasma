@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "default": "https://chat.example.org",
+  "servers": [
+    {"name": "Community", "url": "https://chat.example.org", "mumble": "voice.example.org:64738"},
+    {"name": "Work", "url": "https://work.example.org/mattermost"}
+  ],
+  "settings": {
+    "mode": "Auto",
+    "theme": "System",
+    "notifications": true,
+    "previews": false,
+    "remember": false,
+    "cache": false,
+    "autoConnect": false,
+    "remoteGifs": false,
+    "allowWebRTC": false,
+    "confirmLinks": true,
+    "disposableLinks": true
+  }
+}

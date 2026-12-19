@@ -1,0 +1,797 @@
+"""Contract 4 integration for the optional Matty server plugin."""
+
+import base64
+import collections
+import json
+import re
+import time
+from urllib.parse import urlencode
+
+from PySide6.QtCore import Property, QBuffer, QIODevice, QObject, QSaveFile, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QImageReader
+
+from .banner import BannerEditor, GifPreview, crop_rect
+from .release import verify_release
+from .whep import Player
+
+BASE = "/plugins/ceo.villa.matty/api/v1"
+PREFIX = "custom_ceo.villa.matty_"
+LIVE, CLIPS, PLANS, VOICE, BOARDS, ACCOUNT = range(6)
+REFRESH = {"streams", "accounts", "boards", "banners"}
+
+
+def clean_token(value):
+    return re.sub(r"^Bearer\s+", "", value.strip(), count=1, flags=re.I).strip()
+
+
+def looks_like_token(text):
+    return bool(re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", clean_token(text), re.I))
+
+
+def _map(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _rows(value):
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _query(endpoint, **params):
+    return endpoint + "?" + urlencode(params)
+
+
+def _image(raw):
+    """Accept only bounded, recognizable picture formats. Never hand a server URL to QML."""
+    if not isinstance(raw, bytes) or len(raw) > 8 * 1024**2:
+        return ""
+    buf = QBuffer()
+    buf.setData(raw)
+    buf.open(QIODevice.ReadOnly)
+    reader = QImageReader(buf)
+    size = reader.size()
+    fmt = bytes(reader.format())
+    if (
+        fmt not in (b"png", b"gif", b"jpeg", b"webp")
+        or size.isEmpty()
+        or size.width() * size.height() > 16777216
+    ):
+        return ""
+    return f"data:image/{fmt.decode()};base64," + base64.b64encode(raw).decode()
+
+
+class Plugin(QObject):
+    changed = Signal()
+    imagesChanged = Signal()
+    cardsChanged = Signal()
+    sectionChanged = Signal()
+    notice = Signal(str)
+    releaseResult = Signal(int, str)
+
+    def __init__(self, api):
+        super().__init__()
+        self.api = api
+        self._voice = None
+        self._player = Player(self)
+        self._banner_editor = BannerEditor(self)
+        self._profile_movie = GifPreview()
+        self._revision = self._epoch = self._generation = 0
+        self._timer = QTimer(self, interval=50000)
+        self._timer.timeout.connect(self._periodic)
+        self._retry = QTimer(self, singleShot=True)
+        self._retry.timeout.connect(self.refreshAccess)
+        self.releaseResult.connect(self._verified)
+        self.reset()
+
+    def _notify(self):
+        self._revision += 1
+        self.changed.emit()
+
+    @property
+    def voice(self):
+        return self._voice
+
+    @voice.setter
+    def voice(self, val):
+        self._voice = val
+        val.refreshRequested.connect(self.refreshAccess)
+        self._roster()
+
+    def _roster(self):
+        # A person may have multiple voice sessions. Only show deafened if
+        # none of their visible connections can hear.
+        self._deafened = {}
+        for person in _rows(_map(self._snapshot.get("voice")).get("people")):
+            uid = person.get("userId")
+            if isinstance(uid, str) and uid:
+                self._deafened[uid] = self._deafened.get(uid, True) and person.get("deaf") is True
+        if self.voice is not None:
+            self.voice.roster(self._access, self._snapshot)
+
+    def reset(self):
+        self._epoch += 1
+        self._timer.stop()
+        self._retry.stop()
+        self._preview = self._visible = self._busy = False
+        self._access = {}
+        self._section = LIVE
+        self._last_check = 0
+        self._problem = self._target = self._verified_text = ""
+        self._pending = set()
+        self._tags = {}
+        self._cache = collections.OrderedDict()
+        self._drop()
+        self._notify()
+        self.sectionChanged.emit()
+
+    def _drop(self):
+        self._generation += 1
+        self._player.stop()
+        self._banner_editor.cancel()
+        self._profile_movie.clear()
+        self._banners_dirty = False
+        self._pending.clear()
+        self._tags.clear()
+        self._cache.clear()
+        self._snapshot = self._accounts = self._boards = self._banners = {}
+        self._clips = []
+        self._clips_version = None
+        self._profile = ""
+        self._seen = {}
+        self._roster()
+        self.cardsChanged.emit()
+        self.imagesChanged.emit()
+
+    def start(self):
+        self.reset()
+        self.refresh()
+
+    def demo(self):
+        self.reset()
+        self._preview = True
+        self._access = dict(
+            name="Matty",
+            contract=4,
+            access="linked",
+            version="4.7.0",
+            configured=True,
+            voice={"talk": "off", "reason": "Sign in to join a voice channel."},
+        )
+        self._verified_text = "Offline preview"
+        self._snapshot = {
+            "configured": True,
+            "people": {
+                "mara": {"live": "a", "voice": "open", "awards": [{"label": "Top Snooper"}]},
+                "finn": {"voice": "muted"},
+                "sofia": {"live": "b"},
+            },
+            "streams": [
+                dict(
+                    title="Mara Chen",
+                    handle="a",
+                    userId="mara",
+                    viewers=7,
+                    nowPlaying={"title": "Hades II"},
+                    motd="A first trip to the surface",
+                ),
+                dict(
+                    title="Sofia Vale",
+                    handle="b",
+                    userId="sofia",
+                    viewers=3,
+                    nowPlaying={"title": "Stardew Valley"},
+                    motd="Spring on the farm",
+                ),
+            ],
+            "schedule": [
+                dict(
+                    title="Friday co-op",
+                    id="plan1",
+                    startsAt=int(time.time() * 1000) + 3600000,
+                    who="Finn Ross",
+                    userId="finn",
+                    joined=[{"who": "Mara Chen", "userId": "mara"}],
+                ),
+                dict(
+                    title="Puzzle night",
+                    id="plan2",
+                    startsAt=int(time.time() * 1000) + 90000000,
+                    who="Zara Khan",
+                    userId="zara",
+                    joined=[],
+                ),
+            ],
+            "voice": {
+                "connected": True,
+                "channels": [{"id": 0, "name": "Lounge"}, {"id": 2, "name": "Game night"}],
+                "people": [
+                    {"name": "Mara Chen", "session": 1, "channel": 2, "userId": "mara"},
+                    {"name": "Finn Ross", "session": 2, "channel": 2, "userId": "finn", "muted": True},
+                ],
+            },
+            "clips": {"enabled": True, "keepTop": True},
+        }
+        self._clips = [
+            dict(
+                id="clip1",
+                title="A close finish",
+                streamer={"name": "Mara Chen"},
+                durationMs=24000,
+                upvotes=14,
+                top=1,
+                canVote=True,
+            ),
+            dict(
+                id="clip2",
+                title="Two in a row",
+                streamer={"name": "Sofia Vale"},
+                durationMs=54000,
+                upvotes=7,
+                top=2,
+                canVote=True,
+            ),
+        ]
+        self._accounts = {
+            "people": {
+                "mara": {"activity": {"title": "Hades II", "kind": "streaming"}},
+                "finn": {"activity": {"title": "Balatro", "kind": "playing"}},
+                "sofia": {"activity": {"title": "Stardew Valley", "kind": "streaming"}},
+            }
+        }
+        self._boards = {
+            "month": [
+                dict(rank=i + 1, title=n, seconds=s)
+                for i, (n, s) in enumerate(
+                    [("Sofia Vale", 42650), ("Mara Chen", 35670), ("Noah Reed", 20410)]
+                )
+            ]
+        }
+        self._boards["allTime"] = [
+            dict(rank=i + 1, title=n, seconds=s)
+            for i, (n, s) in enumerate(
+                [("Mara Chen", 528650), ("Sofia Vale", 250212), ("Finn Ross", 106540)]
+            )
+        ]
+        self._roster()
+        self.cardsChanged.emit()
+        self._notify()
+
+    revision = Property(int, lambda self: self._revision, notify=changed)
+    available = Property(bool, lambda self: bool(self._access), notify=changed)
+    name = Property(str, lambda self: str(self._access.get("name") or "Matty"), notify=changed)
+    version = Property(str, lambda self: str(self._access.get("version") or ""), notify=changed)
+    access = Property(str, lambda self: str(self._access.get("access") or "unknown"), notify=changed)
+    error = Property(str, lambda self: self._problem, notify=changed)
+    demoMode = Property(bool, lambda self: self._preview, notify=changed)
+    busy = Property(bool, lambda self: self._busy, notify=changed)
+    verification = Property(str, lambda self: self._verified_text, notify=changed)
+    contract = Property(int, lambda self: self._access.get("contract", 0), notify=changed)
+    liveCount = Property(
+        int,
+        lambda self: sum(not x.get("paused") and not x.get("alwaysOn") for x in self.streams),
+        notify=changed,
+    )
+    streams = Property(
+        "QVariantList", lambda self: _rows(self._snapshot.get("streams")), notify=cardsChanged
+    )
+    boards = Property("QVariantMap", lambda self: self._boards, notify=cardsChanged)
+    keepTop = Property(
+        bool, lambda self: bool(_map(self._snapshot.get("clips")).get("keepTop")), notify=cardsChanged
+    )
+    section = Property(int, lambda self: self._section, notify=sectionChanged)
+    selectedId = Property(str, lambda self: self._target, notify=cardsChanged)
+    player = Property(QObject, lambda self: self._player, constant=True)
+    bannerEditor = Property(QObject, lambda self: self._banner_editor, constant=True)
+    # Profile banners are available independently of streaming setup and link status.
+    bannersAvailable = Property(
+        bool,
+        lambda self: (
+            self.contract >= 4 and not self._preview and not self._blocked() and bool(self.api.my_id)
+        ),
+        notify=changed,
+    )
+    enabled = Property(
+        bool,
+        lambda self: (
+            self.contract >= 4
+            and self._access.get("configured") is True
+            and self.access in ("letIn", "linked")
+            and not self._blocked()
+        ),
+        notify=changed,
+    )
+
+    @Property("QVariantList", notify=cardsChanged)
+    def plans(self):
+        plans = _rows(self._snapshot.get("schedule"))
+        return sorted(
+            [
+                dict(
+                    p,
+                    attendees=", ".join(str(a.get("who", "")) for a in _rows(p.get("joined"))),
+                    attending=any(a.get("userId") == self.api.my_id for a in _rows(p.get("joined"))),
+                )
+                for p in plans
+            ],
+            key=lambda p: p.get("id") != self._target,
+        )
+
+    @Property("QVariantList", notify=cardsChanged)
+    def clips(self):
+        return sorted(self._clips, key=lambda p: p.get("id") != self._target)
+
+    def _blocked(self):
+        app = _map(self._access.get("app"))
+        return app.get("check") == "require" and app.get("state") != "verified"
+
+    @Slot(bool)
+    def panelVisible(self, visible):
+        self._visible = visible
+        if visible and not self._preview:
+            self.refresh()
+
+    def _periodic(self):
+        if self._player.active:
+            self.refreshAccess()
+        if self.enabled and self._visible:
+            self._read("streams")
+            if self._section == BOARDS:
+                self._read("boards")
+
+    def _request(self, method, path, callback, body=None, **options):
+        if self._preview:
+            return
+        epoch, generation = self._epoch, self._generation
+
+        def done(data, error, status, headers):
+            if epoch != self._epoch or (path != "/access" and generation != self._generation):
+                return
+            code = _map(data).get("code")
+            if error and code in ("locked", "watch_only", "app_outdated", "app_unverified"):
+                if path != "/access":
+                    self.refreshAccess()
+                if code in ("locked", "app_outdated", "app_unverified"):
+                    self._access["access"] = "locked"
+                    self._problem = error
+                    self._drop()
+                    self._notify()
+            callback(data, error, status, headers)
+
+        return self.api.request(method, BASE + path, done, body, **options)
+
+    @Slot()
+    def refreshAccess(self):
+        elapsed = time.monotonic() - self._last_check
+        if elapsed < 2:
+            self._retry.start(max(1, int(2001 - 1000 * elapsed)))
+        else:
+            self._check(False)
+
+    @Slot()
+    def refresh(self):
+        self._check(True)
+
+    def _check(self, force):
+        if self._preview or self._busy:
+            return
+        self._last_check = time.monotonic()
+        self._busy = True
+        self._notify()
+
+        def checked(data, error, status, headers):
+            self._busy = False
+            if status == 404:
+                self._access = {}
+                self._drop()
+                self._timer.stop()
+                self._problem = "Matty Plugin is not installed on this server."
+            elif error or not isinstance(data, dict):
+                self._problem = error or "Could not read the plugin's access settings."
+            elif data.get("access") == "unknown":
+                self._problem = "The server could not check access. Try again shortly."
+            else:
+                changed = self.access != data.get("access") or self.version != data.get("version")
+                previous = self.enabled
+                self._access = data
+                if type(data.get("contract")) is not int:
+                    data["contract"] = 0
+                self._problem = ""
+                if self.contract < 4:
+                    self._problem = "Matty Plugin 4.0.0 or newer is required."
+                elif self._blocked():
+                    self._problem = "This server requires hardware attestation from Matty for Android."
+                elif not data.get("configured"):
+                    self._problem = "The server administrator needs to configure Broadcast Box."
+                if not self.enabled or (changed and previous):
+                    self._drop()
+                if self.enabled:
+                    self._timer.start()
+                    if changed or force or not previous:
+                        self._read("streams")
+                        self._read("accounts")
+                        self._read_section()
+                else:
+                    self._timer.stop()
+                if self.contract >= 4 and (changed or not self._verified_text):
+                    self._release()
+                self._roster()
+            self._notify()
+
+        self._request("GET", "/access", checked)
+
+    def _release(self):
+        epoch, version = self._epoch, self.version
+        self._verified_text = "Checking release signatures…"
+
+        def loaded(data, error, *_):
+            if version != self.version:
+                return
+            if error:
+                self._verified(epoch, "Could not read the release manifest")
+            else:
+                from PySide6.QtCore import QThreadPool
+
+                QThreadPool.globalInstance().start(
+                    lambda: self.releaseResult.emit(epoch, verify_release(_map(data), version))
+                )
+
+        self._request("GET", "/release", loaded)
+
+    @Slot(int, str)
+    def _verified(self, epoch, result):
+        if epoch == self._epoch:
+            self._verified_text = result
+            self._notify()
+
+    def _read_section(self):
+        if self._section == CLIPS:
+            self._read("clips")
+        elif self._section == BOARDS:
+            self._read("boards")
+
+    def _read(self, key):
+        allowed = self.bannersAvailable if key == "banners" else self.enabled
+        if not allowed or self._preview or key in self._pending:
+            return
+        self._pending.add(key)
+        tag = self._tags.get(key)
+        headers = {"If-None-Match": tag} if tag else {}
+
+        def receive(data, error, status, meta):
+            self._pending.discard(key)
+            if key == "banners" and self._banners_dirty:
+                self._banners_dirty = False
+                return self._read("banners")  # A save completed during this read.
+            if error or not isinstance(data, dict) or status == 304:
+                if error and self._visible and key in ("streams", "clips", "boards"):
+                    self.notice.emit(error)
+                return
+            if key == "streams" and tag != self._tags.get(key):
+                return  # A newer snapshot arrived by WebSocket.
+            if key in REFRESH:
+                self._tags[key] = meta.get("etag", "")
+            if key == "streams":
+                self._update(data)
+            elif key == "accounts":
+                self._accounts = data
+            elif key == "boards":
+                self._boards = data
+                self.cardsChanged.emit()
+            elif key == "banners":
+                self._banners = data
+                self._banner()
+            elif key == "clips":
+                self._clips = _rows(data.get("clips"))
+                self._clips_version = _map(self._snapshot.get("clips")).get("version")
+                self.cardsChanged.emit()
+            self._notify()
+
+        self._request("GET", "/" + key, receive, headers=headers)
+
+    def _update(self, snapshot):
+        if snapshot.get("configured") is False:
+            self._access["configured"] = False
+            self._drop()
+            self.refreshAccess()
+            return
+        self._snapshot = snapshot
+        if self._player.handle and not any(s.get("handle") == self._player.handle for s in self.streams):
+            self._player.stop()
+        if self._visible and self._section == CLIPS:
+            if self._clips_version != _map(snapshot.get("clips")).get("version"):
+                self._read("clips")
+        if self._boards and self._boards.get("version") != _map(snapshot.get("boards")).get("version"):
+            self._read("boards")
+        self._roster()
+        self.cardsChanged.emit()
+
+    def event(self, name, data=None):
+        if data is None:
+            return super().event(name)
+        if self._preview or not isinstance(name, str) or not name.startswith(PREFIX):
+            return
+        kind = name[len(PREFIX) :]
+        if kind == "me":
+            self.refreshAccess()
+        elif kind == "accounts":
+            self._read("accounts")
+        elif kind == "streams" and self.enabled:
+            try:
+                payload = json.loads(data.get("payload", ""))
+            except (TypeError, ValueError, RecursionError):
+                return
+            tag = data.get("tag", "")
+            if not isinstance(payload, dict) or not isinstance(tag, str):
+                return
+            self._tags["streams"] = f'"{tag}"' if re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", tag) else ""
+            self._update(payload)
+            self._notify()
+
+    @Slot(int)
+    def selectSection(self, index):
+        if LIVE <= index <= ACCOUNT:
+            self._section = index
+            self._target = ""
+            self.sectionChanged.emit()
+            self.cardsChanged.emit()
+            self._read_section()
+
+    @Slot(str, str)
+    def showPost(self, kind, ident):
+        self.selectSection(CLIPS if "clip" in kind else PLANS)
+        self._target = ident
+        self.cardsChanged.emit()
+        if self._section == PLANS:
+            self._read("streams")
+
+    def _action(self, path, body=None, *, method="POST", done=None, headers=None):
+        def posted(data, error, status, meta):
+            if error:
+                self.notice.emit(error)
+            elif done:
+                done(_map(data))
+
+        self._request(method, path, posted, body, headers=headers)
+
+    @Slot(str)
+    def link(self, value):
+        token = clean_token(value)
+        if not token:
+            self.notice.emit("Paste your stream token first.")
+        elif self.contract >= 4 and not self._blocked():
+            self._action("/me/link", {"token": token}, done=lambda _: self.refresh())
+
+    @Slot()
+    def unlink(self):
+        if self.access == "linked":
+            self._action("/me/link", method="DELETE", done=lambda _: self.refresh())
+
+    @Slot(str, bool)
+    def vote(self, ident, up):
+        clip = next((c for c in self._clips if c.get("id") == ident), None)
+        if not clip or not clip.get("canVote") or self.access != "linked":
+            return
+
+        def voted(data):
+            for row in self._clips:
+                if row.get("id") == ident:
+                    row.update({k: data[k] for k in ("voted", "upvotes") if k in data})
+            self.cardsChanged.emit()
+
+        if self._preview:
+            voted({"voted": up, "upvotes": clip["upvotes"] + int(up) - int(clip.get("voted", False))})
+        else:
+            self._action(_query("/clips/vote", id=ident), {"up": up}, done=voted)
+
+    @Slot(str, bool)
+    def join(self, ident, joining):
+        if joining and self.access != "linked":
+            return
+        if self._preview:
+            for plan in self.plans:
+                if plan.get("id") == ident:
+                    plan["joined"][:] = [p for p in plan["joined"] if p["userId"] != self.api.my_id]
+                    if joining:
+                        plan["joined"].append({"userId": self.api.my_id, "who": "You"})
+            self.cardsChanged.emit()
+        else:
+            self._action(
+                "/schedule/join", {"id": ident, "join": joining}, done=lambda _: self._read("streams")
+            )
+
+    @Slot(str, str, str)
+    def share(self, kind, ident, channel):
+        if not self.enabled or self.access != "linked" or not channel or channel != self.api.channel_id:
+            self.notice.emit("Choose a conversation and try again.")
+            return
+        path, data = "/schedule/share", {"id": ident, "channelId": channel}
+        if kind == "clip":
+            path, data = _query("/clips/share", id=ident), {"channelId": channel}
+        self._action(path, data, done=lambda _: self.notice.emit("Shared to this conversation."))
+
+    def load_media(self, path, callback):
+        if self.enabled:
+            return self._request("GET", path, callback, raw=True, media=True)
+
+    def offer(self, body, handle, callback):
+        if self.enabled and self.api.allow_webrtc:
+            self._request(
+                "POST",
+                "/whep",
+                callback,
+                body,
+                raw=True,
+                headers={"Content-Type": "application/sdp", "X-Stream-Handle": handle},
+            )
+
+    @Slot(str)
+    def watch(self, handle):
+        row = next((s for s in self.streams if s.get("handle") == handle), None)
+        if self._preview:
+            self.notice.emit("Sign in to watch live streams.")
+        elif row and self.enabled and row.get("source") != "twitch":
+            self._player.watch(str(row.get("title", "")), handle)
+
+    @Slot(str)
+    def playClip(self, ident):
+        row = next((c for c in self._clips if c.get("id") == ident), None)
+        if self._preview:
+            self.notice.emit("Sign in to play clips.")
+        elif row and self.enabled:
+            self._player.clip(str(row.get("title", "")), _query("/clips/video", id=ident))
+
+    @Slot(str, str)
+    def download(self, ident, destination):
+        file = QUrl(destination)
+        if self._preview or not file.isLocalFile() or file.host() or self.access != "linked":
+            return
+        row = next((c for c in self._clips if c.get("id") == ident), None)
+        if not row or not row.get("canDownload"):
+            return
+
+        def write(data, error, status, headers):
+            if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
+                self.notice.emit(error or "Invalid MP4 video.")
+                return
+            output = QSaveFile(file.toLocalFile())
+            if output.open(QIODevice.WriteOnly) and output.write(data) == len(data) and output.commit():
+                self.notice.emit("Clip saved.")
+            else:
+                self.notice.emit("Could not save this clip.")
+
+        def redirect(data, error, status, meta):
+            location = meta.get("location", "")
+            if status == 303 and re.fullmatch(r"download\?d=[A-Za-z0-9._-]{1,256}", location):
+                self.load_media("/clips/" + location, write)
+            else:
+                self.notice.emit(error or "The server sent an unexpected clip address.")
+
+        def ticket(data):
+            url = data.get("url")
+            if isinstance(url, str) and re.fullmatch(
+                re.escape(BASE) + r"/clips/download\?t=[0-9a-f]{64}", url
+            ):
+                self.load_media(url[len(BASE) :], redirect)
+            else:
+                self.notice.emit("The server sent an invalid download ticket.")
+
+        self._action("/clips/download-ticket", {"id": ident}, done=ticket)
+
+    def _picture(self, path, profile=False):
+        allowed = self.bannersAvailable if profile else self.enabled
+        if not path or not allowed or self._preview:
+            return ""
+        key = path
+        if key in self._cache:
+            self._cache.move_to_end(key)
+            return self._cache[key]
+        if key not in self._pending:
+            self._pending.add(key)
+
+            def loaded(data, error, *_):
+                self._pending.discard(key)
+                self._cache[key] = "" if error else _image(data)
+                while len(self._cache) > 60 or sum(len(s) for s in self._cache.values()) > 32 * 1024**2:
+                    self._cache.popitem(last=False)
+                if profile:
+                    self._notify()
+                else:
+                    self.imagesChanged.emit()
+
+            self._request("GET", path, loaded, raw=True, media=True)
+        return ""
+
+    @Slot(str, str, result=str)
+    def preview(self, kind, key):
+        if kind == "clip":
+            row = next((c for c in self._clips if c.get("id") == key), {})
+            if row.get("thumb"):
+                return self._picture(_query("/clips/thumb", id=key, v=row["thumb"]))
+        elif kind == "stream":
+            row = next((s for s in self.streams if s.get("handle") == key), {})
+            for prop, route in (
+                ("previewVersion", "/twitch/preview"),
+                ("stillVersion", "/stills"),
+                ("thumbnailVersion", "/channel/thumbnail"),
+                ("pictureVersion", "/channel/picture"),
+            ):
+                if row.get(prop):
+                    return self._picture(_query(route, handle=key, v=row[prop]))
+        return ""
+
+    def _banner_row(self):
+        row = _map(_map(self._banners.get("people")).get(self._profile))
+        return row if re.fullmatch("[0-9a-f]{16}", str(row.get("v", ""))) else {}
+
+    def _banner(self):
+        row = self._banner_row()
+        if row:
+            return self._picture(_query("/banner", user=self._profile, v=row["v"]), profile=True)
+        return ""
+
+    @Slot(str)
+    def profile(self, uid):
+        if not self.bannersAvailable or not uid:
+            return
+        if uid != self._profile:
+            self._banner_editor.cancel()
+            self._profile_movie.clear()
+        self._profile = uid
+        self._read("boards")
+        if not self._banners or self._banners.get("version") != _map(self._snapshot.get("banners")).get(
+            "version"
+        ):
+            self._read("banners")
+        else:
+            self._banner()
+        self._notify()
+        if self._access.get("lastSeen") is True:
+
+            def seen(data, error, *_):
+                if not error and _map(data).get("id") == uid and type(data.get("seen")) is int:
+                    self._seen[uid] = data["seen"]
+                    self._notify()
+
+            self._request("GET", _query("/people/seen", id=uid), seen)
+
+    @Slot(str, result="QVariantMap")
+    def person(self, uid):
+        banner = self._banner_row() if self._profile == uid and uid else {}
+        record = _map(_map(self._snapshot.get("people")).get(uid))
+        activity = _map(_map(_map(self._accounts.get("people")).get(uid)).get("activity"))
+        title = str(activity.get("title") or "")
+        kind = activity.get("kind")
+        line = "Streaming" if kind == "streaming" else "Playing" if kind == "playing" else ""
+        return {
+            "live": bool(record.get("live")),
+            "voice": bool(record.get("voice")),
+            "muted": record.get("voice") == "muted",
+            "deafened": self._deafened.get(uid, False),
+            "badge": str(record.get("badge") or ""),
+            "game": title,
+            "activity": (line + " " + title).strip(),
+            "awards": [str(x["label"]) for x in _rows(record.get("awards")) if x.get("label")],
+            "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),
+            "banner": self._profile_movie.show(self._banner()) if banner else "",
+            "bannerType": str(banner.get("type") or ""),
+            "bannerCrop": crop_rect(banner.get("crop")),
+            "hasBanner": bool(banner),
+            "seen": self._seen.get(uid, 0) if self._access.get("lastSeen") else 0,
+        }
+
+    def _banner_changed(self, data):
+        row = self._banner_row()
+        if row and row["v"] != _map(data).get("v"):
+            self._profile_movie.clear()
+            self._cache.pop(_query("/banner", user=self._profile, v=row["v"]), None)
+        self._banners_dirty = "banners" in self._pending
+        self._tags.pop("banners", None)
+        self._banners = {}
+        self._read("banners")
+        self._notify()
+
+    @Slot(str)
+    def clearBanner(self, uid):
+        if not self.bannersAvailable or uid != self._profile or not self._banner_row():
+            return
+        path = "/me/banner" if uid == self.api.my_id else _query("/admin/banner", user=uid)
+        self._action(path, method="DELETE", done=self._banner_changed)

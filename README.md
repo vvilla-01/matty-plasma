@@ -1,0 +1,79 @@
+# Matty Plasma
+
+A private test build of Matty for Fedora 45 KDE Plasma and Plasma Bigscreen. The interface uses Qt Quick, Kirigami, KDE desktop controls and optional Plasma Bigscreen controls. It talks to Mattermost directly over REST and WebSocket. A separate, temporary Qt WebEngine profile handles GitLab sign-in.
+
+[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md)
+
+## Start
+
+Open **Matty** from the application launcher. **Explore demo** uses sample data in memory and needs no account. Right-click the launcher for Bigscreen, the template editor or the demo. From a terminal, use any of these commands.
+
+```sh
+matty-plasma
+matty-plasma --demo
+matty-plasma --bigscreen
+matty-plasma --template
+```
+
+Enter your Mattermost site URL, including any deployment subpath. **Save server** works offline. A star marks the default. Choose a server to sign in with a password and optional second factor, a personal access token, GitLab, or a session saved in your desktop wallet. HTTPS is required except for local development on loopback.
+
+With a saved wallet session, Matty retries temporary connection failures at startup. Choose **Retry now** to skip the wait or **Cancel** to return to the server list. Passwords and two-factor codes are never replayed.
+
+## Desktop and living room
+
+**Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens fullscreen with larger text, a two-pane workspace, visible focus and TV controls. On narrow screens the channel list and conversation take turns. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
+
+| Remote | What it does |
+|---|---|
+| Up and Down | Browse messages, rooms, menus and settings |
+| Left from messages | Focus the channel list. Left again reaches the team rail |
+| Right from messages | Focus the composer |
+| OK or Select | Open the focused item or a message’s actions. In an editable field, Select or Media Center OK opens the on-screen keyboard |
+| Back | Close the keyboard, menu or view. In the composer, return to messages. On the welcome screen, offer to quit |
+| Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
+
+The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
+
+## Joining voice channels
+
+1. Edit the Mattermost server and check **Use direct Mumble for plugin voice channels**. Enter the Mumble hostname and optional port, then save. You can do this offline. While signed in, **Mumble → Save address** does the same thing. Use a verified certificate fingerprint for a self-signed server.
+2. Open the panel named by your administrator, usually **Matty**. Unlock it with your plugin stream token if required. Choose **Voice**, or select a room in the sidebar. Select **Join muted** to connect to that room using the built-in Mumble client. The first attempt uses your Mattermost username. A separate dialog asks for Mumble credentials if needed.
+3. Choose **Unmute**, or enable **Push to talk** and hold **F8** while Matty is active. The call stays available as you chat. Select **Move** to change rooms or **Leave** to disconnect.
+
+Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
+
+## Chat and media
+
+Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
+
+Photos and videos from one post open in a shared gallery. The Matty player keeps a live stream or clip open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+
+## Controls
+
+| Action | Key or gesture |
+|---|---|
+| Search messages | Ctrl+F |
+| Browse channels | Ctrl+K |
+| Matty panel | Ctrl+L |
+| Player controls | Ctrl+J to focus, F to expand, Back to shrink, M to mute |
+| Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
+| Paste a screenshot or files | Ctrl+V in the composer |
+| Settings | Ctrl+, |
+| Send or insert a line break | Enter or Shift+Enter |
+| Message actions | Right click, long press, or Enter on a selected TV message |
+| Quick thumbs-up | Double click a message |
+| Move between TV channels and chat | Left from chat, then Up or Down and OK to select |
+| Back | Escape or remote Back |
+| Quit, including tray mode | Ctrl+Q or Quit Matty from the tray |
+
+The workspace menu contains server plugins, account controls and server switching. **Switch server** closes local activity and leaves remembered sessions in the wallet. **Sign out** removes the saved session and encrypted history for the active account and requests server logout for password and SSO sessions. Personal access tokens must be revoked on the server.
+
+## Install on another Fedora 45 machine
+
+The local RPM is an unsigned development package. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
+
+```sh
+sudo dnf install ./matty-plasma-0.3.0-1.fc45.noarch.rpm
+```
+
+For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.

@@ -1,0 +1,10 @@
+[Global]
+IconName=ceo.villa.MattyPlasma
+DesktopEntry=ceo.villa.MattyPlasma
+Name=Matty
+Comment=Mattermost messages
+
+[Event/message]
+Name=Message received
+Comment=A mention or direct message arrived
+Action=Popup

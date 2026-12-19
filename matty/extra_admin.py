@@ -1,0 +1,409 @@
+"""Server administration through the active Mattermost session only."""
+
+import re
+import secrets
+import string
+from datetime import datetime
+from urllib.parse import quote
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+
+MM = "/api/v4"
+MAT = "/plugins/ceo.villa.matty/api/v1"
+_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+
+
+def key(value):
+    """One path segment. Reject traversal and separators, even for IDs from the server."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", value):
+        return ""
+    return quote(value, safe="")
+
+
+def multipart(field, filename, content_type, data, force=False):
+    boundary = secrets.token_hex(24)
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+        f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'
+    )
+    tail = (
+        f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="force"\r\n\r\ntrue' if force else ""
+    ) + f"\r\n--{boundary}--\r\n"
+    return head.encode() + data + tail.encode(), {
+        "Content-Type": f"multipart/form-data; boundary={boundary}"
+    }
+
+
+def roles_for(roles, promote):
+    words = list(dict.fromkeys(r for r in roles.split() if r != "system_admin"))
+    if "system_user" not in words and (promote or "system_guest" not in words):
+        words.append("system_user")
+    if promote:
+        words.append("system_admin")
+    return " ".join(words)
+
+
+def short_date(ms):
+    try:
+        return datetime.fromtimestamp(ms / 1000).strftime("%x %H:%M") if ms else ""
+    except (ValueError, TypeError, OSError, OverflowError):
+        return ""
+
+
+def session_row(s):
+    """Never pass tokens, device IDs or unrelated session metadata to the view."""
+    props = s.get("props") or {}
+    device = " · ".join(
+        v for v in (props.get("os"), (props.get("browser") or "").split("/")[0]) if v and v != "Unknown"
+    )
+    pat = props.get("type") == "UserAccessToken"
+    return {
+        "id": s.get("id"),
+        "device": "Personal access token" if pat else device or "Unknown device",
+        "pat": pat,
+        "used": short_date(s.get("last_activity_at") or s.get("create_at")),
+    }
+
+
+def update_info(data):
+    version = str(data.get("latest", ""))
+    running = str(data.get("running", ""))
+    link = f"https://github.com/vvilla-01/matty-plugin/releases/tag/v{version}"
+    newer = bool(
+        data.get("enabled")
+        and data.get("newer")
+        and _VERSION.fullmatch(version)
+        and _VERSION.fullmatch(running)
+        and tuple(map(int, version.split("."))) > tuple(map(int, running.split(".")))
+    )
+    install = data.get("install") or {}
+    reasons = {
+        "unsigned": "The running plugin is unsigned.",
+        "asset": "No bundle for this platform.",
+        "uploads": "This server blocks plugin uploads.",
+    }
+    return dict(
+        data,
+        newer=newer,
+        link=link if newer and data.get("url") == link else "",
+        when=short_date(data.get("lookedAt")),
+        ready=bool(newer and install.get("ready") is True),
+        missing=" ".join(reasons.get(x, "") for x in install.get("missing") or []),
+    )
+
+
+class Admin(QObject):
+    notice = Signal(str)
+    adminChanged = Signal()
+    pluginInstalled = Signal()
+    pluginInstalling = Signal()
+    adminReady = Signal(str)
+    actionDone = Signal()
+    adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
+
+    def __init__(self, api):
+        super().__init__()
+        self.api = api
+        self._epoch = 0
+        self._reset_admin()
+
+    def _reset_admin(self):
+        self._epoch += 1
+        self._admin = {"people": [], "user": {}, "sessions": [], "teams": [], "update": {}}
+        self._term = ""
+        self._is_admin = False
+        self._target = ""
+        self._min_length = 16
+        self._read = 0
+        self.adminChanged.emit()
+
+    def _request(self, method, path, done, body=None, **options):
+        # Even if the transport doesn't abort an old response, do not continue a
+        # multi-step operation on a different server, user or login.
+        def current():
+            return (self._epoch, self.api.base, self.api.my_id, self.api.token)
+
+        stamp = current()
+        if not stamp[2] or not stamp[3] or getattr(self.api, "demo", False):
+            done(None, "This action needs a signed-in server.", 0, {})
+            return
+
+        def checked(*args):
+            if current() == stamp:
+                done(*args)
+
+        self.api.request(method, path, checked, body, **options)
+
+    def _change(self, **fields):
+        self._admin.update(fields)
+        self.adminChanged.emit()
+
+    @Slot(str)
+    def openAdmin(self, user_id=""):
+        if self._admin.get("checking"):
+            return
+
+        def checked(user, err, *_):
+            self._is_admin = (
+                not err
+                and user
+                and user.get("id") == self.api.my_id
+                and "system_admin" in (user.get("roles") or "").split()
+            )
+            self._change(checking=False)
+            if not self._is_admin:
+                self.notice.emit(err or "Server administration requires a system admin account.")
+                return
+            self.adminReady.emit(user_id)
+            if user_id:
+                self.manage(user_id)
+            else:
+                self.loadUpdate(False)
+            self._request("GET", MM + "/config/client?format=old", config)
+
+        def config(data, *_):
+            try:
+                self._min_length = max(16, min(72, int((data or {}).get("PasswordMinimumLength", 16))))
+            except (TypeError, ValueError):
+                self._min_length = 16
+
+        self._change(checking=True)
+        self._request("GET", MM + "/users/me", checked)
+
+    @Slot(str)
+    def findPeople(self, term):
+        if not self._is_admin:
+            return
+        self._term = term = term.strip()
+        self._change(people=[], result="Searching…" if term else "")
+        if not term:
+            return
+
+        def found(data, error, *_):
+            if term == self._term:
+                matches = (
+                    []
+                    if error
+                    else [
+                        {k: row.get(k) for k in ("id", "username", "nickname", "delete_at")}
+                        for row in (data or [])
+                        if not row.get("is_bot") and key(row.get("id"))
+                    ]
+                )
+                self._change(people=matches, result=error or ("" if matches else "No accounts found."))
+
+        self._request(
+            "POST", MM + "/users/search", found, {"allow_inactive": True, "limit": 50, "term": term}
+        )
+
+    @Slot(str)
+    def manage(self, uid):
+        if not self._is_admin or self._admin.get("saving"):
+            return
+        self._read += 1
+        read = self._read
+        self._target = uid
+        self._change(user={}, sessions=[], teams=[], error="", loading=False)
+        if not key(uid):
+            return
+        if uid == self.api.my_id:
+            self._change(error="Open your own profile to edit this account.")
+            return
+        prefix = f"{MM}/users/{uid}"
+        self._change(loading=True)
+
+        def account(user, error, *_):
+            if read != self._read:
+                return
+            if error or not user or user.get("id") != uid or user.get("is_bot"):
+                self._change(loading=False, error=error or "This account cannot be managed here.")
+                return
+            fields = ("id", "username", "email", "roles", "auth_service", "mfa_active", "delete_at")
+            safe = {k: user.get(k) for k in fields}
+            safe["admin"] = "system_admin" in (safe["roles"] or "").split()
+            safe["guest"] = "system_guest" in (safe["roles"] or "").split()
+            safe["local"] = (safe["auth_service"] or "") in ("", "email")
+            self._change(user=safe, loading=False)
+            self._request("GET", prefix + "/teams", teams)
+            self._request("GET", prefix + "/sessions", sessions)
+
+        def teams(data, error, *_):
+            if read == self._read:
+                if error:
+                    self._change(error=error)
+                else:
+                    self._change(
+                        teams=[
+                            {"id": t["id"], "name": t.get("display_name") or t.get("name")}
+                            for t in (data or [])
+                            if key(t.get("id"))
+                        ]
+                    )
+
+        def sessions(data, error, *_):
+            if read == self._read:
+                if error:
+                    self._change(error=error)
+                else:
+                    self._change(sessions=[session_row(s) for s in (data or []) if s.get("id")])
+
+        self._request("GET", prefix, account)
+
+    @Slot(result=str)
+    def makePassword(self):
+        alphabet = [string.ascii_letters[:26], string.ascii_letters[26:], string.digits, "!#%+-.:=?@_"]
+        chars = [secrets.choice(group) for group in alphabet]
+        chars += [secrets.choice("".join(alphabet)) for _ in range(self._min_length - len(chars))]
+        secrets.SystemRandom().shuffle(chars)
+        return "".join(chars)
+
+    @Slot(str, str, str, str, bool)
+    def applyAdmin(self, uid, action, ref, password, sign_out):
+        user = self._admin["user"]
+        if (
+            not self._is_admin
+            or self._admin.get("saving")
+            or not key(uid)
+            or uid != self._target
+            or uid == self.api.my_id
+            or user.get("id") != uid
+        ):
+            return
+        prefix = MM + "/users/" + uid
+        revoke = prefix + "/sessions/revoke/all"
+        choices = {
+            "revokeAll": ("POST", revoke, {}),
+            "activate" if user["delete_at"] else "deactivate": (
+                "PUT",
+                prefix + "/active",
+                {"active": bool(user["delete_at"])},
+            ),
+        }
+        if user["local"] and user.get("email"):
+            choices["reset"] = ("POST", MM + "/users/password/reset/send", {"email": user["email"]})
+        if user["local"] and password:
+            if len(password.encode()) > 72:
+                self._change(error="Use a password of at most 72 UTF-8 bytes.")
+                return
+            choices["password"] = ("PUT", prefix + "/password", {"new_password": password})
+        if user["mfa_active"]:
+            choices["mfa"] = ("PUT", prefix + "/mfa", {"activate": False})
+        if not user["guest"] and user["roles"]:
+            choices["demote" if user["admin"] else "promote"] = (
+                "PUT",
+                prefix + "/roles",
+                {"roles": roles_for(user["roles"], not user["admin"])},
+            )
+        if any(s["id"] == ref and not s["pat"] for s in self._admin["sessions"]):
+            choices["revoke"] = ("POST", prefix + "/sessions/revoke", {"session_id": ref})
+        if key(ref) and any(t["id"] == ref for t in self._admin["teams"]):
+            choices["remove"] = ("DELETE", f"{MM}/teams/{ref}/members/{uid}", None)
+        if action not in choices:
+            self._change(error="This action is unavailable. Reopen the account to check its current state.")
+            return
+        method, path, body = choices[action]
+        self._change(saving=True, error="")
+
+        def finished(data, error, *_):
+            self._change(saving=False)
+            if error:
+                self._change(error=error)
+                return
+            self.notice.emit("Account updated.")
+            self.actionDone.emit()
+            self.manage(uid)
+            if self._term:
+                self.findPeople(self._term)
+
+        def result(data, error, *_):
+            if not error and action == "password" and sign_out:
+                self._request(
+                    "POST",
+                    revoke,
+                    lambda d, e, *_: finished(d, f"Password changed. Sign-out failed. {e}" if e else ""),
+                )
+            else:
+                finished(data, error)
+
+        self._request(method, path, result, body)
+
+    @Slot(bool)
+    def loadUpdate(self, check):
+        if not self._is_admin or self._admin.get("installing") or self._admin.get("looking"):
+            return
+        self._change(looking=True, updateError="")
+
+        def result(data, error, code, _):
+            message = "Update status needs Matty Plugin 4.4 or newer." if code == 404 else error
+            if error:
+                self._change(looking=False, updateError=message)
+            else:
+                self._change(looking=False, update=update_info(data or {}))
+
+        path = MAT + "/admin/update"
+        if check:
+            self._request("POST", path + "/check", result, {})
+        else:
+            self._request("GET", path, result)
+
+    @Slot(str)
+    def installUpdate(self, version):
+        update = self._admin["update"]
+        if (
+            not self._is_admin
+            or self._admin.get("installing")
+            or self._admin.get("looking")
+            or not update.get("ready")
+            or version != update["latest"]
+            or not _VERSION.fullmatch(version)
+        ):
+            return
+        self._change(installing="Getting the verified bundle from this server…", updateError="")
+        epoch = self._epoch
+
+        def failed(reason):
+            self._change(installing="", updateError=reason)
+            self.notice.emit(reason)
+
+        def bundle(data, error, code, headers):
+            if error:
+                failed(error)
+                return
+            if (
+                code != 200
+                or headers.get("x-matty-update-version") != version
+                or not isinstance(data, bytes)
+                or not 1 <= len(data) <= 64 * 1024 * 1024
+            ):
+                failed("The bundle or its version changed. Check for updates again.")
+                return
+            body, content_type = multipart(
+                "plugin", f"ceo.villa.matty-{version}.tar.gz", "application/gzip", data, force=True
+            )
+            self._change(installing=f"Installing Matty Plugin {version}…")
+            self.pluginInstalling.emit()
+            self._request("POST", MM + "/plugins", uploaded, body, headers=content_type)
+
+        def uploaded(data, error, *_):
+            if error:
+                failed(error)
+            else:
+                self._change(installing="Waiting for the new version to start…")
+                poll(30)
+
+        def poll(remaining):
+            def result(data, error, *_):
+                if not error and data and data.get("version") == version:
+                    self._change(installing="", update={})
+                    self.pluginInstalled.emit()
+                    self.notice.emit(f"Matty Plugin {version} is running.")
+                    self.loadUpdate(False)
+                elif remaining > 1:
+                    QTimer.singleShot(2000, self, lambda: poll(remaining - 1))
+                else:
+                    failed("The server took the bundle but the new version has not yet been confirmed.")
+
+            if epoch == self._epoch:
+                self._request("GET", MAT + "/access", result)
+
+        self._request("POST", MAT + "/admin/update/bundle", bundle, b"", raw=True)
