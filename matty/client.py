@@ -375,10 +375,30 @@ class Client(QObject):
             self.req("POST", "/users/login", self._accept, body)
         elif method == "gitlab":
             try:
-                from .sso import SignIn
+                if Path(__file__).parent == Path("/usr/share/matty-plasma/matty"):
+                    from .sso_process import SignIn
 
-                self.sso = SignIn(self._site, self._token, self._fail)
-                self.sso.show()
+                    epoch = self.api.epoch
+
+                    def complete(callback, value):
+                        if self.sso is flow and epoch == self.api.epoch:
+                            self.sso = None
+                            callback(value)
+
+                    flow = SignIn(
+                        self._site,
+                        lambda token: complete(self._token, token),
+                        lambda error: complete(self._fail, error),
+                    )
+                    self.sessionEnded.connect(flow.close)
+                else:
+                    from .sso import SignIn
+
+                    flow = SignIn(self._site, self._token, self._fail)
+                self.sso = flow
+                flow.show()
+            except ValueError:
+                self._fail("GitLab sign-in needs a valid HTTPS server address.")
             except Exception:
                 self._fail("GitLab sign-in requires Qt WebEngine.")
         elif method == "wallet":

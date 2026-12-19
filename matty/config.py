@@ -143,11 +143,13 @@ def atomic(path, content):
 
 
 class Config:
+    # The RPM launcher separates KConfig's writable directory from desktop settings.
+    settings_root = None
+
     def __init__(self, path=None, template=False):
         self.path = (
-            Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-            / "matty-plasma/settings.json"
-        )
+            self.settings_root or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        ) / "matty-plasma/settings.json"
         self.template = template
         self.warning = ""
         self.settings = DEFAULTS.copy()

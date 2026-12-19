@@ -1,0 +1,200 @@
+policy_module(matty_plasma, 0.4.0)
+
+type matty_plasma_t;
+type matty_plasma_exec_t;
+domain_type(matty_plasma_t)
+domain_entry_file(matty_plasma_t, matty_plasma_exec_t)
+ubac_constrained(matty_plasma_t)
+
+# Chromium's sandbox creates user namespaces. Keep it in a separate
+# short-lived domain with no access to the saved settings or history.
+type matty_plasma_sso_t;
+type matty_plasma_sso_exec_t;
+domain_type(matty_plasma_sso_t)
+domain_entry_file(matty_plasma_sso_t, matty_plasma_sso_exec_t)
+ubac_constrained(matty_plasma_sso_t)
+attribute matty_plasma_gui;
+typeattribute matty_plasma_t matty_plasma_gui;
+typeattribute matty_plasma_sso_t matty_plasma_gui;
+
+type matty_plasma_ro_t;
+files_type(matty_plasma_ro_t)
+type matty_plasma_data_t;
+userdom_user_home_content(matty_plasma_data_t)
+type matty_plasma_export_t;
+userdom_user_home_content(matty_plasma_export_t)
+type matty_plasma_tmp_t;
+userdom_user_tmp_file(matty_plasma_tmp_t)
+
+gen_require(`
+    type unconfined_t;
+    role unconfined_r;
+    type config_home_t, cache_home_t, data_home_t;
+    type user_home_dir_t, user_home_t, user_tmp_t;
+    type session_dbusd_tmp_t, gconf_home_t;
+    type tmpfs_t, udev_var_run_t, locale_t, root_t, systemd_resolved_var_run_t;
+    class cap_userns { sys_admin sys_chroot sys_ptrace };
+    class dbus send_msg;
+    class user_namespace create;
+')
+
+# Transition at the root-owned, executable RPM launcher, never at the
+# system Python interpreter or a user-editable installation.
+role unconfined_r types { matty_plasma_t matty_plasma_sso_t };
+domtrans_pattern(matty_plasma_t, matty_plasma_sso_exec_t, matty_plasma_sso_t)
+allow matty_plasma_t matty_plasma_sso_t:process { signal sigkill signull };
+# Chromium creates, configures and then drops its namespace capabilities.
+# cap_userns is scoped to a noninitial user namespace, never the host.
+allow matty_plasma_sso_t self:user_namespace create;
+allow matty_plasma_sso_t self:cap_userns { sys_admin sys_chroot sys_ptrace };
+allow matty_plasma_sso_t self:process { getcap setcap };
+allow matty_plasma_sso_t tmpfs_t:filesystem getattr;
+allow matty_plasma_sso_t matty_plasma_t:dir search;
+allow matty_plasma_sso_t matty_plasma_t:lnk_file { getattr read };
+allow matty_plasma_sso_t matty_plasma_t:file read;
+kernel_read_fs_sysctls(matty_plasma_sso_t)
+files_watch_etc_dirs(matty_plasma_sso_t)
+allow matty_plasma_sso_t root_t:dir watch;
+allow matty_plasma_sso_t locale_t:dir watch;
+allow matty_plasma_sso_t systemd_resolved_var_run_t:dir { list_dir_perms watch };
+allow matty_plasma_sso_t unconfined_t:fd use;
+allow matty_plasma_sso_t unconfined_t:fifo_file rw_inherited_fifo_file_perms;
+domtrans_pattern(unconfined_t, matty_plasma_exec_t, matty_plasma_t)
+allow matty_plasma_t matty_plasma_exec_t:file read_file_perms;
+allow matty_plasma_gui matty_plasma_ro_t:dir list_dir_perms;
+allow matty_plasma_gui matty_plasma_ro_t:file { read_file_perms map };
+
+# Python, OpenSSL and multimedia helpers inherit the application domain.
+corecmd_exec_bin_noattr(matty_plasma_gui)
+libs_exec_ld_so(matty_plasma_gui)
+libs_exec_lib_files(matty_plasma_gui)
+libs_read_lib_files(matty_plasma_gui)
+files_read_usr_files(matty_plasma_gui)
+files_mmap_usr_files(matty_plasma_gui)
+files_read_etc_files(matty_plasma_gui)
+files_map_etc_files(matty_plasma_gui)
+miscfiles_read_localization(matty_plasma_gui)
+miscfiles_read_fonts(matty_plasma_gui)
+miscfiles_read_generic_certs(matty_plasma_gui)
+auth_use_nsswitch(matty_plasma_gui)
+dev_read_urand(matty_plasma_gui)
+dev_rw_null(matty_plasma_gui)
+dev_rw_zero(matty_plasma_gui)
+fs_getattr_xattr_fs(matty_plasma_gui)
+kernel_read_system_state(matty_plasma_gui)
+kernel_read_kernel_sysctls(matty_plasma_gui)
+kernel_read_network_state(matty_plasma_gui)
+selinux_get_enforce_mode(matty_plasma_gui)
+userdom_use_inherited_user_terminals(matty_plasma_gui)
+allow matty_plasma_gui self:process { fork sigchld signal signull getsched setsched getsession setrlimit };
+allow matty_plasma_gui self:fifo_file rw_fifo_file_perms;
+allow matty_plasma_gui self:unix_stream_socket create_stream_socket_perms;
+allow matty_plasma_gui self:unix_dgram_socket create_socket_perms;
+allow matty_plasma_gui self:shm create_shm_perms;
+
+# Shared settings are read-only. Add new Matty subdirectories using named
+# transitions even when an empty home has no XDG roots yet.
+userdom_list_user_home_dirs(matty_plasma_t)
+allow matty_plasma_t gconf_home_t:dir { search getattr };
+allow matty_plasma_t user_home_dir_t:dir { write add_name };
+type_transition matty_plasma_t user_home_dir_t:dir config_home_t ".config";
+type_transition matty_plasma_t user_home_dir_t:dir cache_home_t ".cache";
+allow matty_plasma_t { config_home_t cache_home_t }:dir { create write add_name };
+allow matty_plasma_t { config_home_t cache_home_t data_home_t }:dir { list_dir_perms watch };
+allow matty_plasma_t { config_home_t data_home_t }:file { read_file_perms map watch };
+allow matty_plasma_t { config_home_t cache_home_t data_home_t }:lnk_file read_lnk_file_perms;
+type_transition matty_plasma_t config_home_t:dir matty_plasma_data_t "matty-plasma";
+type_transition matty_plasma_t cache_home_t:dir matty_plasma_data_t "matty-plasma";
+type_transition matty_plasma_t cache_home_t:dir matty_plasma_data_t "ceo.villa.MattyPlasma";
+manage_dirs_pattern(matty_plasma_t, matty_plasma_data_t, matty_plasma_data_t)
+manage_files_pattern(matty_plasma_t, matty_plasma_data_t, matty_plasma_data_t)
+allow matty_plasma_t matty_plasma_data_t:dir watch;
+allow matty_plasma_t matty_plasma_data_t:file { map watch };
+
+# Attachment and defaults pickers can read ordinary home files. Allow new
+# exports and atomic saves, without write/unlink on existing user_home_t files.
+allow matty_plasma_t user_home_t:dir list_dir_perms;
+allow matty_plasma_t user_home_t:file read_file_perms;
+userdom_read_user_home_content_symlinks(matty_plasma_t)
+allow matty_plasma_t { user_home_t user_home_dir_t }:dir { write add_name remove_name };
+type_transition matty_plasma_t { user_home_t user_home_dir_t }:file matty_plasma_export_t;
+allow matty_plasma_t matty_plasma_export_t:file manage_file_perms;
+
+# Private scratch files, shared memory and Qt IPC.
+files_tmp_filetrans(matty_plasma_t, matty_plasma_tmp_t, { dir file sock_file })
+userdom_user_tmp_filetrans(matty_plasma_t, matty_plasma_tmp_t, { dir file sock_file })
+# Separate anonymous Qt buffers from on-disk files under /tmp.
+type matty_plasma_shm_t;
+userdom_user_tmp_file(matty_plasma_shm_t)
+# Qt probes a private JITCode:QtQml memfd even in interpreter mode.
+# No permission to add names in /dev/shm or run these buffers as programs.
+allow matty_plasma_shm_t tmpfs_t:filesystem associate;
+type_transition matty_plasma_t tmpfs_t:file matty_plasma_shm_t;
+allow matty_plasma_t matty_plasma_shm_t:file { manage_file_perms map execmod execute };
+manage_dirs_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
+manage_files_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
+manage_sock_files_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
+allow matty_plasma_t matty_plasma_tmp_t:file { map watch };
+allow matty_plasma_t matty_plasma_tmp_t:dir watch;
+
+# Separate private browser scratch space. Neither application may open
+# the other application's temporary files.
+type matty_plasma_sso_tmp_t;
+userdom_user_tmp_file(matty_plasma_sso_tmp_t)
+files_tmp_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, { dir file sock_file })
+userdom_user_tmp_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, { dir file sock_file })
+fs_tmpfs_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, file)
+manage_dirs_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plasma_sso_tmp_t)
+manage_files_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plasma_sso_tmp_t)
+manage_sock_files_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plasma_sso_tmp_t)
+allow matty_plasma_sso_t matty_plasma_sso_tmp_t:file { map watch };
+allow matty_plasma_sso_t matty_plasma_sso_tmp_t:dir watch;
+
+# KWin, PipeWire, the desktop wallet and notifications run in the user's
+# session. Access their sockets and exchanged descriptors, not their processes.
+dbus_session_bus_client(matty_plasma_t)
+dbus_system_bus_client(matty_plasma_gui)
+allow matty_plasma_t session_dbusd_tmp_t:sock_file { getattr write };
+allow matty_plasma_t unconfined_t:dbus send_msg;
+allow unconfined_t matty_plasma_t:dbus send_msg;
+allow matty_plasma_gui unconfined_t:unix_stream_socket connectto;
+allow matty_plasma_gui user_tmp_t:sock_file { getattr write };
+# KWin keymaps and PipeWire rings arrive as open read/write descriptors.
+# Do not allow arbitrary opens of files in the session runtime directory.
+userdom_mmap_rw_inherited_user_tmp_files(matty_plasma_gui)
+allow matty_plasma_gui unconfined_t:dir search;
+# XCB checks the parent executable name for debugger detection.
+allow matty_plasma_gui unconfined_t:lnk_file { getattr read };
+# Reading /proc/PPID/exe triggers the kernel's PTRACE_MODE_READ check.
+# No file open or process ptrace permission on the parent.
+allow matty_plasma_gui unconfined_t:file read;
+rtkit_daemon_dbus_chat(matty_plasma_t)
+# Read-only device discovery by GStreamer and Qt WebEngine.
+allow matty_plasma_gui udev_var_run_t:lnk_file read_lnk_file_perms;
+allow matty_plasma_gui self:netlink_kobject_uevent_socket { create bind getattr getopt setopt read };
+xserver_read_user_xauth(matty_plasma_gui)
+xserver_stream_connect(matty_plasma_gui)
+xserver_use_user_fonts(matty_plasma_gui)
+dev_read_sysfs(matty_plasma_gui)
+dev_rw_dri(matty_plasma_gui)
+dev_map_dri(matty_plasma_gui)
+optional_policy(`
+    pulseaudio_read_home_files(matty_plasma_t)
+    pulseaudio_stream_connect(matty_plasma_t)
+')
+
+# Configurable Mattermost, WebSocket, Mumble and TURN endpoints. No TCP
+# listen or raw sockets. ICE binds local ephemeral UDP ports for media.
+sysnet_dns_name_resolve(matty_plasma_gui)
+allow matty_plasma_gui self:netlink_route_socket { create_socket_perms nlmsg_read };
+allow matty_plasma_gui self:tcp_socket { create connect read write getattr getopt setopt shutdown ioctl };
+allow matty_plasma_t self:udp_socket create_socket_perms;
+corenet_tcp_connect_all_ports(matty_plasma_gui)
+corenet_udp_bind_generic_node(matty_plasma_t)
+corenet_udp_bind_all_unreserved_ports(matty_plasma_t)
+corenet_tcp_sendrecv_generic_if(matty_plasma_gui)
+corenet_tcp_sendrecv_generic_node(matty_plasma_gui)
+corenet_tcp_sendrecv_all_ports(matty_plasma_gui)
+corenet_udp_sendrecv_generic_if(matty_plasma_t)
+corenet_udp_sendrecv_generic_node(matty_plasma_t)
+corenet_udp_sendrecv_all_ports(matty_plasma_t)

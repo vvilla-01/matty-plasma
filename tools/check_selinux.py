@@ -16,6 +16,7 @@ except ImportError:
 
 APP = "ceo.villa.MattyPlasma"
 NAME = "matty-plasma"
+SSO = Path("/usr/libexec/matty-plasma-sso")
 FLAGS = os.O_PATH | os.O_NOFOLLOW
 ICONS = (16, 22, 24, 32, 48, 64, 96, 128, 256, 512)
 
@@ -76,7 +77,7 @@ class Check:
                     self.fail(path, "private file has multiple hard links")
             if mode & forbidden:
                 self.fail(path, f"unsafe mode {stat.S_IMODE(mode):04o}")
-            if kind == "launcher" and not mode & stat.S_IXUSR:
+            if kind in {"launcher", "sso"} and not mode & stat.S_IXUSR:
                 self.fail(path, "launcher is not executable by owner")
         # Use the policy's rules for this lexical path and object class. Comparing
         # only the type permits the SELinux user field to vary by login.
@@ -85,6 +86,18 @@ class Check:
         self.types[actual] += 1
         if actual != expected:
             self.fail(path, f"SELinux type {actual}, expected {expected}")
+        if self.prefix == Path("/usr"):
+            required = None
+            if kind == "launcher":
+                required = "matty_plasma_exec_t"
+            elif kind == "sso":
+                required = "matty_plasma_sso_exec_t"
+            elif path == self.tree or self.tree in path.parents:
+                required = "matty_plasma_ro_t"
+            elif kind in {"config", "cache", "history", "qt"} and owner != 0:
+                required = "matty_plasma_data_t"
+            if required and actual != required:
+                self.fail(path, f"Matty policy requires {required}, found {actual}")
         if is_dir and recursive:
             listing = os.open(".", os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=fd)
             try:
@@ -93,7 +106,8 @@ class Check:
                     if kind == "cache":
                         child_kind = (
                             "qt"
-                            if name == "qmlcache" or name.startswith(("qtpipelinecache-", "qtshadercache-"))
+                            if name in {"qmlcache", "registry.bin"}
+                            or name.startswith(("qtpipelinecache-", "qtshadercache-", "mesa_shader_cache"))
                             else "history"
                         )
                     self.path(path / name, owner, child_kind, tree=True, parent=fd)
@@ -126,6 +140,8 @@ class Check:
         owner = 0 if self.prefix == Path("/usr") else uid
         share = self.prefix / "share"
         self.path(self.prefix / "bin" / NAME, owner, "launcher")
+        if self.prefix == Path("/usr"):
+            self.path(SSO, owner, "sso")
         self.path(self.tree, owner, tree=True)
         for missing in sorted(self.required):
             self.fail(missing, "missing required application file")
@@ -157,6 +173,7 @@ class Check:
     def manifest(self):
         """Look up deployed paths without accessing the installed files or staging directory."""
         self.required.add(Path("/usr/bin") / NAME)
+        self.required.add(SSO)
         for line in sys.stdin:
             mode, name = line.rstrip("\n").split("\t", 1)
             mode, path = int(mode), Path(name)

@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-name=matty-plasma-0.3.1
+name=matty-plasma-0.4.0
 tar --exclude='__pycache__' --exclude='*.pyc' --exclude='.git' --exclude='.ruff_cache' \
     --exclude='runtime' --transform="s,^,$name/," \
     -C "$root" -czf "$root/../$name.tar.gz" \
-    README.md matty-plasma matty-plasma.spec install.sh pyproject.toml .gitignore data docs matty tests tools
+    README.md matty-plasma matty-plasma.spec install.sh pyproject.toml .gitignore data docs matty selinux tests tools

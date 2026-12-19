@@ -19,18 +19,30 @@ def arguments():
         help="Offline editor, ignores personal settings and never accesses the wallet",
     )
     mode.add_argument("--demo", action="store_true", help="Open a local sample workspace")
+    mode.add_argument(
+        "--self-test-selinux",
+        action="store_true",
+        help="Test the installed RPM in its enforcing SELinux domain with an isolated, offline profile",
+    )
     parser.add_argument(
         "--defaults", metavar="PATH", help="Load a public configuration over system defaults"
     )
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.3.1")
-    return parser.parse_args()
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.4.0")
+    args = parser.parse_args()
+    if args.self_test_selinux and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
+        parser.error("run --self-test-selinux by itself")
+    return args
 
 
 def main():
     args = arguments()
+    if args.self_test_selinux:
+        from .selinux_smoke import run
+
+        return run(_application, _window)
     if args.validate_config:
         try:
             cfg = read(args.validate_config)
@@ -43,12 +55,41 @@ def main():
         print("Defaults file not found.", file=sys.stderr)
         return 1
 
+    app = _application()
+    mode = "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else ""
+    return _window(app, Config(args.defaults, args.template), mode, demo=args.demo)
+
+
+def _application():
+    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtGui import QIcon
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtWidgets import QApplication
+
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    # argv[0] supplies the X11 instance, which otherwise comes out as __main__.py.
+    app = QApplication([APP_ID])
+    if not QIcon.themeName():
+        QIcon.setThemeName("breeze")
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName("Matty")
+    app.setOrganizationDomain("villa.ceo")
+    app.setDesktopFileName(APP_ID)
+    app.setApplicationVersion("0.4.0")
+    app.setWindowIcon(application_icon())
+    if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
+        QQuickStyle.setStyle(
+            "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
+        )
+    return app
+
+
+def _window(app, cfg, mode, *, demo=False, probe=None):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
-    from PySide6.QtGui import QIcon, QKeyEvent
+    from PySide6.QtGui import QKeyEvent
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
-    from PySide6.QtQuickControls2 import QQuickStyle
-    from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+    from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
     from .client import Client
     from .composer import EmojiEditor
@@ -61,36 +102,12 @@ def main():
     from .voice import Voice
 
     root = Path(__file__).resolve().parent
-    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-    # argv[0] supplies the X11 instance, which otherwise comes out as __main__.py.
-    app = QApplication([APP_ID])
-    if not QIcon.themeName():
-        QIcon.setThemeName("breeze")
-    app.setApplicationName(APP_ID)
-    app.setApplicationDisplayName("Matty")
-    app.setOrganizationDomain("villa.ceo")
-    app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.3.1")
-    icon = application_icon()
-    app.setWindowIcon(icon)
-    if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
-        QQuickStyle.setStyle(
-            "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
-        )
-    cfg = Config(args.defaults, args.template)
-    api = Transport(args.template)
+    api = Transport(cfg.template or probe is not None)
     plugin = Plugin(api)
     extras = Extras(api)
     voice = Voice(api)
     plugin.voice = voice
-    client = Client(
-        cfg,
-        api,
-        plugin,
-        voice,
-        extras,
-        "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else "",
-    )
+    client = Client(cfg, api, plugin, voice, extras, mode)
     plugin.notice.connect(client.feedback)
     media = Media(client)
     editor = EmojiEditor(media)
@@ -116,7 +133,7 @@ def main():
     win = client.window = engine.rootObjects()[0]
     if not isinstance(win, QQuickWindow):
         raise RuntimeError("Matty requires a Qt Quick window.")
-    win.setIcon(icon)
+    win.setIcon(app.windowIcon())
     win.activeChanged.connect(lambda: mumble.hold(False) if not win.isActive() else None)
     tray = QSystemTrayIcon(app.windowIcon(), app)
     tray.setToolTip("Matty")
@@ -225,16 +242,21 @@ def main():
 
     remote = Remote()
     win.installEventFilter(remote)
-    if args.demo:
+    if demo:
         QTimer.singleShot(0, client.demo)
-    elif not args.template:
+    elif not cfg.template and probe is None:
         QTimer.singleShot(0, client.restore)
-    result = app.exec()
-    win.removeEventFilter(remote)
-    client.disconnectServer()
-    engine.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    return result
+    try:
+        if probe is not None:
+            probe(win, client)
+            return 0
+        return app.exec()
+    finally:
+        win.removeEventFilter(remote)
+        client.disconnectServer()
+        tray.deleteLater()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 if __name__ == "__main__":

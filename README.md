@@ -2,7 +2,7 @@
 
 A private test build of Matty for Fedora 45 KDE Plasma and Plasma Bigscreen. The interface uses Qt Quick, Kirigami, KDE desktop controls and optional Plasma Bigscreen controls. It talks to Mattermost directly over REST and WebSocket. A separate, temporary Qt WebEngine profile handles GitLab sign-in.
 
-[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md) · [SELinux checks](docs/selinux.md)
+[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md) · [SELinux confinement](docs/selinux.md)
 
 ## Start
 
@@ -76,10 +76,13 @@ The workspace menu contains server plugins, account controls and server switchin
 
 ## Install on another Fedora 45 machine
 
-The local RPM is an unsigned development package. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
+The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.3.1-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.4.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-1.fc45.noarch.rpm
+/usr/bin/matty-plasma --self-test-selinux
 ```
 
-For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.
+**Upgrading a per-user install** — Quit Matty including the tray, then run `./tools/install_confined.sh` from the source directory with both RPMs beside that directory. It installs both packages, refreshes the labels of existing Matty settings, checks the installed files and runs a confined smoke test and an audit review. The previous stock launcher delegates to the system RPM after migration. See [policy scope and verification](docs/selinux.md) for the manual steps and Qubes guidance.
+
+The dedicated domains apply to the RPM launchers. Source and per-user installations are development builds without that automatic transition. For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.

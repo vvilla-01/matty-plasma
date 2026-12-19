@@ -1,42 +1,93 @@
-# Checking Matty on Fedora 45 with SELinux
+# Matty confinement on Fedora 45
 
-Use the desktop account that runs Matty. From the matching source tree, run one of these commands with Fedora’s Python and the `python3-libselinux` bindings. Neither command needs elevated privileges.
+Use **both RPMs** with Fedora's enforcing targeted policy and a normal desktop login in `unconfined_t`. Start `/usr/bin/matty-plasma` directly or use the installed Plasma launcher. The kernel transitions into `matty_plasma_t`. The app checks its domain before loading Matty. If SELinux is enabled and the transition failed, startup stops with an error. On a system with SELinux disabled the app can run without this protection.
 
-| Installation | Command |
-| --- | --- |
-| Per-user installation in `~/.local` | `/usr/bin/python3 -IB tools/check_selinux.py` |
-| System RPM under `/usr` | `/usr/bin/python3 -IB tools/check_selinux.py --system` |
+## Install or migrate
 
-The verifier checks kernel enforcement and the configured `targeted` policy. It compares each installed object’s SELinux **type** with the host policy’s file-context lookup for the same path and file class. Local policy overrides therefore count. It reads directory entries and metadata without opening file contents, launching Matty, querying the wallet, reading audit records, changing permissions or relabeling anything.
-
-A zero exit status means the checks passed. A nonzero status indicates a finding, an unavailable prerequisite or an invalid invocation. An absent optional configuration or cache is normal before first use. Check that the selected installation exists and that the XDG environment matches the desktop session before investigating a mismatch.
-
-## Coverage
-
-- Checks the launcher, application tree, desktop entry, icons, AppStream metadata and notification definition. The launcher must be executable by its owner. Installed objects must belong to the desktop user or, for the RPM, root. Group or other write access and set-user-ID or set-group-ID bits are flagged.
-- Checks `/etc/xdg/matty-plasma/defaults.json` if present and the caller’s `matty-plasma` folders under `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. These default to `~/.config` and `~/.cache`. The Qt cache under `ceo.villa.MattyPlasma` is checked too. Private settings and history trees require owner-only access. Private files must be non-executable and have a single hard link. The shared cache root and Qt’s generated QML, shader and pipeline caches may be readable by others.
-- Opens each pathname component without following symbolic links. Only links inside the optional per-user runtime are permitted. Their own ownership and type are checked. Link destinations are outside the check.
-
-A passing result does not verify package integrity, prove a separate Matty process domain, or establish that every feature is allowed. A desktop session can run in an unconfined domain while the host enforces targeted policy. See [Red Hat’s guide to confined and unconfined users](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/managing-confined-and-unconfined-users).
-
-## Check RPM paths before installing
-
-For a trusted local build, set `package` to the RPM path and run the following in Bash.
-
-```bash
-set -o pipefail
-rpm -qp --queryformat '[%{FILEMODES}\t%{FILENAMES}\n]' "$package" |
-    /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
-```
-
-This checks mapped destination types and basic modes from the manifest without installing the RPM. It uses the intended `/usr` paths because a temporary build directory has its own policy mapping. Run the system check after installation to verify actual labels and ownership.
-
-## Administrator review of a blocked operation
-
-Record the operation, time, installation method and Matty version. Keep SELinux enforcing. An administrator with existing audit access can reproduce the issue and review recent records in an authorized shell.
+Quit Matty, including the tray. Check the provenance of the unsigned packages before installation. From the matching source tree, with the two RPMs in its parent directory, run the following in a normal desktop terminal.
 
 ```sh
-ausearch -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts recent
+./tools/install_confined.sh
 ```
 
-Correlate the timestamp, executable, source and target contexts, object class and denied permission. The executable may be Python. Review only the relevant events and redact personal paths, arguments and identifiers before sharing findings. A missing event alone cannot establish that SELinux allowed the operation. Investigate file ownership, expected labels and application errors before considering policy changes. See [Red Hat’s SELinux troubleshooting procedure, section 5.1](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/using_selinux/index).
+The installer uses sudo for DNF and the audit query. It checks files as the desktop user, restores the labels on that user's Matty data, updates an exact match for the stock 0.3.1 launcher and exercises the installed app. A customized launcher remains untouched. A previous process must exit before the new policy can apply to a new launch. A failed verification does not roll back an installation.
+
+For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
+
+```sh
+sudo dnf install ./matty-plasma-0.4.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-1.fc45.noarch.rpm
+for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
+    if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
+done
+/usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_selinux.py --system
+/usr/bin/matty-plasma --self-test-selinux
+```
+
+A user-local desktop entry or binary can shadow the system entry. Check `command -v matty-plasma` and the Exec lines under `~/.local/share/applications/ceo.villa.MattyPlasma.desktop`. The 0.4.0 user-local launcher delegates to the installed system launcher. Running the checkout, a private Python copy or `python3 -m matty` directly does not exercise this transition.
+
+On Qubes, install both packages in the template. Use the template's normal package source or offline media with dependencies. Use `/usr/bin/matty-plasma --template` for public defaults. Run the user checks in each app qube after restarting it. The qubes have separate writable homes, networking, device access and audit logs. See [Qubes setup](qubes.md). A disabled policy, an alternative policy type, a different login domain, or custom XDG roots require separate review. The module targets Fedora's stock XDG layout. Keep the system's security settings intact.
+
+## What the policy permits
+
+| Object | Purpose |
+|---|---|
+| `matty_plasma_exec_t` | Root-owned application entry point. System Python keeps its normal label. Isolated Python ignores user import paths. |
+| `matty_plasma_ro_t` | Packaged code, QML, icons, helper tools and other assets under `/usr/share/matty-plasma`. Read-only to the client and browser. |
+| `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
+| `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Existing files of unrelated types cannot be overwritten. Use a new filename if an export was relabeled. |
+| `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
+| `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. Redirects and a successful secure cookie return through private pipes. |
+
+The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
+
+The client uses desktop D-Bus for wallet, tray and notifications, inherited buffers for KWin and PipeWire, and the system TLS trust store. Ordinary home files can be read for uploads. Generic KDE configuration can be read for themes. These permissions apply to SELinux types, not just files explicitly selected in a picker. The desktop bus also serves other applications. Treat the policy as a restriction on a trusted desktop client. It cannot isolate data from other unconfined processes of the user.
+
+Server addresses and ports are user-configurable. The client can initiate outbound TCP, use DNS and bind unprivileged UDP ports for media. Apply server allowlists and network isolation through the firewall or qube policy. Offline template mode blocks application transport in code. The policy does not create a network namespace for the template editor.
+
+## Verify the installed process and audit events
+
+The smoke test requires an ordinary user, global enforcement and the expected process domain. It defaults to offscreen rendering. Use one of the following inside the matching graphical session to test real window and keyboard handling.
+
+```sh
+QT_QPA_PLATFORM=wayland /usr/bin/matty-plasma --self-test-selinux
+QT_QPA_PLATFORM=xcb /usr/bin/matty-plasma --self-test-selinux
+```
+
+It creates and removes a private profile, renders the template, desktop and TV windows, exercises D-pad, OK and Back, exports synthetic settings and checks encrypted history. It skips real login and microphone capture. To confirm a normal login session, keep Matty open and run the following.
+
+```sh
+getenforce
+ps -e -o label,pid,comm | grep matty_plasma_
+sudo semodule -lfull | grep matty_plasma
+sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py
+```
+
+The audit tool searches recent AVC and USER_AVC events, including the browser domain, by source or target type, trusted launcher path or a supplied PID. It groups companion records and prints permissions, types and classes without paths or arguments. Use `--start boot` for a longer window or `--input FILE` for an exported audit log. A journal fallback always reports partial coverage.
+
+| Exit | Result |
+|---|---|
+| 0 | No attributable denials in the checked records |
+| 1 | Attributable denials |
+| 2 | Partial or unavailable data |
+| 3 | Attributable denials with partial coverage |
+
+An empty result covers the selected time and available records only. Review the audit daemon's loss counter with `sudo auditctl -s`. For a failing operation, reproduce it, check labels and examine the matching interval privately using [Red Hat's SELinux troubleshooting instructions](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/troubleshooting-problems-related-to-selinux). Avoid sharing raw audit records or applying generated allow rules blindly.
+
+## Build and regression checks
+
+The [RPM build](development.md#build-the-local-rpm) compiles [the policy](../selinux/matty_plasma.te) and [file contexts](../selinux/matty_plasma.fc). The policy subpackage installs the module at priority 200 using Fedora's scriptlets. The package does not switch enforcement modes or set policy booleans. On removal, let DNF remove the application and policy together. Relabel the same three personal directories after removal if reverting to a development installation.
+
+With `python3-setools` installed, check the linked policy including inherited permissions. Provide the actual binary policy version on that system.
+
+```sh
+sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /sys/fs/selinux/policy
+```
+
+For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
+
+```sh
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.4.0-1.fc45.noarch.rpm |
+  /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
+```
+
+Manifest mode checks the paths and modes against the currently installed mapping. It cannot prove the RPM's installed labels or a live transition.

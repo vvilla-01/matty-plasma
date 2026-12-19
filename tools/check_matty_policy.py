@@ -1,0 +1,192 @@
+#!/usr/bin/python3 -IB
+"""Verify Matty in a linked Fedora SELinux binary policy with python3-setools.
+
+Run python3 tools/check_matty_policy.py /path/to/linked/policy.NN
+The checks use the binary's Boolean defaults and include attribute rules.
+They do not load the policy, inspect live labels or exercise a running app.
+"""
+
+import argparse
+from collections import defaultdict
+
+try:
+    import setools
+except ImportError:
+    raise SystemExit("Missing python3-setools. Use Fedora's /usr/bin/python3.") from None
+
+APP = "matty_plasma_t"
+ENTRY = "matty_plasma_exec_t"
+SSO = "matty_plasma_sso_t"
+SSO_ENTRY = "matty_plasma_sso_exec_t"
+DATA = "matty_plasma_data_t"
+SHM = "matty_plasma_shm_t"
+LOGIN = "unconfined_t"
+
+
+def effective_rules(policy):
+    """Scan once. Include allows inherited through both source and target attributes."""
+    sources = defaultdict(set)
+    for domain in (APP, SSO, LOGIN):
+        symbol = policy.lookup_type(domain)
+        for term in (symbol, *symbol.attributes()):
+            sources[term].add(domain)
+    app, entry = policy.lookup_type(APP), policy.lookup_type(ENTRY)
+    launch_targets = {app, entry, *app.attributes(), *entry.attributes()}
+    allows = defaultdict(set)
+    transitions = set()
+    for rule in policy.terules():
+        if rule.source not in sources:
+            continue
+        kind, cls = str(rule.ruletype), str(rule.tclass)
+        if kind != "allow" and (kind, cls) != ("type_transition", "process"):
+            continue
+        if not rule.enabled():
+            continue
+        for source in sources[rule.source]:
+            # Only inspect login-domain rules relevant to starting Matty.
+            if source == LOGIN and rule.target not in launch_targets:
+                continue
+            for target in rule.target.expand():
+                if source == LOGIN and target not in (app, entry):
+                    continue
+                if kind == "allow":
+                    allows[source, str(target), cls].update(rule.perms)
+                else:
+                    transitions.add((source, str(target), str(rule.default)))
+    return allows, transitions
+
+
+def verify(policy):
+    allows, transitions = effective_rules(policy)
+    failures = []
+
+    def members(*attributes):
+        return {str(t) for name in attributes for t in policy.lookup_typeattr(name).expand()}
+
+    def require(source, target, cls, permissions):
+        policy.lookup_type(target)
+        missing = set(permissions.split()) - allows.get((source, target, cls), set())
+        if missing:
+            failures.append(f"{source} -> {target} {cls} missing {' '.join(sorted(missing))}")
+
+    role = policy.lookup_role("unconfined_r")
+    for parent, entry, child in ((LOGIN, ENTRY, APP), (APP, SSO_ENTRY, SSO)):
+        domain = policy.lookup_type(child)
+        if domain.ispermissive or any("unconfined" in str(a) for a in domain.attributes()):
+            failures.append(f"{child} is permissive or has an unconfined attribute")
+        if domain not in role.types():
+            failures.append(f"unconfined_r cannot enter {child}")
+        if (parent, entry, child) not in transitions:
+            failures.append(f"missing automatic transition from {parent} via {entry} to {child}")
+        require(parent, entry, "file", "execute")
+        require(parent, child, "process", "transition")
+        require(child, entry, "file", "entrypoint")
+        require(child, "matty_plasma_ro_t", "file", "open read map")
+        require(child, child, "tcp_socket", "create connect read write")
+        require(child, "http_port_t", "tcp_socket", "name_connect")
+        require(child, "unreserved_port_t", "tcp_socket", "name_connect")
+    require(APP, DATA, "file", "create open read write rename unlink")
+    require(APP, DATA, "dir", "create search add_name remove_name")
+    require(APP, APP, "udp_socket", "create bind read write")
+    require(APP, "unreserved_port_t", "udp_socket", "name_bind")
+    require(SSO, "matty_plasma_sso_tmp_t", "file", "create open read write unlink")
+    require(SSO, SSO, "user_namespace", "create")
+    require(SSO, SSO, "cap_userns", "sys_admin")
+    require(SSO, SSO, "process", "setcap")
+
+    unconfined = members("unconfined_domain_type") | {LOGIN}
+    for source, entry, dest in transitions:
+        if source in (APP, SSO) and (dest in unconfined or (source, dest) == (SSO, APP)):
+            failures.append(f"unexpected automatic transition from {source} to {dest} through {entry}")
+
+    home_and_tmp = members("user_home_type", "tmpfile", "tmpfsfile", "user_tmp_type") | {"admin_home_t"}
+    # Fedora also assigns exec_type to some temporary build files. Check those
+    # for execution separately from writes to installed system executables.
+    installed = members("exec_type") - home_and_tmp
+    system = (
+        installed
+        | members("base_ro_file_type", "security_file_type")
+        | {
+            ENTRY,
+            SSO_ENTRY,
+            "matty_plasma_ro_t",
+            "rpm_var_lib_t",
+            "semanage_store_t",
+            "selinux_var_lib_t",
+            "security_t",
+        }
+    )
+    secrets = {"ssh_home_t", "gpg_secret_t"}
+    shared = {"user_home_t", "config_home_t", "cache_home_t", "data_home_t"}
+    private = {DATA, "matty_plasma_export_t"} | shared
+    cross_tmp = {APP: {"matty_plasma_sso_tmp_t"}, SSO: {"matty_plasma_tmp_t", SHM}}
+    for name in secrets | shared:
+        policy.lookup_type(name)
+    mutate = set("append create link relabelfrom relabelto rename setattr unlink write".split())
+    admin = {
+        "security": set("load_policy setbool setcheckreqprot setenforce setsecparam".split()),
+        "capability": {"sys_admin", "sys_module", "sys_ptrace", "sys_chroot"},
+        "capability2": {"mac_admin", "mac_override"},
+    }
+    for (source, target, cls), permissions in allows.items():
+        if source == LOGIN:
+            continue
+        forbidden = set(admin.get(cls, ()))
+        # Chromium may configure its own noninitial user namespace. These
+        # permissions never substitute for the host capability checks above.
+        if cls == "cap_userns" and (source, target) != (SSO, SSO):
+            forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
+        if cls == "user_namespace" and source != SSO:
+            forbidden.add("create")
+        if cls == "process":
+            if target in unconfined or (source, target) == (SSO, APP):
+                forbidden.update({"transition", "dyntransition"})
+            if (source, target) != (SSO, SSO):
+                forbidden.add("setcap")
+            if target != source:
+                forbidden.add("ptrace")
+            else:
+                forbidden.update({"execmem", "execheap", "execstack"})
+        if target in system and cls in {"file", "dir", "lnk_file"}:
+            forbidden.update(mutate, {"add_name", "remove_name", "rmdir", "reparent"})
+        if source == SSO and target in private and cls in {"file", "lnk_file", "dir"}:
+            forbidden.update(mutate, {"open", "read", "map", "add_name", "remove_name"})
+        if cls == "file":
+            if target == LOGIN or (source, target) == (SSO, APP):
+                forbidden.update({"open", "write", "append"})
+            if target == "user_tmp_t" or target in cross_tmp[source]:
+                forbidden.add("open")
+            if target in home_and_tmp or target == SHM:
+                forbidden.update({"execute_no_trans", "entrypoint"})
+                if (source, target) != (APP, SHM):
+                    forbidden.update({"execmod", "execute"})
+            if target in secrets | shared:
+                forbidden.update(mutate)
+            if target in secrets:
+                forbidden.update({"open", "read", "map"})
+        if extra := permissions & forbidden:
+            failures.append(f"unexpected {source} -> {target} {cls} {' '.join(sorted(extra))}")
+    return sorted(failures)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("policy", help="Linked binary SELinux policy")
+    args = parser.parse_args()
+    try:
+        failures = verify(setools.SELinuxPolicy(args.policy))
+    except (OSError, setools.exception.SEToolsException) as exc:
+        parser.error(str(exc))
+    for failure in failures:
+        print("FAIL", failure)
+    if not failures:
+        print(
+            "PASS  Matty and SSO transitions, confinement, data isolation and network rules in the linked policy."
+        )
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

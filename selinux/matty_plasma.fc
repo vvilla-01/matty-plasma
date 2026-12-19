@@ -1,0 +1,7 @@
+/usr/bin/matty-plasma                  --  gen_context(system_u:object_r:matty_plasma_exec_t,s0)
+/usr/share/matty-plasma(/.*)?              gen_context(system_u:object_r:matty_plasma_ro_t,s0)
+
+HOME_DIR/\.config/matty-plasma(/.*)?       gen_context(system_u:object_r:matty_plasma_data_t,s0)
+HOME_DIR/\.cache/matty-plasma(/.*)?        gen_context(system_u:object_r:matty_plasma_data_t,s0)
+HOME_DIR/\.cache/ceo\.villa\.MattyPlasma(/.*)? gen_context(system_u:object_r:matty_plasma_data_t,s0)
+/usr/libexec/matty-plasma-sso          --  gen_context(system_u:object_r:matty_plasma_sso_exec_t,s0)

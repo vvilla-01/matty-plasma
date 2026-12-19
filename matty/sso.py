@@ -54,17 +54,23 @@ class SignIn(QWebEngineView):
             and cookie.domain().lstrip(".") == self.site.host()
             and cookie.isSecure()
         ):
-            self.tokens.add(bytes(cookie.value()).decode("ascii", "ignore"))
+            value = bytes(cookie.value())
+            if re.fullmatch(rb"[!-~]{1,2048}", value):
+                self.tokens.add(value.decode("ascii"))
 
     def loaded(self, ok):
-        if ok and self.callback and self.same(self.url()) and len(self.tokens) == 1:
+        if self.accept and ok and self.callback and self.same(self.url()) and len(self.tokens) == 1:
             token = self.tokens.pop()
-            self.cancel = None
+            accept = self.accept
+            self.accept = self.cancel = None
             self.close()
-            self.accept(token)
+            accept(token)
 
     def closeEvent(self, event):
+        cancel = self.cancel
+        self.accept = self.cancel = None
+        self.tokens.clear()
         self.session.cookieStore().deleteAllCookies()
-        if self.cancel:
-            self.cancel("Sign-in cancelled.")
+        if cancel:
+            cancel("Sign-in cancelled.")
         super().closeEvent(event)

@@ -3,6 +3,10 @@ set -eu
 base=$(dirname "$(readlink -f "$0")")
 if [ -d "$base/matty" ]; then
     app="$base"
+elif [ "$base" != /usr/bin ] && [ -x /usr/bin/matty-plasma ] && [ -f /usr/share/matty-plasma/tools/audit_matty.py ]; then
+    # Older ~/.local desktop entries take precedence over the RPM in Plasma.
+    # Use the policy entry point before setting any private runtime paths.
+    exec /usr/bin/matty-plasma "$@"
 else
     app="$base/../share/matty-plasma"
 fi

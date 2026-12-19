@@ -1,0 +1,157 @@
+"""Offline smoke test run by the packaged Matty entry point, under its own domain."""
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from .config import DEFAULTS, Config, Wallet, validate
+from .storage import History
+
+
+def _require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def _check_domain():
+    _require(os.getuid() and os.geteuid(), "Run this test as an ordinary desktop user.")
+    context = Path("/proc/self/attr/current").read_text().rstrip("\0\n").split(":")
+    _require(
+        len(context) >= 3 and context[2] == "matty_plasma_t",
+        "Expected matty_plasma_t. Check the installed RPM, launcher label and domain transition.",
+    )
+    _require(Path("/sys/fs/selinux/enforce").read_text().strip() == "1", "SELinux must be enforcing.")
+    print("SELinux enforcing, process type matty_plasma_t, PID", os.getpid(), flush=True)
+
+
+def _isolate(home):
+    # The GUI test is a dedicated process. Redirect user state before importing Qt.
+    runtime = home / "run"
+    runtime.mkdir(mode=0o700)
+    platform = os.environ.get("QT_QPA_PLATFORM")
+    if platform == "wayland":
+        # Carry over only the compositor socket, not the desktop's other runtime services.
+        socket = Path(os.environ.get("WAYLAND_DISPLAY", "wayland-0"))
+        if not socket.is_absolute():
+            base = os.environ.get("XDG_RUNTIME_DIR", "")
+            _require(os.path.isabs(base), "Wayland needs an absolute XDG_RUNTIME_DIR.")
+            socket = Path(base) / socket
+        os.environ["WAYLAND_DISPLAY"] = str(socket)
+    elif platform != "xcb":
+        os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+    # The RPM launcher has already derived GST_REGISTRY from the real cache root.
+    registry = str(home / ".cache/matty-plasma/registry.bin")
+    os.environ.update(
+        HOME=str(home),
+        TMPDIR=str(home),
+        XDG_RUNTIME_DIR=str(runtime),
+        XDG_CONFIG_HOME=str(home / ".config"),
+        XDG_CACHE_HOME=str(home / ".cache"),
+        MESA_SHADER_CACHE_DIR=str(home / ".cache/matty-plasma"),
+        XDG_DATA_HOME=str(home / ".local/share"),
+        XDG_STATE_HOME=str(home / ".local/state"),
+        GST_REGISTRY=registry,
+        GST_REGISTRY_1_0=registry,
+        DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/no-session-bus",
+    )
+
+
+def _template(win, client):
+    from PySide6.QtCore import QObject, QUrl
+
+    _require(client.template and client.api.offline, "Template editor is not offline.")
+    for name, value in (
+        ("address", "https://chat.example.invalid"),
+        ("serverName", "Offline test"),
+        ("voiceAddress", "voice.example.invalid:64738"),
+    ):
+        win.findChild(QObject, name).setProperty("text", value)
+    win.findChild(QObject, "useDirectVoice").setProperty("checked", True)
+    win.findChild(QObject, "mainActionButton").click()
+    client.setting("allowWebRTC", False)
+    client.setting("disposableLinks", True)
+    client.setting("remember", False)
+    _require(not client.signedIn and not client.config.path.exists(), "Template changed personal state.")
+    export = Path.home() / "defaults.json"
+    client.configFile(QUrl.fromLocalFile(str(export)), True)
+    cfg = Config(export)
+    _require(
+        cfg.default == "https://chat.example.invalid"
+        and cfg.servers[0].get("mumble") == "voice.example.invalid:64738"
+        and cfg.settings["disposableLinks"]
+        and not any(cfg.settings[k] for k in ("allowWebRTC", "remember", "autoConnect")),
+        "Offline template export or import failed.",
+    )
+    cfg.save()
+    _require(Config().default == cfg.default, "Could not reload isolated settings.")
+    history = History(cfg.default, "test", os.urandom(32).hex())
+    posts = [{"user_id": "test", "message": "offline", "create_at": 1}]
+    history.put("sample", posts, {})
+    _require(history.get("sample").get("posts") == posts, "Encrypted cache round trip failed.")
+    History.wipe(cfg.default)
+    Wallet()  # Load the Secret Service schema only. No account lookup or wallet operation.
+
+
+def _remote(win):
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtTest import QTest
+
+    for key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Select):
+        QTest.keyClick(win, key)
+        QTest.qWait(100)
+    _require(win.property("showingPlugin"), "D-pad and Select did not open the Matty panel.")
+    QTest.keyClick(win, Qt.Key_Back)
+    QTest.qWait(300)
+    _require(not win.property("showingPlugin"), "Back did not close the Matty panel.")
+    QTest.keyClick(win, Qt.Key_Down)
+    QCoreApplication.postEvent(
+        win, QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
+    )
+    QTest.qWait(200)
+
+
+def _probe(win, client):
+    from PySide6.QtQuick import QQuickWindow
+    from PySide6.QtTest import QTest
+
+    win.setVisibility(QQuickWindow.Visibility.Windowed)
+    win.resize(1280, 720)
+    win.requestActivate()
+    _require(QTest.qWaitForWindowExposed(win, 10000), "Window was not exposed.")
+    QTest.qWait(350)
+    _require(not win.grabWindow().isNull(), "Window did not render.")
+    if client.template:
+        return _template(win, client)
+    _require(client.isDemo and client.api.offline and client.posts, "Offline demo did not load.")
+    _require(client.bigscreen == (client.mode == "Bigscreen"), "Layout selection failed.")
+    if client.bigscreen:
+        _remote(win)
+        _require(client.channelId == "announcements", "Remote OK did not switch channels.")
+
+
+def run(application, window):
+    try:
+        _check_domain()
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="matty-test-") as directory:
+            _isolate(Path(directory))
+            app = application()
+            app.setQuitOnLastWindowClosed(False)
+            try:
+                print("Qt platform", app.platformName(), flush=True)
+                for mode in ("Template", "Desktop", "Bigscreen"):
+                    template = mode == "Template"
+                    cfg = Config(template=template)
+                    if template:
+                        cfg.load(validate({"settings": DEFAULTS}))
+                    layout = "Desktop" if template else mode
+                    status = window(app, cfg, layout, demo=not template, probe=_probe)
+                    _require(status == 0, f"{mode} window failed to load.")
+                    print("PASS", mode, flush=True)
+            finally:
+                app.shutdown()
+        return 0
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        print("FAIL", exc, file=sys.stderr)
+        return 1

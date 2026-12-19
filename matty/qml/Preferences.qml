@@ -214,7 +214,7 @@ C.Dialog {
             Hint { text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
             Option { key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
             K.Separator { Layout.fillWidth: true }
-            C.Label { text: "Matty Plasma 0.3.1   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+            C.Label { text: "Matty Plasma 0.4.0   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
         }
     }
 }

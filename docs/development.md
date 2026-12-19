@@ -66,11 +66,11 @@ The Python checks need the runtime dependencies on their module path. The option
 
 On this Fedora 45 KDE host, 110 unit and loopback tests and seven QML smoke scenarios passed. Additional offscreen TV checks exercised automatic selection, the desktop override, remote typing and password masking, settings, teams, search, the plugin and voice rooms. The local Wayland run emitted the named icon and app ID, and an X11 check verified both WM_CLASS fields. The mock Mattermost service checked password/MFA and token flows, WebSocket events and reconnects, uploads and message actions. The comparison matched 32 shared files. The QML tests used simulated panel calls to check voice selection, password prompts and remote keys. A separate real loopback Murmur test joined the selected channel with WebRTC disabled, decoded synthetic speech on another client and checked the move to root, deafen and leave. The plugin bridge exchanged Opus in both directions using four returning tracks. The live player decoded five synthetic 320 × 180 frames. These tests do not establish end-to-end operation with production servers, real microphones, a physical TV remote, Qubes or every authentication provider.
 
-The profile test switches account details, GIF banners, board rankings and window sizes. It fails on repeated Qt layout updates or binding errors. Additional checks on Fedora 45 used a separate KWin Wayland session for profiles and a temporary Secret Service wallet on an isolated D-Bus session to test login, restart and logout with a loopback server. See [SELinux verification](selinux.md) for read-only file and package checks.
+The profile test switches account details, GIF banners, board rankings and window sizes. It fails on repeated Qt layout updates or binding errors. Additional checks on Fedora 45 used a separate KWin Wayland session for profiles and a temporary Secret Service wallet on an isolated D-Bus session to test login, restart and logout with a loopback server. See [SELinux verification](selinux.md) for domain, policy, file and audit checks.
 
 ## Build the local RPM
 
-The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils` and `appstream`. From the extracted source tree, with the source archive in the parent directory, run the following.
+The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. From the extracted source tree, with the source archive in the parent directory, run the following.
 
 ```sh
 desktop-file-validate data/*.desktop
@@ -78,4 +78,4 @@ appstreamcli validate --no-net data/*.xml
 rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 ```
 
-For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. This development RPM is unsigned. No signing key from the existing Matty projects is involved.
+For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.

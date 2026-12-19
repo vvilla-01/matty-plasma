@@ -1,11 +1,16 @@
 Name:           matty-plasma
-Version:        0.3.1
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 BuildRequires:  python3
+BuildRequires:  make
+BuildRequires:  bzip2
+BuildRequires:  selinux-policy-devel
+Requires:       python3-libselinux
+Requires:       (%{name}-selinux = %{version}-%{release} if selinux-policy-targeted)
 Requires:       python3 >= 3.12
 Requires:       python3-pyside6 >= 6.8
 Requires:       python3-cryptography
@@ -36,17 +41,57 @@ Suggests:       gstreamer1-plugin-openh264
 Native Qt Quick client with chat, direct Mumble, Matty Plugin integration,
 Bigscreen remote navigation and an offline editor for Qubes templates.
 
+%package selinux
+Summary:        Targeted SELinux policy for Matty Plasma
+%selinux_requires_min
+Requires:       selinux-policy-targeted
+Requires(postun): policycoreutils
+Requires(postun): libselinux-utils
+
+%description selinux
+Confine the packaged Matty Plasma client in a dedicated application domain.
+Install this module in the same transaction as the application on Fedora.
+
 %prep
 %setup -q
 
 %build
+%{!?_selinux_devel:%global _selinux_devel %{_datadir}/selinux/devel}
+make -C selinux -f %{_selinux_devel}/Makefile SHAREDIR=%{_selinux_devel}/.. matty_plasma.pp
+bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 
 %install
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
+install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
+install -Dm0755 selinux/sso.py %{buildroot}%{_libexecdir}/matty-plasma-sso
+install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
+install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
+install -Dm0644 tools/check_selinux.py %{buildroot}%{_datadir}/matty-plasma/tools/check_selinux.py
+install -Dm0644 tools/check_matty_policy.py %{buildroot}%{_datadir}/matty-plasma/tools/check_matty_policy.py
+sed -i 's|^Exec=matty-plasma|Exec=%{_bindir}/matty-plasma|' %{buildroot}%{_datadir}/applications/ceo.villa.MattyPlasma.desktop
+
+%pre selinux
+%selinux_relabel_pre
+
+%post selinux
+%selinux_modules_install %{_datadir}/selinux/packages/matty_plasma.pp.bz2
+
+%postun selinux
+%selinux_modules_uninstall matty_plasma
+
+%posttrans selinux
+%selinux_relabel_post
+if selinuxenabled && test -e %{_bindir}/matty-plasma; then
+    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-sso
+fi
+
+%files selinux
+%{_datadir}/selinux/packages/matty_plasma.pp.bz2
 
 %files
 %doc README.md docs
 %{_bindir}/matty-plasma
+%{_libexecdir}/matty-plasma-sso
 %{_datadir}/matty-plasma
 %{_datadir}/applications/ceo.villa.MattyPlasma.desktop
 %{_datadir}/icons/hicolor/*x*/apps/ceo.villa.MattyPlasma.png
