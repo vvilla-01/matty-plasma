@@ -13,7 +13,7 @@ Rectangle {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: account.visible
+    readonly property bool menuOpen: account.visible || chooser.visible || leaveCall.visible
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#111723" : "white"
     readonly property var team: client.teams.find(t=>t.id===client.teamId) || ({})
     readonly property real u: ui.scale
@@ -23,6 +23,28 @@ Rectangle {
         const direct=channels.findIndex(c=>["D","G"].includes(c.type))
         const place=direct<0 ? channels.length : direct
         return channels.slice(0,place).concat(rooms.map(r=>({type:"V",room:r})), channels.slice(place))
+    }
+    function switchServer() {
+        if (client.isDemo) account.open()
+        else chooser.open()
+    }
+    function closeMenus() {
+        account.close()
+        chooser.close()
+        leaveCall.close()
+        leaveCall.url=""
+    }
+    function choose(url) {
+        chooser.close()
+        if (url===client.site) return
+        if ((voice.active || mumble.active) && !ui.accountFor(url)?.retrying) {
+            leaveCall.url=url
+            leaveCall.open()
+        } else changeServer(url)
+    }
+    function changeServer(url) {
+        if (url) client.activateServer(url)
+        else client.chooseServers()
     }
     function fold(category) {
         if (!category) return
@@ -126,6 +148,7 @@ Rectangle {
     }
     component Counter: Rectangle {
         id: counter
+        z: 5
         required property int count
         visible: count>0
         anchors { right: parent.right; bottom: parent.bottom }
@@ -189,9 +212,10 @@ Rectangle {
                     objectName: "servers"
                     Layout.alignment: Qt.AlignHCenter
                     implicitWidth: 45*nav.u; implicitHeight: implicitWidth
-                    Accessible.name: qsTr("Servers")
+                    Accessible.name: client.alertCount ? qsTr("Servers · %1 alerts").arg(client.alertCount) : qsTr("Servers")
                     contentItem: Image { source: "../matty.svg"; sourceSize.width: 96; fillMode: Image.PreserveAspectFit }
-                    onClicked: account.open()
+                    Counter { objectName: "serverAlerts"; count: client.alertCount }
+                    onClicked: nav.switchServer()
                 }
                 Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
                 RailButton {
@@ -262,7 +286,17 @@ Rectangle {
             Layout.fillHeight: true; Layout.fillWidth: true; spacing: 0
             RowLayout {
                 Layout.fillWidth: true; Layout.preferredHeight: 62*nav.u; Layout.leftMargin: 16; Layout.rightMargin: 7
-                C.Label { text: nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: 18*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                    C.Label {
+                        objectName: "currentServer"
+                        visible: !!text; text: ui.serverName
+                        Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideMiddle
+                        font.pixelSize: (nav.tv ? 14 : 12)*nav.u; color: ui.muted
+                        TapHandler { onTapped: nav.switchServer() }
+                    }
+                    C.Label { text: nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: 18*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                }
                 SideAction { id: workspace; objectName: "workspaceMenu"; glyph: "application-menu"; tip: qsTr("Workspace menu"); onClicked: account.open() }
             }
             Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line }
@@ -368,8 +402,157 @@ Rectangle {
             NavItem { id: newMessage; Layout.fillWidth: true; Layout.margins: 8; text: qsTr("New message"); glyph: "document-edit"; onClicked: ui.search("people") }
         }
     }
+    C.Dialog {
+        id: chooser
+        objectName: "serverSwitcher"
+        // Release popup focus before the next server or Setup claims it.
+        exit: Transition {}
+        title: qsTr("Servers")
+        modal: true; focus: true
+        parent: C.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(ui.width-48,470*nav.u)
+        font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
+        standardButtons: C.Dialog.Close
+        // Keep the focused row intact while sockets reconnect or alerts arrive.
+        property var urls: []
+        function sync() {
+            const next=client.accounts.map(a=>a.url)
+            if (next.length===urls.length && next.every((url,i)=>urls[i]===url)) return
+            const selected=urls[connected.currentIndex]
+            urls=next
+            connected.currentIndex=Math.max(0,next.indexOf(selected))
+        }
+        Connections {
+            target: client
+            function onAccountChanged() { if (chooser.visible) chooser.sync() }
+        }
+        onAboutToShow: {
+            sync()
+            connected.currentIndex=Math.max(0,urls.indexOf(client.site))
+        }
+        onOpened: {
+            if (connected.count) {
+                connected.positionViewAtIndex(connected.currentIndex,ListView.Contain)
+                connected.forceActiveFocus(Qt.TabFocusReason)
+            } else manage.takeFocus()
+        }
+        contentItem: ColumnLayout {
+            spacing: 10*nav.u
+            ListView {
+                id: connected
+                objectName: "connectedServers"
+                Layout.fillWidth: true
+                readonly property real rowHeight: Math.round(76*nav.u)
+                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*.53,count*rowHeight)
+                clip: true
+                model: chooser.urls
+                readonly property bool nativeKeys: true
+                C.ScrollBar.vertical: C.ScrollBar {}
+                Keys.onPressed: event=>{
+                    if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) {
+                        if (currentItem) currentItem.click()
+                    } else if (event.key===Qt.Key_Up) {
+                        if (currentIndex>0) decrementCurrentIndex()
+                        else manage.takeFocus()
+                    } else if (event.key===Qt.Key_Down) {
+                        if (currentIndex<count-1) incrementCurrentIndex()
+                        else manage.takeFocus()
+                    } else return
+                    event.accepted=true
+                }
+                delegate: C.ItemDelegate {
+                    id: connection
+                    required property string modelData
+                    required property int index
+                    objectName: "connectedServer"+index
+                    readonly property bool nativeKeys: true
+                    readonly property var info: ui.accountFor(modelData) || ({})
+                    readonly property bool selected: connected.activeFocus && ListView.isCurrentItem
+                    width: connected.width-(connected.contentHeight>connected.height ? 14 : 0)
+                    height: connected.rowHeight
+                    activeFocusOnTab: false
+                    Accessible.name: [info.name,modelData,ui.accountStatus(info),
+                        info.active ? qsTr("Current server") : "",info.alerts ? qsTr("%1 alerts").arg(info.alerts) : ""].filter(Boolean).join(" · ")
+                    background: Rectangle {
+                        radius: 8*nav.u
+                        color: connection.selected || connection.down ? ui.tint : connection.hovered ? Qt.alpha(ui.fg,.065) : "transparent"
+                        border.width: connection.selected ? Math.ceil(2*nav.u) : 0
+                        border.color: ui.accent
+                    }
+                    contentItem: RowLayout {
+                        spacing: 10*nav.u
+                        Rectangle {
+                            Layout.leftMargin: 7*nav.u
+                            implicitWidth: 9*nav.u; implicitHeight: implicitWidth; radius: width/2
+                            color: connection.info.online ? "#24a074" : ui.muted
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                            C.Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: connection.info.name || connection.modelData
+                                font.pixelSize: (nav.tv ? 17 : 15)*nav.u; font.bold: true; color: ui.fg
+                            }
+                            C.Label {
+                                Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
+                                text: connection.modelData; color: ui.muted; font.pixelSize: (nav.tv ? 14 : 13)*nav.u
+                            }
+                            C.Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: ui.accountStatus(connection.info); color: ui.muted; font.pixelSize: (nav.tv ? 14 : 13)*nav.u
+                            }
+                        }
+                        K.Icon {
+                            visible: !!connection.info.active
+                            source: "emblem-ok-symbolic"; isMask: true; color: ui.accent
+                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                        }
+                        Item {
+                            visible: !!connection.info.alerts
+                            implicitHeight: badge.height; implicitWidth: badge.width
+                            Counter { id: badge; count: connection.info.alerts || 0 }
+                        }
+                    }
+                    onClicked: nav.choose(modelData)
+                }
+            }
+            AdaptiveButton {
+                id: manage
+                objectName: "manageServers"
+                Layout.fillWidth: true
+                title: qsTr("Add or manage servers"); glyph: "list-add"
+                tvUp: connected.count ? connected : null
+                tvDown: chooser.standardButton(C.Dialog.Close)
+                onTriggered: nav.choose("")
+            }
+        }
+    }
+    C.Dialog {
+        id: leaveCall
+        objectName: "confirmServerChange"
+        exit: Transition {}
+        property string url
+        parent: C.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(ui.width-48,430*nav.u)
+        title: qsTr("Leave voice call?")
+        focus: true; modal: true
+        font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
+        standardButtons: C.Dialog.Cancel | C.Dialog.Ok
+        onOpened: {
+            standardButton(C.Dialog.Ok).text=qsTr("Leave and continue")
+            standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
+        }
+        onAccepted: nav.changeServer(url)
+        contentItem: C.Label {
+            wrapMode: Text.Wrap
+            text: qsTr("Changing servers ends this call. You’ll stay signed in and keep receiving notifications.")
+        }
+    }
     C.Menu {
         id: account
+        exit: Transition {}
         font.pixelSize: nav.tv ? Math.round(16*nav.u) : ui.font.pixelSize
         onOpened: if (nav.tv) itemAt(0).forceActiveFocus(Qt.TabFocusReason)
         x: 45*nav.u; y: 48*nav.u
@@ -380,7 +563,7 @@ Rectangle {
         C.MenuItem { text: qsTr("Server admin"); visible: (client.me.roles||"").split(" ").includes("system_admin"); height: visible ? implicitHeight : 0; onTriggered: extraUI.admin() }
         C.MenuItem { text: qsTr("Settings"); icon.name: "configure"; onTriggered: ui.settings() }
         C.MenuSeparator {}
-        C.MenuItem { text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.disconnectServer() }
+        C.MenuItem { objectName: "switchServer"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.isDemo ? client.disconnectServer() : nav.choose("") }
         C.MenuItem { visible: !client.isDemo; height: visible ? implicitHeight : 0; text: qsTr("Sign out"); icon.name: "system-log-out"; onTriggered: client.logout() }
         C.MenuItem { visible: client.bigscreen; height: visible ? implicitHeight : 0; text: qsTr("Quit Matty"); icon.name: "application-exit"; onTriggered: Qt.quit() }
     }

@@ -72,10 +72,12 @@ Item {
         function onCloseViews() {
             integration.form = ({})
             commandLink.url = ""
+            imageFile.close()
+            for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
-            for (const popup of [integration, commandLink, extensions, profileSheet, editSheet, statusSheet, imageFile, removeBanner,
+            for (const popup of [integration, commandLink, extensions, profileSheet, editSheet, statusSheet, removeBanner,
                                   memberPane, statusEmoji])
-                popup.close()
+                ui.dismissForSwitch(popup)
         }
         function onAdminReady(uid) {
             extensions.close()

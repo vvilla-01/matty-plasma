@@ -58,6 +58,9 @@ if runtime and (Path(runtime) / "pulse/native").is_socket():
 
 # Keep the plugin scanner's writable registry out of the shared GStreamer cache.
 cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+# KNotifications probes the writable data directory. Keep that probe
+# inside Matty's private label instead of requesting writes to ~/.local/share.
+os.environ["XDG_DATA_HOME"] = str(cache / "matty-plasma/share")
 os.environ["MESA_SHADER_CACHE_DIR"] = str(cache / "matty-plasma")
 os.environ["GST_REGISTRY"] = str(cache / "matty-plasma" / "registry.bin")
 os.environ["GST_REGISTRY_1_0"] = os.environ["GST_REGISTRY"]

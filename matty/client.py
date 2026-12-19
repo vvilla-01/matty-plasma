@@ -1,7 +1,6 @@
 """Qt application model. Only an explicit sign-in or a saved opt-in starts a session."""
 
 import html
-import json
 import mimetypes
 import re
 import secrets
@@ -14,6 +13,7 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import conversations as conv
+from .accounts import Account, decoded, duplicate
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import PICKABLE
@@ -55,6 +55,10 @@ class Client(QObject):
     tvKeyboard = Signal(QObject)
     posted = Signal()
     newPost = Signal(bool)
+    accountChanged = Signal()
+    serverNotification = Signal(str, str, str, str, str, str, str, float)
+    accountEnded = Signal(str)
+    dismissAlert = Signal(str, str)
     notify = Signal(str, str, str)
     notification = Signal(str, str, str, str, str, str, float)
     linkRequest = Signal(str)
@@ -63,6 +67,15 @@ class Client(QObject):
     openChat = Signal()
     sessionEnded = Signal()
     fileReady = Signal(str, str)
+
+    @Property(LIST, notify=accountChanged)
+    def accounts(self):
+        return [account.summary() for account in self._accounts.values() if not account.closed]
+
+    @Property(int, notify=accountChanged)
+    def alertCount(self):
+        return sum(len(account.alerts) for account in self._accounts.values() if not account.active)
+
     servers = prop("servers", LIST, prefs)
     settings = prop("settings", MAP, prefs)
     defaultServer = prop("defaultServer", str, prefs)
@@ -154,13 +167,18 @@ class Client(QObject):
         self._error = config.warning
         self.window = None
         self.sso = None
+        self._accounts = {}
+        self._active = None
+        self._return_site = self._startup = ""
+        self._startup_grace = QTimer(self, singleShot=True, interval=2000)
+        self._startup_grace.timeout.connect(self._startup_ready)
+        self._closing = set()
         self.restoreTimer = QTimer(self, singleShot=True)
         self.restoreTimer.timeout.connect(self.retryNow)
         self._reset()
         self._preferences()
-        api.connection.connect(self._connection)
+        # The workspace transport is REST-only. Each Account owns its socket.
         api.expired.connect(self._expired)
-        api.realtime.connect(self.receive)
         extras.postUpdated.connect(self.updatePost)
         extras.pluginInstalling.connect(voice.leave)
         extras.pluginInstalled.connect(self._plugin_restart)
@@ -209,7 +227,7 @@ class Client(QObject):
         self._unread_since = 0
         self._last_alert = {}
         self._recent_events = {}
-        self._destination = None
+        self._destination = self._landing = None
         self._demoPosts = {}
         self._gen = 0
         self._search = 0
@@ -236,6 +254,7 @@ class Client(QObject):
         self.voice.changed.emit()
         self._canGif = bool(self._giphy and self._settings["remoteGifs"])
         self.prefs.emit()
+        self.accountChanged.emit()
 
     def _save(self):
         if self._demo:
@@ -255,6 +274,15 @@ class Client(QObject):
             return
         if key in ("remember", "autoConnect") and not value and self._restoring:
             self.cancel()
+        if key in ("remember", "autoConnect") and not value:
+            self._startup = ""
+            for account in list(self._accounts.values()):
+                if not account.user:
+                    self._drop_account(account)
+        if key in ("notifications", "previews") and not value:
+            for account in self._accounts.values():
+                for pid in list(account.alerts):
+                    account.dismiss(pid)
         self.config.settings[key] = value
         if key == "remember" and value:
             self.config.settings["autoConnect"] = True
@@ -274,7 +302,7 @@ class Client(QObject):
             self.history = None
             if not self._template and not self._demo:
                 for site in self._history_sites():
-                    self.forget(site)
+                    self._forget_credentials(site)
         if key == "collapsed" and self._channelId:
             self._open(self._channelId)
         self._save()
@@ -286,6 +314,15 @@ class Client(QObject):
             and self._settings["remember"]
         ):
             self._remember_session()
+        if key == "remember" and value and not self._demo and not self._template:
+            for account in list(self._accounts.values()):
+                if not account.active and account.user:
+                    self._save_wallet(account)
+            self._persist_accounts()
+        if key == "cache" and value and not self._template:
+            for account in self._accounts.values():
+                if not account.active:
+                    self._restore_history(account)
 
     @Slot(str, str, str, result=str)
     @Slot(str, str, str, str, str, result=str)
@@ -301,7 +338,7 @@ class Client(QObject):
             servers = [s for s in self._servers if s["url"] not in (url, old)] + [entry]
             servers = validate({"servers": servers})["servers"]
             if old and old != url and not self._template:
-                self.forget(old)
+                self._remove_site(old)
             self.config.servers = servers
             self.config.default = url
             self._save()
@@ -331,10 +368,15 @@ class Client(QObject):
             self.config.default = url
             self._save()
 
+    def _remove_site(self, url):
+        if url in self._accounts:
+            self._drop_account(self._accounts[url])
+        self.forget(url)
+
     @Slot(str)
     def removeServer(self, url):
         if not self._template:
-            self.forget(url)
+            self._remove_site(url)
         self.config.servers = [s for s in self._servers if s["url"] != url]
         if self.config.default == url:
             self.config.default = next(iter(s["url"] for s in self.config.servers), "")
@@ -350,12 +392,31 @@ class Client(QObject):
                 self.config.save(path)
                 self.feedback.emit("Saved public server settings without credentials.")
             else:
-                self.config.load(read(path))
+                data = read(path)
+                # Imported profiles are defaults only. Keep live origins visible
+                # and never use the imported list to initiate a connection.
+                urls = {entry["url"] for entry in data["servers"]}
+                data["servers"].extend(
+                    s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
+                )
+                self.config.load(data)
+                if not self._template and not self._demo:
+                    if not (self.config.settings["remember"] and self.config.settings["autoConnect"]):
+                        self._startup = ""
+                        for account in list(self._accounts.values()):
+                            if not account.user:
+                                self._drop_account(account)
+                    if not self.config.settings["remember"]:
+                        self.config.settings.update(autoConnect=False, cache=False, preload=False)
+                        for site in self._history_sites():
+                            self._forget_credentials(site)
                 if not (self.config.settings["remember"] and self.config.settings["cache"]):
                     # The old server list is still available until _save refreshes it.
                     self._disable_history()
                 self._clear_login()
                 self._save()
+                if self._accounts:
+                    self._persist_accounts()
                 self.feedback.emit("Settings imported.")
         except (OSError, ValueError) as e:
             self.feedback.emit(str(e))
@@ -365,6 +426,8 @@ class Client(QObject):
 
     def _disable_history(self):
         self.history = None
+        for account in self._accounts.values():
+            account.history = None
         if not self._template and not self._demo:
             for site in self._history_sites():
                 self._wipe(site)
@@ -393,6 +456,18 @@ class Client(QObject):
             return
         if site == self._site and self._restoring:
             self.cancel()
+        account = self._accounts.get(site)
+        if account and not account.user:
+            self._drop_account(account)
+        self._forget_credentials(site)
+
+    def _forget_credentials(self, site):
+        account = self._accounts.get(site)
+        if account:
+            if account.active:
+                self._cached_session = False
+            account.cached = False
+            account.key = account.history = None
         self._clear_login(site)
         self._wipe(site)
         try:
@@ -421,20 +496,80 @@ class Client(QObject):
     def restore(self):
         if self._demo or self._template or self._signedIn or self._busy or self.api.offline:
             return
-        site = self.config.resume_site
-        if site:
-            self.login(site, "wallet", "", "", "")
+        sites = self.config.resume_sites
+        if not sites or self._accounts:
+            return
+        if len(sites) == 1:
+            self.login(sites[0], "wallet", "", "", "")
+            return
+        # Validate each site independently. Never try every public template URL.
+        self._startup = sites[0]
+        self._startup_grace.start()
+        for site in sites:
+            try:
+                saved = Wallet().get(site)
+                token = saved.get("token")
+                if not isinstance(token, str) or not re.fullmatch(r"[!-~]{1,2048}", token):
+                    self._clear_login(site)
+                    continue
+            except Exception:
+                self.feedback.emit("Could not open a saved account in the desktop wallet.")
+                continue
+            account = Account(self, site, token, bool(saved.get("personal")))
+            account.cached = True
+            account.key = saved.get("key")
+            account.api.my_id = saved.get("uid") or ""
+            self._accounts[site] = account
+            account.authenticate()
+        self.accountChanged.emit()
+        self._startup_ready()
+
+    def _startup_ready(self):
+        if not self._startup or self._busy:
+            return
+        preferred = self._accounts.get(self._startup)
+        if self._signedIn:
+            # An explicit retry should only switch after authentication succeeds.
+            if preferred and preferred.user:
+                self._activate(preferred)
+            return
+        if preferred and preferred.checking and self._startup_grace.isActive():
+            return
+        account = (
+            preferred
+            if preferred and preferred.user
+            else next((a for a in self._accounts.values() if a.user), None)
+        )
+        if account:
+            self._activate(account)
+        elif not self._accounts:
+            self._startup = ""
+
+    def _restore_failed(self, account, expired):
+        name = account.name
+        self._drop_account(account)
+        if expired:
+            self._forget_credentials(account.site)
+        self.feedback.emit(f"Could not restore {name}. Sign in again.")
+        self._startup_ready()
 
     @Slot(str, str, str, str, str)
     def login(self, site, method, login, secret, mfa):
-        if self._signedIn or self._template or self._busy:
+        if self._demo or self._template or self._busy or self.api.offline:
             return
-        self.api.reset()
         try:
-            self.api.base = normalize(site)
+            site = normalize(site)
         except ValueError as exc:
             self._fail(str(exc))
             return
+        if site in self._accounts:
+            self.activateServer(site)
+            return
+        self._startup = ""
+        if self._signedIn and not self._park():
+            return
+        self.api.reset()
+        self.api.base = site
         self._site = self.api.base
         self._busy = True
         self._error = ""
@@ -541,22 +676,105 @@ class Client(QObject):
         if not self.api.token:
             self._fail("No session token returned by the server.")
             return
-        self.api.my_id = self._myId = user["id"]
-        self.users[self._myId] = self._me = user
+        if not conv.valid_id(user.get("id")):
+            self.api.reset()
+            self._fail("Invalid account identifier.")
+            return
+        if not any(server["url"] == self._site for server in self.config.servers):
+            entry = {"url": self._site, "name": urlsplit(self._site).hostname[:80]}
+            self.config.servers = validate({"servers": [*self.config.servers, entry]})["servers"]
+            self.config.default = self.config.default or self._site
+            self._preferences()
+        account = Account(self, self._site, self.api.token, self._pat)
+        self._accounts[self._site] = account
+        account.start(user)
+        self._mount(account, fresh=True)
+
+    def _mount(self, account, fresh=False, destination=None):
+        """Attach a window to an already authenticated connection."""
+        account.refresh.stop()
+        account.revision += 1
+        self._active = account
+        self._return_site = self._site = self.api.base = account.site
+        self.api.token = account.api.token
+        self._pat = account.personal
+        self.api.my_id = self._myId = account.api.my_id
+        self.users[self._myId] = self._me = account.user
+        self._online = self._synced = account.online
+        self._cached_session = account.cached
+        self._recent_events, self._last_alert = account.recent, account.latest
+        self.drafts, self._uploads = account.drafts, account.uploads
+        self._last_channel, self._folds = account.last_channel, account.folds
+        self._landing = destination or (account.team, account.channel, account.thread)
+        self._error = ""
         self._busy = False
         self._signedIn = True
         self.changed.emit()
         self.userData.emit()
-        if self._settings["remember"]:
+        self.accountChanged.emit()
+        if fresh and self._settings["remember"]:
             self._remember_session()
+        else:
+            self._restore_history(account)
+            self.history = account.history
+            self._persist_accounts()
         self.req("GET", "/users/me/teams", self._got_teams)
         self.req("GET", "/users/me/preferences", self._got_preferences)
         self.req("GET", "/config/client?format=old", self._got_config)
         self.req("GET", "/emoji?per_page=200&sort=name", self._got_emoji)
         self.plugin.start()
         self.extras.start()
-        self.api.listen()
         self.refreshTimer.start()
+
+    def _persist_accounts(self):
+        if self._demo or self._template or not self._settings["remember"]:
+            return
+        sites = [a.site for a in self._accounts.values() if a.cached]
+        if self._return_site in sites:
+            sites.remove(self._return_site)
+            sites.insert(0, self._return_site)
+        try:
+            self.config.set_logins(sites)
+        except OSError:
+            self.feedback.emit("Could not update the list of startup accounts.")
+
+    def _save_wallet(self, account):
+        if self._template or self._demo or not self._settings["remember"]:
+            return
+        site = account.site
+        try:
+            self.config.save()
+            wallet = Wallet()
+            existing = wallet.get(site)
+            uid = account.api.my_id
+            key = existing.get("key") if existing.get("uid") == uid else None
+            key = key or secrets.token_hex(32)
+            wallet.save(
+                site, {"token": account.api.token, "personal": account.personal, "uid": uid, "key": key}
+            )
+            if existing.get("uid") and existing["uid"] != uid:
+                self._wipe(site)
+            account.cached = True
+            account.key = key
+            self._restore_history(account)
+        except Exception:
+            self.feedback.emit(
+                "Signed in for now. Could not save a session in the desktop wallet or settings directory."
+            )
+
+    def _restore_history(self, account):
+        if (
+            self._settings["remember"]
+            and self._settings["cache"]
+            and account.cached
+            and account.key
+            and account.user
+            and account.history is None
+        ):
+            try:
+                account.history = History(account.site, account.api.my_id, account.key)
+            except Exception:
+                self.feedback.emit("Session saved. Encrypted message history is unavailable.")
 
     def _remember_session(self):
         if (
@@ -567,39 +785,18 @@ class Client(QObject):
             or self.api.base != self._site
         ):
             return
-        try:
-            # Never restore an unrelated account if the newest wallet write fails.
-            self.config.clear_login()
-            if not any(server["url"] == self._site for server in self.config.servers):
-                entry = {"url": self._site, "name": urlsplit(self._site).hostname[:80]}
-                self.config.servers = validate({"servers": [*self.config.servers, entry]})["servers"]
-                self.config.default = self.config.default or self._site
-                self._preferences()
-            self.config.save()
-            wallet = Wallet()
-            existing = wallet.get(self._site)
-            key = existing.get("key") if existing.get("uid") == self._myId else None
-            key = key or secrets.token_hex(32)
-            wallet.save(
-                self._site, {"token": self.api.token, "personal": self._pat, "uid": self._myId, "key": key}
-            )
-            if existing.get("uid") and existing["uid"] != self._myId:
-                # The wallet stores one account per server. The old key is gone.
-                self._wipe(self._site)
-            self._cached_session = True
-            self.config.last_login(self._site)
-        except Exception:
-            self.feedback.emit(
-                "Signed in for now. Could not save a session in the desktop wallet or settings directory."
-            )
-            return
-        if self._settings["cache"]:
-            try:
-                self.history = History(self._site, self._myId, key)
-                if self._channelId and not self._rootId and self.raw:
-                    self._cache(self._channelId, self.raw.values())
-            except Exception:
-                self.feedback.emit("Session saved. Encrypted message history is unavailable.")
+        # Also support a live session created by an embedded host.
+        if not self._active:
+            self._active = Account(self, self._site, self.api.token, self._pat)
+            self._active.api.my_id = self._myId
+            self._active.user = self._me or {"id": self._myId}
+            self._accounts[self._site] = self._active
+        self._save_wallet(self._active)
+        self._cached_session = self._active.cached
+        self._persist_accounts()
+        self.history = self._active.history
+        if self.history and self._channelId and not self._rootId and self.raw:
+            self._cache(self._channelId, self.raw.values())
 
     def _got_config(self, data, error, status=0, headers=None):
         if not error and isinstance(data, dict):
@@ -711,35 +908,149 @@ class Client(QObject):
         self.req("GET", "/users/me", update)
 
     def _expired(self):
-        if self._signedIn:
-            if self._cached_session:
-                self.forget(self._site)
-            self.disconnectServer()
+        if self._active:
+            self._session_expired(self._active)
+
+    def _session_expired(self, account):
+        if self._accounts.get(account.site) is not account:
+            return
+        foreground = account.active
+        label = account.name
+        self._drop_account(account)
+        if account.cached:
+            self._forget_credentials(account.site)
+        if foreground:
             self._fail("Session expired. Sign in again.")
+        else:
+            self.feedback.emit(f"Session expired on {label}. Sign in again.")
+
+    def _drop_account(self, account):
+        self._accounts.pop(account.site, None)
+        self._closing.discard(account)
+        if account.active:
+            self._clear_workspace()
+        account.close()
+        self.accountChanged.emit()
 
     @Slot()
     def logout(self):
         if self._demo:
             self.disconnectServer()
+        elif self._active:
+            self.signOutServer(self._active.site)
+
+    @Slot(str)
+    def signOutServer(self, site):
+        account = self._accounts.get(site)
+        if not account or account in self._closing:
             return
-        self._clear_login(self._site)
-        if self._cached_session:
-            self.forget(self._site)
-        if self._pat:
-            self.disconnectServer()
-        else:
+        self._clear_login(site)
+        if account.cached:
+            self._forget_credentials(site)
+        if account.personal or not account.user:
+            self._drop_account(account)
+            return
+        # The request belongs to this account, even if the user switches while
+        # the server is completing the logout.
+        self._closing.add(account)
+        self.accountEnded.emit(account.serial)
+        if account.active:
             self._busy = True
             self.changed.emit()
 
-            def done(_, err, *args):
-                self.disconnectServer()
+        def done(_, err, *args):
+            self._closing.discard(account)
+            if self._accounts.get(site) is account:
+                self._drop_account(account)
                 if err:
-                    self._fail("Signed out locally. The server could not confirm logout.")
+                    self.feedback.emit("Signed out locally. The server could not confirm logout.")
 
+        if account.active:
             self.req("POST", "/users/logout", done)
+        else:
+            account.request("POST", "/users/logout", done)
+
+    def _park(self):
+        if not self._active:
+            return not self._demo
+        if (
+            self._active in self._closing
+            or self._sending
+            or self._channelBusy
+            or any(not f.get("id") for items in self._uploads.values() for f in items)
+        ):
+            self.feedback.emit("Wait for the current upload or change to finish before switching servers.")
+            return False
+        account = self._active
+        account.park()
+        self._clear_workspace()
+        account.refresh.start()
+        self.accountChanged.emit()
+        return True
+
+    @Slot()
+    def chooseServers(self):
+        if self._active and not self._busy:
+            self._park()
+
+    @Slot()
+    def returnToServer(self):
+        account = self._accounts.get(self._return_site)
+        if not account or not account.user:
+            account = next((a for a in self._accounts.values() if a.user), None)
+        if account:
+            self._activate(account)
+
+    @Slot(str)
+    def activateServer(self, site):
+        account = self._accounts.get(site)
+        if not account or account in self._closing:
+            return
+        if account.user:
+            self._activate(account)
+        else:
+            self._startup = site
+            account.authenticate()
+
+    def _activate(self, account, destination=None):
+        if (
+            self._template
+            or self._demo
+            or account.closed
+            or account in self._closing
+            or self.api.offline
+            or not account.user
+        ):
+            return
+        self._startup = ""
+        if account.active:
+            if destination:
+                self._open_destination(*destination)
+            return
+        if self._active:
+            if not self._park():
+                return
+        else:
+            self.cancel()
+            self._clear_workspace()
+        self._mount(account, destination=destination)
 
     @Slot()
     def disconnectServer(self):
+        # Application exit keeps the startup markers, unlike explicit logout.
+        self._startup = self._return_site = ""
+        self._startup_grace.stop()
+        self._closing.clear()
+        if self.sso:
+            self.cancel()
+        self._clear_workspace()
+        for account in self._accounts.values():
+            account.close()
+        self._accounts.clear()
+        self.accountChanged.emit()
+
+    def _clear_workspace(self):
+        self._active = None
         if self._demo:
             self.config.settings = self._beforeDemo
             self._preferences()
@@ -766,7 +1077,7 @@ class Client(QObject):
 
     @Slot()
     def demo(self):
-        if self._template or self._signedIn:
+        if self._template or self._signedIn or self._accounts:
             return
         self.cancel()
         self._beforeDemo = self.config.settings.copy()
@@ -806,7 +1117,8 @@ class Client(QObject):
     @Slot()
     def refresh(self):
         self._sync(True)
-        self.api.listen()
+        if self._active:
+            self._active.api.listen()
 
     def _got_teams(self, data, error, *_):
         if error:
@@ -815,7 +1127,11 @@ class Client(QObject):
             self._teams = data
             self.navigation.emit()
             if data:
-                self.selectTeam(data[0]["id"])
+                team, channel, root = self._landing or ("", "", "")
+                self._landing = None
+                if team not in {t["id"] for t in data}:
+                    team = data[0]["id"]
+                self._select_team(team, (channel, root) if channel else None)
                 self._unreads()
 
     def _unreads(self):
@@ -1158,6 +1474,11 @@ class Client(QObject):
             )
 
     def _forget_conversation(self, cid):
+        if self._active:
+            self._active.channels.pop(cid, None)
+            for pid, row in list(self._active.alerts.items()):
+                if row[0] == cid:
+                    self._active.dismiss(pid)
         self._drop_history(cid)
         self._counts.pop(cid, None)
         self._last_alert.pop(cid, None)
@@ -1503,10 +1824,18 @@ class Client(QObject):
             return
         self._viewed = latest
         cid = self._channelId
+        account = self._active
+        root = self._rootId
+        stamp = conv.number(self._posts[-1].get("create_at"))
         if self._rootId:
             # Never mark replies newer than the visible snapshot as read.
             shown = conv.number(self._posts[-1].get("create_at")) or clock()
-            self.req("PUT", self._thread_path() + "/read/" + str(shown), lambda *_: None)
+
+            def read_thread(data, error, *_):
+                if not error and account:
+                    account.seen(cid, root, shown)
+
+            self.req("PUT", self._thread_path() + "/read/" + str(shown), read_thread)
         else:
 
             def done(data, err, *_):
@@ -1518,8 +1847,10 @@ class Client(QObject):
                     and self._posts
                     and self._posts[-1]["id"] == latest
                 ):
+                    if account:
+                        account.seen(cid, "", stamp)
                     self._count_revision[cid] = object()
-                    self._last_seen[cid] = conv.number(self._posts[-1].get("create_at"))
+                    self._last_seen[cid] = stamp
                     self._counts.pop(cid, None)
                     self._channel.update(unread=False, mentions=0)
                     for entry in self._channels:
@@ -1539,16 +1870,9 @@ class Client(QObject):
             self.plugin.event(event, data)
         self.extras.event(event, data)
 
-        def decoded(k):
-            try:
-                obj = json.loads(data[k]) if isinstance(data.get(k), str) else data.get(k)
-                return obj if isinstance(obj, dict) else {}
-            except ValueError:
-                return {}
-
         if event in ("posted", "post_edited", "post_deleted", "ephemeral_message"):
-            p = decoded("post")
-            if not p.get("id"):
+            p = decoded(data.get("post"))
+            if not conv.valid_id(p.get("id")) or not conv.valid_id(p.get("channel_id")):
                 return
             if event == "post_deleted":
                 p["delete_at"] = clock()
@@ -1556,16 +1880,13 @@ class Client(QObject):
                 p["type"] = "system_ephemeral"
             if event == "posted":
                 # A WebSocket reconnect may replay the last event.
-                if p["id"] in self._recent_events:
+                if duplicate(self._recent_events, p["id"]):
                     return
-                self._recent_events[p["id"]] = None
-                if len(self._recent_events) > 512:
-                    self._recent_events.pop(next(iter(self._recent_events)))
             self.updatePost(p)
             if event == "posted" and p.get("user_id") != self._myId:
                 self._alert(p, data)
         elif event in ("reaction_added", "reaction_removed"):
-            reaction = decoded("reaction")
+            reaction = decoded(data.get("reaction"))
             self._reaction(reaction, event == "reaction_added")
         elif event == "status_change" and data.get("user_id") in self.users:
             self.users[data["user_id"]]["status"] = data.get("status")
@@ -1600,12 +1921,15 @@ class Client(QObject):
             if self._channelId:
                 self._loadMembers(self._channelId)
         elif event == "user_updated":
-            user = decoded("user")
+            user = decoded(data.get("user"))
             if user.get("id"):
                 self.users[user["id"]] = user
                 self._people()
 
-    def _alert(self, post, data):
+    def _alert(self, post, data, account=None):
+        account = account or self._active
+        if not account or account in self._closing:
+            return
         cid, root = post.get("channel_id"), post.get("root_id") or ""
         if (
             not conv.valid_id(cid)
@@ -1616,7 +1940,8 @@ class Client(QObject):
         collapsed = self._settings["collapsed"]
         shown = self._rootId == root if self._rootId else not (root and collapsed)
         if (
-            shown
+            account.active
+            and shown
             and cid == self._channelId
             and self.visibleChat
             and self.atEnd
@@ -1624,31 +1949,42 @@ class Client(QObject):
             and self.window.isActive()
         ):
             return
-        mention = conv.mentioned(data.get("mentions"), self._myId)
-        channel = next((c for c in self._channels if c["id"] == cid), {})
-        team = data.get("team_id") or channel.get("team_id") or self._teamId
+        mention = conv.mentioned(data.get("mentions"), account.api.my_id)
+        channel = account.channels.get(cid, {})
+        if account.active:
+            channel = next((c for c in self._channels if c["id"] == cid), channel)
+        team = (
+            data.get("team_id")
+            or channel.get("team_id")
+            or (self._teamId if account.active else account.team)
+        )
         if not conv.valid_id(team):
             team = ""
         direct = data.get("channel_type") in ("D", "G") or conv.is_direct(channel)
         muted = channel.get("muted", False)
-        if not (collapsed and root):
-            self._last_alert[cid] = post["id"]
-        if channel and (not collapsed or not root):
-            self._count_revision[cid] = object()
-            channel["unread"] = True
-            channel["mentions"] = conv.number(channel.get("mentions")) + int(mention)
-            channel["last_post_at"] = conv.number(post.get("create_at"))
-            self._counts.pop(cid, None)
-        if not direct:
-            for entry in self._teams:
-                if entry["id"] == team:
-                    if root and collapsed:
-                        entry["threadCount"] = max(1, conv.number(entry.get("threadCount")))
-                        entry["threadMentions"] = conv.number(entry.get("threadMentions")) + int(mention)
-                    else:
-                        entry["unread"] = entry.get("unread") or not muted
-                        entry["mentions"] = conv.number(entry.get("mentions")) + int(mention)
-        self.navigation.emit()
+        stamp = conv.number(post.get("create_at"))
+        thread = root if collapsed else ""
+        if not thread:
+            account.latest[cid] = post["id"]
+        if account.active:
+            if channel and not thread:
+                self._count_revision[cid] = object()
+                channel["unread"] = True
+                channel["mentions"] = conv.number(channel.get("mentions")) + int(mention)
+                channel["last_post_at"] = stamp
+                self._counts.pop(cid, None)
+            if not direct:
+                for entry in self._teams:
+                    if entry["id"] == team:
+                        if thread:
+                            entry["threadCount"] = max(1, conv.number(entry.get("threadCount")))
+                            entry["threadMentions"] = conv.number(entry.get("threadMentions")) + int(
+                                mention
+                            )
+                        else:
+                            entry["unread"] = entry.get("unread") or not muted
+                            entry["mentions"] = conv.number(entry.get("mentions")) + int(mention)
+            self.navigation.emit()
         if (
             not self._settings["notifications"]
             or str(post.get("type", "")).startswith("system_")
@@ -1656,43 +1992,77 @@ class Client(QObject):
         ):
             return
         preview = self._settings["previews"]
-        title = str(data.get("sender_name") or "Mattermost") if preview else "Matty"
+        title = str(data.get("sender_name") or "Mattermost")[:100] if preview else "Matty"
         body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
-        self.notify.emit(title, body, cid)
-        self.notification.emit(
-            html.escape(title),
-            html.escape(body),
-            cid,
-            root if collapsed else "",
-            post["id"],
-            team,
-            float(conv.number(post.get("create_at"))),
+        account.record(cid, thread, post["id"], stamp)
+        fields = (html.escape(body), cid, thread, post["id"], team, float(stamp))
+        if account.active:
+            self.notify.emit(title, body, cid)
+            self.notification.emit(html.escape(title), *fields)
+        if preview:
+            label = account.name
+            if any(other is not account and other.name == label for other in self._accounts.values()):
+                label = account.site
+            title = label + " · " + title
+        self.serverNotification.emit(account.serial, html.escape(title), *fields)
+
+    def _open_destination(self, team, channel, thread):
+        if not self._teams:
+            self._landing = (team, channel, thread)
+        elif team and team != self._teamId and any(t["id"] == team for t in self._teams):
+            self._select_team(team, (channel, thread))
+        elif not self._channels:
+            self._destination = (channel, thread)
+        else:
+            self._open(channel, thread)
+
+    @Slot(str, result=bool)
+    def foregroundSession(self, serial):
+        return bool(self._active and self._active.serial == serial)
+
+    @Slot(str, str, str, str, str, str, str, float)
+    def serverAction(self, serial, action, channel, root, post, text, team, shown_at):
+        # The serial is scoped to one sign-in. URLs, usernames and post IDs
+        # can all be reused after a sign-out or on an unrelated server.
+        account = next((a for a in self._accounts.values() if a.serial == serial), None)
+        if account and account.user and account not in self._closing:
+            self._act(account, account.request, action, channel, root, post, text, team, shown_at)
+
+    def notificationAction(self, action, channel, root, post, text, team="", shown_at=0):
+        if self._active:
+            self._act(self._active, self.req, action, channel, root, post, text, team, shown_at)
+
+    def _contains_credential(self, text):
+        return (
+            looks_like_token(text)
+            or (self.api.token and self.api.token in text)
+            or any(a.api.token and a.api.token in text for a in self._accounts.values())
         )
 
-    @Slot(str, str, str, str, str, str, float)
-    def notificationAction(self, action, channel, root, post, text, team="", shown_at=0):
+    def _act(self, account, request, action, channel, root, post, text, team, shown_at):
         if (
-            not self._signedIn
-            or self._demo
+            self._demo
             or self._template
+            or self.api.offline
             or not conv.valid_id(channel)
             or not conv.valid_id(post)
             or (root and not conv.valid_id(root))
         ):
             return
-        team = team or self._teamId
-        # The notification captured the scope when it was displayed.
-        thread = root
+        uid = account.api.my_id
+        team = team or (self._teamId if account.active else account.team)
 
         def result(data, error, *_):
             if error:
-                self.feedback.emit(error)
+                self.feedback.emit(
+                    error if account.active else "Notification action failed on " + account.name
+                )
 
         if action == "reply":
-            if not text.strip() or looks_like_token(text) or (self.api.token and self.api.token in text):
+            if not text.strip() or self._contains_credential(text):
                 self.feedback.emit("Empty messages and credentials cannot be posted.")
                 return
-            self.req(
+            request(
                 "POST",
                 "/posts?set_online=false",
                 result,
@@ -1700,35 +2070,37 @@ class Client(QObject):
                     "channel_id": channel,
                     "root_id": root,
                     "message": text,
-                    "pending_post_id": conv.reply_id(self._site, self._myId, channel, root, post, text),
+                    "pending_post_id": conv.reply_id(account.site, uid, channel, root, post, text),
                 },
             )
         elif action == "read":
-            if thread:
-                if not conv.valid_id(team):
-                    self.feedback.emit("The notification's team is unavailable.")
-                    return
-                stamp = int(shown_at) if 0 < shown_at < 2**53 else clock()
-                self.req("PUT", f"/users/{self._myId}/teams/{team}/threads/{thread}/read/{stamp}", result)
-                return
+            stamp = int(shown_at) if 0 < shown_at < 2**53 else 0
 
             def marked(data, error, *_):
                 if error:
-                    self.feedback.emit(error)
+                    result(data, error)
                     return
-                if self._last_alert.get(channel) == post:
+                account.seen(channel, root, stamp, post)
+                if account.active and not root and account.latest.get(channel) == post:
                     self._count_revision[channel] = object()
-                    if 0 < shown_at < 2**53:
-                        self._last_seen[channel] = int(shown_at)
+                    if stamp:
+                        self._last_seen[channel] = stamp
                     self._counts.pop(channel, None)
                     for item in self._channels:
                         if item["id"] == channel:
                             item.update(unread=False, mentions=0)
                     self.navigation.emit()
 
+            if root:
+                if not conv.valid_id(team):
+                    self.feedback.emit("The notification's team is unavailable.")
+                    return
+                request("PUT", f"/users/{uid}/teams/{team}/threads/{root}/read/{stamp or clock()}", marked)
+                return
+
             def read(data, error, status=0, *_):
                 if status == 404:
-                    self.req(
+                    request(
                         "POST",
                         "/channels/members/me/view",
                         marked,
@@ -1737,12 +2109,9 @@ class Client(QObject):
                 else:
                     marked(data, error)
 
-            self.req("POST", f"/channels/members/{self._myId}/mark_read", read, [channel])
+            request("POST", f"/channels/members/{uid}/mark_read", read, [channel])
         elif action == "open":
-            if team != self._teamId and any(t["id"] == team for t in self._teams):
-                self._select_team(team, (channel, thread))
-            else:
-                self._open(channel, thread)
+            self._activate(account, (team, channel, root))
 
     def _clear_typing(self):
         self._typing = ""
@@ -1796,7 +2165,10 @@ class Client(QObject):
     def draft(self, text):
         self.drafts[(self._channelId, self._rootId)] = text
         if text and not self._demo and self._channelId and time.monotonic() - self._last_type > 4:
-            self.api.send("user_typing", {"channel_id": self._channelId, "parent_id": self._rootId})
+            if self._active:
+                self._active.api.send(
+                    "user_typing", {"channel_id": self._channelId, "parent_id": self._rootId}
+                )
             self._last_type = time.monotonic()
 
     @Slot(result=str)
@@ -1810,7 +2182,7 @@ class Client(QObject):
         if edit and (reason := self.editReason(edit)):
             self.feedback.emit(reason)
             return
-        if looks_like_token(message) or (self.api.token and self.api.token in message):
+        if self._contains_credential(message):
             self.feedback.emit("This looks like a token. Use the plugin unlock or sign-in field.")
             return
         if any(not f.get("id") for f in self._attachments):

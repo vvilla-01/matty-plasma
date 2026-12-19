@@ -1,0 +1,298 @@
+"""One authenticated live connection per signed-in server.
+
+The window owns its short-lived REST requests. Each account owns its WebSocket
+and notification actions, which must survive a change of workspace. Background
+accounts keep channel routing and mute information, not a second chat UI.
+"""
+
+import json
+import secrets
+import weakref
+from urllib.parse import urlsplit
+
+from PySide6.QtCore import QObject, QTimer
+
+from . import conversations as conv
+from .network import Transport
+
+
+def decoded(value):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def duplicate(recent, pid):
+    if pid in recent:
+        return True
+    recent[pid] = None
+    if len(recent) > 512:
+        recent.pop(next(iter(recent)))
+    return False
+
+
+class Account(QObject):
+    def __init__(self, client, site, token, personal):
+        super().__init__(client)
+        self.client = weakref.proxy(client)
+        self.site = site
+        # A fresh identifier for every sign-in, even on the same origin.
+        self.serial = secrets.token_hex(16)
+        self.api = Transport(client.api.offline or client.template)
+        self.api.setParent(self)
+        self.api.base, self.api.token = site, token
+        self.personal = personal
+        self.api.expired.connect(self._expired)
+        self.api.rejected.connect(self._validate)
+        self.api.connection.connect(self._connection)
+        self.api.realtime.connect(self._event)
+        self.retry = QTimer(self, singleShot=True)
+        self.retry.timeout.connect(self.authenticate)
+        self.delay = 2
+        self.refresh = QTimer(self, singleShot=True, interval=500)
+        self.refresh.timeout.connect(self.memberships)
+        self.revision = 0
+        self.closed = self.online = self.cached = self.checking = False
+        self.was_online = False
+        self.user = {}
+        self.key = None
+        self.history = None
+        self.team = self.channel = self.thread = ""
+        self.last_channel, self.folds = {}, {}
+        self.drafts, self.uploads = {}, {}
+        self.channels, self.latest, self.recent = {}, {}, {}
+        self.alerts = {}
+
+    @property
+    def active(self):
+        return self.client._active is self
+
+    @property
+    def name(self):
+        return next(
+            (s["name"] for s in self.client.servers if s["url"] == self.site), urlsplit(self.site).netloc
+        )
+
+    def summary(self):
+        return dict(
+            url=self.site,
+            name=self.name,
+            username=self.user.get("username", ""),
+            online=self.online,
+            alerts=len(self.alerts),
+            active=self.active,
+            retrying=not bool(self.user),
+        )
+
+    def request(self, method, path, done, body=None):
+        if not self.closed:
+            return self.api.request(method, "/api/v4" + path, done, body)
+
+    def authenticate(self):
+        """Validate a saved login without opening its workspace or fetching its timeline."""
+        if self.closed or self.checking or self.user:
+            return
+        self.retry.stop()
+        self.checking = True
+
+        def ready(data, error, status, headers):
+            self.checking = False
+            if error and (getattr(headers, "transient", False) or status in (408, 429, 502, 503, 504)):
+                self.retry.start(1000 * self.delay)
+                self.delay = min(60, self.delay * 2)
+                self.client._startup_ready()
+                return
+            if (
+                error
+                or not isinstance(data, dict)
+                or not conv.valid_id(data.get("id"))
+                or (self.api.my_id and self.api.my_id != data["id"])
+            ):
+                self.client._restore_failed(self, status in (401, 403) or not error)
+                return
+            self.start(data)
+            self.client._startup_ready()
+            if not self.active:
+                self.memberships()
+
+        self.request("GET", "/users/me", ready)
+
+    def start(self, user):
+        self.user = user
+        self.api.my_id = user["id"]
+        self.api.listen()
+        self.client.accountChanged.emit()
+
+    def _validate(self):
+        # A proxy can interrupt a socket handshake without invalidating the
+        # token. Only an authenticated HTTP check can expire this login.
+        if self.closed or self.checking:
+            return
+        self.checking = True
+
+        def checked(data, error, status, *_):
+            self.checking = False
+            if status == 403 or (not error and isinstance(data, dict) and data.get("id") != self.api.my_id):
+                self._expired()
+
+        self.request("GET", "/users/me", checked)
+
+    def _expired(self):
+        if not self.closed:
+            self.client._session_expired(self)
+
+    def _connection(self, online):
+        if self.closed:
+            return
+        self.online = online
+        if self.active:
+            self.client._connection(online)
+        elif online and self.was_online:
+            # Recover membership changes missed while disconnected.
+            self.refresh.start()
+        self.was_online |= online
+        self.client.accountChanged.emit()
+
+    def remember_channels(self, rows):
+        for row in rows:
+            self.channels[row["id"]] = {k: row[k] for k in ("type", "team_id", "muted") if k in row}
+
+    def park(self):
+        c = self.client
+        self.user, self.team = c.me, c.teamId
+        self.channel, self.thread = c.channelId, c.rootId
+        self.last_channel, self.folds = c._last_channel, c._folds
+        self.history = c.history
+        self.drafts, self.uploads = c.drafts, c._uploads
+        self.remember_channels(c.channels)
+
+    def memberships(self):
+        """Fetch compact per-team notification metadata only for a background login."""
+        if self.active or self.closed or not self.user:
+            return
+        self.refresh.stop()
+        self.revision += 1
+        revision = self.revision
+
+        def current():
+            return not self.closed and not self.active and self.revision == revision
+
+        def teams(data, error, *_):
+            if not current() or error or not isinstance(data, list):
+                return
+            ids = [t["id"] for t in data if isinstance(t, dict) and conv.valid_id(t.get("id"))]
+            if ids and self.team not in ids:
+                self.team = ids[0]
+            for tid in ids:
+                path = f"/users/me/teams/{tid}/channels"
+                self.request("GET", path + "?include_deleted=false", channels)
+                self.request("GET", path + "/members", members)
+
+        def channels(data, error, *_):
+            if current() and not error and isinstance(data, list):
+                for row in data:
+                    if isinstance(row, dict) and conv.valid_id(row.get("id")):
+                        self.channels.setdefault(row["id"], {}).update(
+                            type=row.get("type"), team_id=row.get("team_id") or ""
+                        )
+
+        def members(data, error, *_):
+            if current() and not error and isinstance(data, list):
+                for row in data:
+                    if isinstance(row, dict) and conv.valid_id(row.get("channel_id")):
+                        self.channels.setdefault(row["channel_id"], {})["muted"] = conv.unread(
+                            {}, row, False
+                        )["muted"]
+
+        self.request("GET", "/users/me/teams", teams)
+
+    def _event(self, event, data):
+        if self.closed:
+            return
+        cid = data.get("channel_id")
+        if (
+            event == "channel_viewed"
+            and conv.valid_id(cid)
+            and data.get("user_id", self.api.my_id) == self.api.my_id
+        ):
+            self.seen(cid, "")
+        if event == "post_deleted":
+            self.dismiss(decoded(data.get("post")).get("id"))
+        if self.active:
+            self.client.receive(event, data)
+            return
+        if event in ("posted", "post_edited", "post_deleted"):
+            post = decoded(data.get("post"))
+            cid, pid = post.get("channel_id"), post.get("id")
+            if not conv.valid_id(cid) or not conv.valid_id(pid):
+                return
+            if event == "posted" and duplicate(self.recent, pid):
+                return
+            self.invalidate(cid, pid if event == "post_deleted" else None)
+            if event == "posted" and post.get("user_id") != self.api.my_id:
+                self.client._alert(post, data, self)
+        elif event in (
+            "channel_member_updated",
+            "channel_updated",
+            "user_added",
+            "direct_added",
+            "group_added",
+            "user_removed",
+            "channel_deleted",
+        ):
+            if conv.valid_id(cid) and (
+                event == "channel_deleted"
+                or (event == "user_removed" and data.get("user_id") == self.api.my_id)
+            ):
+                self.invalidate(cid)
+                self.channels.pop(cid, None)
+                if self.channel == cid:
+                    self.channel = self.thread = ""
+                for mapping in (self.drafts, self.uploads):
+                    for key in list(mapping):
+                        if key[0] == cid:
+                            mapping.pop(key)
+                for pid, row in list(self.alerts.items()):
+                    if row[0] == cid:
+                        self.dismiss(pid)
+            self.refresh.start()
+
+    def invalidate(self, cid, deleted=None):
+        if self.history:
+            try:
+                self.history.remove(cid, deleted)
+            except OSError:
+                self.history = None
+                self.client.feedback.emit("Could not clear the encrypted history.")
+
+    def record(self, cid, root, pid, stamp):
+        self.alerts[pid] = (cid, root, stamp)
+        if len(self.alerts) > 512:
+            self.dismiss(next(iter(self.alerts)))
+        self.client.accountChanged.emit()
+
+    def dismiss(self, pid):
+        if isinstance(pid, str) and self.alerts.pop(pid, None) is not None:
+            self.client.dismissAlert.emit(self.serial, pid)
+            self.client.accountChanged.emit()
+
+    def seen(self, cid, root, shown=0, through=None):
+        for pid, (channel, thread, stamp) in list(self.alerts.items()):
+            if (channel, thread) == (cid, root) and (not shown or stamp <= shown):
+                self.dismiss(pid)
+            if pid == through:
+                break
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.retry.stop()
+        self.refresh.stop()
+        self.api.reset()
+        self.key = self.history = None
+        self.client.accountEnded.emit(self.serial)
+        self.deleteLater()

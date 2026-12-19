@@ -16,6 +16,16 @@ C.Dialog {
         } else standardButton(C.Dialog.Close).forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: searchDelay.stop()
+    function clearSession() {
+        searchDelay.stop()
+        ui.dismissForSwitch(create)
+        ui.dismissForSwitch(finder)
+        query.clear()
+        name.clear()
+        secret.checked=false
+        selected=[]
+        grouping=false
+    }
     onOpened: if (tv) {
         if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
         else if (threadFilter.visible) threadFilter.forceActiveFocus(Qt.TabFocusReason)

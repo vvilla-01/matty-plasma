@@ -228,6 +228,7 @@ FocusScope {
         function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
         function onSessionEnded() {
             layoutPass.stop()
+            chat.editing=chat.editReason=""
             chat.anchorPost=chat.selectedPost=""
             chat.followingEnd=true
             chat.scrollOffset=chat.unread=0
@@ -251,7 +252,26 @@ FocusScope {
             ChatButton { id: backButton; visible: !!client.rootId || ui.narrow; glyph: "go-previous"; tip: qsTr("Back"); onClicked: ui.back() }
             C.Label { text: "#"; color: ui.muted; visible: !client.rootId && ["O","P"].includes(client.channel.type); font.pixelSize: 23*chat.u }
             ColumnLayout {
-                Layout.fillWidth: true; spacing: 1
+                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+                RowLayout {
+                    visible: ui.narrow && !!ui.serverName
+                    Layout.fillWidth: true
+                    C.Label {
+                        objectName: "chatServer"
+                        Layout.fillWidth: true; elide: Text.ElideMiddle
+                        color: ui.muted; text: ui.serverName; textFormat: Text.PlainText
+                        font.pixelSize: (chat.tv ? 14 : 12)*chat.u
+                    }
+                    C.Label {
+                        objectName: "chatServerAlerts"
+                        visible: client.alertCount>0
+                        text: client.alertCount>99 ? "99+" : client.alertCount
+                        color: "white"; horizontalAlignment: Text.AlignHCenter; font.bold: true
+                        leftPadding: 6; rightPadding: 6; font.pixelSize: 12*chat.u
+                        background: Rectangle { radius: height/2; color: "#b42444" }
+                    }
+                    TapHandler { onTapped: sidebar.switchServer() }
+                }
                 C.Label {
                     text: client.rootId ? qsTr("Thread in %1").arg(client.channel.display_name) : client.channel.display_name || qsTr("Conversations")
                     textFormat: Text.PlainText; color: ui.fg; Layout.fillWidth: true; elide: Text.ElideRight

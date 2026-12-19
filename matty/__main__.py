@@ -30,7 +30,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.5.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.6.0")
     args = parser.parse_args()
     if args.self_test_selinux and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("run --self-test-selinux by itself")
@@ -75,7 +75,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.5.0")
+    app.setApplicationVersion("0.6.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -152,11 +152,16 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     )
 
     def sync():
-        tray.setVisible(client.signedIn and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable())
+        count = client.alertCount
+        tray.setToolTip(f"Matty · {count} alerts on other servers" if count else "Matty")
+        tray.setVisible(
+            bool(client.accounts) and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable()
+        )
         win.setProperty("canHide", tray.isVisible() and client.settings["stayOpen"])
 
     client.changed.connect(sync)
     client.prefs.connect(sync)
+    client.accountChanged.connect(sync)
 
     class Remote(QObject):
         def eventFilter(self, target, event):

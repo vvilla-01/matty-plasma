@@ -57,6 +57,8 @@ python3 tools/check_tv.py --desktop
 python3 tools/check_tv_setup.py
 python3 tools/check_remote.py
 python3 tools/check_people.py
+python3 tools/check_servers.py --desktop
+python3 tools/check_servers.py --bigscreen
 python3 tools/check_panel_keys.py
 python3 tools/check_mumble.py /usr/bin/mumble-server
 python3 tools/check_voice.py ../matty-plugin
@@ -82,3 +84,10 @@ rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.
 
 For release staging and Qubes template setup, see [signed RPM repositories](updates.md). Keep all signing material outside the checkout.
+
+
+## Concurrent sessions
+
+The workspace owns an HTTP transport whose outstanding requests are cancelled on a switch. Each signed-in server owns an independent authenticated WebSocket, notification action transport and retry state. The live connection stays open while a server is in the background. Every notification carries a fresh, opaque sign-in identifier. Logging out invalidates the identifier even when the same user immediately signs in again.
+
+The multi-server tests use two loopback origins with different tokens but identical user, team, channel and post identifiers. The UI tests use an unavailable D-Bus address, temporary configuration and synthetic keys. Test actual notification delivery and actions in a disposable graphical session with an isolated notifications service. A restricted process with no-new-privileges can trigger an SELinux denial if it tries to start a new D-Bus session. Use a normal graphical login in the test guest and leave enforcement enabled.

@@ -16,6 +16,7 @@ class ResponseHeaders(dict):
 
 class Transport(QObject):
     expired = Signal()
+    rejected = Signal()
     realtime = Signal(str, dict)
     connection = Signal(bool)
 
@@ -79,7 +80,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.5.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.6.0 (Linux; KDE)")
         if self.token:
             req.setRawHeader(b"Authorization", b"Bearer " + self.token.encode())
         if not media:
@@ -172,6 +173,7 @@ class Transport(QObject):
         ws = self.socket = QWebSocket(parent=self)
         ws.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.seq = 0
+        authenticated = False
 
         def connected():
             self.waiting = False
@@ -179,19 +181,22 @@ class Transport(QObject):
             self.send("authentication_challenge", {"token": self.token})
 
         def receive(msg):
+            nonlocal authenticated
             try:
                 obj = json.loads(msg)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return
             if not isinstance(obj, dict) or self.socket is not ws:
                 return
-            if obj.get("seq_reply") == 1:
+            if obj.get("seq_reply") == 1 and not authenticated:
                 if obj.get("status") == "OK":
+                    authenticated = True
                     self.retry = 1
                     self.connection.emit(True)
                 else:
                     ws.abort()
-            elif obj.get("event") and isinstance(obj.get("data"), dict):
+                    self.rejected.emit()
+            elif authenticated and isinstance(obj.get("event"), str) and isinstance(obj.get("data"), dict):
                 self.realtime.emit(obj["event"], obj["data"])
 
         def lost(*_):

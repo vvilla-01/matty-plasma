@@ -17,9 +17,18 @@ matty-plasma --template
 
 Enter your Mattermost site URL, including any deployment subpath. **Save server** works offline. A star marks the default. Choose a server to sign in with a password and optional second factor, a personal access token, GitLab, or a session saved in your desktop wallet. HTTPS is required except for local development on loopback.
 
-On Fedora, Matty saves the session token in the desktop wallet after a successful sign-in. The next launch restores the last account you connected to, even if a different server has the star. Saving a server address alone never starts a login. You can turn off automatic sign-in or wallet storage in **Settings → Sessions and storage**. Previous settings and explicit template choices are respected. On Qubes the built-in defaults leave both choices off.
+## Use several servers at once
 
-With a saved wallet session, Matty retries temporary connection failures at startup. Choose **Retry now** to skip the wait or **Cancel** to return to the server list. Passwords and two-factor codes are never replayed.
+1. Sign in to the first server. Open **Servers** at the top of the team rail or press **Ctrl+Shift+S**.
+2. Choose **Add or manage servers**, then add a server or select an existing address and sign in. The first server stays connected. Repeat for more servers.
+3. Use **Servers** to switch chats. Each entry shows its connection state and pending alerts. On Bigscreen, press Left twice from the messages, move up to the Matty icon and press OK. Use Up, Down, OK and Back to switch. Back from the server list returns to your previous workspace.
+4. Sign out from a server's row to stop its connection. All other signed-in servers keep running. Quitting Matty closes all connections.
+
+Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. A switch ends voice and playback in the previous workspace. Wait for in-progress sends and uploads before switching. To change user on the same server, sign out there first.
+
+KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
+
+On Fedora, the desktop wallet saves session tokens after successful sign-in. **Settings → Sessions and storage → Reconnect to signed-in servers on startup** restores these connections and selects the last workspace. Temporary failures retry independently. Saving a server address alone never starts a login. Passwords and two-factor codes are never replayed. The built-in Qubes defaults leave wallet storage, automatic sign-in and notification previews off.
 
 ## Desktop and living room
 
@@ -64,6 +73,7 @@ If you enable encrypted history with the desktop wallet, Matty also caches recen
 
 | Action | Key or gesture |
 |---|---|
+| Switch servers | Ctrl+Shift+S |
 | Search messages | Ctrl+F |
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
@@ -87,7 +97,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.5.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.5.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.6.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.6.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

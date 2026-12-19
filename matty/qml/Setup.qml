@@ -8,7 +8,9 @@ Rectangle {
     id: setup
     color: ui.panel
     readonly property bool tv: client.bigscreen
-    readonly property bool confirming: remove.visible
+    readonly property bool confirming: remove.visible || signOut.visible
+    readonly property bool hasSessions: !client.template && client.accounts.length>0
+    readonly property bool canReturn: hasSessions && client.accounts.some(a=>!a.retrying)
     readonly property bool welcome: tv && list && client.servers.length === 0
     property string stage: tv || client.servers.length ? "servers" : "edit"
     property string old: ""
@@ -18,6 +20,10 @@ Rectangle {
     readonly property bool list: stage === "servers"
     readonly property bool wide: width >= 820 * ui.scale
     function reset() {
+        files.close()
+        ui.dismissForSwitch(remove)
+        ui.dismissForSwitch(signOut)
+        ui.dismissForSwitch(kind.popup)
         stage = tv || client.servers.length ? "servers" : "edit"
         old = ""
         address.clear(); nickname.clear(); voiceAddress.clear(); voicePin.clear(); advanced.checked=false; secret.clear(); user.clear(); mfa.clear()
@@ -26,12 +32,17 @@ Rectangle {
     }
     function back() {
         if (remove.visible) { remove.reject(); return }
+        if (signOut.visible) { signOut.reject(); return }
         const previous = auth ? selected : old
         client.cancel()
         reset()
         if (previous) selected = previous
     }
     function login(site) {
+        if (ui.accountFor(site)) {
+            client.activateServer(site)
+            return
+        }
         selected = site
         stage = "auth"
         secret.clear(); mfa.clear()
@@ -57,7 +68,7 @@ Rectangle {
         client.login(selected,["password","token","gitlab","wallet"][kind.currentIndex],user.text,secret.text,mfa.text)
     }
     function initialFocus() {
-        if (!visible || remove.visible || client.retrying) return
+        if (!visible || confirming || client.retrying) return
         scroll.contentItem.contentY = 0
         if (edit) address.forceActiveFocus(Qt.TabFocusReason)
         else if (auth) (tv || kind.currentIndex !== 0 ? kind : user).forceActiveFocus(Qt.TabFocusReason)
@@ -202,7 +213,9 @@ Rectangle {
                         text: setup.auth ? setup.selected :
                              client.template ? qsTr("Offline editor. Export these settings for your TemplateVM. No passwords or tokens are included.") :
                              setup.welcome ? qsTr("Connect to your Mattermost server or explore a local demo.") :
+                             setup.list && setup.hasSessions ? qsTr("Select a server or add another. Connected servers keep receiving notifications.") :
                              setup.list ? qsTr("Choose a Mattermost server to sign in.") :
+                             setup.old && ui.accountFor(setup.old) ? qsTr("Changing the server address disconnects this account and clears its saved session.") :
                              qsTr("Enter your Mattermost address. You can save it offline and sign in later.")
                     }
                     Repeater {
@@ -213,10 +226,12 @@ Rectangle {
                             required property var modelData
                             required property int index
                             objectName: "server" + index
+                            readonly property var session: ui.accountFor(modelData.url)
                             readonly property Item tvUp: index ? serverList.itemAt(index-1) : settingsButton.item
                             readonly property Item tvDown: index+1 < serverList.count ? serverList.itemAt(index+1) : mainAction.item
-                            readonly property Item tvRight: favorite
+                            readonly property Item tvRight: leave.visible ? leave : favorite
                             property bool chosen: client.defaultServer===modelData.url
+                            Accessible.name: [modelData.name,modelData.url,ui.accountStatus(session)].filter(Boolean).join(" · ")
                             Layout.fillWidth: true
                             onClicked: client.template ? setup.markDefault(modelData.url) : setup.login(modelData.url)
                             Rectangle {
@@ -228,9 +243,16 @@ Rectangle {
                             contentItem: RowLayout {
                                 spacing: 6
                                 ColumnLayout {
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
                                     C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.name; elide: Text.ElideRight; color: ui.fg; font.bold: true; font.pixelSize: 15*ui.scale }
                                     C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.url; elide: Text.ElideMiddle; color: ui.muted; font.pixelSize: 13*ui.scale }
+                                    C.Label {
+                                        visible: !!entry.session
+                                        Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
+                                        color: entry.session?.online ? ui.fg : ui.muted
+                                        font.pixelSize: (setup.tv ? 14 : 13)*ui.scale
+                                        text: ui.accountStatus(entry.session)
+                                    }
                                     C.Label {
                                         visible: !!entry.modelData.mumble
                                         Layout.fillWidth: true; textFormat: Text.PlainText
@@ -238,7 +260,29 @@ Rectangle {
                                         elide: Text.ElideMiddle; color: ui.muted; font.pixelSize: 12*ui.scale
                                     }
                                 }
-                                ActionIcon { id: favorite; readonly property Item tvLeft: entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
+                                Rectangle {
+                                    visible: !!entry.session?.alerts
+                                    implicitHeight: 20*ui.scale; implicitWidth: Math.max(implicitHeight,alerts.implicitWidth+10)
+                                    radius: height/2; color: "#b42444"
+                                    C.Label {
+                                        id: alerts
+                                        anchors.centerIn: parent; color: "white"; font.bold: true; font.pixelSize: 13*ui.scale
+                                        text: entry.session?.alerts>99 ? "99+" : entry.session?.alerts || 0
+                                    }
+                                }
+                                ActionIcon {
+                                    id: leave
+                                    objectName: "signOutServer"+entry.index
+                                    readonly property Item tvLeft: entry
+                                    readonly property Item tvRight: favorite
+                                    visible: !!entry.session
+                                    glyph: "system-log-out"; tip: qsTr("Sign out of this server")
+                                    onClicked: {
+                                        setup.selected=entry.modelData.url
+                                        signOut.open()
+                                    }
+                                }
+                                ActionIcon { id: favorite; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
                                 ActionIcon { id: change; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
                                     setup.old = address.text = entry.modelData.url
                                     nickname.text = entry.modelData.name
@@ -314,7 +358,7 @@ Rectangle {
                     Field { id: user; objectName: "username"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Username or email"); onAccepted: secret.forceActiveFocus() }
                     Field { id: secret; objectName: "loginSecret"; visible: setup.auth && kind.currentIndex<2; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: kind.currentIndex===0 ? qsTr("Password") : qsTr("Access token"); onAccepted: setup.signIn() }
                     Field { id: mfa; objectName: "loginMfa"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Two-factor code, if enabled"); onAccepted: setup.signIn() }
-                    Toggle { visible: setup.auth; text: client.settings.autoConnect ? qsTr("Stay signed in using the desktop wallet") : qsTr("Remember session in desktop wallet"); checked: client.settings.remember; onToggled: client.setting("remember",checked) }
+                    Toggle { visible: setup.auth; text: qsTr("Save sessions in the desktop wallet for all servers"); checked: client.settings.remember; onToggled: client.setting("remember",checked) }
                     C.Label { visible: !!client.error; color: K.Theme.negativeTextColor; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: client.error }
                     RowLayout {
                         Layout.topMargin: 7
@@ -336,11 +380,17 @@ Rectangle {
                         }
                         AdaptiveButton { visible: setup.edit && !client.template && !setup.old; title: qsTr("Sign in…"); glyph: "go-next"; enabled: !!address.text.trim(); onTriggered: setup.submit(true) }
                         AdaptiveButton { visible: setup.auth || (setup.edit && (setup.tv || client.servers.length>0)); title: qsTr("Cancel"); onTriggered: setup.back() }
+                        AdaptiveButton {
+                            objectName: "backToChat"
+                            visible: setup.list && setup.canReturn
+                            title: qsTr("Back to chat"); glyph: "go-previous"
+                            onTriggered: client.returnToServer()
+                        }
                     }
                     C.Label { visible: client.template && !setup.list; color: ui.muted; text: qsTr("Changes stay in memory until export.") }
                     AdaptiveButton {
                         objectName: "demo"
-                        visible: setup.list && setup.tv && !client.template
+                        visible: setup.list && setup.tv && !client.template && !setup.hasSessions
                         Layout.fillWidth: true
                         title: qsTr("Explore demo")
                         glyph: "view-preview"
@@ -367,7 +417,7 @@ Rectangle {
                         visible: !setup.tv
                         Layout.fillWidth: true
                         spacing: 6
-                        C.ToolButton { visible: !client.template && !setup.auth; text: qsTr("Explore demo"); icon.name: "view-preview"; onClicked: client.demo() }
+                        C.ToolButton { visible: !client.template && !setup.auth && !setup.hasSessions; text: qsTr("Explore demo"); icon.name: "view-preview"; onClicked: client.demo() }
                         C.ToolButton { visible: !setup.auth; text: qsTr("Import"); icon.name: "document-import"; onClicked: { files.fileMode=Native.FileDialog.OpenFile; files.open() } }
                         C.ToolButton { visible: !setup.auth; text: qsTr("Export"); icon.name: "document-export"; onClicked: { files.fileMode=Native.FileDialog.SaveFile; files.open() } }
                     }
@@ -380,6 +430,26 @@ Rectangle {
         nameFilters: [qsTr("Server settings (*.json)")]
         defaultSuffix: "json"
         onAccepted: { client.configFile(selectedFile,fileMode===Native.FileDialog.SaveFile); setup.reset() }
+    }
+    C.Dialog {
+        id: signOut
+        objectName: "confirmServerSignOut"
+        anchors.centerIn: parent
+        width: Math.min(440*ui.scale,ui.width-44)
+        modal: true; focus: true
+        title: qsTr("Sign out of this server?")
+        font.pixelSize: Math.round((setup.tv ? 17 : 14)*ui.scale)
+        standardButtons: C.Dialog.Cancel | C.Dialog.Ok
+        onOpened: {
+            standardButton(C.Dialog.Ok).text=qsTr("Sign out")
+            standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
+        }
+        onAccepted: client.signOutServer(setup.selected)
+        onClosed: Qt.callLater(setup.initialFocus)
+        contentItem: C.Label {
+            textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
+            text: qsTr("Notifications from %1 will stop. Other servers stay connected.").arg(setup.selected)
+        }
     }
     C.Dialog {
         id: remove

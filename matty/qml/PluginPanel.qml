@@ -65,6 +65,17 @@ FocusScope {
         target: plugin
         function onImagesChanged() { root.imageRev++ }
     }
+    Connections {
+        target: client
+        function onSessionEnded() {
+            ui.dismissForSwitch(share)
+            ui.dismissForSwitch(unlink)
+            file.close()
+            share.title = share.kind = share.key = share.channelId = file.key = ""
+            unlock.clear()
+            order.popup.close()
+        }
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back || event.key === Qt.Key_Close) {
@@ -142,7 +153,7 @@ FocusScope {
             }
             Caption {
                 Layout.fillWidth: true
-                text: plugin.name
+                text: ui.narrow && ui.serverName ? ui.serverName+" · "+plugin.name : plugin.name
                 font.pixelSize: 20 * root.u
                 font.weight: Font.DemiBold
             }

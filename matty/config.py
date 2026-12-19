@@ -175,42 +175,50 @@ class Config:
     def resume_file(self):
         return self.path.with_name("last-session")
 
+    def _logins(self):
+        # One normalized URL per line. A 0.5 last-session file is already a
+        # single-entry list. This private marker is never exported as defaults.
+        if self.template:
+            return []
+        try:
+            with self.resume_file.open(encoding="utf-8") as marker:
+                text = marker.read(256001)
+        except (OSError, UnicodeError):
+            return []
+        known = {s["url"] for s in self.servers}
+        if len(text) > 256000:
+            return []
+        return list(dict.fromkeys(url for url in text.splitlines() if url in known))
+
     @property
-    def resume_site(self):
-        """Only a successful wallet-backed login can select a startup account."""
+    def resume_sites(self):
         if (
             self.template
             or self.warning
             or not (self.settings["remember"] and self.settings["autoConnect"])
         ):
-            return ""
-        try:
-            with self.resume_file.open(encoding="utf-8") as marker:
-                site = marker.read(4096)
-        except (OSError, UnicodeError):
-            return ""
-        return site if any(s["url"] == site for s in self.servers) else ""
+            return []
+        return self._logins()
+
+    @property
+    def resume_site(self):
+        return next(iter(self.resume_sites), "")
+
+    def set_logins(self, sites):
+        if self.template:
+            return
+        known = {s["url"] for s in self.servers}
+        ordered = dict.fromkeys(site for site in sites if site in known)
+        if ordered and self.settings["remember"]:
+            atomic(self.resume_file, "\n".join(ordered).encode("utf-8"))
+        else:
+            self.resume_file.unlink(missing_ok=True)
 
     def last_login(self, site):
-        if self.template:
-            return
-        if not site:
-            self.resume_file.unlink(missing_ok=True)
-            return
-        if self.settings["remember"] and any(s["url"] == site for s in self.servers):
-            atomic(self.resume_file, site.encode("utf-8"))
+        self.set_logins([site])
 
     def clear_login(self, site=None):
-        if self.template:
-            return
-        if site:
-            try:
-                with self.resume_file.open(encoding="utf-8") as marker:
-                    if marker.read(4096) != site:
-                        return
-            except FileNotFoundError:
-                return
-        self.last_login("")
+        self.set_logins([url for url in self._logins() if url != site] if site else [])
 
     def load(self, data):
         self.settings.update(data["settings"])

@@ -27,7 +27,8 @@ Item {
         function onCloseViews() {
             searchDelay.stop()
             query.clear()
-            for (const popup of [dashboard, account, approval]) popup.close()
+            password.clear()
+            for (const popup of [dashboard, account, approval]) ui.dismissForSwitch(popup)
         }
         function onActionDone() { password.clear() }
     }

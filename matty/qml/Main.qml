@@ -7,7 +7,8 @@ import org.kde.kirigami as K
 C.ApplicationWindow {
     id: ui
     objectName: "mainWindow"
-    title: client.template ? qsTr("Matty • Template settings") : client.signedIn ? ((client.channel.display_name || client.site) + " — Matty") : "Matty"
+    title: client.template ? qsTr("Matty • Template settings") : client.signedIn
+           ? [client.channel.display_name,ui.serverName,"Matty"].filter(Boolean).join(" — ") : "Matty"
     width: Math.min(1250, Screen.width * 0.94)
     height: Math.min(830, Screen.height * 0.92)
     minimumWidth: 560
@@ -37,6 +38,27 @@ C.ApplicationWindow {
     property bool membersVisible: client.settings.members
     property bool narrow: width < 890 * scale
     property bool showNav: true
+    readonly property string serverName: {
+        if (client.isDemo || !client.signedIn) return ""
+        const name=accountFor(client.site)?.name
+        // Server names are user editable and need not be unique.
+        return name && !client.accounts.some(a=>a.url!==client.site && a.name===name) ? name : client.site
+    }
+    function accountFor(url) { return client.accounts.find(a=>a.url===url) }
+    // A closing popup can return focus to a hidden row after the server changes.
+    // Finish the exit synchronously when discarding the previous workspace.
+    function dismissForSwitch(popup) {
+        if (!popup.visible) return
+        const transition=popup.exit
+        if (transition) popup.exit=null
+        popup.close()
+        if (transition) popup.exit=transition
+    }
+    function accountStatus(account) {
+        if (!account) return ""
+        if (account.retrying) return qsTr("Waiting for server · Select to retry")
+        return [account.username ? "@"+account.username : "",account.online ? qsTr("Connected") : qsTr("Reconnecting")].filter(Boolean).join(" · ")
+    }
     readonly property bool showPeople: !client.bigscreen && membersVisible && !showingPlugin && width >= 1080 * scale
     property var swatches: dark ? ["#94cfff","#b3a5ff","#ff9c93","#67dbc2","#f6c484","#f7a4d6"] :
                                 ["#1967a7","#7245b4","#b23c3e","#007768","#925100","#ad3772"]
@@ -70,6 +92,10 @@ C.ApplicationWindow {
         if (client.bigscreen && client.signedIn && (chat.handleBack() || sidebar.handleBack())) return
         if (client.rootId) { client.thread(""); return }
         if (client.signedIn) { showNav = true; sidebar.focusActive(); return }
+        if (setup.list && !client.busy && setup.canReturn) {
+            client.returnToServer()
+            return
+        }
         if (client.bigscreen && setup.list && !client.busy && !client.template) {
             quitTv.open()
             return
@@ -83,6 +109,7 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+K"; enabled: client.signedIn; onActivated: ui.search("channels") }
     Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
     Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: client.signedIn && !client.isDemo && !ui.popupFocused; onActivated: sidebar.switchServer() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     readonly property bool popupFocused: {
         const overlay = C.Overlay.overlay
@@ -111,11 +138,21 @@ C.ApplicationWindow {
             Qt.callLater(chat.enter)
         }
         function onSessionEnded() {
-            keyboard.close()
+            keyboard.field = null
+            ui.dismissForSwitch(keyboard)
+            hideToast.stop()
+            alert.close()
+            alertLabel.text = ""
+            ui.voiceSelection = -1
+            ui.showNav = true
             ui.showingPlugin = false
-            finder.close()
-            directPane.close()
-            openLink.close()
+            sidebar.closeMenus()
+            finder.clearSession()
+            preferences.restoreItem = null
+            directPane.returnTo = null
+            for (const popup of [preferences,directPane,voiceLogin,quitTv,restore,openLink])
+                ui.dismissForSwitch(popup)
+            linkLabel.text = ""
             setup.reset()
         }
         function onLinkRequest(url) { linkLabel.text = url; openLink.open() }
