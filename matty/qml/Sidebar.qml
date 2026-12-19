@@ -19,10 +19,15 @@ Rectangle {
     readonly property real u: ui.scale
     readonly property var rooms: plugin.enabled ? voice.channels.filter(c=>c.number>=0) : []
     readonly property var conversations: {
-        const channels=client.channels
+        const channels=client.sidebarRows
         const direct=channels.findIndex(c=>["D","G"].includes(c.type))
         const place=direct<0 ? channels.length : direct
         return channels.slice(0,place).concat(rooms.map(r=>({type:"V",room:r})), channels.slice(place))
+    }
+    function fold(category) {
+        if (!category) return
+        client.foldCategory(category)
+        if (tv) Qt.callLater(()=>moveFocus(nav.conversations.findIndex(c=>c.type==="H" && c.category===category)))
     }
     function focusItem(item) {
         if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
@@ -48,7 +53,7 @@ Rectangle {
         else focusItem(search)
     }
     function railItems() {
-        const list=[servers]
+        const list=[servers,directMessages]
         for (let i=0; i<teamButtons.count; i++) {
             const team=teamButtons.itemAt(i)
             if (team) list.push(team)
@@ -119,6 +124,15 @@ Rectangle {
             border.color: ui.accent
         }
     }
+    component Counter: Rectangle {
+        id: counter
+        required property int count
+        visible: count>0
+        anchors { right: parent.right; bottom: parent.bottom }
+        height: 18*nav.u; width: Math.max(height,counterText.implicitWidth+8)
+        radius: height/2; color: "#b42444"
+        C.Label { id: counterText; anchors.centerIn: parent; text: counter.count>99 ? "99+" : counter.count; font.bold: true; color: "white"; font.pixelSize: 12*nav.u }
+    }
     component SideAction: ActionIcon {
         id: sideControl
         readonly property bool nativeKeys: nav.tv
@@ -180,6 +194,16 @@ Rectangle {
                     onClicked: account.open()
                 }
                 Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+                RailButton {
+                    id: directMessages
+                    objectName: "directMessages"
+                    Accessible.name: qsTr("Direct messages")
+                    Layout.alignment: Qt.AlignHCenter
+                    icon.name: "mail-message"
+                    implicitWidth: 45*nav.u; implicitHeight: implicitWidth
+                    onClicked: ui.search("direct")
+                    Counter { count: client.directCount }
+                }
                 C.ScrollView {
                     id: teamsView
                     Layout.fillHeight: true; Layout.fillWidth: true; clip: true
@@ -210,7 +234,15 @@ Rectangle {
                                     text: teamItem.modelData.display_name.slice(0,2).toUpperCase()
                                 }
                                 Picture { anchors.fill: parent; anchors.margins: 5; path: teamItem.modelData.last_team_icon_update ? "teams/"+teamItem.modelData.id+"/image" : "" }
-                                Rectangle { anchors { right: parent.right; bottom: parent.bottom } height: 12; width: 12; radius: 6; color: "#dc405a"; visible: !!teamItem.modelData.mentions }
+                                Rectangle {
+                                    visible: teamItem.chosen ? client.unreadChannels : !!teamItem.modelData.unread
+                                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                                    width: 4*nav.u; height: 15*nav.u; radius: width/2
+                                    color: teamItem.chosen ? "white" : ui.accent
+                                }
+                                Counter {
+                                    count: teamItem.chosen ? client.channelMentions : teamItem.modelData.mentions||0
+                                }
                             }
                         }
                         SideAction { id: browseTeams; objectName: "browseTeams"; glyph: "list-add"; tip: qsTr("Browse teams"); onClicked: ui.search("teams"); x: (parent.width-width)/2 }
@@ -237,7 +269,7 @@ Rectangle {
             Column {
                 Layout.margins: 8*nav.u; Layout.fillWidth: true
                 NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
-                NavItem { id: threads; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
+                NavItem { id: threads; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
                 NavItem { id: saved; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
                 NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: mumble.active; onClicked: ui.directVoice() }
                 NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
@@ -254,6 +286,7 @@ Rectangle {
                     id: entry
                     required property int index
                     required property var modelData
+                    readonly property bool heading: modelData.type==="H"
                     readonly property bool audio: modelData.type==="V"
                     readonly property var room: modelData.room || ({})
                     readonly property var call: routing.direct ? mumble : voice
@@ -263,7 +296,7 @@ Rectangle {
                     function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
                     RowLayout {
                         width: parent.width
-                        visible: entry.index===0 || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
+                        visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
                             || (entry.dm && !["D","G"].includes(nav.conversations[entry.index-1]?.type))
                         C.Label {
                             Layout.fillWidth: true; Layout.leftMargin: 9
@@ -278,15 +311,20 @@ Rectangle {
                     }
                     NavItem {
                         id: row
-                        objectName: entry.audio ? "room-"+entry.room.number : "channel-"+entry.modelData.id
+                        objectName: entry.heading ? "category-"+entry.modelData.category : entry.audio ? "room-"+entry.room.number : "channel-"+entry.modelData.id
                         text: entry.audio ? entry.room.name : entry.modelData.display_name || entry.modelData.name
                         leftPadding: (10 + (entry.audio ? Math.min(entry.room.depth,3)*10 : 0))*nav.u
-                        glyph: entry.audio ? "audio-volume-high" : entry.modelData.type==="P" ? "lock" : entry.modelData.type==="G" ? "group" : ""
+                        glyph: entry.heading ? (entry.modelData.folded ? "arrow-right" : "arrow-down")
+                            : entry.modelData.muted ? "notifications-disabled" : entry.audio ? "audio-volume-high" : entry.modelData.type==="P" ? "lock" : entry.modelData.type==="G" ? "group" : ""
                         person: entry.modelData.person
-                        chosen: entry.audio ? entry.here || (ui.showingPlugin && plugin.section===3 && ui.voiceSelection===entry.room.number) : client.channelId===entry.modelData.id && !ui.showingPlugin
-                        bold: !!entry.modelData.unread
+                        chosen: entry.heading ? false : entry.audio ? entry.here || (ui.showingPlugin && plugin.section===3 && ui.voiceSelection===entry.room.number) : client.channelId===entry.modelData.id && !ui.showingPlugin
+                        bold: !!entry.modelData.unread && !entry.modelData.muted
                         count: entry.modelData.mentions || 0
-                        onClicked: entry.audio ? ui.panelVoice(entry.room.number) : client.selectChannel(entry.modelData.id)
+                        onClicked: {
+                            if (entry.heading) nav.fold(entry.modelData.category)
+                            else if (entry.audio) ui.panelVoice(entry.room.number)
+                            else client.selectChannel(entry.modelData.id)
+                        }
                         Keys.onReturnPressed: click()
                         Keys.onEnterPressed: click()
                         Keys.onPressed: event=>{ if (event.key===Qt.Key_Select) { click(); event.accepted=true } }

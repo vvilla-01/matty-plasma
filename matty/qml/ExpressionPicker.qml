@@ -8,13 +8,14 @@ Popup {
     id: picker
     signal insert(string text)
     property string postId: ""
+    property bool emojiOnly: false
     property bool gifMode: false
     property bool loading: false
     property string loadError: ""
     property var available: []
     property var recents: []
     property var results: []
-    readonly property bool allowGifs: !postId && client.canGif
+    readonly property bool allowGifs: !emojiOnly && !postId && client.canGif
     readonly property var categories: ["", "recent", "custom", "smileys-emotion", "people-body", "animals-nature",
                                         "food-drink", "activities", "travel-places", "objects", "symbols", "flags"]
     readonly property var tones: ["", "light", "medium_light", "medium", "medium_dark", "dark"]
@@ -52,7 +53,7 @@ Popup {
         gifMode = false
         category.currentIndex = 0
         query.clear()
-        available = Array.from(client.emoji)
+        available = client.emojiRows()
         open()
     }
     function setMode(gifs) {
@@ -143,7 +144,8 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             ExtraText {
-                text: picker.postId ? qsTr("Add a reaction") : qsTr("Add an expression")
+                text: picker.emojiOnly ? qsTr("Choose an emoji") :
+                      picker.postId ? qsTr("Add a reaction") : qsTr("Add an expression")
                 font.pixelSize: Math.round(18 * ui.scale)
                 font.weight: Font.DemiBold
             }
@@ -174,6 +176,7 @@ Popup {
             Layout.fillWidth: true
             TextField {
                 id: query
+                readonly property Item tvDown: grid.count ? grid : category.visible ? category : null
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: picker.gifMode ? qsTr("Search Giphy") : qsTr("Search emoji")
@@ -261,6 +264,9 @@ Popup {
                     } else if (event.key === Qt.Key_Up && currentIndex < columns) {
                         query.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted = true
+                    } else if (event.key === Qt.Key_Left && currentIndex % columns === 0 && !picker.gifMode) {
+                        category.forceActiveFocus(Qt.TabFocusReason)
+                        event.accepted = true
                     } else if (event.key === Qt.Key_Down && currentIndex + columns >= count) {
                         currentIndex = count - 1
                         event.accepted = true
@@ -268,6 +274,7 @@ Popup {
                 }
                 delegate: Item {
                     id: cell
+                    readonly property bool handlesDpad: true
                     required property int index
                     required property var modelData
                     readonly property var entry: picker.gifMode || modelData.id ? modelData :

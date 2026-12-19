@@ -86,10 +86,14 @@ def _template(win, client):
     cfg.save()
     _require(Config().default == cfg.default, "Could not reload isolated settings.")
     history = History(cfg.default, "test", os.urandom(32).hex())
-    posts = [{"user_id": "test", "message": "offline", "create_at": 1}]
+    posts = [{"user_id": "test", "message": "offline", "create_at": 1, "file_ids": ["photo"]}]
     history.put("sample", posts, {})
     _require(history.get("sample").get("posts") == posts, "Encrypted cache round trip failed.")
+    key = "files/photo/preview"
+    history.put_media("sample", key, b"private picture")
+    _require(history.get_media("sample", key) == b"private picture", "Encrypted media round trip failed.")
     History.wipe(cfg.default)
+    _require(not history.get_media("sample", key), "Media remained after cache wipe.")
     Wallet()  # Load the Secret Service schema only. No account lookup or wallet operation.
 
 

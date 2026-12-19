@@ -10,7 +10,7 @@ Item {
     property bool selected
     readonly property real u: ui.scale
     readonly property bool tv: client.bigscreen
-    readonly property bool grouped: !first && !!post.grouped
+    readonly property bool grouped: !first && !post.newDivider && !!post.grouped
     signal menuRequested(var button)
     signal reactionRequested()
     signal saveRequested(var file)
@@ -64,6 +64,13 @@ Item {
             Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
         }
         RowLayout {
+            visible: !!row.post.newDivider
+            Layout.fillWidth: true
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.accent }
+            C.Label { text: qsTr("New messages"); font.bold: true; color: ui.accent; font.pixelSize: (row.tv ? 15 : 12)*row.u }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.accent }
+        }
+        RowLayout {
             spacing: 12*row.u; Layout.fillWidth: true
             Item {
                 Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
@@ -86,6 +93,19 @@ Item {
                     K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: 15; implicitHeight: 15 }
                     K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: 15; implicitHeight: 15 }
                     Item { Layout.fillWidth: true }
+                }
+                RowLayout {
+                    visible: row.post.replyTo!==undefined
+                    Layout.fillWidth: true
+                    Rectangle { implicitWidth: 3*row.u; Layout.fillHeight: true; color: ui.accent }
+                    C.Label {
+                        Layout.fillWidth: true
+                        text: row.post.replyTo || qsTr("View original message")
+                        textFormat: Text.PlainText
+                        font.pixelSize: (row.tv ? 15 : 13)*row.u; color: ui.muted
+                        elide: Text.ElideRight
+                    }
+                    TapHandler { onTapped: client.thread(row.post.root_id) }
                 }
                 Repeater {
                     model: row.post.parts || []
@@ -235,6 +255,10 @@ Item {
                                 }
                             }
                         }
+                    }
+                    Repeater {
+                        model: row.post.faces || []
+                        Avatar { required property var modelData; user: modelData; size: 23*row.u; presence: false }
                     }
                     C.ToolButton {
                         visible: row.post.reply_count>0 && !client.rootId

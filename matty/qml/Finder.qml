@@ -18,24 +18,25 @@ C.Dialog {
     onClosed: searchDelay.stop()
     onOpened: if (tv) {
         if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
+        else if (threadFilter.visible) threadFilter.forceActiveFocus(Qt.TabFocusReason)
         else focusResults()
     }
-    function find(kind) {
+    function find(kind,initial="") {
         mode = kind; grouping=false; selected=[]
-        query.clear()
+        query.text=initial
         open()
         searchDelay.stop()
-        client.search(mode,"")
+        client.search(mode,initial)
         if (query.visible) query.forceActiveFocus()
     }
-    title: ({people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages"),saved:qsTr("Saved messages"),threads:qsTr("Threads")})[mode]
+    title: ({direct:qsTr("Direct messages"),unreadThreads:qsTr("Threads"),people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages"),saved:qsTr("Saved messages"),threads:qsTr("Threads")})[mode]
     anchors.centerIn: parent; modal: true; focus: true
     width: Math.min(ui.width-48,620*ui.scale); height: Math.min(ui.height-48,630*ui.scale)
     standardButtons: C.Dialog.Close
     Timer { id: searchDelay; interval: 300; onTriggered: client.search(finder.mode,query.text) }
     contentItem: ColumnLayout {
         RowLayout {
-            visible: ["channels","teams","search","people"].includes(finder.mode)
+            visible: ["channels","teams","search","people","direct"].includes(finder.mode)
             C.TextField {
                 id: query
                 objectName: "finderQuery"
@@ -55,6 +56,18 @@ C.Dialog {
             text: qsTr("Start group message (%1)").arg(finder.selected.length)
             onClicked: { client.group(finder.selected); finder.close() }
         }
+        C.CheckBox {
+            id: threadFilter
+            objectName: "unreadThreadsOnly"
+            visible: ["threads","unreadThreads"].includes(finder.mode)
+            text: qsTr("Unread threads only")
+            checked: finder.mode==="unreadThreads"
+            readonly property Item tvDown: results.count ? results : finder.standardButton(C.Dialog.Close)
+            onClicked: {
+                finder.mode=checked ? "unreadThreads" : "threads"
+                client.search(finder.mode,"")
+            }
+        }
         ListView {
             id: results
             objectName: "finderResults"
@@ -67,6 +80,7 @@ C.Dialog {
                 } else if (event.key===Qt.Key_Up || event.key===Qt.Key_Left) {
                     if (event.key===Qt.Key_Up && currentIndex>0) decrementCurrentIndex()
                     else if (startGroup.visible && startGroup.enabled) startGroup.forceActiveFocus(Qt.TabFocusReason)
+                    else if (threadFilter.visible) threadFilter.forceActiveFocus(Qt.TabFocusReason)
                     else if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
                     else finder.standardButton(C.Dialog.Close).forceActiveFocus(Qt.TabFocusReason)
                 } else if (event.key===Qt.Key_Down || event.key===Qt.Key_Right) {
@@ -96,9 +110,25 @@ C.Dialog {
                         text: row.modelData.message || row.modelData.display_name || row.modelData.username || qsTr("Attachment")
                         elide: Text.ElideRight
                     }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: threadFilter.visible
+                        Repeater {
+                            model: row.modelData.participants || []
+                            Avatar { required property var modelData; user: modelData; size: 23*ui.scale }
+                        }
+                        C.Label {
+                            Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: qsTr("%1 replies · %2 unread · %3 mentions").arg(row.modelData.reply_count||0).arg(row.modelData.unreadReplies||0).arg(row.modelData.unreadMentions||0)
+                            font.bold: !!row.modelData.unreadReplies
+                        }
+                    }
                     C.Label {
-                        Layout.fillWidth: true; elide: Text.ElideRight; opacity: .7; textFormat: Text.PlainText
-                        visible: !!text; text: row.modelData.create_at ? Qt.formatDateTime(new Date(row.modelData.create_at),"ddd d MMM, hh:mm") : row.modelData.purpose || ""
+                        Layout.fillWidth: true; elide: Text.ElideRight; opacity: .8; textFormat: Text.PlainText
+                        readonly property double timestamp: row.modelData.last_reply_at || row.modelData.create_at || 0
+                        visible: !!text
+                        text: finder.mode==="direct" ? (row.modelData.muted ? qsTr("Muted") : row.modelData.unread ? qsTr("Unread") : "")
+                            : timestamp ? Qt.formatDateTime(new Date(timestamp),"ddd d MMM, hh:mm") : row.modelData.purpose || ""
                     }
                 }
                 onClicked: {

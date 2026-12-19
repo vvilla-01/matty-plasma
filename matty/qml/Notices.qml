@@ -6,8 +6,8 @@ Item {
     property var pending: []
     Connections {
         target: client
-        function onNotification(title,body,channel,thread,post) {
-            let item = factory.createObject(notices,{title:title,text:body,channel:channel,thread:thread,post:post,serial:notices.generation})
+        function onNotification(title,body,channel,thread,post,team,shownAt) {
+            let item = factory.createObject(notices,{title:title,text:body,channel:channel,thread:thread,post:post,team:team,shownAt:shownAt,serial:notices.generation})
             if (item) { notices.pending.push(item); item.sendEvent() }
         }
         function onSessionEnded() {
@@ -23,6 +23,8 @@ Item {
             required property string channel
             required property string thread
             required property string post
+            required property string team
+            required property double shownAt
             required property int serial
             componentName: "matty-plasma"
             eventId: "message"
@@ -35,7 +37,7 @@ Item {
                     ui.raise()
                     ui.requestActivate()
                 }
-                client.notificationAction(kind,channel,thread,post,value)
+                client.notificationAction(kind,channel,thread,post,value,team,shownAt)
             }
             defaultAction: KN.NotificationAction { label: qsTr("Open"); onActivated: note.act("open") }
             actions: [KN.NotificationAction { label: qsTr("Mark as read"); onActivated: note.act("read") }]

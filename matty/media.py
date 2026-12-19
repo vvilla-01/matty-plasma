@@ -1,4 +1,4 @@
-"""Authenticated in-memory media and isolated public GIF requests."""
+"""Authenticated chat media, optional encrypted pictures and isolated public GIF requests."""
 
 import base64
 import json
@@ -6,15 +6,28 @@ import os
 import re
 from collections import OrderedDict
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlencode
 
-from PySide6.QtCore import QBuffer, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import (
+    QBuffer,
+    QIODevice,
+    QObject,
+    QStandardPaths,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QImageReader
 from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 
 from .banner import GifPreview
 from .formatting import _web, beside_gifs, markdown
+from .storage import IMAGE_LIMIT
 
 
 def giphy_asset(url):
@@ -45,7 +58,6 @@ def anonymous_request(url):
 
 
 MIB = 1024 * 1024
-IMAGE_LIMIT = 16 * MIB
 VIDEO_LIMIT = 128 * MIB
 STILL_LIMIT = 2 * MIB
 
@@ -129,6 +141,10 @@ class Media(QObject):
         super().__init__()
         self.client = client
         self.cache = OrderedDict()
+        self.writer = QThreadPool(self)
+        self.writer.setMaxThreadCount(1)
+        self._queued = 0
+        self._queue_lock = Lock()
         self.pending = set()
         self.animations = {}
         self.external = set()
@@ -140,6 +156,7 @@ class Media(QObject):
         self.stills = OrderedDict()
         self.no_still = OrderedDict()
         self.still_key = ""
+        self.still_target = None
         self.decoder = self.sink = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
         self.timeout.timeout.connect(self._finish_still)
@@ -157,6 +174,7 @@ class Media(QObject):
         self.stills.clear()
         self.no_still.clear()
         self.still_key = ""
+        self.still_target = None
         self._stop_decoder()
         self.closeVideo()
         self.gifs.emit([])
@@ -280,7 +298,48 @@ class Media(QObject):
             movie = self.animations.pop(oldest, None)
             if movie:
                 movie.clear()
-        self.ready.emit(key, self._cached_source(key))
+        return self._cached_source(key)
+
+    def _target(self, key):
+        """Only a live, wallet-backed account may use its recent attachments on disk."""
+        api = self.client.api
+        history = getattr(self.client, "history", None)
+        if (
+            history
+            and key.startswith("files/")
+            and not (api.offline or api.demo)
+            and api.token
+            and api.channel_id
+            and (api.base, api.my_id) == (history.base, history.user)
+            and self.client.settings.get("remember")
+            and self.client.settings.get("cache")
+        ):
+            return history, api.channel_id
+
+    def _enqueue(self, write, size):
+        # A burst of pictures must not block scrolling on fsync or fill RAM.
+        # Charge a minimum per item to bound the queue to 64 small pictures.
+        cost = max(size, MIB // 2)
+        with self._queue_lock:
+            if self._queued + cost > 32 * MIB:
+                return
+            self._queued += cost
+
+        def run():
+            try:
+                write()
+            finally:
+                with self._queue_lock:
+                    self._queued -= cost
+
+        self.writer.start(run)
+
+    def _received(self, key, src, data, target):
+        # A reply or decoder may finish after a wipe, channel switch or new sign-in.
+        if target and target == self._target(key):
+            history, channel = target
+            history.put_media(channel, key, data, self._enqueue)
+        self.ready.emit(key, self._remember(key, src))
 
     @Slot(str, result=str)
     def image(self, key):
@@ -292,24 +351,28 @@ class Media(QObject):
         if key in self.cache:
             self.cache.move_to_end(key)
             return self._cached_source(key)
+        if key in self.pending:
+            return ""
+        target = self._target(key)
+        if target:
+            history, channel = target
+            src = image_source(history.get_media(channel, key))
+            if src:
+                return self._remember(key, src)
         if re.fullmatch(r"files/[a-zA-Z0-9]+/still", key):
             if key != self.still_key and key not in self.no_still and len(self.stills) < 32:
-                self.stills[key] = None
+                self.stills[key] = target
                 self._next_still()
             return ""
-        if (
-            key in self.pending
-            or not external
-            and not re.fullmatch(
-                r"(?:users|files|emoji|teams)/[a-zA-Z0-9]+(?:/(?:preview|thumbnail|image))?(?:\?_=\d+)?",
-                key,
-            )
+        if not external and not re.fullmatch(
+            r"(?:users|files|emoji|teams)/[a-zA-Z0-9]+(?:/(?:preview|thumbnail|image))?(?:\?_=\d+)?",
+            key,
         ):
             return ""
         self.pending.add(key)
         session = self.session
 
-        def got(data, error, *_):
+        def got(data, error, status=0, headers=None):
             if session != self.session:
                 return
             self.pending.discard(key)
@@ -321,7 +384,8 @@ class Media(QObject):
                 error = "GIF unavailable."
             src = image_source(data) if not error else ""
             if src:
-                self._remember(key, src)
+                keep = status == 200 and "no-store" not in (headers or {}).get("cache-control", "").lower()
+                self._received(key, src, data, target if keep else None)
             else:
                 self.imageFailed.emit(
                     key, error or "Picture unavailable or too large. Try saving the file."
@@ -339,7 +403,7 @@ class Media(QObject):
         """One short, silent decode at a time. Never pass a URL or credentials to a decoder."""
         if self.still_key or not self.stills:
             return
-        key = self.stills.popitem(last=False)[0]
+        key, target = self.stills.popitem(last=False)
         self.still_key = key
         session = self.session
 
@@ -353,6 +417,8 @@ class Media(QObject):
             if not kind:
                 self._finish_still()
                 return
+            if "no-store" not in (headers or {}).get("cache-control", "").lower():
+                self.still_target = target
             self.decoder = player = QMediaPlayer(self)
             self.sink = QVideoSink(player)
             player.setVideoSink(self.sink)
@@ -392,7 +458,7 @@ class Media(QObject):
         buffer = QBuffer()
         buffer.open(QIODevice.WriteOnly)
         if image.save(buffer, "JPEG", 82):
-            self._finish_still(image_source(bytes(buffer.data())))
+            self._finish_still(bytes(buffer.data()))
         else:
             self._finish_still()
 
@@ -405,11 +471,13 @@ class Media(QObject):
             self.decoder.deleteLater()
             self.decoder = self.sink = None
 
-    def _finish_still(self, src="", remember=True):
+    def _finish_still(self, data=b"", remember=True):
         self._stop_decoder()
         key, self.still_key = self.still_key, ""
+        target, self.still_target = self.still_target, None
+        src = image_source(data)
         if src:
-            self._remember(key, src)
+            self._received(key, src, data, target)
         elif remember and key:
             self.no_still[key] = None
             if len(self.no_still) > 400:

@@ -17,6 +17,16 @@ Item {
         const revision = plugin.revision
         return person.id ? plugin.person(person.id) : ({})
     }
+    readonly property var stream: activity.handle ? plugin.streams.find(s => s.handle === activity.handle) : null
+    readonly property bool twitch: stream?.source === "twitch"
+    property double clock: Date.now()
+    Timer {
+        running: ui.visible && client.signedIn && (profileSheet.visible || memberPane.visible || ui.showPeople)
+        repeat: true
+        interval: 60000 - hub.clock % 60000
+        onRunningChanged: if (running) { hub.clock = Date.now(); extras.refreshProfileClock() }
+        onTriggered: { hub.clock = Date.now(); extras.refreshProfileClock() }
+    }
     readonly property var presence: ["online", "away", "dnd", "offline"]
     readonly property var words: [qsTr("Online"), qsTr("Away"), qsTr("Do not disturb"),
                                   mine ? qsTr("Invisible") : qsTr("Offline")]
@@ -24,10 +34,13 @@ Item {
     readonly property var durations: ["thirty_minutes", "one_hour", "four_hours", "today", "this_week", "dont_clear"]
     function profile(user) {
         if (!user?.id) return
-        extras.profile(user)
+        clock = Date.now()
         plugin.profile(user.id)
+        extras.profile(user)
         profileSheet.open()
     }
+    function members() { memberPane.open() }
+    function returnToChat() { profileSheet.close(); memberPane.close() }
     function admin() { extras.openAdmin("") }
     function plugins() {
         extras.loadPlugins()
@@ -49,6 +62,7 @@ Item {
 
     Connections {
         target: extras
+        function onLastSeenRequested(uid) { plugin.lastSeen(uid) }
         function onNotice(message) { ui.toast(message) }
         function onCommandLink(link) { commandLink.url = link; commandLink.open() }
         function onRefreshRequested() { client.refreshMe() }
@@ -59,7 +73,8 @@ Item {
             integration.form = ({})
             commandLink.url = ""
             plugin.bannerEditor.cancel()
-            for (const popup of [integration, commandLink, extensions, profileSheet, editSheet, statusSheet, imageFile, removeBanner])
+            for (const popup of [integration, commandLink, extensions, profileSheet, editSheet, statusSheet, imageFile, removeBanner,
+                                  memberPane, statusEmoji])
                 popup.close()
         }
         function onAdminReady(uid) {
@@ -71,6 +86,20 @@ Item {
 
     ExtraAdmin { id: manager }
     ExtraForm { id: integration }
+    Dialog {
+        id: memberPane
+        objectName: "memberPane"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420*ui.scale, ui.width-40)
+        height: Math.min(630*ui.scale, ui.height-40)
+        padding: 1
+        modal: true
+        focus: true
+        onOpened: Qt.callLater(memberList.focusFirst)
+        background: Rectangle { color: ui.panel; border.color: ui.line; radius: 12*ui.scale }
+        contentItem: People { id: memberList; compact: true; onDismiss: memberPane.close() }
+    }
     ExtraSheet {
         id: commandLink
         property string url
@@ -115,10 +144,15 @@ Item {
         }
     }
 
+    component ProfileButton: Button {
+        font.pixelSize: Math.round(14 * ui.scale)
+        height: client.bigscreen ? Math.max(implicitHeight, 34 * ui.scale) : implicitHeight
+    }
     ExtraSheet {
         id: profileSheet
         objectName: "profileSheet"
         title: hub.mine ? qsTr("Your profile") : qsTr("Profile")
+        onClosed: { extras.closeProfile(); plugin.closeProfile() }
         error: hub.state.profileError || ""
         preferred: 456
         // The profile is one stable child of the sheet. Use an ordinary
@@ -149,6 +183,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     size: Math.round(64 * ui.scale)
                     user: hub.person
+                    status: hub.state.presence || ""
+                    extra: hub.activity
                 }
                 Column {
                     id: names
@@ -173,59 +209,96 @@ Item {
             ExtraText {
                 width: profileBody.width
                 visible: !!text
-                text: hub.person.position || hub.person.bot_description || ""
+                text: [hub.person.position, hub.person.is_bot ? hub.person.bot_description : ""].filter(Boolean).join("\n")
             }
             ExtraText {
                 width: profileBody.width
                 visible: !!text
-                text: [hub.state.custom.glyph || "", hub.state.custom.text].filter(Boolean).join(" ")
+                text: hub.activity.badge === "live" ? "" : [hub.state.custom.glyph, hub.state.custom.text].filter(Boolean).join(" ")
             }
             ExtraText {
                 width: profileBody.width
                 visible: !!text
-                text: hub.state.localTime || ""
+                objectName: "profileClock"
+                text: hub.mine ? "" : hub.state.localTime || ""
                 color: ui.muted
             }
             ExtraText {
                 width: profileBody.width
                 readonly property double lastSeen: Math.max(hub.state.last || 0, hub.activity.seen || 0)
-                visible: hub.state.presence === "offline" && !hub.mine && !hub.person.is_bot && lastSeen > 0
-                text: qsTr("Last online %1").arg(extras.localDate(lastSeen))
+                objectName: "profileLastSeen"
+                readonly property string when: lastSeen > 0 ? extras.lastOnline(lastSeen, hub.clock) : ""
+                visible: hub.state.presence === "offline" && !hub.mine && !hub.person.is_bot && !!when
+                text: qsTr("Last online %1").arg(when)
                 color: ui.muted
             }
             ExtraText {
                 width: profileBody.width
                 visible: !!text
-                color: ui.accent
+                color: ui.fg
                 font.weight: Font.DemiBold
-                text: [hub.activity.live ? qsTr("Live") : "",
-                        hub.activity.voice ? (hub.activity.muted ? qsTr("Voice muted") : qsTr("In voice")) : "",
-                        hub.activity.activity || (hub.activity.game ? qsTr("Playing %1").arg(hub.activity.game) : ""),
-                        hub.activity.badge].filter(Boolean).join(" · ")
+                objectName: "profileActivity"
+                text: [hub.activity.live ? qsTr("Live") : "", avatar.voiceLabel, hub.activity.activity,
+                       hub.activity.badge === "birthday" && !hub.state.custom.text ? qsTr("Birthday") : ""]
+                      .filter(Boolean).join(" · ")
+            }
+            ExtraText {
+                width: profileBody.width
+                color: ui.muted
+                visible: !!text
+                text: hub.activity.steamGame ? [qsTr("Steam"), hub.activity.steamName,
+                         hub.activity.steamGame !== hub.activity.game && hub.activity.steamGame !== hub.activity.activity
+                         ? hub.activity.steamGame : ""].filter(Boolean).join(" · ") : ""
+            }
+            Flow {
+                width: profileBody.width
+                spacing: 6
+                visible: watchButton.visible || steamButton.visible
+                ProfileButton {
+                    id: watchButton
+                    objectName: "watchProfile"
+                    visible: !!hub.stream && !client.isDemo && (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
+                    text: hub.twitch ? qsTr("Watch on Twitch") : qsTr("Watch live")
+                    icon.name: "media-playback-start"
+                    onClicked: {
+                        const stream = hub.stream
+                        if (!stream) return
+                        hub.returnToChat()
+                        if (stream.source === "twitch") client.openLink("https://www.twitch.tv/" + stream.twitchLogin)
+                        else { plugin.watch(stream.handle); ui.showPlugin(); plugin.selectSection(0) }
+                    }
+                }
+                ProfileButton {
+                    id: steamButton
+                    visible: !!hub.activity.steamUrl && !client.isDemo
+                    text: qsTr("Steam profile")
+                    icon.name: "internet-web-browser"
+                    onClicked: client.openLink(hub.activity.steamUrl)
+                }
             }
             Kirigami.Separator { width: profileBody.width }
             Flow {
                 visible: !hub.mine
                 width: profileBody.width
                 spacing: 6
-                Button {
+                ProfileButton {
                     text: qsTr("Message")
                     icon.name: "mail-message-new"
                     highlighted: true
-                    onClicked: { profileSheet.close(); client.direct(hub.person.id) }
+                    onClicked: { const uid = hub.person.id; hub.returnToChat(); client.direct(uid) }
                 }
-                Button {
+                ProfileButton {
                     text: qsTr("Mention")
                     icon.name: "mail-flag"
-                    onClicked: { profileSheet.close(); client.mention(hub.person.username) }
+                    onClicked: { const name = hub.person.username; hub.returnToChat(); client.mention(name) }
                 }
-                Button {
+                ProfileButton {
                     visible: hub.isAdmin && !hub.person.is_bot && !client.isDemo
                     text: qsTr("Manage")
                     icon.name: "configure"
                     onClicked: extras.openAdmin(hub.person.id)
                 }
-                Button {
+                ProfileButton {
                     visible: hub.isAdmin && !!hub.activity.hasBanner && !client.isDemo
                     text: qsTr("Remove banner")
                     onClicked: removeBanner.open()
@@ -239,6 +312,8 @@ Item {
                 enabled: !hub.state.saving
                 ComboBox {
                     Accessible.name: qsTr("Presence")
+                    font.pixelSize: Math.round(14 * ui.scale)
+                    height: statusButton.height
                     width: statusActions.width >= statusButton.implicitWidth + 128*ui.scale
                         ? statusActions.width - statusButton.implicitWidth - statusActions.spacing : statusActions.width
                     model: hub.words
@@ -246,35 +321,35 @@ Item {
                     displayText: currentIndex < 0 ? qsTr("Set presence") : currentText
                     onActivated: extras.setPresence(hub.presence[currentIndex])
                 }
-                Button { id: statusButton; icon.name: "face-smile"; text: qsTr("Set status"); onClicked: hub.editStatus() }
+                ProfileButton { id: statusButton; icon.name: "face-smile"; text: qsTr("Set status"); onClicked: hub.editStatus() }
             }
             Flow {
                 visible: hub.mine && !client.isDemo
                 width: profileBody.width
                 spacing: 6
                 enabled: !hub.state.saving
-                Button { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
-                Button {
+                ProfileButton { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
+                ProfileButton {
                     icon.name: "image-x-generic"
                     text: qsTr("Picture")
                     onClicked: { imageFile.banner = false; imageFile.open() }
                 }
-                Button {
+                ProfileButton {
                     visible: hub.canSetBanner
                     text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
                     icon.name: "image-x-generic"
                     onClicked: { imageFile.banner = true; imageFile.open() }
                 }
-                Button {
+                ProfileButton {
                     visible: hub.canSetBanner && hub.activity.bannerType === "image/gif"
                     enabled: !!hub.activity.banner
                     text: qsTr("Adjust banner")
                     icon.name: "transform-crop"
                     onClicked: plugin.bannerEditor.adjust()
                 }
-                Button { visible: !!hub.activity.hasBanner; text: qsTr("Remove banner"); onClicked: removeBanner.open() }
-                Button { text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
-                Button { visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
+                ProfileButton { visible: !!hub.activity.hasBanner; text: qsTr("Remove banner"); onClicked: removeBanner.open() }
+                ProfileButton { text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
+                ProfileButton { visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
             }
             ExtraText {
                 width: profileBody.width
@@ -284,17 +359,23 @@ Item {
             }
             ExtraText {
                 width: profileBody.width
-                visible: !!text
-                text: (hub.activity.awards || []).join(" · ")
+                visible: !!(ranks.text || hub.activity.fan)
+                text: qsTr("%1 awards").arg(plugin.name)
                 font.weight: Font.DemiBold
             }
             ExtraText {
+                id: ranks
                 objectName: "profileRanks"
                 width: profileBody.width
                 color: ui.muted
                 visible: !!text
-                text: (hub.activity.rows || []).map(row=>[row.title, row.board, row.rank ? "#"+row.rank : ""]
-                    .filter(Boolean).join(" · ")).filter(Boolean).join("\n")
+                lineHeight: 1.3
+                text: hub.activity.rows?.length ? extras.awardLines(hub.activity.rows) : (hub.activity.awards || []).join("\n")
+            }
+            ExtraText {
+                width: profileBody.width
+                visible: !!hub.activity.fan
+                text: qsTr("Biggest fan · %1 · %2 h").arg(hub.activity.fan || "").arg(hub.activity.fanHours || 0)
             }
         }
     }
@@ -339,6 +420,7 @@ Item {
     }
     ExtraSheet {
         id: statusSheet
+        objectName: "statusSheet"
         title: qsTr("Custom status")
         busy: !!hub.state.saving
         error: hub.state.profileError || ""
@@ -352,7 +434,7 @@ Item {
                 model: [["calendar", qsTr("In a meeting"), 1], ["hamburger", qsTr("Out for lunch"), 0],
                         ["video_game", qsTr("Gaming"), 2], ["movie_camera", qsTr("Streaming"), 2],
                         ["palm_tree", qsTr("On vacation"), 4], ["face_with_thermometer", qsTr("Out sick"), 3]]
-                delegate: Button {
+                delegate: ProfileButton {
                     required property var modelData
                     text: modelData[1]
                     onClicked: {
@@ -364,7 +446,22 @@ Item {
             }
         }
         ExtraText { text: qsTr("Emoji name") }
-        TextField { id: emoji; Layout.fillWidth: true; placeholderText: "speech_balloon"; maximumLength: 64 }
+        RowLayout {
+            Layout.fillWidth: true
+            TextField {
+                id: emoji
+                objectName: "statusEmojiName"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                placeholderText: "speech_balloon"; maximumLength: 64
+            }
+            ProfileButton {
+                objectName: "chooseStatusEmoji"
+                text: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || qsTr("Choose")
+                Accessible.name: qsTr("Choose an emoji")
+                icon.name: "face-smile"
+                onClicked: statusEmoji.pick()
+            }
+        }
         ExtraText { text: qsTr("Status") }
         TextField { id: activityText; Layout.fillWidth: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
         ExtraText { text: qsTr("Clear after") }
@@ -373,11 +470,19 @@ Item {
             Layout.fillWidth: true
             model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
         }
-        Button {
+        ProfileButton {
             visible: !!(hub.state.custom.text || hub.state.custom.emoji)
             text: qsTr("Clear status now")
             enabled: !statusSheet.busy
             onClicked: extras.clearStatus()
         }
+    }
+    ExpressionPicker {
+        id: statusEmoji
+        objectName: "statusEmojiPicker"
+        // KDE assigns dialogs a higher stacking order than ordinary popups.
+        z: statusSheet.z + 1
+        emojiOnly: true
+        onInsert: value => emoji.text = value.trim().replace(/:/g, "")
     }
 }

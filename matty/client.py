@@ -1,5 +1,6 @@
 """Qt application model. Only an explicit sign-in or a saved opt-in starts a session."""
 
+import html
 import json
 import mimetypes
 import re
@@ -12,10 +13,11 @@ from urllib.parse import quote, urlsplit
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from . import conversations as conv
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import PICKABLE
-from .formatting import decorate, display, status_text
+from .formatting import decorate, display
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
 from .plugin import looks_like_token
 from .sample import sample
@@ -54,7 +56,7 @@ class Client(QObject):
     posted = Signal()
     newPost = Signal(bool)
     notify = Signal(str, str, str)
-    notification = Signal(str, str, str, str, str)
+    notification = Signal(str, str, str, str, str, str, float)
     linkRequest = Signal(str)
     showProfile = Signal(dict)
     showPanel = Signal(str, str)
@@ -80,6 +82,31 @@ class Client(QObject):
     teams = prop("teams", LIST, navigation)
     teamId = prop("teamId", str, navigation)
     channels = prop("channels", LIST, navigation)
+    channelInfo = prop("channelInfo", MAP, navigation)
+    channelBusy = prop("channelBusy", bool, navigation)
+
+    @Property(LIST, notify=navigation)
+    def sidebarRows(self):
+        return conv.grouped_channels(
+            self._channels, self._categories, self._folds.get(self._teamId, {}), self._channelId
+        )
+
+    @Property(int, notify=navigation)
+    def directCount(self):
+        return sum(
+            max(c.get("mentions", 0), int(c["type"] == "D" and bool(c.get("unread"))))
+            for c in self._channels
+            if conv.is_direct(c) and not c.get("muted")
+        )
+
+    @Property(int, notify=navigation)
+    def channelMentions(self):
+        return sum(conv.number(c.get("mentions")) for c in self._channels if not conv.is_direct(c))
+
+    @Property(bool, notify=navigation)
+    def unreadChannels(self):
+        return any(c.get("unread") and not c.get("muted") and not conv.is_direct(c) for c in self._channels)
+
     channelId = prop("channelId", str, navigation)
     channel = prop("channel", MAP, navigation)
     members = prop("members", LIST, roster)
@@ -91,6 +118,30 @@ class Client(QObject):
     results = prop("results", LIST, resultsChanged)
     searching = prop("searching", bool, resultsChanged)
     emoji = prop("emoji", LIST, emojiChanged)
+
+    @Slot(result=LIST)
+    def emojiRows(self):
+        return self._emoji
+
+    @Slot(result=LIST)
+    def memberRows(self):
+        return self._members
+
+    @Slot(str, str, result=LIST)
+    def completions(self, trigger, prefix):
+        source = {"@": self._members, "~": self._channels, ":": self._emoji}.get(trigger, [])
+        prefix = prefix.casefold()
+        items = []
+        for item in source:
+            if trigger == "~" and conv.is_direct(item):
+                continue
+            name = item.get("username") if trigger == "@" else item.get("name")
+            if name and prefix in name.casefold():
+                items.append(dict(name=name, symbol=item.get("symbol", "")))
+                if len(items) == 6:
+                    break
+        return items
+
     canGif = prop("canGif", bool, prefs)
     imageProxyEnabled = prop("imageProxyEnabled", bool, prefs)
     loading = prop("loading", bool, changed)
@@ -150,6 +201,15 @@ class Client(QObject):
         self._last_type = 0
         self._memberIds = []
         self._last_channel = {}
+        self._categories, self._folds = [], {}
+        self._channelInfo, self._channelBusy = {}, False
+        self._team_fetch = self._member_fetch = 0
+        self._count_revision = {}
+        self._last_seen = {}
+        self._unread_since = 0
+        self._last_alert = {}
+        self._recent_events = {}
+        self._destination = None
         self._demoPosts = {}
         self._gen = 0
         self._search = 0
@@ -161,7 +221,7 @@ class Client(QObject):
         self._requestedUsers = set()
         self._html = {}
         self._custom = {}
-        self._older = False
+        self._reached_start = False
         self._viewed = ""
         self._counts = {}
 
@@ -206,23 +266,20 @@ class Client(QObject):
             if self.plugin.player.live:
                 self.plugin.player.stop()
         if key == "cache" and not value:
-            self.history = None
-            if not self._template and not self._demo:
-                for s in self._servers:
-                    self._wipe(s["url"])
+            self._disable_history()
         if key == "remember" and not value:
             self.config.settings.update(autoConnect=False, cache=False, preload=False)
             self._cached_session = False
             self._clear_login()
             self.history = None
             if not self._template and not self._demo:
-                for s in self._servers:
-                    self.forget(s["url"])
+                for site in self._history_sites():
+                    self.forget(site)
         if key == "collapsed" and self._channelId:
             self._open(self._channelId)
         self._save()
         if (
-            key in ("remember", "autoConnect")
+            key in ("remember", "autoConnect", "cache")
             and value
             and self._signedIn
             and not self._demo
@@ -294,13 +351,29 @@ class Client(QObject):
                 self.feedback.emit("Saved public server settings without credentials.")
             else:
                 self.config.load(read(path))
+                if not (self.config.settings["remember"] and self.config.settings["cache"]):
+                    # The old server list is still available until _save refreshes it.
+                    self._disable_history()
                 self._clear_login()
                 self._save()
                 self.feedback.emit("Settings imported.")
         except (OSError, ValueError) as e:
             self.feedback.emit(str(e))
 
+    def _history_sites(self):
+        return ({s["url"] for s in self._servers} | {self._site}) - {""}
+
+    def _disable_history(self):
+        self.history = None
+        if not self._template and not self._demo:
+            for site in self._history_sites():
+                self._wipe(site)
+
     def _wipe(self, site):
+        if site == self._site:
+            # Local logout precedes the server reply. Late media or post callbacks
+            # must not recreate this directory while logout is still in flight.
+            self.history = None
         try:
             History.wipe(site)
         except OSError:
@@ -458,6 +531,7 @@ class Client(QObject):
             return
         if self._restoring and status in (401, 403):
             self._clear_login(self._site)
+            self._wipe(self._site)
         self._end_restore()
         if error or not isinstance(user, dict) or not user.get("id"):
             self.api.token = ""
@@ -509,6 +583,9 @@ class Client(QObject):
             wallet.save(
                 self._site, {"token": self.api.token, "personal": self._pat, "uid": self._myId, "key": key}
             )
+            if existing.get("uid") and existing["uid"] != self._myId:
+                # The wallet stores one account per server. The old key is gone.
+                self._wipe(self._site)
             self._cached_session = True
             self.config.last_login(self._site)
         except Exception:
@@ -519,6 +596,8 @@ class Client(QObject):
         if self._settings["cache"]:
             try:
                 self.history = History(self._site, self._myId, key)
+                if self._channelId and not self._rootId and self.raw:
+                    self._cache(self._channelId, self.raw.values())
             except Exception:
                 self.feedback.emit("Session saved. Encrypted message history is unavailable.")
 
@@ -745,22 +824,40 @@ class Client(QObject):
                 return
             by_id = {m["team_id"]: m for m in data or []}
             for team in self._teams:
-                team["mentions"] = by_id.get(team["id"], {}).get("mention_count", 0)
+                entry = by_id.get(team["id"], {})
+                suffix = "_root" if self._settings["collapsed"] else ""
+                for key, field in (("msg_count", "unread"), ("mention_count", "mentions")):
+                    team[field] = conv.number(entry.get(key + suffix, entry.get(key)))
+                team["threadCount"] = conv.number(entry.get("thread_count"))
+                team["threadMentions"] = conv.number(entry.get("thread_mention_count"))
             self.navigation.emit()
 
         self.req("GET", "/users/me/teams/unread", counts)
 
     @Slot(str)
     def selectTeam(self, tid):
-        if not tid:
+        self._select_team(tid)
+
+    def _select_team(self, tid, destination=None):
+        if not self._signedIn or not conv.valid_id(tid):
             return
         self._gen += 1
+        self._member_fetch += 1
+        self._categories = []
+        self._channelInfo, self._channelBusy = {}, False
+        self._destination = destination
+        self.raw = {}
+        self._loading = False
+        self._search += 1
+        self._results, self._searching = [], False
+        self.resultsChanged.emit()
         self.api.team_id = self._teamId = tid
         self._rootId = self.api.channel_id = self._channelId = ""
         self._channel = {}
         self._channels = []
         self._counts = {}
         self._members = []
+        self._memberIds = []
         self._posts = []
         self.navigation.emit()
         self.timeline.emit()
@@ -782,23 +879,104 @@ class Client(QObject):
                 {"id": "dm" + u, "type": "D", "peer": u, "display_name": display(self.users[u]), "name": u}
                 for u in ("mara", "finn", "sofia")
             )
+            if tid == "lab":
+                self._categories = [
+                    {
+                        "id": "general",
+                        "display_name": "Community",
+                        "channel_ids": ["studio-chat", "design"],
+                    },
+                    {
+                        "id": "social",
+                        "display_name": "Review",
+                        "channel_ids": ["feedback"],
+                    },
+                ]
             self._open(self._last_channel.get(tid, self._channels[0]["id"]))
         else:
             self._channelsForTeam(tid, True)
 
     def _channelsForTeam(self, tid, select):
+        self._team_fetch += 1
+        request, revision = self._team_fetch, self._count_revision.copy()
+
+        def current():
+            return tid == self._teamId and request == self._team_fetch
+
         def memberCounts(data, error, *_):
-            if tid == self._teamId and not error:
-                self._counts = {m["channel_id"]: m for m in data or []}
+            if current() and not error and isinstance(data, list):
+                # Merge by channel. A late server page cannot undo a live mention,
+                # local mute or read action that happened after the request.
+                for member in data:
+                    cid = member.get("channel_id") if isinstance(member, dict) else None
+                    if not conv.valid_id(cid):
+                        continue
+                    # A first page may already have been displayed and acknowledged
+                    # while the original unread snapshot was still in flight.
+                    if (
+                        select
+                        and cid == self._channelId
+                        and not self._rootId
+                        and not self._unread_since
+                        and conv.unread(self._channel, member, self._settings["collapsed"])["unread"]
+                    ):
+                        self._unread_since = conv.number(member.get("last_viewed_at"))
+                        if self._unread_since:
+                            self._render()
+                    if revision.get(cid) != self._count_revision.get(cid):
+                        continue
+                    self._counts[cid] = member
+                    self._last_seen[cid] = conv.number(member.get("last_viewed_at"))
                 self._label_channels()
+                if (
+                    not self._unread_since
+                    and not self._viewed
+                    and not self._rootId
+                    and self._channel.get("unread")
+                ):
+                    self._unread_since = self._last_seen.get(self._channelId, 0)
+                    if self._unread_since:
+                        self._render()
+
+        def groups(data, error, *_):
+            if current() and not error:
+                self._categories = conv.categories(data)
+                self.navigation.emit()
 
         def channels(data, error, *_):
-            if tid != self._teamId:
+            if not current():
                 return
             if error:
                 self.feedback.emit(error)
                 return
-            self._channels = [c for c in data or [] if not c.get("delete_at")]
+            if not isinstance(data, list) or not all(
+                isinstance(c, dict) and conv.valid_id(c.get("id")) and c.get("type") in ("D", "G", "O", "P")
+                for c in data
+            ):
+                return
+            previous = {c["id"]: c for c in self._channels}
+            self._channels = [
+                c
+                for c in data
+                if isinstance(c, dict) and conv.valid_id(c.get("id")) and not c.get("delete_at")
+            ]
+            lost = previous.keys() - {c["id"] for c in self._channels}
+            for removed in lost:
+                self._forget_conversation(removed)
+            if self._channelId in lost:
+                self._gen += 1
+                self._member_fetch += 1
+                self._channelId = self._rootId = self.api.channel_id = ""
+                self._channel, self._channelInfo = {}, {}
+                self._channelBusy = self._loading = False
+                self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
+                self.timeline.emit()
+                self.roster.emit()
+            for c in self._channels:
+                old = previous.get(c["id"], {})
+                for key in ("muted", "mentions", "unread"):
+                    if key in old:
+                        c[key] = old[key]
             peers = []
             for c in self._channels:
                 if c.get("type") == "D":
@@ -806,7 +984,14 @@ class Client(QObject):
                     peers.append(c["peer"])
             self._label_channels()
             self._fetchUsers(peers)
-            if (select or not self._channelId) and self._channels:
+            if self._destination:
+                channel, root = self._destination
+                self._destination = None
+                if any(c["id"] == channel for c in self._channels):
+                    self._open(channel, root)
+                    return
+                self.feedback.emit("You no longer have access to that conversation.")
+            if not self._channelId and self._channels:
                 chosen = self._last_channel.get(tid)
                 if chosen not in {c["id"] for c in self._channels}:
                     chosen = next(
@@ -819,6 +1004,7 @@ class Client(QObject):
 
         self.req("GET", f"/users/me/teams/{tid}/channels?include_deleted=false", channels)
         self.req("GET", f"/users/me/teams/{tid}/channels/members", memberCounts)
+        self.req("GET", f"/users/{self._myId}/teams/{tid}/channels/categories", groups)
 
     def _label_channels(self):
         for c in self._channels:
@@ -830,8 +1016,7 @@ class Client(QObject):
                 c["person"] = peer
             m = self._counts.get(c["id"])
             if m:
-                c["unread"] = m.get("msg_count", 0) < c.get("total_msg_count", 0)
-                c["mentions"] = m.get("mention_count", 0)
+                c.update(conv.unread(c, m, self._settings["collapsed"]))
         if not self._demo:
             self._channels.sort(
                 key=lambda c: (
@@ -844,8 +1029,6 @@ class Client(QObject):
 
     def _people(self):
         people = [self.users[i] for i in self._memberIds if i in self.users]
-        for u in people:
-            u["subtitle"] = status_text(u)
         self._members = sorted(
             people,
             key=lambda u: (
@@ -874,24 +1057,162 @@ class Client(QObject):
             self.req("POST", "/users/ids", accept, batch)
 
     def _loadMembers(self, cid):
+        self._member_fetch += 1
+        request = self._member_fetch
+        ids = {}
+
+        def current():
+            return cid == self._channelId and request == self._member_fetch
+
         def statuses(data, error, *_):
-            if cid != self._channelId or error:
+            if not current() or error or not isinstance(data, list):
                 return
             for entry in data or []:
                 if entry["user_id"] in self.users:
                     self.users[entry["user_id"]].update(entry)
             self._people()
 
-        def accepted(data, error, *_):
-            if cid != self._channelId or error:
-                return
-            self.users.update({u["id"]: u for u in data or []})
-            self._memberIds = [u["id"] for u in data or []]
-            self._people()
-            if self._memberIds:
-                self.req("POST", "/users/status/ids", statuses, self._memberIds)
+        def page(index):
+            def accepted(data, error, *_):
+                if not current() or error or not isinstance(data, list):
+                    return
+                fresh = []
+                for user in data:
+                    if not isinstance(user, dict) or not conv.valid_id(user.get("id")) or user["id"] in ids:
+                        continue
+                    uid = user["id"]
+                    ids[uid] = True
+                    fresh.append(uid)
+                    self.users[uid] = {**self.users.get(uid, {}), **user}
+                self._memberIds = list(ids)
+                self._people()
+                if fresh:
+                    self.req("POST", "/users/status/ids", statuses, fresh)
+                    if len(data) == 200 and index < 24:
+                        page(index + 1)
 
-        self.req("GET", f"/users?in_channel={cid}&page=0&per_page=200&sort=status", accepted)
+            self.req("GET", f"/users?in_channel={cid}&page={index}&per_page=200&sort=status", accepted)
+
+        page(0)
+
+    @Slot(str)
+    def foldCategory(self, key):
+        group = next((g for g in self._categories if g["id"] == key), None)
+        if group or key == conv.OTHER:
+            folds = self._folds.setdefault(self._teamId, {})
+            folds[key] = not folds.get(key, (group or {}).get("collapsed", False))
+            self.navigation.emit()
+
+    @Slot()
+    def inspectChannel(self):
+        cid, gen = self._channelId, self._gen
+        if not cid or not self._signedIn:
+            return
+        self._channelInfo = {}
+        if self._demo:
+            self._channelInfo = {"member_count": len(self._members)}
+        self.navigation.emit()
+        if self._demo:
+            return
+
+        def got(data, error, *_):
+            if gen != self._gen or error or not isinstance(data, dict):
+                return
+            self._channelInfo = {"member_count": conv.number(data.get("member_count"))}
+            self.navigation.emit()
+
+        self.req("GET", f"/channels/{cid}/stats", got)
+
+    @Slot(bool)
+    def muteChannel(self, muted):
+        cid, uid, gen = self._channelId, self._myId, self._gen
+        if not self._signedIn or not conv.valid_id(cid) or self._channelBusy:
+            return
+        self._channelBusy = True
+        self.navigation.emit()
+        mark = "mention" if muted else "all"
+
+        def done(data, error, *_):
+            if self._gen == gen:
+                self._channelBusy = False
+            if error:
+                self.feedback.emit(error)
+            else:
+                self._count_revision[cid] = object()
+                member = self._counts.get(cid)
+                if member is not None:
+                    member["notify_props"] = {**(member.get("notify_props") or {}), "mark_unread": mark}
+                for item in [self._channel, *self._channels]:
+                    if item.get("id") == cid:
+                        item["muted"] = muted
+            self.navigation.emit()
+
+        if self._demo:
+            done({}, "")
+        else:
+            self.req(
+                "PUT",
+                f"/channels/{cid}/members/{uid}/notify_props",
+                done,
+                {"channel_id": cid, "user_id": uid, "mark_unread": mark},
+            )
+
+    def _forget_conversation(self, cid):
+        self._drop_history(cid)
+        self._counts.pop(cid, None)
+        self._last_alert.pop(cid, None)
+        self._last_seen.pop(cid, None)
+        self._count_revision[cid] = object()
+        for mapping in (self.drafts, self._uploads):
+            for key in list(mapping):
+                if key[0] == cid:
+                    mapping.pop(key)
+        if self._channelId == cid:
+            self._attachments = []
+            self.changed.emit()
+
+    @Slot(str)
+    def leaveChannel(self, cid):
+        if (
+            not self._signedIn
+            or self._channelBusy
+            or cid != self._channelId
+            or not conv.valid_id(cid)
+            or self._channel.get("type") not in ("O", "P", "G")
+            or self._channel.get("name") == "town-square"
+        ):
+            return
+        tid, gen = self._teamId, self._gen
+        self._channelBusy = True
+        self.navigation.emit()
+
+        def done(data, error, *_):
+            if gen == self._gen:
+                self._channelBusy = False
+            if error:
+                self.navigation.emit()
+                self.feedback.emit(error)
+                return
+            self._forget_conversation(cid)
+            if self._last_channel.get(tid) == cid:
+                self._last_channel.pop(tid, None)
+            if self._demo:
+                self._demoChannels[tid] = [i for i in self._demoChannels[tid] if i != cid]
+            if tid != self._teamId and self._channelId != cid:
+                return
+            self._team_fetch += 1
+            self._channels = [c for c in self._channels if c["id"] != cid]
+            if self._channelId == cid:
+                if self._channels:
+                    self._open(self._channels[0]["id"])
+                else:
+                    self._select_team(self._teamId)
+            self.navigation.emit()
+
+        if self._demo:
+            done({}, "")
+        else:
+            self.req("DELETE", f"/channels/{cid}/members/{self._myId}", done)
 
     @Slot(str)
     def selectChannel(self, cid):
@@ -909,6 +1230,9 @@ class Client(QObject):
         self._channel = next(
             (c for c in self._channels if c["id"] == cid), {"id": cid, "display_name": "Conversation"}
         )
+        self._destination = None
+        self._channelInfo, self._channelBusy = {}, False
+        self._unread_since = self._last_seen.get(cid, 0) if not root and self._channel.get("unread") else 0
         self._last_channel[self._teamId] = cid
         different = cid != self._channelId
         self._channelId = self.api.channel_id = cid
@@ -918,7 +1242,7 @@ class Client(QObject):
         self._typing = ""
         self._posts = []
         self.raw = {}
-        self._older = False
+        self._reached_start = False
         self._viewed = ""
         self.atEnd = True
         if different:
@@ -938,6 +1262,7 @@ class Client(QObject):
             self.navigation.emit()
         else:
             if self.history and not root:
+                self.history.changed(cid)  # Supersede an earlier preload, even if we leave again.
                 snapshot = self.history.get(cid)
                 self.raw = {p["id"]: p for p in snapshot.get("posts", [])}
                 for uid, user in snapshot.get("people", {}).items():
@@ -1000,18 +1325,31 @@ class Client(QObject):
             ):
                 return
             cid = pending.pop(0)
+            history = self.history
+            current = history.watch(cid)
 
-            def got(data, error, *_):
-                if not error and self.history and cid != self._channelId:
-                    self._cache(cid, postlist(data))
+            def got(data, error, status=0, *_):
+                if self.history is history and current() and cid != self._channelId:
+                    if status in (403, 404, 410):
+                        self._drop_history(cid)
+                    elif not error:
+                        self._cache(cid, postlist(data))
                 step()
 
             self.req("GET", self._postpath(cid), got)
 
         step()
 
+    def _drop_history(self, cid, deleted=None):
+        if self.history and cid:
+            try:
+                self.history.remove(cid, deleted)
+            except OSError:
+                self.history = None
+                self.feedback.emit("Could not clear the encrypted history.")
+
     def _cache(self, cid, posts):
-        if self.history:
+        if self.history and cid:
             try:
                 self.history.put(cid, posts, self.users)
             except OSError:
@@ -1019,8 +1357,17 @@ class Client(QObject):
                 self.feedback.emit("Cache unavailable. Continuing in memory.")
 
     @Slot()
+    def nearStart(self):
+        # Only fetch for a user scroll through a full page, never during initial positioning.
+        if len(self._posts) >= 60 and not self._reached_start and not self.atEnd:
+            self.older()
+
+    @Slot()
     def older(self):
         if self._posts and not self._loading and not self._demo and not self._rootId:
+            if self._reached_start:
+                self.feedback.emit("Beginning of conversation")
+                return
             self.load(self._posts[0]["id"])
 
     def load(self, before=""):
@@ -1028,17 +1375,28 @@ class Client(QObject):
         cid, root = self._channelId, self._rootId
         if not cid:
             return
+        history = self.history
+        current = history and history.watch(cid)
 
-        def got(data, error, *_):
+        def got(data, error, status=0, *_):
             if gen != self._gen:
                 return
             self._loading = False
             self.changed.emit()
             if error:
+                if status in (403, 404, 410) and not root:
+                    self._drop_history(cid)
+                    self.raw.clear()
+                    self._render()
                 self.feedback.emit(error)
                 return
+            if self.history and (self.history is not history or not current()):
+                # The cache changed or an edit or deletion arrived during the request.
+                self.load(before)
+                return
             posts = postlist(data)
-            if before and not posts:
+            if before and not any(p["id"] not in self.raw for p in posts):
+                self._reached_start = True
                 self.feedback.emit("Beginning of conversation")
                 return
             if root and (data.get("posts") or {}).get(root):
@@ -1047,6 +1405,7 @@ class Client(QObject):
             if before:
                 self.raw = {**fresh, **self.raw}
             else:
+                self._reached_start = False
                 self.raw = fresh
             self._render()
             if not self._demo:
@@ -1083,12 +1442,34 @@ class Client(QObject):
             items = [p for p in items if not p.get("root_id")]
         out = []
         rendered = {}
+        divider = False
         for p in items:
             text = p.get("message") or ""
             row = decorate(p, self.users, self.flagged, self._html.get(text), self._custom)
             rendered[text] = row["body"]
+            root = p.get("root_id")
+            if root and not self._rootId and conv.valid_id(root):
+                parent = self.raw.get(root)
+                row["replyTo"] = ""
+                if parent and not parent.get("delete_at") and parent.get("channel_id") == self._channelId:
+                    author = display(self.users.get(parent.get("user_id"), {}))
+                    excerpt = " ".join((parent.get("message") or "")[:200].split())
+                    row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
+            if row.get("reply_count") and not self._rootId:
+                row["faces"] = []
+                for person in (p.get("participants") or [])[:4]:
+                    if isinstance(person, dict) and conv.valid_id(person.get("id")):
+                        row["faces"].append(self.users.get(person["id"], person))
+            row["newDivider"] = bool(
+                self._unread_since
+                and p.get("create_at", 0) > self._unread_since
+                and p["user_id"] != self._myId
+                and not divider
+            )
+            divider = divider or row["newDivider"]
             row["grouped"] = bool(
-                out
+                not row["newDivider"]
+                and out
                 and out[-1]["user_id"] == p["user_id"]
                 and p["create_at"] - out[-1]["create_at"] < 300000
             )
@@ -1123,11 +1504,22 @@ class Client(QObject):
         self._viewed = latest
         cid = self._channelId
         if self._rootId:
-            self.req("PUT", self._thread_path() + "/read/" + str(clock()), lambda *_: None)
+            # Never mark replies newer than the visible snapshot as read.
+            shown = conv.number(self._posts[-1].get("create_at")) or clock()
+            self.req("PUT", self._thread_path() + "/read/" + str(shown), lambda *_: None)
         else:
 
             def done(data, err, *_):
-                if not err and cid == self._channelId:
+                if (
+                    not err
+                    and cid == self._channelId
+                    and self._viewed == latest
+                    and not self._rootId
+                    and self._posts
+                    and self._posts[-1]["id"] == latest
+                ):
+                    self._count_revision[cid] = object()
+                    self._last_seen[cid] = conv.number(self._posts[-1].get("create_at"))
                     self._counts.pop(cid, None)
                     self._channel.update(unread=False, mentions=0)
                     for entry in self._channels:
@@ -1160,37 +1552,18 @@ class Client(QObject):
                 return
             if event == "post_deleted":
                 p["delete_at"] = clock()
+            elif event == "ephemeral_message":
+                p["type"] = "system_ephemeral"
+            if event == "posted":
+                # A WebSocket reconnect may replay the last event.
+                if p["id"] in self._recent_events:
+                    return
+                self._recent_events[p["id"]] = None
+                if len(self._recent_events) > 512:
+                    self._recent_events.pop(next(iter(self._recent_events)))
             self.updatePost(p)
-            if event == "posted" and p["user_id"] != self._myId:
-                cid = p["channel_id"]
-                visible = bool(
-                    cid == self._channelId
-                    and self.visibleChat
-                    and self.atEnd
-                    and self.window
-                    and self.window.isActive()
-                )
-                mention = self._myId in (data.get("mentions") or [])
-                if not visible:
-                    for c in self._channels:
-                        if c["id"] == cid:
-                            c["unread"] = True
-                            c["mentions"] = c.get("mentions", 0) + int(mention)
-                            self._counts.pop(cid, None)
-                    self.navigation.emit()
-                    if self._settings["notifications"] and (
-                        mention or data.get("channel_type") in ("D", "G")
-                    ):
-                        title = (
-                            data.get("sender_name", "Mattermost") if self._settings["previews"] else "Matty"
-                        )
-                        body = p["message"][:200] if self._settings["previews"] else "New message"
-                        self.notify.emit(title, body, cid)
-                        import html
-
-                        self.notification.emit(
-                            html.escape(title), html.escape(body), cid, p.get("root_id", ""), p["id"]
-                        )
+            if event == "posted" and p.get("user_id") != self._myId:
+                self._alert(p, data)
         elif event in ("reaction_added", "reaction_removed"):
             reaction = decoded("reaction")
             self._reaction(reaction, event == "reaction_added")
@@ -1206,6 +1579,12 @@ class Client(QObject):
             self.changed.emit()
             self.typingTimer.start()
         elif event in (
+            "channel_updated",
+            "sidebar_category_created",
+            "sidebar_category_deleted",
+            "sidebar_category_updated",
+            "sidebar_category_order_updated",
+            "channel_member_updated",
             "channel_created",
             "channel_deleted",
             "direct_added",
@@ -1213,6 +1592,10 @@ class Client(QObject):
             "user_added",
             "user_removed",
         ):
+            if event == "channel_deleted" or (
+                event == "user_removed" and data.get("user_id") == self._myId
+            ):
+                self._drop_history(data.get("channel_id"))
             self._sync()
             if self._channelId:
                 self._loadMembers(self._channelId)
@@ -1222,34 +1605,144 @@ class Client(QObject):
                 self.users[user["id"]] = user
                 self._people()
 
-    @Slot(str, str, str, str, str)
-    def notificationAction(self, action, channel, root, post, text):
-        if not self._signedIn or self._demo or not channel:
+    def _alert(self, post, data):
+        cid, root = post.get("channel_id"), post.get("root_id") or ""
+        if (
+            not conv.valid_id(cid)
+            or not conv.valid_id(post.get("id"))
+            or (root and not conv.valid_id(root))
+        ):
             return
+        collapsed = self._settings["collapsed"]
+        shown = self._rootId == root if self._rootId else not (root and collapsed)
+        if (
+            shown
+            and cid == self._channelId
+            and self.visibleChat
+            and self.atEnd
+            and self.window
+            and self.window.isActive()
+        ):
+            return
+        mention = conv.mentioned(data.get("mentions"), self._myId)
+        channel = next((c for c in self._channels if c["id"] == cid), {})
+        team = data.get("team_id") or channel.get("team_id") or self._teamId
+        if not conv.valid_id(team):
+            team = ""
+        direct = data.get("channel_type") in ("D", "G") or conv.is_direct(channel)
+        muted = channel.get("muted", False)
+        if not (collapsed and root):
+            self._last_alert[cid] = post["id"]
+        if channel and (not collapsed or not root):
+            self._count_revision[cid] = object()
+            channel["unread"] = True
+            channel["mentions"] = conv.number(channel.get("mentions")) + int(mention)
+            channel["last_post_at"] = conv.number(post.get("create_at"))
+            self._counts.pop(cid, None)
+        if not direct:
+            for entry in self._teams:
+                if entry["id"] == team:
+                    if root and collapsed:
+                        entry["threadCount"] = max(1, conv.number(entry.get("threadCount")))
+                        entry["threadMentions"] = conv.number(entry.get("threadMentions")) + int(mention)
+                    else:
+                        entry["unread"] = entry.get("unread") or not muted
+                        entry["mentions"] = conv.number(entry.get("mentions")) + int(mention)
+        self.navigation.emit()
+        if (
+            not self._settings["notifications"]
+            or str(post.get("type", "")).startswith("system_")
+            or not (mention or (direct and not muted and self._settings["notifyAllDms"]))
+        ):
+            return
+        preview = self._settings["previews"]
+        title = str(data.get("sender_name") or "Mattermost") if preview else "Matty"
+        body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
+        self.notify.emit(title, body, cid)
+        self.notification.emit(
+            html.escape(title),
+            html.escape(body),
+            cid,
+            root if collapsed else "",
+            post["id"],
+            team,
+            float(conv.number(post.get("create_at"))),
+        )
+
+    @Slot(str, str, str, str, str, str, float)
+    def notificationAction(self, action, channel, root, post, text, team="", shown_at=0):
+        if (
+            not self._signedIn
+            or self._demo
+            or self._template
+            or not conv.valid_id(channel)
+            or not conv.valid_id(post)
+            or (root and not conv.valid_id(root))
+        ):
+            return
+        team = team or self._teamId
+        # The notification captured the scope when it was displayed.
+        thread = root
 
         def result(data, error, *_):
             if error:
                 self.feedback.emit(error)
 
         if action == "reply":
-            if not text.strip() or looks_like_token(text) or self.api.token in text:
+            if not text.strip() or looks_like_token(text) or (self.api.token and self.api.token in text):
                 self.feedback.emit("Empty messages and credentials cannot be posted.")
                 return
             self.req(
                 "POST",
                 "/posts?set_online=false",
                 result,
-                {"channel_id": channel, "root_id": root, "message": text},
+                {
+                    "channel_id": channel,
+                    "root_id": root,
+                    "message": text,
+                    "pending_post_id": conv.reply_id(self._site, self._myId, channel, root, post, text),
+                },
             )
         elif action == "read":
-            self.req(
-                "POST",
-                "/channels/members/me/view",
-                result,
-                {"channel_id": channel, "collapsed_threads_supported": True},
-            )
+            if thread:
+                if not conv.valid_id(team):
+                    self.feedback.emit("The notification's team is unavailable.")
+                    return
+                stamp = int(shown_at) if 0 < shown_at < 2**53 else clock()
+                self.req("PUT", f"/users/{self._myId}/teams/{team}/threads/{thread}/read/{stamp}", result)
+                return
+
+            def marked(data, error, *_):
+                if error:
+                    self.feedback.emit(error)
+                    return
+                if self._last_alert.get(channel) == post:
+                    self._count_revision[channel] = object()
+                    if 0 < shown_at < 2**53:
+                        self._last_seen[channel] = int(shown_at)
+                    self._counts.pop(channel, None)
+                    for item in self._channels:
+                        if item["id"] == channel:
+                            item.update(unread=False, mentions=0)
+                    self.navigation.emit()
+
+            def read(data, error, status=0, *_):
+                if status == 404:
+                    self.req(
+                        "POST",
+                        "/channels/members/me/view",
+                        marked,
+                        {"channel_id": channel, "collapsed_threads_supported": True},
+                    )
+                else:
+                    marked(data, error)
+
+            self.req("POST", f"/channels/members/{self._myId}/mark_read", read, [channel])
         elif action == "open":
-            self._open(channel, root)
+            if team != self._teamId and any(t["id"] == team for t in self._teams):
+                self._select_team(team, (channel, thread))
+            else:
+                self._open(channel, thread)
 
     def _clear_typing(self):
         self._typing = ""
@@ -1259,28 +1752,36 @@ class Client(QObject):
         if not p.get("id"):
             return
         if p.get("channel_id") != self._channelId:
-            if self.history and p.get("channel_id"):
-                self.history.path(p["channel_id"]).unlink(missing_ok=True)
+            self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
             return
         pid = p["id"]
         new = pid not in self.raw
+        if self.history and (p.get("delete_at") or p.get("edit_at") or not new):
+            self.history.changed(self._channelId)
         if p.get("delete_at"):
-            self.raw.pop(pid, None)
+            self.raw = {
+                key: post for key, post in self.raw.items() if key != pid and post.get("root_id") != pid
+            }
             if self._demo:
                 self._demoPosts[self._channelId] = [
-                    v for v in self._demoPosts[self._channelId] if v["id"] != pid
+                    v
+                    for v in self._demoPosts[self._channelId]
+                    if v["id"] != pid and v.get("root_id") != pid
                 ]
         elif not self._rootId or self._rootId in (pid, p.get("root_id")):
             if new and p.get("root_id") in self.raw:
                 parent = self.raw[p["root_id"]]
                 parent["reply_count"] = parent.get("reply_count", 0) + 1
+                people = parent.get("participants") or []
+                if not any(isinstance(user, dict) and user.get("id") == p["user_id"] for user in people):
+                    parent["participants"] = [{"id": p["user_id"]}, *people[:3]]
             if self._demo and new:
                 self._demoPosts.setdefault(self._channelId, []).append(p)
             self.raw[pid] = p
             self._fetchUsers([p["user_id"]])
         self._render()
         if self._rootId and self.history:
-            self.history.path(self._channelId).unlink(missing_ok=True)
+            self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
             self._cache(self._channelId, self.raw.values())
         if (
@@ -1374,8 +1875,13 @@ class Client(QObject):
             elif action == "save":
                 self.flagged.symmetric_difference_update({pid})
             elif action == "unread":
-                self._counts.pop(self._channelId, None)
-                self._channel["unread"] = True
+                cid = p["channel_id"]
+                self._count_revision[cid] = object()
+                self._counts.pop(cid, None)
+                self._last_seen[cid] = max(0, conv.number(p.get("create_at")) - 1)
+                for channel in self._channels:
+                    if channel["id"] == cid:
+                        channel["unread"] = True
                 self.navigation.emit()
             self._render()
 
@@ -1460,20 +1966,35 @@ class Client(QObject):
             self._searching = False
             if error:
                 self.feedback.emit(error)
-            elif mode in ("people", "channels", "teams"):
+            elif mode in ("people", "channels", "teams", "direct"):
                 self._results = [
                     p
                     for p in (data or [])
                     if query.lower()
                     in (p.get("display_name", "") + " " + p.get("username", "") + " " + display(p)).lower()
                 ]
-            elif mode == "threads":
-                self._results = [t["post"] for t in (data.get("threads") or []) if t.get("post")]
+            elif mode in ("threads", "unreadThreads"):
+                self._results = [
+                    dict(
+                        t["post"],
+                        unreadReplies=conv.number(t.get("unread_replies")),
+                        unreadMentions=conv.number(t.get("unread_mentions")),
+                        reply_count=conv.number(t.get("reply_count", t["post"].get("reply_count"))),
+                        participants=[u for u in (t.get("participants") or []) if isinstance(u, dict)][:4],
+                        last_reply_at=conv.number(t.get("last_reply_at")),
+                    )
+                    for t in data.get("threads") or []
+                    if isinstance(t, dict)
+                    and t.get("post")
+                    and (mode != "unreadThreads" or t.get("unread_replies"))
+                ]
             else:
                 self._results = postlist(data)
             self.resultsChanged.emit()
 
-        if self._demo:
+        if mode == "direct":
+            got([c for c in self._channels if conv.is_direct(c)], "")
+        elif self._demo:
             if mode in ("channels", "people", "teams"):
                 got(
                     {"channels": self._channels, "people": list(self.users.values()), "teams": self._teams}[
@@ -1504,10 +2025,11 @@ class Client(QObject):
             self.req("GET", f"/teams/{self._teamId}/channels?page=0&per_page=200", got)
         elif mode == "teams":
             self.req("GET", "/teams?page=0&per_page=100", got)
-        elif mode == "threads":
+        elif mode in ("threads", "unreadThreads"):
+            unread_only = str(mode == "unreadThreads").lower()
             self.req(
                 "GET",
-                f"/users/{self._myId}/teams/{self._teamId}/threads?extended=true&deleted=false&per_page=60",
+                f"/users/{self._myId}/teams/{self._teamId}/threads?extended=true&deleted=false&per_page=60&unread={unread_only}",
                 got,
             )
         elif mode == "saved":
@@ -1529,7 +2051,9 @@ class Client(QObject):
         row = next((r for r in self._results if r["id"] == key), None)
         if not row:
             return
-        if kind == "people":
+        if kind == "direct":
+            self._open(key)
+        elif kind == "people":
             self.users[key] = row
             self.showProfile.emit(row)
         elif kind == "channels":

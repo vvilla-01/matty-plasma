@@ -82,6 +82,16 @@ def run(*_):
             check("client.channelId==='announcements' && chat.activeFocus")
             press(left, left, down, ok)
             check("client.teamId==='lab'")
+            press(left, up)
+            check("ui.activeFocusItem.objectName==='category-general'")
+            press(ok)
+            check("client.sidebarRows[0].folded && !client.sidebarRows.some(c=>c.id==='design')")
+            press(ok, down, ok, Qt.Key_Menu, right, right, right, ok)
+            check("ui.activeFocusItem.objectName==='channelMute'")
+            press(ok)
+            check("client.channel.muted")
+            press(back, back, left, left, up, up, ok)
+            check("finder.visible && finder.mode==='direct' && client.results.length===3")
             print(
                 "PASS — Bigscreen message actions, settings, Matty, search, workspace, composer and teams"
             )

@@ -12,7 +12,7 @@ if grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 if (($# == 0)); then
-    set -- "$root/../matty-plasma-0.4.0-2.fc45.noarch.rpm" "$root/../matty-plasma-selinux-0.4.0-2.fc45.noarch.rpm"
+    set -- "$root/../matty-plasma-0.5.0-1.fc45.noarch.rpm" "$root/../matty-plasma-selinux-0.5.0-1.fc45.noarch.rpm"
 fi
 if (($# != 2)); then
     echo "Usage: $0 [APP.rpm POLICY.rpm]" >&2

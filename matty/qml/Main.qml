@@ -58,7 +58,7 @@ C.ApplicationWindow {
     function directVoice() { directPane.returnTo=ui.activeFocusItem; directPane.open() }
     function settings() { preferences.open() }
     function profile(user) { extraUI.profile(user) }
-    function search(mode) { finder.find(mode) }
+    function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
         voiceSelection=-1
         showingPlugin = true

@@ -1,5 +1,8 @@
 # Qubes OS
 
+For automatic RPM upgrades after release, see [Signed updates for Fedora 45](updates.md). Install the repository configuration, verified key and both packages in the template. The app qube needs no installer, privileged updater or GitHub token. The development packages still use local installation.
+
+
 Qubes templates share the root filesystem with their app qubes. A template's home directory is a poor location for application defaults because the app qube uses its own home. Install the application and public configuration in the template. Keep accounts, secrets and personal preferences in each app qube. See [Qubes templates](https://doc.qubes-os.org/en/latest/user/templates/templates.html).
 
 ## Prepare the template offline

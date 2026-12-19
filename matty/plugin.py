@@ -736,6 +736,7 @@ class Plugin(QObject):
             self._banner_editor.cancel()
             self._profile_movie.clear()
         self._profile = uid
+        self._seen = {}
         self._read("boards")
         if not self._banners or self._banners.get("version") != _map(self._snapshot.get("banners")).get(
             "version"
@@ -744,33 +745,75 @@ class Plugin(QObject):
         else:
             self._banner()
         self._notify()
-        if self._access.get("lastSeen") is True:
 
-            def seen(data, error, *_):
-                if not error and _map(data).get("id") == uid and type(data.get("seen")) is int:
-                    self._seen[uid] = data["seen"]
-                    self._notify()
+    @Slot()
+    def closeProfile(self):
+        self._profile = ""
+        self._seen = {}
+        self._profile_movie.clear()
 
-            self._request("GET", _query("/people/seen", id=uid), seen)
+    @Slot(str)
+    def lastSeen(self, uid):
+        if (
+            not self.bannersAvailable
+            or not uid
+            or uid != self._profile
+            or uid == self.api.my_id
+            or self._access.get("lastSeen") is not True
+        ):
+            return
+        # A no-store result belongs only to the current opening of this profile.
+        reading = self._seen
+
+        def seen(data, error, *_):
+            if (
+                not error
+                and reading is self._seen
+                and self._access.get("lastSeen") is True
+                and _map(data).get("id") == uid
+                and type(data.get("seen")) is int
+            ):
+                reading[uid] = data["seen"]
+                self._notify()
+
+        self._request("GET", _query("/people/seen", id=uid), seen)
 
     @Slot(str, result="QVariantMap")
     def person(self, uid):
         banner = self._banner_row() if self._profile == uid and uid else {}
         record = _map(_map(self._snapshot.get("people")).get(uid))
-        activity = _map(_map(_map(self._accounts.get("people")).get(uid)).get("activity"))
-        title = str(activity.get("title") or "")
+        account = _map(_map(self._accounts.get("people")).get(uid)) if self.enabled else {}
+        activity = _map(account.get("activity"))
         kind = activity.get("kind")
+        if kind not in ("playing", "streaming"):
+            kind = ""
+        title = str(activity.get("title") or "").strip() if kind else ""
         line = "Streaming" if kind == "streaming" else "Playing" if kind == "playing" else ""
+        steam = _map(account.get("steam"))
+        in_game = _map(self._accounts.get("steam")).get("on") is True and steam.get("inGame") is True
+        steam_url = str(steam.get("url") or "")
+        fan = {}
+        if uid == self._profile and self.enabled and self._boards.get("fansOn") is True:
+            fan = next((f for f in _rows(self._boards.get("fans")) if f.get("streamerId") == uid), {})
         return {
             "live": bool(record.get("live")),
-            "voice": bool(record.get("voice")),
+            "handle": str(record.get("live") or "") if self.enabled else "",
+            "voice": record.get("voice") in ("open", "muted"),
             "muted": record.get("voice") == "muted",
             "deafened": self._deafened.get(uid, False),
             "badge": str(record.get("badge") or ""),
             "game": title,
-            "activity": (line + " " + title).strip(),
+            "kind": kind,
+            "activity": f"{line} {title}" if title else "In a game" if kind == "playing" else "",
+            "steamName": str(steam.get("name") or "") if in_game else "",
+            "steamGame": (str(steam.get("game") or "").strip() or "In a game") if in_game else "",
+            "steamUrl": steam_url
+            if in_game and re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", steam_url)
+            else "",
             "awards": [str(x["label"]) for x in _rows(record.get("awards")) if x.get("label")],
             "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),
+            "fan": str(fan.get("fan") or ""),
+            "fanHours": fan.get("hours", 0),
             "banner": self._profile_movie.show(self._banner()) if banner else "",
             "bannerType": str(banner.get("type") or ""),
             "bannerCrop": crop_rect(banner.get("crop")),

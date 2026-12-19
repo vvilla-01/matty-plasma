@@ -2,7 +2,7 @@
 
 A private test build of Matty for Fedora 45 KDE Plasma and Plasma Bigscreen. The interface uses Qt Quick, Kirigami, KDE desktop controls and optional Plasma Bigscreen controls. It talks to Mattermost directly over REST and WebSocket. A separate, temporary Qt WebEngine profile handles GitLab sign-in.
 
-[Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md) · [SELinux confinement](docs/selinux.md)
+[Signed updates for Qubes and Fedora](docs/updates.md) · [Feature coverage](docs/coverage.md) · [Qubes OS and offline defaults](docs/qubes.md) · [Direct Mumble and plugin voice](docs/voice.md) · [Development and testing](docs/development.md) · [SELinux confinement](docs/selinux.md)
 
 ## Start
 
@@ -46,13 +46,19 @@ Direct Mumble works with WebRTC disabled. Without a saved address the panel uses
 
 ## Chat and media
 
+The sidebar follows the server's channel categories. Fold a category to keep the current chat, mentions and unmuted unread channels in view. The envelope in the team rail opens direct and group conversations. Open channel details for the member count, full topic, channel search, mute and leave actions. On TV, press Menu from the message list or move up to the header, then move right to the information button.
+
 Channels and threads open at the latest message. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
+
+The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
 GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
 Photos and videos from one post open in a shared gallery. The Matty player keeps a live stream or clip open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+
+If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
 
 ## Controls
 
@@ -76,10 +82,12 @@ The workspace menu contains server plugins, account controls and server switchin
 
 ## Install on another Fedora 45 machine
 
+For a future release, follow [the signed repository guide](docs/updates.md) once in the Fedora template. Qubes Update can then upgrade the app and matching SELinux policy together. The current development builds below are local and unsigned.
+
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.4.0-2.fc45.noarch.rpm ./matty-plasma-selinux-0.4.0-2.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.5.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.5.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

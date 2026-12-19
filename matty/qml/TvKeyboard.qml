@@ -6,6 +6,8 @@ import QtQuick.Layouts
 // selections and password echo rules stay with the control that owns the input.
 C.Popup {
     id: pad
+    // Keep remote text entry above the KDE dialog that owns the field.
+    z: 1000
     objectName: "tvKeyboard"
     parent: C.Overlay.overlay
     x: Math.round((parent.width-width)/2)

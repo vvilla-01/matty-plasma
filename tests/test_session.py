@@ -53,6 +53,8 @@ class Mattermost:
         self.errors = []
         self.token = "sample-session"
         self.messages = {"hello": HELLO}
+        self.channels = list(CHANNELS)
+        self.overrides = {}
         self.uploaded = b""
 
     def close(self):
@@ -159,6 +161,8 @@ class Mattermost:
             return 200, {"status": "OK"}
         if path == "/reactions":
             return 201, body
+        if (method, path) in self.overrides:
+            return self.overrides[(method, path)]
         table = {
             "/users/me": ME,
             "/users/me/teams": [TEAM],
@@ -166,8 +170,14 @@ class Mattermost:
             "/users/me/preferences": [],
             "/config/client": {},
             "/emoji": [{"id": "cat", "name": "customcat"}],
-            "/users/me/teams/dev/channels": CHANNELS,
-            "/users/me/teams/dev/channels/members": [{"channel_id": "town", "msg_count": 0}],
+            "/users/iris/teams/dev/channels/categories": {
+                "categories": [{"id": "custom", "display_name": "Community", "channel_ids": ["town"]}],
+                "order": ["custom"],
+            },
+            "/users/me/teams/dev/channels": self.channels,
+            "/users/me/teams/dev/channels/members": [
+                {"channel_id": "town", "msg_count": 0, "last_viewed_at": 900000}
+            ],
             "/users/ids": [PEER],
             "/users": [ME, PEER],
             "/users/status/ids": [{"user_id": "otto", "status": "online"}],
@@ -401,6 +411,214 @@ class SessionTests(unittest.TestCase):
         self.assertIn("disabled", c.editReason("x"))
         c._got_config({"PostEditTimeLimit": "-1"}, "")
         self.assertEqual(c.editReason("x"), "")
+
+    def test_sidebar_stats_notify_props_and_leave(self):
+        c, server = self.client, self.server
+        server.channels.append(dict(id="play", name="play", type="P", display_name="Play"))
+        stats = "/channels/play/stats"
+        mute = "/channels/play/members/iris/notify_props"
+        leave = "/channels/play/members/iris"
+        server.overrides.update(
+            {
+                ("GET", stats): (200, {"member_count": 41}),
+                ("GET", "/channels/play/posts"): (200, {"posts": {}}),
+                ("PUT", mute): (200, {}),
+                ("DELETE", leave): (403, {"message": "You may not leave."}),
+            }
+        )
+        self.login()
+        self.assertTrue(c.posts[0]["newDivider"])
+        self.assertEqual(c.sidebarRows[0]["display_name"], "Community")
+        c.foldCategory("custom")
+        self.assertTrue(c.sidebarRows[0]["folded"])
+        self.assertEqual(c.sidebarRows[1]["id"], "town")
+        c.search("direct", "Ot")
+        self.assertEqual([x["id"] for x in c.results], ["direct"])
+        c.leaveChannel("town")
+        c.result("direct", "direct")
+        c.leaveChannel("direct")
+        c.selectChannel("play")
+        c.inspectChannel()
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.channelInfo["member_count"], 41)
+        c.muteChannel(True)
+        c.muteChannel(False)
+        self.until(lambda: not c.channelBusy)
+        self.assertTrue(c.channel["muted"])
+        self.assertEqual(
+            [e[2] for e in server.calls if e[1] == mute],
+            [{"channel_id": "play", "user_id": "iris", "mark_unread": "mention"}],
+        )
+        c.draft("unsent")
+        c.leaveChannel("play")
+        self.until(lambda: not c.channelBusy)
+        self.assertEqual(c.channelId, "play")
+        self.assertEqual(c.currentDraft(), "unsent")
+        server.overrides["DELETE", leave] = (200, {"status": "OK"})
+        c.leaveChannel("play")
+        self.until(lambda: c.channelId == "town" and not c.api.replies)
+        self.assertNotIn(("play", ""), c.drafts)
+        self.assertNotIn("play", [x.get("id") for x in c.sidebarRows])
+
+    def test_revoke_membership_drops_displayed_posts_and_jumps_to_next(self):
+        self.login()
+        c = self.client
+        self.server.channels = [CHANNELS[1]]
+        with patch.object(c, "_drop_history", wraps=c._drop_history) as remove:
+            c._sync()
+            self.until(lambda: c.channelId == "direct" and not c.api.replies)
+            remove.assert_called_once_with("town")
+        self.assertEqual(c.posts, [])
+        self.assertEqual(c.raw, {})
+
+    def test_notification_routing_and_read_cutoff(self):
+        self.login()
+        c = self.client
+        c._settings["collapsed"] = True
+        notices = []
+        c.notification.connect(lambda *a: notices.append(a))
+        c.window = type("Active", (), {"isActive": lambda _: True})()
+        c.visibleChat = c.atEnd = True
+        reply = dict(HELLO, id="reply1", root_id="hello", create_at=1797000100450)
+        c._alert(reply, {"mentions": '["iris2"]'})
+        self.assertFalse(notices)
+        c.receive("posted", {"post": reply, "mentions": ["iris"], "team_id": "remote"})
+        c.receive("posted", {"post": reply, "mentions": ["iris"], "team_id": "remote"})
+        self.assertEqual(
+            notices, [("Matty", "New message", "town", "hello", "reply1", "remote", 1797000100450.0)]
+        )
+        c._rootId = "hello"
+        c._alert(reply, {"mentions": ["iris"]})
+        self.assertEqual(len(notices), 1)
+        c._settings["collapsed"] = False
+        path = "/users/iris/teams/remote/threads/hello/read/1797000100450"
+        self.server.overrides["PUT", path] = (200, {})
+        c.notificationAction("read", "town", "hello", "reply1", "", "remote", notices[0][-1])
+        self.until(lambda: not c.api.replies)
+        self.assertIn(("PUT", path), [row[:2] for row in self.server.calls])
+        c.window = None
+
+    def test_direct_preferences_and_notification_reply_deduplication(self):
+        self.login()
+        c = self.client
+        alerts = []
+        c.notification.connect(lambda *a: alerts.append(a))
+        event = dict(HELLO, id="dm1", channel_id="direct")
+        c._settings["notifyAllDms"] = False
+        c._alert(event, {})
+        self.assertFalse(alerts)
+        c._settings["notifyAllDms"] = True
+        c._alert(event, {})
+        self.assertEqual(len(alerts), 1)
+        c._alert(dict(event, type="system_join_channel"), {})
+        self.assertEqual(len(alerts), 1)
+        c._channels[-1]["muted"] = True
+        c._alert(event, {})
+        self.assertEqual(len(alerts), 1)
+        calls = []
+        with patch.object(c, "req", side_effect=lambda *a: calls.append(a)):
+            for reply in ("ok", "ok", self.server.token, " "):
+                c.notificationAction("reply", "direct", "thread", "dm1", reply)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][:2], ("POST", "/posts?set_online=false"))
+        self.assertEqual(calls[0][3]["pending_post_id"], calls[1][3]["pending_post_id"])
+        self.assertEqual(calls[0][3]["root_id"], "thread")
+
+    def test_read_fallback_and_newer_message_race(self):
+        self.login()
+        c = self.client
+        event = dict(HELLO, id="dm1", channel_id="direct")
+        c._alert(event, {})
+        pending = []
+        with patch.object(c, "req", side_effect=lambda *a: pending.append(a)):
+            c.notificationAction("read", "direct", "", "dm1", "")
+            self.assertEqual(pending[0][1], "/channels/members/iris/mark_read")
+            self.assertEqual(pending[0][3], ["direct"])
+            pending[0][2]({}, "Permission denied", 403)
+            self.assertEqual(len(pending), 1)
+            c.notificationAction("read", "direct", "", "dm1", "")
+            pending[1][2]({}, "Not found", 404)
+            self.assertEqual(pending[2][1], "/channels/members/me/view")
+            c._alert(dict(event, id="dm2"), {})
+            pending[2][2]({}, "")
+            self.assertTrue(c.channels[-1]["unread"])
+            c.notificationAction("read", "direct", "", "dm2", "")
+            pending[3][2]({}, "")
+            self.assertFalse(c.channels[-1]["unread"])
+
+    def test_unread_threads_and_member_pagination(self):
+        self.server.overrides["GET", "/users/iris/teams/dev/threads"] = (
+            200,
+            {
+                "threads": [
+                    {"post": HELLO, "unread_replies": 3, "participants": [PEER], "last_reply_at": 3000},
+                    {"post": dict(HELLO, id="seen"), "unread_replies": 0},
+                ]
+            },
+        )
+        self.login()
+        c = self.client
+        c.search("unreadThreads", "")
+        self.until(lambda: not c.searching)
+        self.assertEqual(len(c.results), 1)
+        self.assertEqual(c.results[0]["participants"], [PEER])
+        self.assertEqual(c.results[0]["unreadReplies"], 3)
+        requests = []
+        with patch.object(c, "req", side_effect=lambda *a: requests.append(a)):
+            c._loadMembers("town")
+            page = [dict(id="p" + str(i), username=str(i)) for i in range(200)]
+            requests[0][2](page, "")
+            self.assertIn("page=1", requests[-1][1])
+            requests[-1][2]([page[-1], ME], "")
+            self.assertEqual(len(c.members), 201)
+            c._loadMembers("town")
+            obsolete = requests[-1][2]
+            c._loadMembers("town")
+            requests[-1][2]([ME], "")
+            obsolete([PEER], "")
+            self.assertEqual([m["id"] for m in c.members], ["iris"])
+
+    def test_member_stats_racing_with_unread_and_live_post(self):
+        self.login()
+        c = self.client
+        requests = []
+        with patch.object(c, "req", side_effect=lambda *a: requests.append(a)):
+            c._channelsForTeam("dev", False)
+            outdated = next(r[2] for r in requests if r[1].endswith("channels/members"))
+            c._alert(dict(HELLO, id="other", create_at=1100000), {"mentions": ["iris"]})
+            outdated([dict(channel_id="town", msg_count=1, mention_count=0)], "")
+            self.assertTrue(c.channel["unread"])
+            self.assertEqual(c.channelMentions, 1)
+            c.postAction("hello", "unread")
+            mark = requests[-1][2]
+            c.selectChannel("direct")
+            mark({}, "")
+            self.assertFalse(c.channel.get("unread"))
+            c.selectChannel("town")
+            self.assertEqual(c._unread_since, HELLO["create_at"] - 1)
+
+    def test_inline_reply_context_completions_and_earlier_page(self):
+        self.login()
+        c = self.client
+        c._settings["collapsed"] = False
+        c.updatePost(dict(HELLO, id="child", create_at=2000000, root_id="hello"))
+        self.assertIn("Otto", c.posts[-1]["replyTo"])
+        self.assertEqual(c.posts[0]["faces"][0]["id"], "otto")
+        self.assertEqual(c.completions("@", "Ott")[0]["name"], "otto")
+        self.assertFalse(c.completions("~", "iris__otto"))
+        self.assertLessEqual(len(c.completions(":", "")), 6)
+        c.raw = {str(i): dict(HELLO, id=str(i), create_at=i + 1) for i in range(60)}
+        c._render()
+        with patch.object(c, "req") as fetch:
+            c.atEnd = True
+            c.nearStart()
+            fetch.assert_not_called()
+            c.atEnd = False
+            c.nearStart()
+            self.assertIn("before=0", fetch.call_args.args[1])
+            fetch.call_args.args[2]({"posts": {}}, "")
+            c.nearStart()
+            self.assertEqual(fetch.call_count, 1)
 
     def test_password_mfa_and_navigation(self):
         c = self.client

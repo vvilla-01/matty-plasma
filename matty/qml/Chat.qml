@@ -16,6 +16,7 @@ FocusScope {
         if (event.accepted) ui.back()
     }
     readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible
+    ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
         messages.forceActiveFocus(Qt.TabFocusReason)
@@ -28,7 +29,7 @@ FocusScope {
     }
     function moveButton(button, event) {
         if (!tv) return
-        const header=[backButton,follow,pins,find,members]
+        const header=[backButton,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
         const buttons=(inHeader ? header : [attachButton,compose,emotes,sendButton]).filter(b=>b.visible && b.enabled)
         const index=buttons.indexOf(button)
@@ -154,6 +155,8 @@ FocusScope {
             if (index>=0) unread=Math.min(unread,messages.count-1-index)
         }
         client.visibleState(visible,followingEnd)
+        if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
+            client.nearStart()
     }
     function menu(post,item) {
         chat.target = post
@@ -181,13 +184,11 @@ FocusScope {
         const m = value.match(/(?:^|\s)([@~:])([\w.\-]*)$/)
         let out=[]
         if (m) {
-            const list=m[1]==="@" ? client.members : m[1]==="~" ? client.channels : client.emoji
+            const list=client.completions(m[1],m[2])
             for (const row of list) {
-                let name=row.username||row.name
-                if (!name || !name.toLowerCase().includes(m[2].toLowerCase())) continue
+                const name=row.name
                 let token=m[1]+name+(m[1]===":" ? ":" : "")
                 out.push({label:(row.symbol||"")+" "+token,from:value.length-m[2].length-1,insert:token+" "})
-                if (out.length===6) break
             }
         }
         chat.options=out
@@ -276,8 +277,9 @@ FocusScope {
             ChatButton { id: find; objectName: "chat-find"; glyph: "search"; tip: qsTr("Search"); onClicked: ui.search("search") }
             ChatButton { id: members; objectName: "chat-members"; glyph: "group"; tip: qsTr("Members"); selected: ui.showPeople; onClicked: {
                 if (!client.bigscreen && ui.width>=1080*ui.scale) client.setting("members",!ui.membersVisible)
-                else ui.search("people")
+                else extraUI.members()
             } }
+            ChatButton { id: infoButton; objectName: "chat-details"; glyph: "documentinfo"; tip: qsTr("Channel details"); onClicked: details.inspect() }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
         Item {

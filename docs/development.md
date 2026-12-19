@@ -56,6 +56,7 @@ python3 tools/check_tv.py
 python3 tools/check_tv.py --desktop
 python3 tools/check_tv_setup.py
 python3 tools/check_remote.py
+python3 tools/check_people.py
 python3 tools/check_panel_keys.py
 python3 tools/check_mumble.py /usr/bin/mumble-server
 python3 tools/check_voice.py ../matty-plugin
@@ -79,3 +80,5 @@ rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 ```
 
 For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.
+
+For release staging and Qubes template setup, see [signed RPM repositories](updates.md). Keep all signing material outside the checkout.

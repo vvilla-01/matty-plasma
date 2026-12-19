@@ -193,17 +193,18 @@ C.Dialog {
             Option { key: "colorNames"; text: qsTr("Color names in chat") }
             Option { key: "collapsed"; text: qsTr("Group replies in threads") }
             Section { text: qsTr("Notifications") }
-            Option { key: "notifications"; text: qsTr("Notify about mentions and direct messages") }
+            Option { key: "notifications"; text: qsTr("Notify about mentions") }
+            Option { key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
             Option { key: "previews"; enabled: client.settings.notifications; text: qsTr("Include sender and message preview") }
             Option { key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
             Section { text: qsTr("Sessions and storage") }
             Option { key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
             Option { key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Sign in to the last connected server on startup") }
-            Option { key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt and keep recent messages after sign-in") }
+            Option { key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
             Option { key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 conversations ahead") }
             Hint {
                 text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
-                    qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages. Switching off the wallet also removes saved sessions.")
+                    qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages and pictures. Switching off the wallet also removes saved sessions.")
             }
             Section { text: qsTr("Privacy and Qubes OS") }
             Option { key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
@@ -214,7 +215,7 @@ C.Dialog {
             Hint { text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
             Option { key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
             K.Separator { Layout.fillWidth: true }
-            C.Label { text: "Matty Plasma 0.4.0   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+            C.Label { text: "Matty Plasma 0.5.0   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
         }
     }
 }

@@ -13,6 +13,7 @@ DEFAULTS = {
     "theme": "System",
     "accent": "System",
     "notifications": True,
+    "notifyAllDms": True,
     "previews": not QUBES,
     "stayOpen": False,
     "confirmLinks": True,

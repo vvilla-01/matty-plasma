@@ -7,7 +7,12 @@ Item {
     required property var user
     property int size: 36 * ui.scale
     property bool presence: true
-    readonly property var extra: { let rev = plugin.revision; return user?.id ? plugin.person(user.id) : ({}) }
+    property string status: user?.status || ""
+    property var extra: { let rev = plugin.revision; return user?.id ? plugin.person(user.id) : ({}) }
+    readonly property string voiceLabel: !extra.voice ? "" : extra.deafened ? qsTr("Voice deafened") :
+                                         extra.muted ? qsTr("Voice muted") : qsTr("In voice")
+    readonly property string presenceLabel: ({online:qsTr("Online"),away:qsTr("Away"),
+                                              dnd:qsTr("Do not disturb"),offline:qsTr("Offline")})[status] || ""
     implicitWidth: size
     implicitHeight: size
     width: size
@@ -39,12 +44,12 @@ Item {
         radius: width/2; color: "transparent"; border.width: 2; border.color: "#ee4f63"; visible: !!face.extra.live
     }
     Rectangle {
-        visible: face.presence && !!face.user?.status
+        visible: face.presence && (!!face.status || !!face.extra.voice)
         width: face.size * (face.extra.voice ? .5 : .34)
         height: width
         radius: width/2
         anchors { right: parent.right; bottom: parent.bottom; margins: -1 }
-        color: ({online:"#22b681",away:"#e8ad41",dnd:"#eb5960"})[face.user?.status] || "#8c96a6"
+        color: ({online:"#169866",away:"#dc971f",dnd:"#d64550"})[face.status] || "#758198"
         border.color: ui.panel
         border.width: 2
         K.Icon { anchors.fill: parent; anchors.margins: 3; visible: !!face.extra.voice; isMask: true; color: "white"; source: face.extra.deafened ? "audio-volume-muted" : face.extra.muted ? "microphone-sensitivity-muted" : "audio-input-microphone" }

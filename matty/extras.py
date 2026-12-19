@@ -8,15 +8,18 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
-from PySide6.QtCore import Property, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QLocale, QTime, QTimer, QUrl, Signal, Slot
 
 from .emoji import EMOJI, variant
-from .extra_admin import MM, Admin, key, multipart, short_date
+from .extra_admin import MM, Admin, key, multipart
 from .formatting import markdown
 
 
 def custom_status(user):
-    value = (user.get("props") or {}).get("customStatus", {})
+    props = user.get("props")
+    if not isinstance(props, dict):
+        return {}
+    value = props.get("customStatus")
     try:
         if isinstance(value, str):
             value = json.loads(value)
@@ -58,19 +61,97 @@ def expires_at(duration):
     return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def local_time(user):
-    tz = user.get("timezone") or {}
+def local_time(user, now=None):
+    tz = user.get("timezone")
+    if not isinstance(tz, dict):
+        return ""
     automatic = str(tz.get("useAutomaticTimezone")).lower() == "true"
     zone = tz.get("automaticTimezone" if automatic else "manualTimezone")
-    if not zone:
+    if not isinstance(zone, str) or not zone or len(zone) > 128:
         return ""
     try:
-        there = datetime.now(ZoneInfo(zone))
-    except (TypeError, KeyError, ValueError):
+        here = now or datetime.now().astimezone()
+        there = here.astimezone(ZoneInfo(zone))
+    except (KeyError, ValueError, OSError):
         return ""
-    minutes = round((there.utcoffset() - there.astimezone().utcoffset()).total_seconds() / 60)
-    diff = "Same time" if not minutes else f"{abs(minutes) / 60:g} h {'ahead' if minutes > 0 else 'behind'}"
-    return f"{there:%H:%M %Z} · {diff}"
+    minutes = round((there.utcoffset() - here.utcoffset()).total_seconds() / 60)
+    city = zone.rsplit("/", 1)[-1].replace("_", " ")
+    clock = QLocale().toString(QTime(there.hour, there.minute), QLocale.ShortFormat)
+    if not minutes:
+        return f"{clock} · {city}"
+    h, m = divmod(abs(minutes), 60)
+    amount = " ".join(filter(None, (f"{h}h" if h else "", f"{m}m" if m else "")))
+    return f"{clock} · {city} · {amount} {'ahead' if minutes > 0 else 'behind'}"
+
+
+def last_online(stamp, now):
+    """Elapsed time up to a day, then calendar days in the reader's time zone."""
+    try:
+        if stamp <= 0:
+            return ""
+        last = datetime.fromtimestamp(stamp / 1000)
+        today = datetime.fromtimestamp(now / 1000).date()
+    except (ValueError, TypeError, OSError, OverflowError):
+        return ""
+    minutes = int((now - stamp) // 60000)
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes} min ago"
+    days = (today - last.date()).days
+    if minutes < 1440 or days < 1:
+        return f"{minutes // 60} hr ago"
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return f"{days} days ago"
+    return last.strftime("%b %-d" if today.year == last.year else "%b %-d, %Y")
+
+
+def award_line(row):
+    """Keep the plugin's title, order and rank. Expand the facts for known kinds."""
+
+    def count(value, word):
+        return f"{value} {word}" + ("" if value == 1 else "s")
+
+    def number(field):
+        value = row.get(field)
+        return value if type(value) is int and value >= 0 else 0
+
+    def months(values):
+        labels = []
+        for value in values if isinstance(values, list) else []:
+            try:
+                labels.append(datetime.strptime(value, "%Y-%m").strftime("%b %Y"))
+            except (TypeError, ValueError):
+                continue
+        return ", ".join(labels)
+
+    rank = number("rank")
+    parts = [row.get("title"), row.get("board"), f"#{rank}" if rank else ""]
+    kind = row.get("kind")
+    if kind == "board":
+        seconds = number("seconds")
+        h, m = divmod(seconds // 60, 60)
+        duration = " ".join(filter(None, (f"{h}h" if h else "", f"{m}m" if m else "")))
+        if not duration:
+            duration = f"{seconds}s"
+        parts.append(f"{duration} {row.get('doing') or ''}".strip())
+    elif kind == "clipper":
+        parts.append(f"{count(number('upvotes'), 'upvote')} on {count(number('clips'), 'clip')}")
+    elif kind == "fan":
+        parts.append(count(number("hours"), "hour") + " watching")
+    elif kind == "achievements" and isinstance(row.get("steps"), list):
+        parts.extend(step.get("name") for step in row["steps"] if isinstance(step, dict))
+    elif kind == "months":
+        parts.append(months(row.get("gold")))
+        if isinstance(row.get("tallies"), list):
+            for tally in row["tallies"]:
+                if isinstance(tally, dict) and tally.get("rank") in (2, 3):
+                    dates = months(tally.get("months"))
+                    if dates:
+                        parts.append(f"#{tally['rank']} in {dates}")
+    return " · ".join(part for part in parts if isinstance(part, str) and part)
 
 
 def command_rows(items):
@@ -133,6 +214,7 @@ class Extras(Admin):
     formOpened = Signal("QVariantMap")
     formClosed = Signal()
     profileSaved = Signal()
+    lastSeenRequested = Signal(str)
     suggestions = Property("QVariantList", lambda self: self._suggestions, notify=suggestionsChanged)
     state = Property("QVariantMap", lambda self: self._state, notify=stateChanged)
 
@@ -159,6 +241,7 @@ class Extras(Admin):
         }
         self._form = None
         self._profile = ""
+        self._profile_reads = set()
         self._query = None
         self._suggestions = []
         self._options = set()
@@ -181,8 +264,19 @@ class Extras(Admin):
     def event(self, name, data=None):
         if data is None:  # QObject.event(QEvent)
             return super().event(name)
-        if name == "status_change" and data.get("user_id") == self._profile and self._profile:
-            self._set(presence=data.get("status", "offline"))
+        if self._profile and name == "status_change" and data.get("user_id") == self._profile:
+            self._profile_reads.discard("presence")
+            self._set(presence=data.get("status", ""), last=data.get("last_activity_at", 0))
+        if self._profile and name == "user_updated":
+            user = data.get("user")
+            if isinstance(user, str):
+                try:
+                    user = json.loads(user)
+                except (ValueError, RecursionError):
+                    return
+            if isinstance(user, dict) and user.get("id") == self._profile:
+                self._profile_reads.discard("user")
+                self._set(user=user, custom=custom_status(user), localTime=local_time(user))
         if name != "open_dialog" or not self.api.my_id:
             return
         try:
@@ -412,6 +506,7 @@ class Extras(Admin):
     @Slot("QVariantMap")
     def profile(self, user):
         uid = self._profile = key(user.get("id"))
+        reads = self._profile_reads = {"user", "presence"}
         self._set(
             user=user,
             custom=custom_status(user),
@@ -423,20 +518,66 @@ class Extras(Admin):
         if not uid or self.api.demo:
             return
 
+        def finish(field):
+            reads.remove(field)
+            # Ask at most once per opening and only after both responses are in.
+            if (
+                not reads
+                and uid != self.api.my_id
+                and self._state.get("presence") == "offline"
+                and not self._state["user"].get("is_bot")
+                and not self._state["user"].get("delete_at")
+            ):
+                self.lastSeenRequested.emit(uid)
+
         def fresh(data, error, *_):
-            if uid == self._profile and not error and data and data.get("id") == uid:
+            if (
+                reads is self._profile_reads
+                and "user" in reads
+                and not error
+                and isinstance(data, dict)
+                and data.get("id") == uid
+            ):
                 self._set(user=data, custom=custom_status(data), localTime=local_time(data))
+                finish("user")
 
         def presence(data, error, *_):
-            if uid == self._profile and not error and data:
+            if (
+                reads is self._profile_reads
+                and "presence" in reads
+                and not error
+                and isinstance(data, dict)
+                and data.get("user_id", uid) == uid
+            ):
                 self._set(presence=data.get("status", ""), last=data.get("last_activity_at", 0))
+                finish("presence")
 
         self._request("GET", MM + "/users/" + uid, fresh)
         self._request("GET", MM + "/users/" + uid + "/status", presence)
 
-    @Slot(float, result=str)
-    def localDate(self, stamp):
-        return short_date(stamp)
+    @Slot()
+    def closeProfile(self):
+        self._profile = ""
+        self._profile_reads = set()
+        self._set(user={}, custom={}, localTime="", presence="", last=0)
+
+    @Slot()
+    def refreshProfileClock(self):
+        if self._profile:
+            user = self._state["user"]
+            self._set(custom=custom_status(user), localTime=local_time(user))
+
+    @Slot(float, float, result=str)
+    def lastOnline(self, stamp, now):
+        return last_online(stamp, now)
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def customStatus(self, user):
+        return custom_status(user)
+
+    @Slot("QVariantList", result=str)
+    def awardLines(self, rows):
+        return "\n".join(filter(None, (award_line(row) for row in rows if isinstance(row, dict))))
 
     def _save(self, method, path, body=None, headers=None, status=""):
         if self._state.get("saving"):
