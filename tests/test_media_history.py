@@ -25,7 +25,7 @@ from matty.extras import Extras
 from matty.media import Media, image_source
 from matty.network import Transport
 from matty.plugin import Plugin
-from matty.storage import History
+from matty.storage import POSTS, History
 from matty.voice import Voice
 
 SITE = "https://chat.example.invalid/subsite"
@@ -182,11 +182,14 @@ class EncryptedMedia(unittest.TestCase):
         h.put(
             CID,
             [post()]
-            + [post(id=str(i), create_at=i + 11, message="", metadata={}, file_ids=[]) for i in range(60)],
+            + [
+                post(id=str(i), create_at=i + 11, message="", metadata={}, file_ids=[])
+                for i in range(POSTS)
+            ],
             {},
         )
         h.put_media(CID, PHOTO, GIF)
-        self.assertEqual(len(h.get(CID)["posts"]), 60)
+        self.assertEqual(len(h.get(CID)["posts"]), POSTS)
         self.assertFalse(list(h.directory.glob("*.media")))
         h.put(CID, [post()], {})
         with patch("matty.storage.MEDIA_FILES", 2):
@@ -259,7 +262,11 @@ class EncryptedMedia(unittest.TestCase):
         c.config.settings["preload"] = True
         c._channels = [{"id": "elsewhere"}]
         c.window = Mock()
-        c._preload()
+        with (
+            patch("matty.preload.network_ready", return_value=True),
+            patch("matty.preload.power_saver", return_value=False),
+        ):
+            c._preload()
         late = c.req.call_args.args[2]
         c.updatePost(post(channel_id="elsewhere", delete_at=55))
         late({"posts": {"parent": post(channel_id="elsewhere")}}, "", 200, {})

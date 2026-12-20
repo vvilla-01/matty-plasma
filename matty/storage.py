@@ -3,18 +3,96 @@
 import json
 import os
 import re
+from collections import ChainMap, OrderedDict
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 
 from .config import atomic
+from .conversations import number
 
 IMAGE_LIMIT = 16 * 1024 * 1024
 MEDIA_BYTES = 96 * 1024 * 1024
 MEDIA_FILES = 400
-CHANNELS = 40
+CHAT_BYTES = 96 * 1024 * 1024
+CHANNELS = 200
+POSTS = 400
+PEOPLE = 2000
+KEPT_BYTES = 4 * 1024 * 1024
+NAME_FIELDS = ("username", "nickname", "id", "first_name", "last_name", "last_picture_update")
 _FILE_ID = re.compile(r"[A-Za-z0-9]{1,128}")
 _VARIANTS = ("", "/preview", "/thumbnail", "/still")
+_EMOJI = re.compile(r":([a-zA-Z0-9_+-]{1,64}):")
+
+
+def _id(value):
+    return isinstance(value, str) and _FILE_ID.fullmatch(value)
+
+
+def _rows(items, limit=128):
+    if isinstance(items, list):
+        yield from (row for row in items[:limit] if isinstance(row, dict))
+
+
+def _snapshot(recent, users, custom):
+    """Keep only display names and picture versions. Participants in REST replies
+    may be complete user objects with email, roles, time zone and status."""
+    people, icons, posts = {}, {}, []
+
+    def person(uid, fallback=None):
+        if _id(uid) and uid not in people and len(people) < PEOPLE:
+            user = users.get(uid) or fallback
+            if user:
+                people[uid] = {k: user[k] for k in NAME_FIELDS if k in user}
+
+    def icon(ident):
+        if _id(ident) and len(icons) < MEDIA_FILES:
+            icons[ident] = None
+
+    for post in reversed(recent):
+        row = dict(post)
+        person(row.get("user_id"))
+        if row.get("participants"):
+            participants = []
+            for entry in _rows(row["participants"]):
+                uid = entry.get("id")
+                if _id(uid):
+                    participants.append({"id": uid})
+                    person(uid, entry)
+            row["participants"] = participants
+        meta = row.get("metadata") or {}
+        for reaction in _rows(meta.get("reactions")):
+            person(reaction.get("user_id"))
+            icon(custom.get(str(reaction.get("emoji_name"))))
+        for emoji in _rows(meta.get("emojis")):
+            icon(emoji.get("id"))
+        for match in _EMOJI.finditer(str(row.get("message") or "")[:65536]):
+            icon(custom.get(match[1]))
+        posts.append(row)
+    return dict(posts=posts[::-1], people=people, icons=list(icons))
+
+
+def ahead_pictures(snapshot, avatars=True):
+    """Only authenticated, bounded preview routes. No arbitrary URLs or full attachments."""
+    if avatars:
+        for uid, person in snapshot["people"].items():
+            if _id(uid):
+                version = number(person.get("last_picture_update"))
+                yield f"users/{uid}/image?_={version}"
+    for row in reversed(snapshot["posts"]):
+        for file in _rows((row.get("metadata") or {}).get("files"), 32):
+            mime = str(file.get("mime_type") or "").lower().split(";")[0]
+            if (
+                _id(file.get("id"))
+                and file.get("has_preview_image") is True
+                and mime.startswith(("image/", "video/"))
+                and mime != "image/gif"
+                and not str(file.get("name") or "").lower().endswith(".gif")
+            ):
+                yield f"files/{file['id']}/preview"
+    for ident in snapshot["icons"]:
+        if _id(ident):
+            yield f"emoji/{ident}/image"
 
 
 def _digest(text):
@@ -36,7 +114,8 @@ class History:
         self.base, self.user = base, user
         self.directory = self.folder(base) / _digest(user)
         self._pending = {}
-        self._pictures = {}
+        self._pictures = OrderedDict()
+        self._names = None
 
     @staticmethod
     def folder(base):
@@ -57,6 +136,58 @@ class History:
 
     def path(self, channel):
         return self.directory / (_digest(channel) + ".enc")
+
+    def _ensure_directory(self):
+        # mkdir(parents=True) only applies mode to its final component.
+        self.directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.directory.mkdir(mode=0o700, exist_ok=True)
+
+    def _kept(self, kind):
+        if kind not in ("people", "boards", "banners"):
+            raise ValueError("Invalid cache kind")
+        context = b"\xffkept1" + json.dumps([self.base, self.user, kind]).encode()
+        return self.directory / (kind + ".kept"), context
+
+    def read_kept(self, kind):
+        try:
+            data = json.loads(self._read(*self._kept(kind), KEPT_BYTES))
+            return data if isinstance(data, dict) else {}
+        except (ValueError, RecursionError):
+            return {}
+
+    def keep(self, kind, value):
+        path, context = self._kept(kind)
+        try:
+            data = json.dumps(value, separators=(",", ":")).encode() if value else b""
+            if not data or len(data) > KEPT_BYTES:
+                path.unlink(missing_ok=True)
+                return
+            self._ensure_directory()
+            atomic(path, self._seal(data, context))
+        except (OSError, ValueError, RecursionError):
+            # A missing optional index must not interrupt chat.
+            pass
+
+    def names(self):
+        if self._names is None:
+            self._names = self.read_kept("people")
+        return self._names
+
+    def note_people(self, rows):
+        """Only names and image revisions. Never persist full REST user objects."""
+        names = self.names()
+        changed = False
+        for user in rows:
+            uid = user.get("id")
+            if _id(uid) and user.get("username"):
+                name = {k: user[k] for k in NAME_FIELDS if k in user}
+                if names.get(uid) != name:
+                    names.pop(uid, None)
+                    names[uid] = name
+                    changed = True
+        if len(names) > PEOPLE:
+            self._names = dict(list(names.items())[-PEOPLE:])
+        return changed
 
     def watch(self, channel):
         """Return a check for edits or removals received while a page is in flight."""
@@ -86,9 +217,23 @@ class History:
             pass
         return b""
 
-    def _references(self, posts):
-        """Only authenticated Mattermost files in a retained post can have a disk entry."""
-        for post in posts:
+    def _track(self, scope, snapshot):
+        # A channel is verified again on open. Bound the in-memory lookup
+        # index separately from the account's encrypted disk budget.
+        index = set(self._references(snapshot))
+        self._pictures[scope] = index
+        self._pictures.move_to_end(scope)
+        if len(self._pictures) > 32:
+            self._pictures.popitem(last=False)
+        return index
+
+    def _references(self, snapshot):
+        """Only authenticated Mattermost images in a retained post can have a disk entry."""
+        for key in ahead_pictures(snapshot):
+            if not key.startswith("files/"):
+                yield _digest(key)
+        referenced = set()
+        for post in reversed(snapshot["posts"]):
             meta = post.get("metadata")
             meta = meta if isinstance(meta, dict) else {}
             files, attached = meta.get("files"), post.get("file_ids")
@@ -105,19 +250,40 @@ class History:
                     if sep and site in ("", self.base):
                         ids.append(key)
             for fid in ids:
-                if isinstance(fid, str) and _FILE_ID.fullmatch(fid):
+                if _id(fid) and fid not in referenced:
+                    referenced.add(fid)
                     for suffix in _VARIANTS:
                         yield _digest("files/" + fid + suffix)
+                    if len(referenced) >= MEDIA_FILES:
+                        return
 
-    def get(self, channel):
+    def _context(self, channel):
+        return b"\xffchat2" + json.dumps([self.base, self.user, channel]).encode()
+
+    def get(self, channel, *, collapsed=None):
         path = self.path(channel)
         self._pictures.pop(path.stem, None)
-        data = self._read(path, channel.encode(), 8 * 1024 * 1024)
+        data = self._read(path, self._context(channel), 8 * 1024 * 1024)
         if not data:
             return {}
         try:
             snapshot = json.loads(data)
-            self._pictures[path.stem] = set(self._references(snapshot["posts"]))
+            if collapsed is not None and snapshot["collapsed"] != collapsed:
+                return {}
+            # Names may have arrived after the timeline was written. Consult
+            # only the people involved in this conversation.
+            people = snapshot["people"]
+            names = self.names()
+            if names:
+                for post in reversed(snapshot["posts"]):
+                    ids = [post.get("user_id")]
+                    ids.extend(p.get("id") for p in _rows(post.get("participants")))
+                    reactions = (post.get("metadata") or {}).get("reactions")
+                    ids.extend(r.get("user_id") for r in _rows(reactions))
+                    for uid in ids:
+                        if uid in names and (uid in people or len(people) < PEOPLE):
+                            people[uid] = names[uid]
+            self._track(path.stem, snapshot)
             return snapshot
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return {}
@@ -138,59 +304,68 @@ class History:
             left = [p for p in posts if p.get("id") != deleted and p.get("root_id") != deleted]
             if left:
                 if len(left) != len(posts):
-                    self.put(channel, left, snapshot.get("people", {}))
+                    self.put(
+                        channel,
+                        left,
+                        snapshot["people"],
+                        collapsed=snapshot["collapsed"],
+                        watermark=snapshot["watermark"],
+                    )
                 return
         with self._commit:
             self._discard(self.path(channel))
 
-    def put(self, channel, posts, users):
+    def put(self, channel, posts, users, *, collapsed=False, watermark=0, custom=None):
         eligible = (
             p
             for p in posts
             if not p.get("delete_at")
             and p.get("type") != "system_ephemeral"
+            and not p.get("localOnly")
+            and not (collapsed and p.get("root_id"))
             and p.get("channel_id", channel) == channel
         )
-        recent = sorted(eligible, key=lambda p: p["create_at"])[-60:]
-        public = {
-            p["user_id"]: {
-                k: v
-                for k, v in users.get(p["user_id"], {}).items()
-                if k in ("username", "nickname", "id", "first_name", "last_name", "last_picture_update")
-            }
-            for p in recent
-        }
-        data = json.dumps({"posts": recent, "people": public}).encode()
+        recent = sorted(eligible, key=lambda p: p["create_at"])[-POSTS:]
+        snapshot = _snapshot(recent, ChainMap(users, self.names()), custom or {})
+        snapshot.update(collapsed=collapsed, watermark=number(watermark))
+        data = json.dumps(snapshot, separators=(",", ":")).encode()
         if len(data) > 7 * 1024 * 1024:
             self.remove(channel)
             return
-        # mkdir(parents=True) only applies mode to its final component.
-        # Both the site and user directories must be private.
-        self.directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.directory.mkdir(mode=0o700, exist_ok=True)
+        self._ensure_directory()
         path = self.path(channel)
-        allowed = set(self._references(recent))
         try:
-            atomic(path, self._seal(data, channel.encode()))
+            atomic(path, self._seal(data, self._context(channel)))
         except OSError:
             # A failed rewrite must not leave the old copy of a deleted post available.
             self.remove(channel)
             raise
         with self._commit:
-            self._pictures[path.stem] = allowed
+            allowed = self._track(path.stem, snapshot)
             for file in self.directory.glob(path.stem + ".*.media"):
                 if file.name.split(".")[1] not in allowed:
                     file.unlink(missing_ok=True)
             channels = sorted(
-                self.directory.glob("*.enc"), key=lambda f: f.stat().st_mtime_ns, reverse=True
+                ((f.stat(), f) for f in self.directory.glob("*.enc")),
+                key=lambda entry: entry[0].st_mtime_ns,
+                reverse=True,
             )
-            for file in channels[CHANNELS:]:
-                self._discard(file)
+            total = 0
+            for index, (info, file) in enumerate(channels):
+                total += info.st_size
+                if index >= CHANNELS or total > CHAT_BYTES:
+                    self._discard(file)
+        return snapshot
+
+    def needs_media(self, channel, key):
+        picture = self._picture(channel, key)
+        return bool(picture and not picture[0].is_file())
 
     def _picture(self, channel, key):
         scope, name = _digest(channel), _digest(key)
         if name not in self._pictures.get(scope, ()) or not self.path(channel).is_file():
             return None
+        self._pictures.move_to_end(scope)
         # Bind the origin, account, channel and exact variant. No UTF-8 snapshot
         # channel ID can start with this prefix, even if a server chooses the ID.
         context = b"\xffmedia" + json.dumps([self.base, self.user, channel, key]).encode()

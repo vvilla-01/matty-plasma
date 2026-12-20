@@ -157,10 +157,16 @@ class PanelVoice(QObject):
             self._override = False
         # A manual tree move has its own destination. Only panel-selected
         # targets are bound to the plugin's filtered, live room list.
-        if self._panel_target and (
-            not self.mumble.active
-            or (self.mumble.destination and self._panel_target is not self.mumble.destination)
-            or (not self.mumble.destination and self.mumble.channel != self._panel_target["number"])
+        # A reconnect reconstructs the room from the direct roster (including
+        # hidden parents). Keep checking the original plugin target throughout.
+        if (
+            self._panel_target
+            and not self.mumble.reconnecting
+            and (
+                not self.mumble.active
+                or (self.mumble.destination and self._panel_target is not self.mumble.destination)
+                or (not self.mumble.destination and self.mumble.channel != self._panel_target["number"])
+            )
         ):
             self._panel_target = None
         if self.mumble.active and not self._direct_allowed():

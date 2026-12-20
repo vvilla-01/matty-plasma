@@ -117,7 +117,10 @@ Item {
     Shortcut { sequence: "Media Stop"; enabled: root.mediaKeys; onActivated: root.player.stop() }
     Connections {
         target: media
-        function onVideo(src) { root.player.interrupt() }
+        function onVideo(src) {
+            if (client.twitch?.active) client.twitch.stop()
+            root.player.interrupt()
+        }
     }
     Connections {
         target: root.player

@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import time
+import weakref
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -72,9 +73,10 @@ class Plugin(QObject):
     notice = Signal(str)
     releaseResult = Signal(int, str)
 
-    def __init__(self, api):
+    def __init__(self, api, *, account=None):
         super().__init__()
         self.api = api
+        self._account = weakref.ref(account) if account is not None else None
         self._voice = None
         self._player = Player(self)
         self._share_owner = secrets.token_hex(16)
@@ -290,6 +292,7 @@ class Plugin(QObject):
         lambda self: sum(not x.get("paused") and not x.get("alwaysOn") for x in self.streams),
         notify=changed,
     )
+    twitchEmbed = Property(bool, lambda s: s._snapshot.get("twitchEmbed") is True, notify=cardsChanged)
     streams = Property(
         "QVariantList", lambda self: _rows(self._snapshot.get("streams")), notify=cardsChanged
     )
@@ -431,6 +434,9 @@ class Plugin(QObject):
                         self._read("streams")
                         self._read("accounts")
                         self._read_section()
+                        if changed and self._plugin_history() and self._account().client._ahead.allowed():
+                            self._read("boards")
+                            self._read("banners")
                 else:
                     self._timer.stop()
                 if self.contract >= 4 and (changed or not self._verified_text):
@@ -470,12 +476,40 @@ class Plugin(QObject):
         elif self._section == BOARDS:
             self._read("boards")
 
+    def _plugin_history(self):
+        """Only a currently authorized reader in the active, cached account."""
+        owner = self._account() if self._account else None
+        if not (owner and not owner.closed and owner.active and self.enabled and not self._preview):
+            return None
+        history = owner.history
+        if (
+            history
+            and owner.client.history is history
+            and owner.api is self.api
+            and self.api.token
+            and (self.api.base, self.api.my_id) == (history.base, history.user)
+            and owner.client.settings["remember"]
+            and owner.client.settings["cache"]
+        ):
+            return history
+
     def _read(self, key):
         allowed = self.bannersAvailable if key == "banners" else self.enabled
         if not allowed or self._preview or key in self._pending:
             return
         self._pending.add(key)
         tag = self._tags.get(key)
+        history = self._plugin_history() if key in ("boards", "banners") else None
+        held = None
+        if history and not tag:
+            kept = history.read_kept(key)
+            if (
+                kept.get("access") == self.access
+                and kept.get("version") == self.version
+                and re.fullmatch(r'(?:W/)?"[A-Za-z0-9._:-]{1,128}"', str(kept.get("tag", "")))
+                and isinstance(kept.get("data"), dict)
+            ):
+                tag, held = kept["tag"], kept["data"]
         headers = {"If-None-Match": tag} if tag else {}
 
         def receive(data, error, status, meta):
@@ -483,6 +517,27 @@ class Plugin(QObject):
             if key == "banners" and self._banners_dirty:
                 self._banners_dirty = False
                 return self._read("banners")  # A save completed during this read.
+            if history:
+                # Private, no-cache permits storage but requires revalidation.
+                # Never expose a disk copy until the current server confirms it.
+                same = self._plugin_history() is history
+                if same and (
+                    "no-store" in meta.get("cache-control", "").lower() or status in (403, 404, 410)
+                ):
+                    history.keep(key, None)
+                elif same and status == 200 and not error and isinstance(data, dict):
+                    etag = meta.get("etag", "")
+                    history.keep(
+                        key,
+                        dict(tag=etag, data=data, access=self.access, version=self.version)
+                        if etag
+                        else None,
+                    )
+                if status == 304 and held is not None and not error:
+                    if not same:
+                        return
+                    data, status = held, 200
+                    meta = dict(meta, etag=tag)
             if error or not isinstance(data, dict) or status == 304:
                 if error and self._visible and key in ("streams", "clips", "boards"):
                     self.notice.emit(error)
@@ -904,6 +959,9 @@ class Plugin(QObject):
         }
 
     def _banner_changed(self, data):
+        history = self._plugin_history()
+        if history:
+            history.keep("banners", None)
         row = self._banner_row()
         if row and row["v"] != _map(data).get("v"):
             self._profile_movie.clear()

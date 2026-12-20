@@ -34,6 +34,9 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 - `outbox.py` tracks pending text and file IDs per account and conversation. Only confirmed server posts reach history. `outgoing.py` prepares sanitized media before attachment and avatar uploads. `clip_cards.py` manages scoped lookups for shared clips.
 
+- `push.py`, `push_bus.py` and `webpush.py` implement the optional Linux connector. The RPM supplies its activation service. `share.py` receives local files and text for review, using a [KDE service menu](https://develop.kde.org/docs/apps/dolphin/service-menus/) for files. This descriptor uses KDE's Service type. Run the freedesktop validator on the application launcher.
+- `twitch.py` verifies plugin tickets. `twitch_view.py` runs in the isolated browser helper. `preload.py` schedules foreground reads. See [storage and outbox](cache.md).
+
 ## Companion check and tests
 
 The compatibility baselines are Android commit `130fa5081dcbb2047b52de190a2e76e640cb715f` and plugin commit `dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
@@ -82,7 +85,9 @@ The profile test switches account details, GIF banners, board rankings and windo
 The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. From the extracted source tree, with the source archive in the parent directory, run the following.
 
 ```sh
-desktop-file-validate data/*.desktop
+desktop-file-validate data/ceo.villa.MattyPlasma.desktop
+python3 tools/check_share.py --desktop
+python3 tools/check_share.py --bigscreen
 appstreamcli validate --no-net data/*.xml
 rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 ```

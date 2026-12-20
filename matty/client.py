@@ -21,6 +21,7 @@ from .outbox import Outbox
 from .outgoing import sanitize
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
 from .plugin import looks_like_token
+from .preload import PAGE, LoadAhead, merge_changes, watermark
 from .sample import sample
 from .storage import History
 
@@ -65,6 +66,8 @@ class Client(QObject):
     pluginVideoRequested = Signal()
     serverNotification = Signal(str, str, str, str, str, str, str, float)
     accountEnded = Signal(str)
+    credentialsCleared = Signal(str)
+    twitch = Property(QObject, lambda s: s._twitch, constant=True)
     dismissAlert = Signal(str, str)
     notify = Signal(str, str, str)
     notification = Signal(str, str, str, str, str, str, float)
@@ -220,9 +223,19 @@ class Client(QObject):
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
         self._closing = set()
+        self._ahead = LoadAhead(self)
+        self._names_timer = QTimer(self, singleShot=True, interval=1500)
+        self._names_timer.timeout.connect(self._save_names)
+        self.sessionEnded.connect(self._names_timer.stop)
+        self._catchup = QTimer(self, singleShot=True)
+        self._catchup.timeout.connect(self._retry_catchup)
+        self.sessionEnded.connect(self._catchup.stop)
         self.restoreTimer = QTimer(self, singleShot=True)
         self.restoreTimer.timeout.connect(self.retryNow)
+        from .twitch import Twitch
+
         self._reset()
+        self._twitch = Twitch(self)
         self._preferences()
         # The workspace transport is REST-only. Each Account owns its socket.
         api.expired.connect(self._expired)
@@ -293,7 +306,9 @@ class Client(QObject):
         for account in list(self._accounts.values()):
             if not account.panel_running:
                 continue
-            account.plugin.in_call = account.voice.active or account.site == voice_site
+            account.plugin.in_call = (
+                account.voice.active or account.site == voice_site or self._twitch.owns(account.plugin)
+            )
             if not account.active and account is not self._playing and not account.plugin.in_call:
                 account.stop_panel()
 
@@ -357,6 +372,8 @@ class Client(QObject):
         self.outbox = Outbox()
         self._recent_emoji = []
         self.history = None
+        self._cursor = 0
+        self._retry_step = 0
         self.flagged = set()
         self._giphy = ""
         self._canGif = self._imageProxyEnabled = False
@@ -443,10 +460,13 @@ class Client(QObject):
             self.config.settings["autoConnect"] = True
         if key == "mode":
             self.mode = ""
+        if key == "keepOutbox" and not value:
+            self._disable_outbox()
         if key == "cache" and not value:
+            self.config.settings.update(keepOutbox=False, preload=False)
             self._disable_history()
         if key == "remember" and not value:
-            self.config.settings.update(autoConnect=False, cache=False, preload=False)
+            self.config.settings.update(autoConnect=False, cache=False, preload=False, keepOutbox=False)
             self._cached_session = False
             self._clear_login()
             self.history = None
@@ -474,10 +494,9 @@ class Client(QObject):
                 if not account.active and account.user:
                     self._save_wallet(account)
             self._persist_accounts()
-        if key == "cache" and value and not self._template:
+        if key in ("cache", "keepOutbox") and value and not self._template:
             for account in self._accounts.values():
-                if not account.active:
-                    self._restore_history(account)
+                self._restore_history(account)
 
     @Slot(str, str, str, result=str)
     @Slot(str, str, str, str, str, result=str)
@@ -562,12 +581,16 @@ class Client(QObject):
                             if not account.user:
                                 self._drop_account(account)
                     if not self.config.settings["remember"]:
-                        self.config.settings.update(autoConnect=False, cache=False, preload=False)
+                        self.config.settings.update(
+                            autoConnect=False, cache=False, preload=False, keepOutbox=False
+                        )
                         for site in self._history_sites():
                             self._forget_credentials(site)
                 if not (self.config.settings["remember"] and self.config.settings["cache"]):
                     # The old server list is still available until _save refreshes it.
                     self._disable_history()
+                elif not self.config.settings["keepOutbox"]:
+                    self._disable_outbox()
                 self._clear_login()
                 self._save()
                 if self._accounts:
@@ -579,7 +602,26 @@ class Client(QObject):
     def _history_sites(self):
         return ({s["url"] for s in self._servers} | {self._site}) - {""}
 
+    def _disable_outbox(self):
+        for account in self._accounts.values():
+            account.outbox.attach(None, None)
+            for item in account.outbox.items.values():
+                if item.waiting:
+                    item.waiting = False
+                    item.error = "Offline queue turned off. Retry manually."
+        if self._active:
+            self._render()
+            self.changed.emit()
+        if not self._template and not self._demo:
+            for site in self._history_sites():
+                try:
+                    for path in History.folder(site).glob("*/pending.posts"):
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    self.feedback.emit("Could not remove a saved outbox.")
+
     def _disable_history(self):
+        self._disable_outbox()
         self.history = None
         for account in self._accounts.values():
             account.history = None
@@ -617,10 +659,12 @@ class Client(QObject):
         self._forget_credentials(site)
 
     def _forget_credentials(self, site):
+        self.credentialsCleared.emit(site)
         account = self._accounts.get(site)
         if account:
             if account.active:
                 self._cached_session = False
+            account.outbox.attach(None, None)
             account.cached = False
             account.key = account.history = None
         self._clear_login(site)
@@ -820,6 +864,7 @@ class Client(QObject):
             self.changed.emit()
             return
         if self._restoring and status in (401, 403):
+            self.credentialsCleared.emit(self._site)
             self._clear_login(self._site)
             self._wipe(self._site)
         self._end_restore()
@@ -904,6 +949,8 @@ class Client(QObject):
             wallet = Wallet()
             existing = wallet.get(site)
             uid = account.api.my_id
+            if existing.get("token") and existing["token"] != account.api.token:
+                self.credentialsCleared.emit(site)
             key = existing.get("key") if existing.get("uid") == uid else None
             key = key or secrets.token_hex(32)
             wallet.save(
@@ -932,6 +979,13 @@ class Client(QObject):
                 account.history = History(account.site, account.api.my_id, account.key)
             except Exception:
                 self.feedback.emit("Session saved. Encrypted message history is unavailable.")
+
+        if account.history and self._settings["keepOutbox"]:
+            new = account.outbox.history is None
+            account.outbox.attach(account.history, self.feedback.emit)
+            if new and account.outbox.items:
+                self.feedback.emit(f"{account.name} · Check unsent messages in Sessions and storage.")
+                self.changed.emit()
 
     def _remember_session(self):
         if (
@@ -1263,6 +1317,7 @@ class Client(QObject):
         self._online = online
         self.changed.emit()
         if online and self._synced:
+            self._ahead.reset()
             self._sync(True)
         if online:
             self._synced = True
@@ -1379,6 +1434,12 @@ class Client(QObject):
     def _channelsForTeam(self, tid, select):
         self._team_fetch += 1
         request, revision = self._team_fetch, self._count_revision.copy()
+        loaded = set()
+
+        def loaded_part(part):
+            loaded.add(part)
+            if len(loaded) == 2 and self.history and self._settings["preload"]:
+                self._preload()
 
         def current():
             return tid == self._teamId and request == self._team_fetch
@@ -1417,6 +1478,7 @@ class Client(QObject):
                     self._unread_since = self._last_seen.get(self._channelId, 0)
                     if self._unread_since:
                         self._render()
+                loaded_part("members")
 
         def groups(data, error, *_):
             if current() and not error:
@@ -1462,6 +1524,7 @@ class Client(QObject):
                 self._destination = None
                 if any(c["id"] == channel for c in self._channels):
                     self._open(channel, root)
+                    loaded_part("channels")
                     return
                 self.feedback.emit("You no longer have access to that conversation.")
             if not self._channelId and self._channels:
@@ -1472,8 +1535,7 @@ class Client(QObject):
                         self._channels[0]["id"],
                     )
                 self._open(chosen)
-            if self.history and self._settings["preload"] and select:
-                self._preload()
+            loaded_part("channels")
 
         self.req("GET", f"/users/me/teams/{tid}/channels?include_deleted=false", channels)
         self.req("GET", f"/users/me/teams/{tid}/channels/members", memberCounts)
@@ -1513,8 +1575,18 @@ class Client(QObject):
         self.roster.emit()
         self._render()
 
-    def _fetchUsers(self, ids):
-        want = [i for i in set(ids) if i and i not in self._requestedUsers and i not in self.users]
+    def _note_names(self, users):
+        if self.history and self.history.note_people(users) and not self._names_timer.isActive():
+            self._names_timer.start()
+
+    def _save_names(self):
+        if self.history:
+            self.history.keep("people", self.history.names())
+
+    def _fetchUsers(self, ids, *, refresh=False):
+        want = [
+            i for i in set(ids) if i and i not in self._requestedUsers and (refresh or i not in self.users)
+        ]
         if not want or self._demo:
             return
         self._requestedUsers.update(want)
@@ -1525,6 +1597,7 @@ class Client(QObject):
                 self._requestedUsers.difference_update(batch)
                 if not err:
                     self.users.update({u["id"]: u for u in data or []})
+                    self._note_names(data or [])
                     self._people()
 
             self.req("POST", "/users/ids", accept, batch)
@@ -1558,6 +1631,7 @@ class Client(QObject):
                     fresh.append(uid)
                     self.users[uid] = {**self.users.get(uid, {}), **user}
                 self._memberIds = list(ids)
+                self._note_names(self.users[uid] for uid in fresh)
                 self._people()
                 if fresh:
                     self.req("POST", "/users/status/ids", statuses, fresh)
@@ -1729,6 +1803,9 @@ class Client(QObject):
         different = cid != self._channelId
         self._channelId = self.api.channel_id = cid
         self._rootId = root
+        self._cursor = 0
+        self._catchup.stop()
+        self._retry_step = 0
         self._following = False
         self._attachments = self._uploads.setdefault((cid, root), [])
         self._typing = ""
@@ -1761,11 +1838,14 @@ class Client(QObject):
         else:
             if self.history and not root:
                 self.history.changed(cid)  # Supersede an earlier preload, even if we leave again.
-                snapshot = self.history.get(cid)
+                snapshot = self.history.get(cid, collapsed=self._settings["collapsed"])
+                self._cursor = snapshot.get("watermark", 0)
                 self.raw = {p["id"]: p for p in snapshot.get("posts", [])}
+                missing = snapshot.get("people", {}).keys() - self.users.keys()
                 for uid, user in snapshot.get("people", {}).items():
                     self.users.setdefault(uid, user)
                 self._render()
+                self._fetchUsers(missing, refresh=True)
             if different or not self._members:
                 self._loadMembers(cid)
             if root:
@@ -1798,45 +1878,31 @@ class Client(QObject):
         else:
             self.req("PUT" if desired else "DELETE", self._thread_path() + "/following", done)
 
-    def _postpath(self, cid):
+    def _postpath(self, cid, since=0):
+        query = f"since={since}" if since else f"per_page={PAGE}"
         return (
-            f"/channels/{cid}/posts?per_page=60&skipFetchThreads=false&collapsedThreads="
+            f"/channels/{cid}/posts?{query}&skipFetchThreads=false&collapsedThreads="
             + str(self._settings["collapsed"]).lower()
         )
 
     def _preload(self):
-        pending = [
-            c["id"]
-            for c in sorted(self._channels, key=lambda c: not c.get("unread"))
-            if c["id"] != self._channelId
-        ][:12]
-        tid = self._teamId
+        self._ahead.start()
 
-        def step():
-            if not (
-                pending
-                and self.history
-                and tid == self._teamId
-                and self._settings["preload"]
-                and self.window
-                and self.window.isActive()
-            ):
-                return
-            cid = pending.pop(0)
-            history = self.history
-            current = history.watch(cid)
-
-            def got(data, error, status=0, *_):
-                if self.history is history and current() and cid != self._channelId:
-                    if status in (403, 404, 410):
-                        self._drop_history(cid)
-                    elif not error:
-                        self._cache(cid, postlist(data))
-                step()
-
-            self.req("GET", self._postpath(cid), got)
-
-        step()
+    def _retry_catchup(self):
+        if not (
+            self.history
+            and self._cursor
+            and self._channelId
+            and not self._rootId
+            and self._signedIn
+            and not self.api.offline
+            and self.api.token
+        ):
+            return
+        if self._loading or not self.window or not self.window.isActive() or not self.window.isVisible():
+            self._catchup.start(30000)
+        else:
+            self.load()
 
     def _drop_history(self, cid, deleted=None):
         if self.history and cid:
@@ -1846,10 +1912,17 @@ class Client(QObject):
                 self.history = None
                 self.feedback.emit("Could not clear the encrypted history.")
 
-    def _cache(self, cid, posts):
+    def _cache(self, cid, posts, mark=None):
         if self.history and cid:
             try:
-                self.history.put(cid, posts, self.users)
+                return self.history.put(
+                    cid,
+                    posts,
+                    self.users,
+                    collapsed=self._settings["collapsed"],
+                    watermark=self._cursor if mark is None else mark,
+                    custom=self._custom,
+                )
             except OSError:
                 self.history = None
                 self.feedback.emit("Cache unavailable. Continuing in memory.")
@@ -1857,7 +1930,7 @@ class Client(QObject):
     @Slot()
     def nearStart(self):
         # Only fetch for a user scroll through a full page, never during initial positioning.
-        if len(self._posts) >= 60 and not self._reached_start and not self.atEnd:
+        if len(self._posts) >= PAGE and not self._reached_start and not self.atEnd:
             self.older()
 
     @Slot()
@@ -1874,7 +1947,7 @@ class Client(QObject):
                 return
             self.load(self._posts[0]["id"])
 
-    def load(self, before=""):
+    def load(self, before="", *, ahead=False):
         gen = self._gen
         revision = self._timeline_revision
         cid, root = self._channelId, self._rootId
@@ -1882,6 +1955,9 @@ class Client(QObject):
             return
         history = self.history
         current = history and history.watch(cid)
+        since = self._cursor if history and self.raw and not before and not root else 0
+        if not before:
+            self._catchup.stop()
 
         def got(data, error, status=0, *_):
             if gen != self._gen:
@@ -1889,22 +1965,47 @@ class Client(QObject):
             self._loading = False
             self.changed.emit()
             if error:
-                if status in (403, 404, 410) and not root:
+                if status in (403, 404, 410):
+                    self.outbox.forget(cid, root or None)
+                    self.changed.emit()
                     self._drop_history(cid)
+                    self._cursor = 0
                     self.raw.clear()
                     self._render()
-                self.feedback.emit(error)
+                elif since and status in (400, 422):
+                    self._cursor = 0
+                    self.load()
+                    return
+                elif since and self.history is history and (status in (0, 408, 429) or 500 <= status < 600):
+                    if not self._retry_step:
+                        self.feedback.emit("Showing saved messages. Matty will check again shortly.")
+                    self._catchup.start((3000, 10000, 30000, 60000)[self._retry_step])
+                    self._retry_step = min(self._retry_step + 1, 3)
+                    return
+                if not ahead:
+                    self.feedback.emit(error)
+                return
+            if ahead and (self.history is not history or not self._ahead.allowed()):
                 return
             if (not before and revision != self._timeline_revision) or (
                 self.history and (self.history is not history or not current())
             ):
                 # The cache changed or an edit or deletion arrived during the request.
-                self.load(before)
+                self.load(before, ahead=ahead)
                 return
-            posts = postlist(data)
+            records = data.get("posts") or {}
+            if since:
+                posts = merge_changes(self.raw.values(), records, cid, self._settings["collapsed"])
+                if posts is None:
+                    self._cursor = 0
+                    self.load()
+                    return
+            else:
+                posts = postlist(data)
             if before and not any(p["id"] not in self.raw for p in posts):
                 self._reached_start = True
-                self.feedback.emit("Beginning of conversation")
+                if not ahead:
+                    self.feedback.emit("Beginning of conversation")
                 return
             if root and (data.get("posts") or {}).get(root):
                 posts.append(data["posts"][root])
@@ -1916,6 +2017,9 @@ class Client(QObject):
             else:
                 self._reached_start = False
                 self.raw = fresh
+                self._retry_step = 0
+                if history and not root:
+                    self._cursor = max(since, watermark(records.values()))
             self._render()
             if not self._demo:
                 self._fetchUsers(
@@ -1926,9 +2030,19 @@ class Client(QObject):
                         for r in (p.get("metadata") or {}).get("reactions") or []
                     ]
                 )
-                if not before and not root:
-                    self._cache(cid, posts)
-                self.markViewed()
+                if not root:
+                    self._cache(cid, self.raw.values())
+                if not ahead:
+                    self.markViewed()
+                if (
+                    not root
+                    and not before
+                    and not since
+                    and len(posts) >= PAGE
+                    and self._posts
+                    and self._ahead.allowed()
+                ):
+                    self.load(self._posts[0]["id"], ahead=True)
 
         if self._demo:
             posts = self._demoPosts.get(cid, [])
@@ -1941,7 +2055,7 @@ class Client(QObject):
             path = (
                 f"/posts/{root}/thread?skipFetchThreads=false&collapsedThreads=true&direction=down&perPage=200"
                 if root
-                else self._postpath(cid) + ("&before=" + quote(before, safe="") if before else "")
+                else self._postpath(cid, since) + ("&before=" + quote(before, safe="") if before else "")
             )
             self.req("GET", path, got)
 
@@ -2428,6 +2542,7 @@ class Client(QObject):
             text,
             [] if standalone else self._attachments,
             clock(),
+            self._teamId,
         )
         if not standalone:
             self.drafts.pop(item.destination, None)
@@ -2438,11 +2553,53 @@ class Client(QObject):
         else:
             self.posted.emit()
         self.changed.emit()
-        self._deliver(owner, item, restore=not standalone)
+        if not owner.online and owner.outbox.history:
+            item.waiting = True
+            item.error = "Queued until this server reconnects."
+            self._render()
+            self.changed.emit()
+        else:
+            self._deliver(owner, item, restore=not standalone)
+
+    @Property(int, notify=changed)
+    def unsentCount(self):
+        return sum(bool(p.error) for p in self.outbox.items.values())
+
+    @Slot()
+    def reviewUnsent(self):
+        if self._active:
+            item = next((p for p in self.outbox.items.values() if p.error), None)
+            if item:
+                self._open_destination(item.team, item.channel, item.root)
+
+    def _drain(self, owner):
+        box = owner.outbox
+        if (
+            owner.closed
+            or owner in self._closing
+            or not owner.online
+            or not box.history
+            or box.inflight
+            or self._accounts.get(owner.site) is not owner
+        ):
+            return
+        item = next((p for p in box.items.values() if p.waiting), None)
+        if item and item.author == owner.api.my_id:
+            item.waiting = False
+            item.error = ""
+            box.inflight = item.key
+            if owner.active:
+                self._render()
+                self.changed.emit()
+            self._deliver(owner, item)
 
     def _deliver(self, owner, item, restore=False):
         def result(post, error, status=0, *_):
             box = owner.outbox
+            if box.inflight == item.key:
+                box.inflight = ""
+                if not owner.closed:
+                    QTimer.singleShot(0, owner, lambda: self._drain(owner))
             # A socket echo, refresh, channel removal or sign-out may have
             # already settled this post while the HTTP response was in flight.
             if owner.closed or owner in self._closing or box.items.get(item.key) is not item:
@@ -2454,7 +2611,7 @@ class Client(QObject):
                 and conv.valid_id(post.get("id"))
                 and item.matches(post)
             ):
-                del box.items[item.key]
+                box.discard(item.key)
                 if owner.active:
                     self.updatePost(post)
                 else:
@@ -2471,7 +2628,7 @@ class Client(QObject):
                     and not self._attachments
                     and not self._sending
                 ):
-                    del box.items[item.key]
+                    box.discard(item.key)
                     self.drafts[item.destination] = item.message
                     self._attachments.extend(item.uploads)
                     self.draftRestored.emit(item.message)
@@ -2503,10 +2660,11 @@ class Client(QObject):
                     "This looks like a token. Discard the message and use the sign-in field."
                 )
                 return
+            item.waiting = False
             item.error = ""
             self._deliver(self._active, item)
         else:
-            del self.outbox.items[key]
+            self.outbox.discard(key)
         self._render()
         self.changed.emit()
 

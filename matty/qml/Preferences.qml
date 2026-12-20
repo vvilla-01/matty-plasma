@@ -7,14 +7,15 @@ C.Dialog {
     readonly property bool tv: client.bigscreen
     property Item restoreItem
     property int section: 0
+    property int distributorIndex: 0
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
         {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames,collapsed]},
-        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen]},
-        {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload]},
+        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
+        {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,embedTwitch]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite]}
     ]
     function selectSection(index, dir) {
@@ -129,10 +130,41 @@ C.Dialog {
         Layout.topMargin: prefs.tv ? 0 : 12
         Layout.bottomMargin: prefs.tv ? 6*ui.scale : 0
     }
-    component Option: C.CheckBox {
+    component SettingAction: C.Button {
+        id: button
+        readonly property bool handlesDpad: prefs.tv
+        readonly property bool nativeKeys: prefs.tv
+        Layout.fillWidth: true
+        Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
+        Keys.onPressed: event=>{
+            if (!prefs.tv) return
+            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
+                prefs.step(button, event.key===Qt.Key_Up ? -1 : 1)
+            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
+            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
+            else return
+            event.accepted=true
+        }
+        Binding { target: button.contentItem; property: "visible"; value: false; when: prefs.tv }
+        Binding { target: button.background; property: "visible"; value: false; when: prefs.tv }
+        Rectangle {
+            anchors.fill: parent
+            visible: prefs.tv
+            color: button.activeFocus ? ui.accent : ui.panel
+            radius: 9*ui.scale
+            border.color: button.activeFocus ? ui.fg : ui.line
+            C.Label {
+                anchors { left: parent.left; leftMargin: 14*ui.scale; verticalCenter: parent.verticalCenter }
+                width: parent.width - 28*ui.scale
+                elide: Text.ElideRight
+                text: button.text
+                color: button.activeFocus ? prefs.onAccent : ui.fg
+                font.pixelSize: Math.round(17*ui.scale)
+            }
+        }
+    }
+    component Option: AdaptiveCheckBox {
         id: option
-        Binding { target: option.contentItem; property: "visible"; value: false; when: client.bigscreen }
-        Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
         required property string key
         objectName: "option_" + key
         readonly property bool handlesDpad: prefs.tv
@@ -146,55 +178,7 @@ C.Dialog {
             } else return
             event.accepted=true
         }
-        Layout.minimumHeight: prefs.tv ? Math.max(50*ui.scale,optionText.implicitHeight+18*ui.scale) : 0
-        Layout.minimumWidth: 0
-        font.pixelSize: Math.round((prefs.tv ? 17 : 14) * ui.scale)
-        Rectangle {
-            z: 10
-            visible: prefs.tv
-            anchors.fill: parent
-            color: option.activeFocus ? ui.accent : ui.panel
-            radius: 9 * ui.scale
-            border.color: option.activeFocus ? ui.fg : ui.line
-            border.width: option.activeFocus ? Math.ceil(2 * ui.scale) : 1
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14*ui.scale
-                anchors.rightMargin: 14*ui.scale
-                opacity: option.enabled ? 1 : .45
-                spacing: 10 * ui.scale
-                C.Label {
-                    id: optionText
-                    text: option.text
-                    color: option.activeFocus ? prefs.onAccent : ui.fg
-                    font.pixelSize: Math.round(17 * ui.scale)
-                    font.weight: option.activeFocus ? Font.DemiBold : Font.Normal
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    wrapMode: Text.Wrap
-                }
-                Rectangle {
-                    Layout.preferredHeight: 23*ui.scale
-                    Layout.preferredWidth: 44*ui.scale
-                    radius: height/2
-                    color: option.checked ? option.activeFocus ? prefs.onAccent : ui.accent : "transparent"
-                    border.color: option.activeFocus ? prefs.onAccent : option.checked ? ui.accent : ui.muted
-                    border.width: Math.ceil(1.5*ui.scale)
-                    Rectangle {
-                        width: 15*ui.scale
-                        height: width
-                        radius: width/2
-                        color: option.checked ? option.activeFocus ? ui.accent : prefs.onAccent
-                                              : option.activeFocus ? prefs.onAccent : ui.muted
-                        x: option.checked ? parent.width - width - 4*ui.scale : 4*ui.scale
-                        anchors.verticalCenter: parent.verticalCenter
-                        Behavior on x { NumberAnimation { duration: 100 } }
-                    }
-                }
-            }
-        }
         checked: !!client.settings[key]
-        Layout.fillWidth: true
         onToggled: client.setting(key,checked)
     }
     component Choice: C.ComboBox {
@@ -366,15 +350,66 @@ C.Dialog {
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
                     Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
                     Option { id: stayOpen; visible: !prefs.tv || prefs.section===1; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
+                    Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
+                    Hint { visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
+                    SettingAction {
+                        id: discover
+                        objectName: "discoverPush"
+                        enabled: pushService.available && !pushService.enabled
+                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        text: qsTr("Find desktop distributors")
+                        onClicked: { prefs.distributorIndex=0; pushService.discover() }
+                    }
+                    SettingAction {
+                        id: distributors
+                        enabled: discover.enabled && pushService.choices.length>1
+                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        text: qsTr("Change distributor")
+                        onClicked: prefs.distributorIndex=(prefs.distributorIndex+1)%pushService.choices.length
+                    }
+                    SettingAction {
+                        id: enablePush
+                        objectName: "togglePush"
+                        enabled: pushService.enabled || (pushService.available && pushService.choices.length>prefs.distributorIndex)
+                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        text: pushService.enabled ? qsTr("Turn off push for this server") : qsTr("Enable with %1").arg(pushService.choices[prefs.distributorIndex] || "")
+                        onClicked: {
+                            if (pushService.enabled) pushService.disable()
+                            else pushService.enable(prefs.distributorIndex)
+                        }
+                    }
+                    SettingAction {
+                        id: testPush
+                        enabled: pushService.available && pushService.enabled
+                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        text: qsTr("Send a test notification")
+                        onClicked: pushService.test()
+                    }
+                    SettingAction {
+                        id: retryPush
+                        enabled: testPush.enabled
+                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        text: qsTr("Retry registration")
+                        onClicked: pushService.retry()
+                    }
                     Section { visible: !prefs.tv || prefs.section===2; text: prefs.categories[2].title }
                     Option { id: remember; visible: !prefs.tv || prefs.section===2; key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
                     Option { id: autoConnect; visible: !prefs.tv || prefs.section===2; key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
                     Option { id: cache; visible: !prefs.tv || prefs.section===2; key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
-                    Option { id: preload; visible: !prefs.tv || prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 conversations ahead") }
+                    Option { id: preload; visible: !prefs.tv || prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 chats and 60 pictures ahead") }
+                    Option { id: keepOutbox; visible: !prefs.tv || prefs.section===2; key: "keepOutbox"; enabled: client.settings.remember && client.settings.cache; text: qsTr("Keep an encrypted outbox and send queued posts on reconnect") }
+                    SettingAction {
+                        id: review
+                        enabled: client.signedIn && client.unsentCount>0
+                        visible: enabled && (!prefs.tv || prefs.section===2)
+                        objectName: "reviewUnsent"
+                        text: qsTr("Review unsent messages (%1)").arg(client.unsentCount)
+                        onClicked: { prefs.close(); client.reviewUnsent() }
+                    }
                     Hint {
                         visible: !prefs.tv || prefs.section===2
                         text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
-                            qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages and pictures. Switching off the wallet also removes saved sessions.")
+                            qsTr("Load ahead runs while Matty is active. After restart, check unsent posts before retrying. Turning off storage clears the saved outbox, messages and pictures.")
                     }
                     Section { visible: !prefs.tv || prefs.section===3; text: prefs.categories[3].title }
                     Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
@@ -385,6 +420,8 @@ C.Dialog {
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Option { id: embedTwitch; visible: !prefs.tv || prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
+                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Opening the player connects to Twitch. Disposable links always open outside Matty.") }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
                     Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
                     Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
@@ -392,40 +429,12 @@ C.Dialog {
                     Option { id: sendTyping; visible: !prefs.tv || prefs.section===5; key: "sendTyping"; text: qsTr("Let others see when I’m typing") }
                     Option { id: enterSends; visible: !prefs.tv || prefs.section===5; key: "enterToSend"; text: qsTr("Press Enter to send") }
                     Option { id: gifSend; visible: !prefs.tv || prefs.section===5; key: "sendGifsImmediately"; text: qsTr("Send a picked GIF immediately as a separate post") }
-                    C.Button {
+                    SettingAction {
                         id: favorite
                         objectName: "chooseReaction"
                         visible: !prefs.tv || prefs.section===5
-                        readonly property bool handlesDpad: prefs.tv
-                        readonly property bool nativeKeys: prefs.tv
-                        Layout.fillWidth: true
-                        Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
                         text: qsTr("Double-click reaction") + "    " + (extras.emojiVariant(client.settings.doubleTapReaction,"").symbol || qsTr("None"))
                         onClicked: favoritePicker.pick()
-                        Keys.onPressed: event=>{
-                            if (!prefs.tv) return
-                            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
-                                prefs.step(favorite, event.key===Qt.Key_Up ? -1 : 1)
-                            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
-                            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
-                            else return
-                            event.accepted=true
-                        }
-                        Binding { target: favorite.contentItem; property: "visible"; value: false; when: prefs.tv }
-                        Binding { target: favorite.background; property: "visible"; value: false; when: prefs.tv }
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: prefs.tv
-                            color: favorite.activeFocus ? ui.accent : ui.panel
-                            radius: 9*ui.scale
-                            border.color: favorite.activeFocus ? ui.fg : ui.line
-                            C.Label {
-                                anchors { left: parent.left; leftMargin: 14*ui.scale; verticalCenter: parent.verticalCenter }
-                                text: favorite.text
-                                color: favorite.activeFocus ? prefs.onAccent : ui.fg
-                                font.pixelSize: Math.round(17*ui.scale)
-                            }
-                        }
                     }
                     Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Ctrl+Enter sends. Shift+Enter starts a new line. The double-click reaction also appears first in the reactions menu.") }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }

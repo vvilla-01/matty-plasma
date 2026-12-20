@@ -25,6 +25,8 @@ DEFAULTS = {
     "voiceSounds": True,
     "cache": False,
     "preload": False,
+    "keepOutbox": False,
+    "embedTwitch": False,
     "colorNames": True,
     "showTyping": True,
     "sendTyping": True,

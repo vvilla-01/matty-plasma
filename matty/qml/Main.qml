@@ -318,6 +318,7 @@ C.ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        ShareBar { Layout.fillWidth: true }
         RowLayout {
             id: callBar
             objectName: "callBar"

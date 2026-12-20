@@ -32,6 +32,8 @@ On Bigscreen, press Menu from expanded playback to switch servers. Press Up from
 
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
+For alerts after quitting, configure [UnifiedPush](docs/push.md) per server under **Settings → Notifications**. This option needs a compatible distributor and saved session. A small D-Bus receiver starts on delivery and exits when idle.
+
 On Fedora, the desktop wallet saves session tokens after successful sign-in. **Settings → Sessions and storage → Reconnect to signed-in servers on startup** restores these connections and selects the last workspace. Temporary failures retry independently. Saving a server address alone never starts a login. Passwords and two-factor codes are never replayed. The built-in Qubes defaults leave wallet storage, automatic sign-in and notification previews off.
 
 ## Desktop and living room
@@ -61,7 +63,7 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
-Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. If the device disappears, sound follows the system default.
+Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If the device disappears, sound follows the system default.
 
 ## Chat and media
 
@@ -69,7 +71,7 @@ Choose **Output** during a direct Mumble call to switch between system audio, a 
 
 **React** opens six quick choices and the names of people who reacted. Press Down to browse the names and OK to view a profile. The plus button opens the full emoji picker. The first choice is your favorite. Recent emoji stay in the current login.
 
-**Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory until sent, discarded, access is lost, you sign out or Matty exits. Matty never resends them automatically.
+**Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory by default. [Encrypted outbox](docs/cache.md#offline-outbox) can keep them across restarts. Posts queued while offline are sent on reconnect within the same run. After a restart or an uncertain result, review and retry manually.
 
 Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a plan from its card or from the TV message menu. Locked or expired items respect the server's access rules.
 
@@ -85,9 +87,13 @@ GIFs play automatically. Once the image loads, Matty hides the redundant address
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
+From Dolphin choose **Share with Matty…** for up to ten local files. Select a server and conversation, review the destination and add the files to an unsent draft. Other applications can use `matty-plasma --share /absolute/file` or `matty-plasma --share-text "Message"`. Arguments can appear in process lists and shell history. Use the composer for private text.
+
+[Watch Twitch in Matty](docs/twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority.
+
 Photos and videos from one post open in a shared gallery. The Matty player keeps a live stream or clip open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
-If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
+The [encrypted cache](docs/cache.md) can retain up to 400 recent posts in each of 200 conversations, within 96 MiB. If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
 
 ## Controls
 
@@ -117,7 +123,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.9.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.9.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.10.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.10.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

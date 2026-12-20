@@ -1,8 +1,8 @@
-"""One private pipe exchange with the RPM's sandboxed GitLab browser."""
+"""One private pipe exchange per isolated RPM browser process."""
 
 import re
 
-from PySide6.QtCore import QCoreApplication, QObject, QProcess, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QProcess, QProcessEnvironment, QTimer
 
 from .config import normalize
 
@@ -16,9 +16,9 @@ def site_line(base):
     return base.encode("ascii") + b"\n"
 
 
-class SignIn(QObject):
-    def __init__(self, base, accept, cancel):
-        self.line = site_line(base)
+class _Browser(QObject):
+    def __init__(self, line, accept, cancel):
+        self.line = line
         app = QCoreApplication.instance()
         super().__init__(app)
         self.accept = accept
@@ -39,7 +39,8 @@ class SignIn(QObject):
         self.worker.start(HELPER, [])
 
     def _started(self):
-        if not self.done and self.worker.write(self.line) != len(self.line):
+        line, self.line = self.line, b""
+        if not self.done and self.worker.write(line) != len(line):
             self._fail()
 
     def _read(self):
@@ -53,6 +54,7 @@ class SignIn(QObject):
         if self.done:
             return
         self.done = True
+        self.line = b""
         self.reply = b""
         self.accept = self.cancel = None
         # The helper observes EOF on its private input and closes its profile.
@@ -70,6 +72,11 @@ class SignIn(QObject):
 
     def _error(self, error):
         self._fail()
+
+
+class SignIn(_Browser):
+    def __init__(self, base, accept, cancel):
+        super().__init__(site_line(base), accept, cancel)
 
     def _finished(self, code, status):
         self.deleteLater()
@@ -90,3 +97,47 @@ class SignIn(QObject):
             cancel("Sign-in cancelled.")
         else:
             self._fail()
+
+
+class PlayerProcess(_Browser):
+    """A player never returns data, including URLs. Only fixed exit codes are accepted."""
+
+    def __init__(self, line, done):
+        super().__init__(line, done, None)
+        # Do not forward wallet, session bus, proxy credentials or arbitrary
+        # application variables into a web renderer.
+        source = QProcessEnvironment.systemEnvironment()
+        env = QProcessEnvironment()
+        env.insert("PATH", "/usr/bin:/bin")
+        for key in (
+            "LANG",
+            "LC_ALL",
+            "DISPLAY",
+            "XAUTHORITY",
+            "WAYLAND_DISPLAY",
+            "XDG_SESSION_TYPE",
+            "XDG_RUNTIME_DIR",
+            "QT_QPA_PLATFORM",
+        ):
+            if source.contains(key):
+                env.insert(key, source.value(key))
+        self.worker.setProcessEnvironment(env)
+
+    def _fail(self):
+        if not self.done:
+            done = self.accept
+            self.close()
+            done(False, "Twitch player unavailable. Use Open on Twitch or check the installed Matty RPM.")
+
+    def _finished(self, code, status):
+        self.deleteLater()
+        if self.done:
+            return
+        self._read()
+        if self.done:
+            return
+        if status != QProcess.NormalExit or code not in (0, 3) or self.reply:
+            return self._fail()
+        done = self.accept
+        self.close()
+        done(code == 3, "")

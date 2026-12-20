@@ -435,6 +435,12 @@ FocusScope {
                 readonly property bool plan: root.section === 2
                 readonly property bool board: root.section === 4
                 readonly property bool watching: modelData.source === "twitch"
+                readonly property bool here: watching && client.twitch.site === client.site &&
+                    client.twitch.login === modelData.twitchLogin
+                readonly property bool embedded: watching && plugin.twitchEmbed && client.settings.embedTwitch &&
+                    !client.settings.disposableLinks && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")
+                readonly property string twitchAction: here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")) :
+                                                      embedded ? qsTr("Watch here") : qsTr("Open Twitch")
                 readonly property bool highlighted: !!plugin.selectedId && modelData.id === plugin.selectedId
                 readonly property bool focused: ListView.isCurrentItem && cards.activeFocus
                 readonly property string imageData: {
@@ -444,14 +450,13 @@ FocusScope {
                 }
                 function activate() {
                     if (stream) {
-                        if (watching && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")) {
-                            client.openLink("https://www.twitch.tv/" + modelData.twitchLogin)
-                        } else plugin.watch(modelData.handle)
+                        if (watching) client.twitch.watch(modelData.twitchLogin || "")
+                        else plugin.watch(modelData.handle)
                     } else if (clipItem) plugin.playClip(modelData.id)
                     else if (plan && join.enabled && join.visible) join.click()
                 }
                 function extraFocus() {
-                    for (const item of [vote, save, send, join]) {
+                    for (const item of [outside, vote, save, send, join]) {
                         if (item.visible && item.enabled) {
                             item.forceActiveFocus(Qt.TabFocusReason)
                             return
@@ -586,7 +591,7 @@ FocusScope {
                             visible: !!text
                             text: {
                                 const m = tile.modelData
-                                if (tile.stream) return [m.nowPlaying?.title, tile.watching ? "Twitch" : "",
+                                if (tile.stream) return [m.nowPlaying?.title, tile.here ? (client.twitch.waiting ? qsTr("Starting Twitch…") : qsTr("Playing on Twitch")) : tile.watching ? "Twitch" : "",
                                     qsTr("%n watching", "", m.viewers || 0)].filter(Boolean).join("  ·  ")
                                 if (tile.clipItem) return [m.streamer?.name, m.top ? qsTr("Top %1").arg(m.top) : ""].filter(Boolean).join("  ·  ")
                                 if (tile.plan) return [Qt.formatTime(new Date(m.startsAt || 0), Qt.DefaultLocaleShortDate), m.who].filter(Boolean).join("  ·  ")
@@ -604,10 +609,10 @@ FocusScope {
                             text: (modelData.awards || []).map(x => x.label).join("  ·  ")
                         }
                         RowLayout {
-                            visible: tile.clipItem || tile.plan
+                            visible: tile.clipItem || tile.plan || tile.embedded
                             spacing: 5 * root.u
                             Keys.onPressed: event => {
-                                const items = [vote, save, send, join].filter(x => x.visible && x.enabled)
+                                const items = [outside, vote, save, send, join].filter(x => x.visible && x.enabled)
                                 const index = items.indexOf(ui.activeFocusItem)
                                 if (index < 0) return
                                 if (event.key === Qt.Key_Select) items[index].click()
@@ -619,6 +624,17 @@ FocusScope {
                                     else cards.focusCard()
                                 } else return
                                 event.accepted = true
+                            }
+                            Tool {
+                                id: outside
+                                visible: tile.embedded
+                                icon.name: "internet-web-browser"
+                                text: root.narrow ? "" : qsTr("Open on Twitch")
+                                hint: qsTr("Watch in browser")
+                                onClicked: {
+                                    if (tile.here) client.twitch.stop()
+                                    client.openLink("https://www.twitch.tv/" + modelData.twitchLogin)
+                                }
                             }
                             Tool {
                                 id: vote
@@ -662,7 +678,7 @@ FocusScope {
                     }
                     Caption {
                         visible: tile.poster && !root.compact && !root.narrow && tile.focused && tile.activeFocus
-                        text: tile.stream ? (tile.watching ? qsTr("Open Twitch") : qsTr("Watch")) : qsTr("Play")
+                        text: tile.stream ? (tile.watching ? tile.twitchAction : qsTr("Watch")) : qsTr("Play")
                         color: ui.accent
                         font.weight: Font.DemiBold
                         Layout.rightMargin: 12*root.u

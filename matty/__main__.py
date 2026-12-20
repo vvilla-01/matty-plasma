@@ -13,6 +13,11 @@ def arguments():
     group.add_argument("--bigscreen", action="store_true", help="Full-screen remote control layout")
     group.add_argument("--desktop", action="store_true", help="Desktop layout")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--share-text", metavar="TEXT", help="Review shared text before adding to a draft")
+    mode.add_argument("--push", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument(
+        "--share", metavar="FILE", nargs="+", help="Review local files before uploading to a chat draft"
+    )
     mode.add_argument(
         "--template",
         action="store_true",
@@ -30,8 +35,12 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.9.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.10.0")
     args = parser.parse_args()
+    if args.push and len(sys.argv) != 2:
+        parser.error("Use --push only with the desktop notification service.")
+    if (args.share or args.share_text is not None) and (args.validate_config or args.defaults):
+        parser.error("Do not combine a share with a defaults file.")
     if args.self_test_selinux and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("run --self-test-selinux by itself")
     return args
@@ -39,6 +48,10 @@ def arguments():
 
 def main():
     args = arguments()
+    if args.push:
+        from .push import receive
+
+        return receive()
     if args.self_test_selinux:
         from .selinux_smoke import run
 
@@ -57,7 +70,14 @@ def main():
 
     app = _application()
     mode = "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else ""
-    return _window(app, Config(args.defaults, args.template), mode, demo=args.demo)
+    return _window(
+        app,
+        Config(args.defaults, args.template),
+        mode,
+        demo=args.demo,
+        share_files=args.share,
+        share_text=args.share_text,
+    )
 
 
 def _application():
@@ -75,7 +95,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.9.0")
+    app.setApplicationVersion("0.10.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -84,7 +104,7 @@ def _application():
     return app
 
 
-def _window(app, cfg, mode, *, demo=False, probe=None):
+def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtQml import QQmlApplicationEngine
@@ -98,9 +118,16 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     from .mumble import Mumble
     from .network import Transport
     from .plugin import Plugin
+    from .push import Push
     from .routing import PanelVoice
+    from .share import Share
     from .voice import Voice
 
+    share = Share()
+    if not (demo or probe is not None or cfg.template):
+        status = share.start(share_files, share_text)
+        if status is not None:
+            return status
     root = Path(__file__).resolve().parent
     api = Transport(cfg.template or probe is not None)
     plugin = Plugin(api)
@@ -108,6 +135,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     voice = Voice(api)
     plugin.voice = voice
     client = Client(cfg, api, plugin, voice, extras, mode)
+    push = Push(cfg, client, inactive=demo or probe is not None)
     plugin.notice.connect(client.feedback)
     media = Media(client)
     editor = EmojiEditor(media)
@@ -119,6 +147,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     engine = QQmlApplicationEngine()
     for name, obj in dict(
         client=client,
+        share=share,
+        pushService=push,
         plugin=plugin,
         extras=extras,
         voice=voice,
@@ -152,6 +182,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
         win.raise_()
         win.requestActivate()
 
+    share.bind(client, show)
     menu.addAction("Show Matty", show)
     menu.addAction("Quit Matty", app.quit)
     tray.setContextMenu(menu)
@@ -265,6 +296,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
             return 0
         return app.exec()
     finally:
+        push.close()
+        share.close()
         win.removeEventFilter(remote)
         client.disconnectServer()
         client.panelChanged.disconnect(bind_panel)

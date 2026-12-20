@@ -4,25 +4,73 @@ import QtQuick.Layouts
 import org.kde.kirigami as K
 C.Dialog {
     id: pane
-    font.pixelSize: 14 * ui.scale
+    readonly property bool tv: client.bigscreen
+    readonly property real u: ui.scale
+    readonly property color ink: tv ? ui.fg : palette.windowText
+    padding: (tv ? 20 : 14)*u
+    font.pixelSize: (tv ? 17 : 14) * u
     title: pane.inCall ? qsTr("Mumble · %1").arg(ui.callName) : qsTr("Direct Mumble")
-    width: Math.min(ui.width-36,565*ui.scale)
-    height: Math.min(ui.height-36,605*ui.scale)
+    width: Math.min(ui.width-36, (tv ? 655 : 565)*u)
+    height: Math.min(ui.height-(tv ? 46*u : 36), (tv && recovering ? 355 : 605)*u)
     anchors.centerIn: parent
-    standardButtons: C.Dialog.Close
+    standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
+    background: Rectangle {
+        color: pane.tv ? ui.bg : pane.palette.window
+        border.color: pane.tv ? ui.line : pane.palette.mid
+        radius: (pane.tv ? 16 : 6)*pane.u
+    }
+    header: RowLayout {
+        spacing: 12*pane.u
+        K.Icon {
+            visible: pane.tv
+            Layout.leftMargin: pane.padding
+            Layout.topMargin: pane.padding
+            Layout.preferredHeight: 31*pane.u
+            Layout.preferredWidth: Layout.preferredHeight
+            source: "audio-headphones"
+            isMask: true
+            color: ui.accent
+        }
+        C.Label {
+            Layout.leftMargin: pane.tv ? 0 : pane.padding
+            Layout.topMargin: pane.padding
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            text: pane.title
+            color: pane.ink
+            font.pixelSize: (pane.tv ? 23 : 18)*pane.u
+            font.weight: Font.DemiBold
+        }
+        AdaptiveButton {
+            id: dismiss
+            objectName: "voiceClose"
+            Layout.rightMargin: pane.padding
+            Layout.topMargin: pane.padding
+            visible: pane.tv
+            title: qsTr("Close")
+            glyph: "dialog-close"
+            tvDown: pane.inCall ? leave.item : server
+            onTriggered: pane.close()
+        }
+    }
     modal: true
     focus: true
     readonly property bool inCall: mumble.active
+    readonly property bool recovering: mumble.reconnecting
     property var returnTo: null
     property bool otherServer: false
     function firstFocus() {
-        if (opened) (inCall ? leave : server).forceActiveFocus(Qt.TabFocusReason)
+        if (opened) (inCall ? leave.item : server).forceActiveFocus(Qt.TabFocusReason)
     }
     onInCallChanged: {
         // A call opened from Setup or another server has no local join form.
         if (visible && !inCall && otherServer) close()
         else Qt.callLater(firstFocus)
     }
+    // The focused microphone, output picker or room can disappear on a drop.
+    onRecoveringChanged: if (recovering && client.bigscreen && opened) Qt.callLater(firstFocus)
     onAboutToShow: otherServer=ui.awayFromCall
     onOpened: {
         const site = client.servers.find(s=>s.url===client.site)
@@ -53,27 +101,35 @@ C.Dialog {
                 Math.min(top - 28*ui.scale, Math.max(view.contentY, top + item.height + 8 - view.height))))
         }
     }
-    MumbleOutput { id: outputs; z: pane.z+1 }
-    component CallButton: C.Button {
-        id: action
-        font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
-        Layout.minimumHeight: client.bigscreen ? 43*ui.scale : implicitHeight
-        Rectangle {
-            visible: client.bigscreen && action.activeFocus
-            anchors.fill: parent
-            color: "transparent"
-            border.color: action.palette.highlight
-            border.width: Math.ceil(2*ui.scale)
-            radius: 5*ui.scale
+    MumbleOutput {
+        id: outputs
+        z: pane.z+1
+        onClosed: if (pane.recovering && pane.opened) Qt.callLater(pane.firstFocus)
+    }
+    component Copy: C.Label {
+        color: pane.ink
+        font.pixelSize: (pane.tv ? 17 : 14)*pane.u
+    }
+    component Field: C.TextField {
+        Layout.fillWidth: true
+        Layout.minimumHeight: pane.tv ? 46*pane.u : implicitHeight
+        font.pixelSize: (pane.tv ? 18 : 14)*pane.u
+        color: pane.tv ? ui.fg : palette.text
+        placeholderTextColor: pane.tv ? ui.muted : palette.placeholderText
+        background: Rectangle {
+            radius: (pane.tv ? 8 : 3)*pane.u
+            color: pane.tv ? ui.panel : pane.palette.base
+            border.width: parent.activeFocus ? Math.ceil(2*pane.u) : 1
+            border.color: parent.activeFocus ? ui.accent : pane.tv ? ui.line : pane.palette.mid
         }
     }
     contentItem: ColumnLayout {
         spacing: 9*ui.scale
-        C.Label {
+        Copy {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            font.pixelSize: 14*ui.scale
+            font.pixelSize: (client.bigscreen ? 18 : 14)*ui.scale
             text: client.isDemo ? qsTr("Sign in to a Mattermost server to use direct voice. The local demo stays offline.") :
                 mumble.status || (mumble.connected ? mumble.label + "  ·  " + (mumble.restricted ? qsTr("Server muted") : mumble.deafened ? qsTr("Deafened") :
                     mumble.muted ? qsTr("Listening") : qsTr("Microphone on")) :
@@ -87,47 +143,26 @@ C.Dialog {
             ColumnLayout {
                 id: fields
                 width: form.availableWidth-14; spacing: 9*ui.scale
-                C.Label { text: qsTr("Voice server") }
-                C.TextField { id: server; Layout.fillWidth: true; placeholderText: "voice.example.org:64738" }
-                C.Label { text: qsTr("Mumble username") }
-                C.TextField { id: user; Layout.fillWidth: true }
-                C.TextField { id: password; Layout.fillWidth: true; placeholderText: qsTr("Mumble password, if required"); echoMode: TextInput.Password }
-                C.Label { text: qsTr("Server certificate SHA-256 (optional)") }
-                C.TextField { id: pin; Layout.fillWidth: true; placeholderText: qsTr("Fingerprint from your administrator") }
-                C.Label {
+                Copy { text: qsTr("Voice server") }
+                Field { id: server; placeholderText: "voice.example.org:64738" }
+                Copy { text: qsTr("Mumble username") }
+                Field { id: user }
+                Field { id: password; placeholderText: qsTr("Mumble password, if required"); echoMode: TextInput.Password }
+                Copy { text: qsTr("Server certificate SHA-256 (optional)") }
+                Field { id: pin; placeholderText: qsTr("Fingerprint from your administrator") }
+                Copy {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: .8
                     text: qsTr("For a self-signed certificate, verify the fingerprint with the server owner. Leave blank for system trust.")
                 }
-                C.Label {
+                Copy {
                     Layout.fillWidth: true; wrapMode: Text.Wrap
                     text: qsTr("The Matty Plugin panel uses the saved Mumble address for voice channels.")
                 }
-                C.CheckBox { id: save; checked: true; text: qsTr("Remember address and fingerprint for this server") }
-            }
-        }
-        RowLayout {
-            visible: mumble.active
-            CallButton {
-                visible: mumble.connected && !mumble.holdMode
-                text: mumble.muted ? qsTr("Unmute") : qsTr("Mute")
-                icon.name: mumble.muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
-                enabled: !mumble.busy && !mumble.restricted && !mumble.deafened
-                onClicked: mumble.toggleMute()
-            }
-            CallButton {
-                visible: mumble.connected
-                enabled: !mumble.busy
-                text: mumble.deafened ? qsTr("Enable audio") : qsTr("Deafen")
-                icon.name: mumble.deafened ? "audio-volume-muted" : "audio-headphones"
-                onClicked: mumble.toggleDeafen()
-            }
-            Item { Layout.fillWidth: true }
-            CallButton {
-                id: leave
-                readonly property var tvDown: output.visible ? output : null
-                text: mumble.connected ? qsTr("Leave") : qsTr("Cancel")
-                icon.name: "call-stop"
-                onClicked: mumble.leave()
+                AdaptiveCheckBox {
+                    id: save
+                    checked: true
+                    text: qsTr("Remember address and fingerprint for this server")
+                }
             }
         }
         RowLayout {
@@ -153,16 +188,80 @@ C.Dialog {
                 }
             }
         }
-        RowLayout {
-            visible: mumble.connected
+        ColumnLayout {
+            visible: pane.recovering
+            Layout.fillHeight: true
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: 10*ui.scale
+            Item { Layout.fillHeight: true }
+            K.Icon {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredHeight: 38*pane.u
+                Layout.preferredWidth: Layout.preferredHeight
+                isMask: true
+                source: "microphone-sensitivity-muted"
+                color: pane.tv ? ui.accent : pane.ink
+            }
+            Copy {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: mumble.targetName
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: Math.round((client.bigscreen ? 25 : 19)*ui.scale)
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Copy {
+                Layout.fillWidth: true
+                color: pane.tv ? ui.muted : pane.ink
+                text: mumble.deafened ? qsTr("Audio and microphone will stay off.") : qsTr("Your microphone will stay off.")
+                font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Item { Layout.fillHeight: true }
+        }
+        RowLayout {
+            visible: mumble.active
+            spacing: 9*pane.u
+            AdaptiveButton {
+                visible: mumble.connected && !pane.recovering && !mumble.holdMode
+                title: mumble.muted ? qsTr("Unmute") : qsTr("Mute")
+                glyph: mumble.muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
+                enabled: !mumble.busy && !mumble.restricted && !mumble.deafened
+                onTriggered: mumble.toggleMute()
+            }
+            AdaptiveButton {
+                visible: mumble.connected && !pane.recovering
+                enabled: !mumble.busy
+                title: mumble.deafened ? qsTr("Enable audio") : qsTr("Deafen")
+                glyph: mumble.deafened ? "audio-volume-muted" : "audio-headphones"
+                onTriggered: mumble.toggleDeafen()
+            }
+            Item { Layout.fillWidth: true }
+            AdaptiveButton {
+                id: leave
+                objectName: "directVoiceLeave"
+                tvDown: output.visible ? output : dismiss.item
+                tvUp: dismiss.item
+                title: pane.recovering ? qsTr("Cancel reconnect") : mumble.connected ? qsTr("Leave") : qsTr("Cancel")
+                glyph: "call-stop"
+                onTriggered: mumble.leave()
+            }
+        }
+        RowLayout {
+            visible: mumble.connected && !pane.recovering
+            Layout.fillWidth: true
+            spacing: 10*pane.u
             PanelButton {
                 id: output
                 objectName: "directVoiceOutput"
                 text: qsTr("Output")
                 icon.name: "audio-volume-high"
                 onClicked: outputs.chooseFrom(output)
-                Keys.onUpPressed: leave.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onUpPressed: leave.takeFocus()
                 Keys.onDownPressed: {
                     if (hold.enabled) hold.forceActiveFocus(Qt.TabFocusReason)
                     else rooms.focusRoom(0)
@@ -174,7 +273,7 @@ C.Dialog {
                     }
                 }
             }
-            C.Label {
+            Copy {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 text: mumble.outputName || qsTr("No audio output")
@@ -183,9 +282,11 @@ C.Dialog {
                 font.pixelSize: (client.bigscreen ? 16 : 14)*ui.scale
             }
         }
-        C.CheckBox {
+        AdaptiveCheckBox {
             id: hold
-            visible: mumble.connected
+            objectName: "directPushToTalk"
+            readonly property var tvUp: output
+            visible: mumble.connected && !pane.recovering
             enabled: !mumble.busy
             readonly property var tvDown: rooms.currentItem
             text: qsTr("Push to talk · hold F8 while Matty is active")
@@ -196,8 +297,8 @@ C.Dialog {
             id: rooms
             property int selectedRoom: -1
             function focusRoom(index) {
-                if (index < 0) { (hold.enabled ? hold : leave).forceActiveFocus(Qt.TabFocusReason); return }
-                if (index >= count) { pane.standardButton(C.Dialog.Close).forceActiveFocus(Qt.TabFocusReason); return }
+                if (index < 0) { (hold.enabled ? hold : leave.item).forceActiveFocus(Qt.TabFocusReason); return }
+                if (index >= count) { (pane.tv ? dismiss.item : pane.standardButton(C.Dialog.Close)).forceActiveFocus(Qt.TabFocusReason); return }
                 currentIndex = index
                 positionViewAtIndex(index,ListView.Contain)
                 if (currentItem) currentItem.forceActiveFocus(Qt.TabFocusReason)
@@ -208,7 +309,7 @@ C.Dialog {
                 focusRoom(index<0 ? 0 : index)
             }
             onModelChanged: if (activeFocus && selectedRoom>=0) Qt.callLater(restoreRoom)
-            visible: mumble.active
+            visible: mumble.active && !pane.recovering
             Layout.fillHeight: true; Layout.fillWidth: true; clip: true
             C.ScrollBar.vertical: C.ScrollBar {}
             model: mumble.channels
@@ -219,7 +320,13 @@ C.Dialog {
                 required property var modelData
                 objectName: "directRoom" + modelData.number
                 width: rooms.width
-                leftPadding: 14+modelData.depth*18
+                leftPadding: (14+Math.min(12,modelData.depth)*18)*pane.u
+                topPadding: (pane.tv ? 10 : 5)*pane.u
+                bottomPadding: topPadding
+                background: Rectangle {
+                    color: room.highlighted ? ui.tint : room.hovered ? Qt.alpha(pane.ink,.07) : "transparent"
+                    radius: 5*pane.u
+                }
                 Rectangle {
                     anchors.fill: parent
                     visible: room.activeFocus && client.bigscreen
@@ -246,13 +353,13 @@ C.Dialog {
                 highlighted: modelData.number===mumble.channel
                 onClicked: if (!highlighted && !mumble.busy) mumble.move(modelData.number)
                 contentItem: ColumnLayout {
-                    C.Label { font.bold: true; text: room.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Copy { font.bold: true; text: room.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight }
                     Repeater {
                         model: room.modelData.people
-                        C.Label {
+                        Copy {
                             required property var modelData
                             text: "    "+(modelData.speaking ? "●  " : "")+modelData.name+(modelData.deaf ? qsTr("  ·  deafened") : modelData.muted ? qsTr("  ·  muted") : "")
-                            color: modelData.speaking ? "#27b57e" : K.Theme.textColor
+                            color: modelData.speaking ? "#27b57e" : pane.ink
                             textFormat: Text.PlainText
                             Layout.fillWidth: true; elide: Text.ElideRight
                         }

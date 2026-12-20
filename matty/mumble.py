@@ -8,10 +8,21 @@ import time
 from google.protobuf.message import DecodeError
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QAudioSource, QMediaDevices
-from PySide6.QtNetwork import QSsl, QSslError, QSslSocket
+from PySide6.QtNetwork import QAbstractSocket, QSsl, QSslError, QSslSocket
 
 from . import Mumble_pb2 as pb
 from .config import address, fingerprint
+
+# The first four delays in Android's VoiceProtocol. Do not retry indefinitely.
+RETRY_SECONDS = (1, 2, 5, 10)
+TRANSIENT = {
+    QAbstractSocket.SocketError.RemoteHostClosedError,
+    QAbstractSocket.SocketError.ConnectionRefusedError,
+    QAbstractSocket.SocketError.HostNotFoundError,
+    QAbstractSocket.SocketError.NetworkError,
+    QAbstractSocket.SocketError.SocketTimeoutError,
+    QAbstractSocket.SocketError.TemporaryError,
+}
 
 
 def number(value):
@@ -134,12 +145,17 @@ class Mumble(QObject):
     )
     targetName = Property(str, lambda s: s.destination["name"] if s.destination else "", notify=changed)
     talking = Property("QVariantList", lambda s: list(s.speaking), notify=rosterChanged)
-    active = Property(bool, lambda s: s.socket is not None, notify=changed)
+    active = Property(bool, lambda s: s.socket is not None or s._resuming, notify=changed)
+    reconnecting = Property(bool, lambda s: s._resuming, notify=changed)
     connected = Property(bool, lambda s: s.session is not None, notify=changed)
     muted = Property(bool, lambda s: s.mic is None, notify=changed)
     deafened = Property(bool, lambda s: s.deaf, notify=changed)
     status = Property(str, lambda s: s.reason, notify=changed)
-    label = Property(str, lambda s: s.rooms.get(s.current, {}).get("name", "Mumble"), notify=rosterChanged)
+    label = Property(
+        str,
+        lambda s: s.targetName if s._resuming else s.rooms.get(s.current, {}).get("name", "Mumble"),
+        notify=rosterChanged,
+    )
     channels = Property("QVariantList", lambda s: s.roster(), notify=rosterChanged)
     channel = Property(int, lambda s: s.current, notify=rosterChanged)
     holdMode = Property(bool, lambda s: s.hold_mode, notify=changed)
@@ -162,6 +178,9 @@ class Mumble(QObject):
         self.speakers = {}
         self.timer = QTimer(self, interval=5000)
         self.timer.timeout.connect(self._tick)
+        self._retry = QTimer(self, singleShot=True)
+        self._retry.timeout.connect(self._resume)
+        self._credential = bytearray()
         self.meter = QTimer(self, interval=240)
         self.meter.timeout.connect(self._decay)
         self.confirm = QTimer(self, singleShot=True, interval=1800)
@@ -188,7 +207,7 @@ class Mumble(QObject):
         if bridge:
             bridge.changed.connect(self._bridge)
 
-    def _room_sounds(self):
+    def _room_sounds(self, *, sync_only=False):
         # Use the same Matty cues for both transports. Don't announce the
         # temporary room chosen by Murmur or replay events missed while deaf.
         if self.busy or not self.bridge:
@@ -199,7 +218,7 @@ class Mumble(QObject):
             for key, user in self.users.items()
             if key != self.session and user.get("channel_id", 0) == room
         }
-        if not self.deafened and not self._was_deafened:
+        if not sync_only and not self.deafened and not self._was_deafened:
             if room != self._audible_room:
                 self.bridge.play_cue("join" if room is not None else "leave", self._output)
             elif room is not None and listeners != self._listeners:
@@ -240,31 +259,37 @@ class Mumble(QObject):
         if self.active and self.bridge.active:
             self.leave()
 
-    @Slot()
-    def leave(self):
+    def _release_transport(self):
+        # Detach the socket before abort(), which may emit disconnected inline.
+        sock, self.socket = self.socket, None
+        self.session = None
         self.timer.stop()
         self.arrival.stop()
-        self.destination = None
-        self.entering = False
-        self.endpoint = None
-        self.username = ""
+        self._retry.stop()
         self.meter.stop()
         self.confirm.stop()
         self.sent_state = None
         self._stop_mic()
         self._quiet()
-        sock, self.socket = self.socket, None
         if sock:
             sock.abort()
             sock.deleteLater()
-        self.hold_mode = False
-        self.deaf = self.held = False
-        self.session = None
-        self.reason = self.password = ""
+        self.hold_mode = self.held = False
         self.rooms, self.users, self.speaking = {}, {}, {}
         self.current = -1
         self.sequence = 0
         self.buffer = bytearray()
+
+    @Slot()
+    def leave(self):
+        self._release_transport()
+        self._resuming = self.deaf = self.entering = False
+        self._attempt = 0
+        self._stable_since = None
+        self._owner = self.destination = self.endpoint = None
+        self.username = self.pin = self.reason = self.password = ""
+        self._credential[:] = bytes(len(self._credential))
+        self._credential.clear()
         self.changed.emit()
         self.rosterChanged.emit()
         if self._devices is not None:
@@ -299,11 +324,28 @@ class Mumble(QObject):
             self.notice.emit("Leave the current voice call before joining another.")
             return
         self.endpoint = (host, port, self.pin)
+        self._owner = self._account()
+        if not self._owner:
+            return self._error("Direct Mumble needs an active app session.")
         self.destination = target
         self.entering = target is not None
         self.reason = "Connecting to " + host + "…"
         self.username = username.strip()
         self.password = password
+        self._dial()
+
+    def _account(self):
+        # The foreground REST transport can change during an active call.
+        # The router keeps the account-specific bridge bound to the owner.
+        api = self.bridge.api if self.bridge else self.api
+        if self.api.offline or self.api.demo or api.offline or api.demo or not api.my_id:
+            return None
+        if self.bridge and not api.token:
+            return None
+        return id(api), getattr(api, "base", ""), api.my_id, getattr(api, "epoch", 0)
+
+    def _dial(self):
+        host, port, _ = self.endpoint
         self.socket = sock = QSslSocket(self)
         sock.setProtocol(QSsl.SslProtocol.TlsV1_2OrLater)
         sock.setPeerVerifyMode(QSslSocket.PeerVerifyMode.VerifyPeer)
@@ -311,16 +353,56 @@ class Mumble(QObject):
         sock.sslErrors.connect(lambda errors: self._tls_errors(errors) if self.socket is sock else None)
         sock.encrypted.connect(lambda: self._login() if self.socket is sock else None)
         sock.readyRead.connect(lambda: self._read() if self.socket is sock else None)
-        sock.errorOccurred.connect(
-            lambda *_: self._error(sock.errorString()) if self.socket is sock else None
-        )
+        sock.errorOccurred.connect(lambda error: self._socket_error(sock, error))
         sock.disconnected.connect(
-            lambda: self._error("Mumble disconnected.") if self.socket is sock else None
+            lambda: self._lost("Mumble disconnected.") if self.socket is sock else None
         )
-        sock.connectToHostEncrypted(host, port)
-        self.last = time.monotonic()
+        self.started = self.last = time.monotonic()
         self.timer.start()
+        sock.connectToHostEncrypted(host, port)
         self.changed.emit()
+
+    def _socket_error(self, sock, error):
+        if self.socket is sock:
+            if error in TRANSIENT:
+                self._lost(sock.errorString())
+            else:
+                self._error(sock.errorString())
+
+    def _lost(self, reason):
+        # A first join, a refused move or an unknown room must never authorize
+        # a new login. Only an established call can enter the retry schedule.
+        if not self._owner or self._account() != self._owner:
+            return self._error(reason)
+        if not self._resuming:
+            if not self.connected or self.entering or self._stable_since is None:
+                return self._error(reason)
+            if not self.destination:
+                room = self.rooms.get(self.current)
+                if not room or not room.get("name"):
+                    return self._error(reason)
+                self.destination = dict(number=self.current, name=room["name"], parent=room.get("parent"))
+            # A flapping connection must not get a fresh budget on every sync.
+            if time.monotonic() - self._stable_since >= 30:
+                self._attempt = 0
+        if self._attempt >= len(RETRY_SECONDS):
+            return self._error("Could not reconnect to Mumble. Join again when the connection is stable.")
+        self._release_transport()
+        self._resuming = self.entering = True
+        delay = RETRY_SECONDS[self._attempt]
+        self._attempt += 1
+        self.reason = f"Reconnecting muted in {delay} s · {self._attempt}/{len(RETRY_SECONDS)}"
+        self._retry.start(delay * 1000)
+        self.changed.emit()
+        self.rosterChanged.emit()
+
+    def _resume(self):
+        if not self._resuming or self.socket is not None:
+            return
+        if self._account() != self._owner:
+            return self._error("The voice account changed. Call ended.")
+        self.reason = f"Reconnecting muted · {self._attempt}/{len(RETRY_SECONDS)}…"
+        self._dial()
 
     def _peer(self):
         return hashlib.sha256(bytes(self.socket.peerCertificate().toDer())).hexdigest()
@@ -354,9 +436,18 @@ class Mumble(QObject):
         if self.pin and self._peer() != self.pin:
             self._error("Mumble certificate fingerprint does not match.")
             return
+        if not self._owner or self._account() != self._owner:
+            self._error("The voice account changed. Call ended.")
+            return
+        if not self._resuming:
+            # This credential belongs only to the current call. It is never
+            # placed in a server profile, wallet, template or retry timer.
+            self._credential.extend(self.password.encode())
+            self.password = ""
         self._send(0, pb.Version(version_v1=0x010400, release="Matty Plasma", os="Linux"))
-        self._send(2, pb.Authenticate(username=self.username, password=self.password, opus=True))
-        self.password = ""
+        self._send(
+            2, pb.Authenticate(username=self.username, password=self._credential.decode(), opus=True)
+        )
 
     def _send(self, kind, data):
         if self.socket and self.socket.isEncrypted():
@@ -364,10 +455,11 @@ class Mumble(QObject):
             self.socket.write(struct.pack(">HI", kind, len(payload)) + payload)
 
     def _tick(self):
-        if time.monotonic() - self.last > 20:
-            self._error("Mumble timed out.")
+        now = time.monotonic()
+        if now - self.last > 20 or (not self.connected and now - self.started >= 25):
+            self._lost("Mumble timed out.")
         elif self.connected:
-            self._send(3, pb.Ping(timestamp=int(time.monotonic() * 1000000)))
+            self._send(3, pb.Ping(timestamp=int(now * 1000000)))
 
     def _read(self):
         if not self.socket or not self.socket.isEncrypted():
@@ -416,6 +508,7 @@ class Mumble(QObject):
             retry = (
                 self.destination
                 if self.entering
+                and not self._resuming
                 and msg.type
                 in (
                     pb.Reject.WrongServerPW,
@@ -510,6 +603,13 @@ class Mumble(QObject):
                     self.destination = None
                     self.entering = False
                     self.reason = ""
+            if not self.destination and me.get("channel_id") == self.current:
+                if self._resuming or self._stable_since is None:
+                    self._stable_since = time.monotonic()
+                if self._resuming:
+                    self._resuming = False
+                    if self.playback:
+                        self._room_sounds(sync_only=True)
             self.changed.emit()
             self.rosterChanged.emit()
 

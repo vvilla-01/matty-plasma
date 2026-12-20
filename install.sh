@@ -18,28 +18,31 @@ done
 # A running Plasma shell can remember an earlier failed theme lookup. Point
 # the launcher at the actual SVG while retaining the named icons for Qt.
 # Use the runtime prefix here. DESTDIR is only the RPM staging directory.
-install -d "$dest/share/applications"
-python3 - "$prefix" "$app" "$dest/share/applications/$app.desktop" <<'PY'
+install -d "$dest/share/applications" "$dest/share/kio/servicemenus"
+python3 - "$prefix" "$app" "$dest/share/applications/$app.desktop" "$dest/share/kio/servicemenus/matty-plasma-share.desktop" <<'PY'
 import os
 import sys
 import tempfile
 from pathlib import Path
 
-prefix, name, target = sys.argv[1:]
+prefix, name, target, service = sys.argv[1:]
 prefix = Path(prefix).absolute()
 svg = prefix / "share/icons/hicolor/scalable/apps" / (name + ".svg")
 entry = Path("data", name + ".desktop").read_text(encoding="utf-8")
 entry = entry.replace("Icon=" + name + "\n", "Icon=" + str(svg).replace("\\", "\\\\") + "\n", 1)
+share = Path("data/matty-plasma-share.desktop").read_text(encoding="utf-8")
 if prefix != Path("/usr"):
     executable = str(prefix / "bin/matty-plasma").replace("%", "%%")
     for special in ('\\', '"', '$', '`'):
         executable = executable.replace(special, '\\' + special)
     executable = executable.replace('\\', '\\\\')
     entry = entry.replace("Exec=matty-plasma", f'Exec="{executable}"')
-with tempfile.NamedTemporaryFile("w", dir=Path(target).parent, delete=False, encoding="utf-8") as file:
-    file.write(entry)
-    os.fchmod(file.fileno(), 0o644)
-os.replace(file.name, target)
+    share = share.replace("Exec=matty-plasma", f'Exec="{executable}"')
+for destination, text, mode in ((target, entry, 0o644), (service, share, 0o644 if prefix == Path("/usr") else 0o755)):
+    with tempfile.NamedTemporaryFile("w", dir=Path(destination).parent, delete=False, encoding="utf-8") as file:
+        file.write(text)
+        os.fchmod(file.fileno(), mode)
+    os.replace(file.name, destination)
 PY
 install -Dm644 "data/$app.metainfo.xml" "$dest/share/metainfo/$app.metainfo.xml"
 install -Dm644 data/matty-plasma.notifyrc "$dest/share/knotifications6/matty-plasma.notifyrc"

@@ -119,13 +119,24 @@ class AuditTests(unittest.TestCase):
 
     @patch("tools.audit_matty.subprocess.run")
     def test_no_matches_needs_an_explicit_diagnostic(self, run):
-        run.return_value = reply(1, err="<no matches>\n")
+        run.side_effect = [reply(1, err="<no matches>\n"), reply(0)]
         self.assertEqual(invoke()[0], 0)
-        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_count, 2)
         self.assertEqual(
-            run.call_args.args[0],
+            run.call_args_list[0].args[0],
             ["/usr/bin/ausearch", "--input-logs", "-m", "AVC,USER_AVC", "-ts", "recent"],
         )
+
+    @patch("tools.audit_matty.subprocess.run")
+    def test_broker_only_denial_counts_and_is_redacted(self, run):
+        line = "selinux/avc: avc:  denied  { acquire_svc } for scontext=x:y:matty_plasma_t:s0 tcontext=x:y:unconfined_dbusd_t:s0 tclass=dbus permissive=0 private"
+        run.side_effect = [reply(1, err="<no matches>\n"), reply(0, json.dumps({"MESSAGE": line}))]
+        code, text = invoke("--since", "1700000000")
+        self.assertEqual(code, 1)
+        self.assertIn("acquire_svc", text)
+        self.assertNotIn("private", text)
+        self.assertIn("_COMM=dbus-broker", run.call_args.args[0])
+        self.assertIn("@1700000000", run.call_args.args[0])
 
     @patch("tools.audit_matty.subprocess.run")
     def test_exact_installer_window_uses_local_audit_date_and_journal_epoch(self, run):
@@ -138,9 +149,9 @@ class AuditTests(unittest.TestCase):
 
     @patch("tools.audit_matty.subprocess.run")
     def test_ausearch_denials_and_partial_results(self, run):
-        run.return_value = reply(0, record(AVC))
+        run.side_effect = [reply(0, record(AVC)), reply(0)]
         self.assertEqual(invoke()[0], 1)
-        run.return_value = reply(0, record(AVC), err="Error reading private file")
+        run.side_effect = [reply(0, record(AVC), err="Error reading private file"), reply(0)]
         status, text = invoke()
         self.assertEqual(status, 3)
         self.assertNotIn("private", text)

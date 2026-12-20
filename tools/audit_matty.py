@@ -132,6 +132,44 @@ def run(command):
         return None
 
 
+def with_broker(found, partial, journal_time):
+    # dbus-broker can log its userspace AVC only to journald. Query the
+    # broker itself, even when ausearch reported no kernel denials.
+    journal = run(
+        [
+            "/usr/bin/journalctl",
+            "--no-pager",
+            "-o",
+            "json",
+            "--output-fields=MESSAGE",
+            *journal_time,
+            "_COMM=dbus-broker",
+        ]
+    )
+    if not journal or journal.returncode != 0 or journal.stderr.strip():
+        print("D-Bus broker journal unavailable.")
+        return found, True
+    print("Source  D-Bus broker journal")
+    for line in journal.stdout.splitlines():
+        try:
+            row = json.loads(line)
+            message = row["MESSAGE"]
+            if not isinstance(message, str):
+                continue
+        except (ValueError, KeyError, TypeError):
+            partial = True
+            continue
+        if not DENIAL.search(message):
+            continue
+        event = Event()
+        parsed = event.add("USER_AVC", message, None)
+        if event.matty:
+            partial |= not parsed
+            if event.denials:
+                found.append(event.denials)
+    return found, partial
+
+
 def live(start, pid, since=None):
     if since is None:
         audit_time, journal_time = [start], START[start]
@@ -147,11 +185,11 @@ def live(start, pid, since=None):
         # C-locale no-match diagnostic with no additional warnings.
         if audit.returncode == 1 and (audit.stderr + audit.stdout).strip() == "<no matches>":
             print(f"Source  ausearch ({start})")
-            return [], False
+            return with_broker([], False, journal_time)
         if audit.returncode == 0 and audit.stdout.strip():
             print(f"Source  ausearch ({start})")
             found, partial = scan(audit.stdout.splitlines(), pid)
-            return found, partial or bool(audit.stderr.strip())
+            return with_broker(found, partial or bool(audit.stderr.strip()), journal_time)
     print(f"Audit logs unavailable. Trying the partial system journal ({start}).")
     journal = run(
         [
@@ -164,6 +202,8 @@ def live(start, pid, since=None):
             "_TRANSPORT=audit",
             "+",
             "_TRANSPORT=kernel",
+            "+",
+            "_COMM=dbus-broker",
         ]
     )
     if journal and journal.returncode == 0 and journal.stdout.strip():

@@ -12,6 +12,8 @@
     "previews": false,
     "remember": false,
     "cache": false,
+    "keepOutbox": false,
+    "embedTwitch": false,
     "autoConnect": false,
     "remoteGifs": false,
     "showTyping": true,

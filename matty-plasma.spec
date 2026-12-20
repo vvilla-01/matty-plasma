@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.9.0
+Version:        0.10.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense
@@ -63,12 +63,13 @@ bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 %install
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
+install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 install -Dm0755 selinux/sso.py %{buildroot}%{_libexecdir}/matty-plasma-sso
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
 install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
 install -Dm0644 tools/check_selinux.py %{buildroot}%{_datadir}/matty-plasma/tools/check_selinux.py
 install -Dm0644 tools/check_matty_policy.py %{buildroot}%{_datadir}/matty-plasma/tools/check_matty_policy.py
-sed -i 's|^Exec=matty-plasma|Exec=%{_bindir}/matty-plasma|' %{buildroot}%{_datadir}/applications/ceo.villa.MattyPlasma.desktop
+sed -i 's|^Exec=matty-plasma|Exec=%{_bindir}/matty-plasma|' %{buildroot}%{_datadir}/applications/ceo.villa.MattyPlasma.desktop %{buildroot}%{_datadir}/kio/servicemenus/matty-plasma-share.desktop
 
 %pre selinux
 %selinux_relabel_pre
@@ -93,6 +94,8 @@ fi
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_datadir}/matty-plasma
+%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
+%{_datadir}/kio/servicemenus/matty-plasma-share.desktop
 %{_datadir}/applications/ceo.villa.MattyPlasma.desktop
 %{_datadir}/icons/hicolor/*x*/apps/ceo.villa.MattyPlasma.png
 %{_datadir}/icons/hicolor/scalable/apps/ceo.villa.MattyPlasma.svg

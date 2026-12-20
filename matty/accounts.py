@@ -162,6 +162,8 @@ class Account(QObject):
                 self.plugin.refresh()
             # Recover membership changes missed while disconnected.
             self.refresh.start()
+        if online:
+            self.client._drain(self)
         self.was_online |= online
         self.client.accountChanged.emit()
 
@@ -175,7 +177,7 @@ class Account(QObject):
             from .voice import Voice
 
             self.voice = Voice(self.api)
-            self.plugin = Plugin(self.api)
+            self.plugin = Plugin(self.api, account=self)
             self.voice.setParent(self)
             self.plugin.setParent(self)
             self.plugin.voice = self.voice
@@ -352,6 +354,7 @@ class Account(QObject):
         if self.closed:
             return
         self.closed = True
+        self.outbox.attach(None, None)
         self.outbox.items.clear()
         self.recent_emoji.clear()
         self.retry.stop()

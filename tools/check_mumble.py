@@ -204,6 +204,21 @@ def exercise(server, client):
         out = decoder.convert(frames[0])
         assert len(out) == 1920 and any(out)
         print(f"PASS — {len(frames)} tunneled Opus frames received, PCM decoded")
+        # Drop a real TLS connection while a different login occupies the
+        # foreground. The old server requires a password and a pinned cert.
+        client.activateServer(beta.url)
+        wait(lambda: client.online and client.posts and routing.mismatch)
+        a.socket.abort()
+        wait(lambda: a.reconnecting and len(b.users) == 1)
+        assert a.active and a.busy and a.muted and not a.holdMode
+        assert routing.callSite == alpha.url and not routing.canJoin
+        wait(lambda: a.connected and not a.busy and b.users.get(a.session, {}).get("self_mute"))
+        assert a.socket is not sock and a.current == game and not a.reconnecting
+        assert client.site == beta.url and routing.callSite == alpha.url and routing.mismatch
+        assert len(prompts) == 1
+        print("PASS — password-protected reconnect rejoined the original room muted from another workspace")
+        client.activateServer(alpha.url)
+        wait(lambda: client.online and client.posts and not routing.mismatch)
         routing.join(0)
         wait(lambda: a.current == 0 and not a.busy)
         b.move(0)
@@ -220,6 +235,7 @@ def exercise(server, client):
             PREFIX + "streams", payload=json.dumps({"voice": {"connected": True, "channels": []}})
         )
         wait(lambda: len(b.users) == 1 and not a.active)
+        assert not a._credential and not a.reconnecting
         assert client.site == beta.url and client.online and routing.canJoin
         assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
         print("PASS — deafen synchronized and owner-side room revocation ended the call")

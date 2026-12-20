@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.9.0)
+policy_module(matty_plasma, 0.10.0)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;
@@ -156,6 +156,8 @@ allow matty_plasma_sso_t matty_plasma_sso_tmp_t:dir watch;
 # KWin, PipeWire, the desktop wallet and notifications run in the user's
 # session. Access their sockets and exchanged descriptors, not their processes.
 dbus_session_bus_client(matty_plasma_t)
+# Own the sharing and UnifiedPush names on the login session bus only.
+dbus_connect_session_bus(matty_plasma_t)
 dbus_system_bus_client(matty_plasma_gui)
 allow matty_plasma_t session_dbusd_tmp_t:sock_file { getattr write };
 allow matty_plasma_t unconfined_t:dbus send_msg;

@@ -1,0 +1,254 @@
+"""One isolated Twitch player. The browser only sees a short-lived player ticket."""
+
+import re
+import weakref
+from urllib.parse import urlsplit
+
+from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
+
+from .config import normalize
+
+LOGIN = re.compile(r"[a-z0-9_]{1,25}")
+PLAYER = "/plugins/ceo.villa.matty/api/v1/twitch/player?t="
+TICKET = re.compile(r"([a-z0-9_]{1,25})\.[0-9]{1,15}\.[a-f0-9]{32}")
+SITE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+VERSION = re.compile(r"(\d{1,8})\.(\d{1,8})\.(\d{1,8})(?:\+[a-zA-Z0-9.-]+)?", re.ASCII)
+
+
+def site_host(base):
+    """Only direct HTTPS. The plugin also accepts two loopback development names."""
+    if not isinstance(base, str) or not base.startswith("https://") or len(base) > 3900:
+        return ""
+    try:
+        if normalize(base) != base:
+            return ""
+        site = urlsplit(base)
+        host = site.hostname
+        if host in ("localhost", "127.0.0.1") and site.port != 0:
+            return host
+        if site.port is not None or not host or len(host) > 253:
+            return ""
+        labels = host.split(".")
+        if not all(SITE.fullmatch(label) for label in labels):
+            return ""
+        # Reject numeric and hexadecimal IP aliases as well as ordinary IPs.
+        if len(labels) < 2 or re.fullmatch(r"[0-9]+|0x[a-f0-9]+", labels[-1]):
+            return ""
+        return host
+    except ValueError:
+        return ""
+
+
+def player_url(base, login, answer):
+    """Rebuild the plugin route on our own server, never follow a returned URL."""
+    if not isinstance(answer, dict) or not isinstance(login, str) or not LOGIN.fullmatch(login):
+        return ""
+    parent, path = answer.get("parent"), answer.get("url")
+    if (
+        not isinstance(parent, str)
+        or not parent
+        or not parent.isascii()
+        or parent.lower() != site_host(base)
+    ):
+        return ""
+    if not isinstance(path, str) or len(path) > 160 or not path.startswith(PLAYER):
+        return ""
+    ticket = TICKET.fullmatch(path[len(PLAYER) :])
+    return base + path if ticket and ticket[1] == login else ""
+
+
+def player_line(url, tv):
+    """Revalidate both ends of the pipe. A ticket must never become a browser argument."""
+    base, _, value = url.partition(PLAYER)
+    if not site_host(base) or not TICKET.fullmatch(value):
+        raise ValueError("Invalid Twitch player address.")
+    return (b"TwitchTV " if tv else b"Twitch ") + url.encode("ascii") + b"\n"
+
+
+def supports(plugin):
+    version = VERSION.fullmatch(plugin.version)
+    return bool(
+        plugin.enabled
+        and not plugin.demoMode
+        and version
+        and tuple(map(int, version.groups())) >= (4, 6, 0)
+        and plugin.twitchEmbed
+        and site_host(plugin.api.base)
+    )
+
+
+def live(plugin, login):
+    return any(s.get("source") == "twitch" and s.get("twitchLogin") == login for s in plugin.streams)
+
+
+class Twitch(QObject):
+    changed = Signal()
+    active = Property(bool, lambda s: s._owner is not None, notify=changed)
+    waiting = Property(bool, lambda s: s.active and s._browser is None, notify=changed)
+    login = Property(str, lambda s: s._login, notify=changed)
+    site = Property(str, lambda s: s._owner.site if s._owner else "", notify=changed)
+
+    def __init__(self, client):
+        super().__init__(client)
+        self.client = weakref.proxy(client)
+        self._owner = self._browser = None
+        self._login = ""
+        self._serial = 0
+        self._timeout = QTimer(self, singleShot=True, interval=20000)
+        self._timeout.timeout.connect(self._timeout_error)
+        client.panelChanged.connect(self._check)
+        client.prefs.connect(self._check)
+        client.playbackChanged.connect(self._playback)
+        client.accountEnded.connect(self._ended)
+
+    def owns(self, plugin):
+        return self._owner is not None and plugin is self._owner.plugin
+
+    def _ended(self, serial):
+        if self._owner and self._owner.serial == serial:
+            self.stop()
+
+    def _playback(self):
+        if self.active and self.client.playback.active:
+            self.stop()
+
+    def _timeout_error(self):
+        if self.waiting:
+            self._failed("The Twitch player request timed out. Select the stream to try again.")
+
+    def _failed(self, message):
+        self.stop()
+        self.client.feedback.emit(message)
+
+    def _enabled(self):
+        settings = self.client.settings
+        return settings["embedTwitch"] and not settings["disposableLinks"]
+
+    def _foreground(self):
+        window = getattr(self.client, "window", None)
+        return self.client._active is self._owner and (
+            window is None or (window.isVisible() and window.windowState() != Qt.WindowMinimized)
+        )
+
+    def _valid(self):
+        owner = self._owner
+        if not owner or not self._enabled() or owner.closed or self.client.template:
+            return False
+        p = owner.plugin
+        api = p.api
+        return bool(
+            (self._browser or self._foreground())
+            and api.epoch == self._epoch
+            and api.base == owner.site
+            and api.my_id
+            and api.token
+            and not api.offline
+            and not api.demo
+            and supports(p)
+            and live(p, self._login)
+        )
+
+    def _check(self):
+        if self.active and not self._valid():
+            self.stop()
+
+    def _snapshot(self):
+        # Let the authenticated request finish handling an explicit 403 first.
+        if self.waiting:
+            QTimer.singleShot(0, self, self._check)
+        else:
+            self._check()
+
+    @Slot()
+    def stop(self):
+        self._serial += 1
+        self._timeout.stop()
+        if self._owner:
+            plugin = self._owner.plugin
+            plugin.changed.disconnect(self._snapshot)
+            plugin.cardsChanged.disconnect(self._snapshot)
+        self._owner = None
+        self._login = ""
+        browser, self._browser = self._browser, None
+        if browser:
+            browser.close()
+        self.changed.emit()
+        self.client._schedule_trim()
+
+    def _outside(self):
+        url = "https://www.twitch.tv/" + self._login
+        current = self._foreground()
+        self.stop()
+        if current:
+            self.client.openLink(url)
+
+    @Slot(str)
+    def watch(self, login):
+        c = self.client
+        owner = c._active
+        if (
+            c.template
+            or c.isDemo
+            or not c.signedIn
+            or not owner
+            or owner.closed
+            or owner.plugin is not c.plugin
+            or owner.api.offline
+            or owner.api.demo
+            or not owner.api.token
+            or owner.api.base != owner.site
+            or not owner.api.my_id
+            or not LOGIN.fullmatch(login)
+            or not live(c.plugin, login)
+        ):
+            return
+        if not self._enabled() or not supports(c.plugin):
+            c.openLink("https://www.twitch.tv/" + login)
+            return
+        if self.owns(c.plugin) and self._login == login:
+            return self.stop()
+        self.stop()
+        self._owner = owner
+        self._epoch = owner.api.epoch
+        self._login = login
+        serial = self._serial
+        plugin = owner.plugin
+        plugin.changed.connect(self._snapshot)
+        plugin.cardsChanged.connect(self._snapshot)
+        self._timeout.start()
+        self.changed.emit()
+
+        def finished(outside, error):
+            if serial != self._serial:
+                return
+            if outside:
+                self._outside()
+            elif error:
+                self._failed(error)
+            else:
+                self.stop()
+
+        def ticket(data, error, status, headers):
+            if serial != self._serial or not self.waiting:
+                return
+            self._timeout.stop()
+            code = data.get("code") if isinstance(data, dict) else None
+            if status == 409 or (status == 403 and code in ("locked", "watch_only")):
+                return self._outside()
+            if error or status != 200:
+                return self._failed("Could not start Twitch. Select the stream to try again.")
+            if not self._valid():
+                return self.stop()
+            url = player_url(owner.site, login, data)
+            if not url:
+                return self._outside()
+            if c.playback.active:
+                c.playback.stop()
+            c.pluginVideoRequested.emit()
+            from .sso_process import PlayerProcess
+
+            self._browser = PlayerProcess(player_line(url, c.bigscreen), finished)
+            self._browser.show()
+            self.changed.emit()
+
+        plugin._request("POST", "/twitch/watch", ticket, {"login": login})

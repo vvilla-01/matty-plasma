@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""One RPM GitLab browser. Never expose the session cookie on the command line."""
+"""One private RPM browser per GitLab login or Twitch player."""
 
 import os
 import re
@@ -31,6 +31,10 @@ def browser(home):
         DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/no-session-bus",
         GALLIUM_DRIVER="softpipe",
         MESA_SHADER_CACHE_DISABLE="true",
+        QV4_FORCE_INTERPRETER="1",
+        QT_ENABLE_REGEXP_JIT="0",
+        QT_XCB_NO_MITSHM="1",
+        ORC_CODE="backup",
         QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --js-flags=--jitless",
     )
     for key in (
@@ -44,6 +48,9 @@ def browser(home):
         os.environ.pop(key, None)
     if not os.environ.get("XDG_RUNTIME_DIR"):
         os.environ["XDG_RUNTIME_DIR"] = home
+    # libpulse must only connect to the existing socket. Its automatic
+    # discovery otherwise tries to change the shared login directory.
+    os.environ["PULSE_SERVER"] = "unix:" + os.environ["XDG_RUNTIME_DIR"] + "/pulse/native"
 
     from PySide6.QtCore import QCoreApplication, QSocketNotifier, Qt
     from PySide6.QtWidgets import QApplication
@@ -51,18 +58,34 @@ def browser(home):
     from matty.sso_process import site_line
 
     line = sys.stdin.buffer.readline(4098)
-    base = line[:-1].decode("ascii")
-    if line != site_line(base):
-        return 1, None
+    player = line.startswith((b"Twitch ", b"TwitchTV "))
+    if player:
+        from matty.twitch import player_line
+
+        tv = line.startswith(b"TwitchTV ")
+        url = line.partition(b" ")[2][:-1].decode("ascii")
+        if line != player_line(url, tv):
+            return 1, None
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] += " --disable-quic --disable-background-networking"
+    else:
+        base = line[:-1].decode("ascii")
+        if line != site_line(base):
+            return 1, None
 
     from PySide6.QtWebEngineCore import QWebEnginePage
-
-    from matty.sso import SignIn
 
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(["matty-plasma-sso"])
     result = []
-    win = SignIn(base, result.append, lambda _: None)
+    if player:
+        from matty.twitch_view import TwitchWindow
+
+        app.setDesktopFileName("ceo.villa.MattyPlasma")
+        win = TwitchWindow(url, tv)
+    else:
+        from matty.sso import SignIn
+
+        win = SignIn(base, result.append, lambda _: None)
     notifier = QSocketNotifier(0, QSocketNotifier.Type.Read)
 
     def cancel(*_):
@@ -77,9 +100,12 @@ def browser(home):
     win.page().renderProcessTerminated.connect(renderer_stopped)
     win.show()
     status = app.exec()
+    outside = player and win.outside
     app.shutdown()
     if status or len(result) > 1:
         return 1, None
+    if player:
+        return (3 if outside else 0), None
     if not result:
         return 2, None
     if not re.fullmatch(r"[!-~]{1,2048}", result[0]):

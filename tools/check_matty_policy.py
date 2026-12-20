@@ -85,6 +85,7 @@ def verify(policy):
         require(child, child, "tcp_socket", "create connect read write")
         require(child, "http_port_t", "tcp_socket", "name_connect")
         require(child, "unreserved_port_t", "tcp_socket", "name_connect")
+    require(APP, "unconfined_dbusd_t", "dbus", "acquire_svc")
     require(APP, DATA, "file", "create open read write rename unlink")
     require(APP, DATA, "dir", "create search add_name remove_name")
     require(APP, APP, "udp_socket", "create bind read write")
@@ -141,6 +142,8 @@ def verify(policy):
             forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
         if cls == "user_namespace" and source != SSO:
             forbidden.add("create")
+        if cls == "dbus" and (source != APP or target == "system_dbusd_t"):
+            forbidden.add("acquire_svc")
         if cls == "tcp_socket":
             forbidden.update({"listen", "accept"})
         if cls in {"shm", "sem"} and target in unconfined:

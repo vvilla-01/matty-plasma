@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/octet-stream;
+X-KDE-Protocol=file
+X-KDE-MaxNumberOfUrls=10
+Actions=matty-share;
+
+[Desktop Action matty-share]
+Name=Share with Matty…
+Icon=ceo.villa.MattyPlasma
+Exec=matty-plasma --share %F

@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.9.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.9.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.10.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.10.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -36,7 +36,7 @@ On Qubes, install both packages in the template. Use the template's normal packa
 | `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
 | `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
-| `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. Redirects and a successful secure cookie return through private pipes. |
+| `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab or Twitch browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. GitLab can return a session credential over a private pipe. The Twitch helper receives only the short-lived player address and a layout selection. |
 
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
 
@@ -51,6 +51,8 @@ Each signed-in server has a separate live socket within the same application dom
 The client uses desktop D-Bus for wallet, tray and notifications, inherited buffers for KWin and PipeWire, and the system TLS trust store. Ordinary home files can be read for uploads. Generic KDE configuration can be read for themes. These permissions apply to SELinux types, not just files explicitly selected in a picker. The desktop bus also serves other applications. Treat the policy as a restriction on a trusted desktop client. It cannot isolate data from other unconfined processes of the user.
 
 Server addresses and ports are user-configurable. The client can initiate outbound TCP, use DNS and bind unprivileged UDP ports for media. Apply server allowlists and network isolation through the firewall or qube policy. Offline template mode blocks application transport in code. The policy does not create a network namespace for the template editor.
+
+The desktop client and the D-Bus activated push receiver enter the same application domain through the RPM launcher. The Fedora session-bus interface allows name acquisition for Dolphin sharing and the UnifiedPush connector. This permission covers the session bus as a class. It grants no system-bus name acquisition. The policy checker requires session-bus acquisition for the app and rejects system-bus acquisition or name ownership by the isolated browser.
 
 ## Verify the installed process and audit events
 
@@ -70,7 +72,7 @@ sudo semodule -lfull | grep matty_plasma
 sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py
 ```
 
-The audit tool searches recent AVC and USER_AVC events, including the browser domain, by source or target type, trusted launcher path or a supplied PID. Use `--since UNIX_SECONDS` to review only operations from a recorded start time. The installer uses this to exclude older runs. It groups companion records and prints permissions, types and classes without paths or arguments. Use `--start boot` for a longer window or `--input FILE` for an exported audit log. A journal fallback always reports partial coverage.
+The audit tool checks the D-Bus broker journal in addition to the audit log. The broker may report name acquisition denials only to the journal. The audit tool searches recent AVC and USER_AVC events, including the browser domain, by source or target type, trusted launcher path or a supplied PID. Use `--since UNIX_SECONDS` to review only operations from a recorded start time. The installer uses this to exclude older runs. It groups companion records and prints permissions, types and classes without paths or arguments. Use `--start boot` for a longer window or `--input FILE` for an exported audit log. A journal fallback always reports partial coverage.
 
 | Exit | Result |
 |---|---|
@@ -94,7 +96,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.9.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.10.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

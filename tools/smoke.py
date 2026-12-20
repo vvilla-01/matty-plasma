@@ -118,6 +118,24 @@ def run(*_):
                     join.assert_called_with(host, c.me["username"], "separate", "", room)
                     bridge.assert_not_called()
                     assert not qml("voiceLogin.visible")
+                    if c.bigscreen:
+                        # Simulate the wait between attempts without a socket or microphone.
+                        m.destination = room
+                        m._resuming = True
+                        m.changed.emit()
+                        qml("directPane.open()")
+                        QTest.qWait(350)
+                        assert win.activeFocusItem().objectName() == "directVoiceLeaveButton"
+                        QTest.keyClick(win, Qt.Key_Up)
+                        QTest.qWait(100)
+                        assert win.activeFocusItem().objectName() == "voiceCloseButton"
+                        QTest.keyClick(win, Qt.Key_Down)
+                        QTest.qWait(100)
+                        QTest.keyClick(win, Qt.Key_Select)
+                        QTest.qWait(250)
+                        assert not m.active
+                        qml("directPane.close()")
+                        print("PASS — remote focus and cancel during muted reconnect")
                     c.disconnectServer()
                     QTest.qWait(150)
                 print("PASS — panel direct Mumble, remote join and separate credentials", sys.argv[1:])

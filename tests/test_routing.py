@@ -3,9 +3,10 @@
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtNetwork import QAbstractSocket, QSslSocket
 from PySide6.QtWidgets import QApplication
 
 from matty.mumble import Mumble, pb
@@ -202,8 +203,6 @@ class RoutingTests(unittest.TestCase):
             self.assertFalse(s.busy)
 
     def test_moves_between_direct_and_panel_controls(self):
-        from PySide6.QtNetwork import QSslSocket
-
         s = self.mumble
         s.socket = QSslSocket(s)
         s.endpoint = ("voice.example.org", 6000, PIN)
@@ -306,8 +305,6 @@ class LiveRoutingTests(unittest.TestCase):
         self.addCleanup(self.mumble.leave)
 
     def connect_direct(self, pending=False):
-        from PySide6.QtNetwork import QSslSocket
-
         m = self.mumble
 
         def joined(server, user, password, pin, target):
@@ -405,8 +402,6 @@ class LiveRoutingTests(unittest.TestCase):
         self.assertFalse(self.mumble.active)
 
     def test_manual_call_stays_independent_of_panel_but_honors_saved_pin(self):
-        from PySide6.QtNetwork import QSslSocket
-
         m, c = self.mumble, self.client
         m.socket = QSslSocket(m)
         m.endpoint = ("voice.example.org", 6000, PIN)
@@ -496,3 +491,191 @@ class LiveRoutingTests(unittest.TestCase):
         c.settings["allowWebRTC"] = False
         c.prefs.emit()
         self.assertFalse(v.active)
+
+
+class DirectReconnectTests(unittest.TestCase):
+    """Keep the original login and admission checks while the socket is gone."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.client = c = SwitchingClient()
+        self.call = m = Mumble(c.api, c.voice, playback=False)
+        self.route = PanelVoice(c, m)
+        self.addCleanup(c.beta.voice.reset)
+        self.addCleanup(c.alpha.voice.reset)
+        self.addCleanup(m.leave)
+        self.dial = self.enterContext(patch.object(QSslSocket, "connectToHostEncrypted"))
+        self.peer = self.enterContext(patch.object(m, "_peer", return_value=PIN))
+        self.send = self.enterContext(patch.object(m, "_send"))
+        self.prompts = []
+        self.route.prompt.connect(lambda *args: self.prompts.append(args))
+
+    def sync(self, channel=7, name="Games"):
+        m = self.call
+        m.rooms = {0: {"name": "Community"}, 7: {"name": name, "parent": 0}}
+        m.users = {22: {"channel_id": channel, "name": "sam"}}
+        m._receive(5, pb.ServerSync(session=22).SerializeToString())
+
+    def start(self):
+        m = self.call
+        self.route._connect(self.route._room(7), "sam", "sample")
+        m.socket.encrypted.emit()
+        self.sync()
+        self.assertTrue(m.connected and not m.busy)
+        self.assertEqual(self.route.callName, "Alpha")
+        return m
+
+    def resume(self):
+        m = self.call
+        self.assertTrue(m._retry.isActive())
+        m._retry.stop()
+        m._resume()
+        self.assertTrue(m.reconnecting and m.busy and m.socket)
+        self.dial.assert_called_with("voice.example.org", 6000)
+
+    def ended(self):
+        m = self.call
+        self.assertFalse(m.active or m.reconnecting or m._retry.isActive())
+        self.assertFalse(m.password or m._credential or m.endpoint)
+        count = self.dial.call_count
+        m._resume()
+        self.assertEqual(self.dial.call_count, count)
+
+    def test_disconnect_silences_audio_preserves_origin_and_blocks_until_arrival(self):
+        m = self.start()
+        self.client.switch(self.client.beta)
+        old, mic, speaker = m.socket, Mock(), Mock()
+        m.hold_mode, m.mic, m.speakers[1] = True, mic, speaker
+        m.speaking[1] = 123
+        old.errorOccurred.emit(QAbstractSocket.SocketError.RemoteHostClosedError)
+        mic.stop.assert_called_once()
+        speaker.stop.assert_called_once()
+        self.assertFalse(m.connected or m.holdMode or m.talking or m.channels)
+        self.assertTrue(m.active and m.busy and m.muted and self.route.mismatch)
+        self.assertFalse(self.route.canJoin)
+        self.assertEqual((self.route.callName, m.label), ("Alpha", "Games"))
+        self.resume()
+        new = m.socket
+        # A late callback on the old socket must never affect its replacement.
+        old.disconnected.emit()
+        old.errorOccurred.emit(QAbstractSocket.SocketError.SslHandshakeFailedError)
+        self.assertIs(m.socket, new)
+        new.encrypted.emit()
+        login = self.send.call_args.args[1]
+        self.assertEqual((login.username, login.password), ("sam", "sample"))
+        self.sync(channel=0)
+        self.assertTrue(m.busy and m.reconnecting)
+        state = self.send.call_args.args[1]
+        self.assertTrue(state.self_mute)
+        self.assertEqual(state.channel_id, 7)
+        with patch.object(m, "_listen") as receive:
+            m._receive(1, b"\x80\x16\x01\x01A")
+            receive.assert_not_called()
+        m._receive(9, pb.UserState(session=22, channel_id=7).SerializeToString())
+        self.assertTrue(m.connected and m.muted and not m.busy)
+        self.assertFalse(m.reconnecting)
+        self.assertEqual(self.route.callName, "Alpha")
+        self.client.alpha.voice.roster(ACCESS, {"voice": {"connected": True, "channels": []}})
+        self.ended()
+
+    def test_leave_and_revocation_cancel_scheduled_attempts(self):
+        m, c = self.start(), self.client
+        m.socket.disconnected.emit()
+        m.leave()
+        self.ended()
+        self.start().socket.disconnected.emit()
+        c.switch(c.beta)
+        c.alpha.voice.roster(ACCESS, {"voice": {"connected": True, "channels": []}})
+        self.ended()
+
+    def test_changed_pin_and_owner_logout_cancel_retry(self):
+        m, c = self.start(), self.client
+        m.socket.disconnected.emit()
+        self.resume()
+        c.servers[1]["sha256"] = "ee" * 32
+        c.prefs.emit()
+        self.ended()
+        c.servers[1]["sha256"] = PIN
+        c.prefs.emit()
+        self.start().socket.disconnected.emit()
+        c.switch(c.beta)
+        c.accountEnded.emit(c.alpha.serial)
+        self.ended()
+
+    def test_offline_or_changed_login_cannot_reconnect(self):
+        m, c = self.start(), self.client
+        m.socket.disconnected.emit()
+        c.alpha.voice.api.offline = True
+        m._resume()
+        self.ended()
+        self.assertEqual(self.dial.call_count, 1)
+        c.alpha.voice.api.offline = False
+        self.start().socket.disconnected.emit()
+        self.resume()
+        c.alpha.voice.api.epoch += 1
+        self.send.reset_mock()
+        m.socket.encrypted.emit()
+        self.send.assert_not_called()
+        self.ended()
+
+    def test_bounded_retries_even_with_flapping_connections(self):
+        m = self.start()
+        for i, delay in enumerate((1000, 2000, 5000, 10000)):
+            m.socket.errorOccurred.emit(QAbstractSocket.SocketError.NetworkError)
+            self.assertEqual(m._retry.interval(), delay)
+            self.resume()
+            if i % 2:
+                m.socket.encrypted.emit()
+                self.sync()
+        m.socket.disconnected.emit()
+        self.assertEqual(self.dial.call_count, 5)
+        self.ended()
+
+    def test_stable_recovery_resets_budget_and_preserves_deafen(self):
+        m = self.start()
+        m.toggleDeafen()
+        m.last -= 21
+        m._tick()
+        self.resume()
+        m.socket.encrypted.emit()
+        self.sync()
+        self.assertTrue(m.muted and m.deafened)
+        self.assertTrue(self.send.call_args.args[1].self_deaf)
+        m._stable_since -= 31
+        m.socket.disconnected.emit()
+        self.assertEqual(m._retry.interval(), 1000)
+
+    def test_reconnect_verifies_peer_and_room_and_never_prompts(self):
+        m = self.start()
+        m.socket.disconnected.emit()
+        self.resume()
+        self.peer.return_value = "ff" * 32
+        self.send.reset_mock()
+        m.socket.encrypted.emit()
+        self.send.assert_not_called()
+        self.ended()
+        self.peer.return_value = PIN
+        self.start().socket.disconnected.emit()
+        self.resume()
+        m.socket.encrypted.emit()
+        self.sync(name="Different room")
+        self.ended()
+        self.start().socket.disconnected.emit()
+        self.resume()
+        m.socket.encrypted.emit()
+        m._receive(4, pb.Reject(type=pb.Reject.WrongServerPW).SerializeToString())
+        self.assertFalse(self.prompts)
+        self.ended()
+
+    def test_failed_first_join_kick_and_tls_failure_are_terminal(self):
+        self.route.join(7)
+        self.call.socket.disconnected.emit()
+        self.ended()
+        self.start()._receive(8, pb.UserRemove(session=22, ban=True).SerializeToString())
+        self.ended()
+        self.start().socket.errorOccurred.emit(QAbstractSocket.SocketError.SslHandshakeFailedError)
+        self.ended()

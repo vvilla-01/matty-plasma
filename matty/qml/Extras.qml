@@ -260,13 +260,15 @@ Item {
                     id: watchButton
                     objectName: "watchProfile"
                     visible: !!hub.stream && !client.isDemo && (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
-                    text: hub.twitch ? qsTr("Watch on Twitch") : qsTr("Watch live")
+                    text: !hub.twitch ? qsTr("Watch live") :
+                          client.twitch.site === client.site && client.twitch.login === hub.stream.twitchLogin
+                            ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Watch Twitch")
                     icon.name: "media-playback-start"
                     onClicked: {
                         const stream = hub.stream
                         if (!stream) return
                         hub.returnToChat()
-                        if (stream.source === "twitch") client.openLink("https://www.twitch.tv/" + stream.twitchLogin)
+                        if (stream.source === "twitch") client.twitch.watch(stream.twitchLogin || "")
                         else { plugin.watch(stream.handle); ui.showPlugin(); plugin.selectSection(0) }
                     }
                 }

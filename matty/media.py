@@ -8,6 +8,7 @@ from collections import OrderedDict
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlencode
+from weakref import WeakMethod
 
 from PySide6.QtCore import (
     QBuffer,
@@ -146,6 +147,8 @@ class Media(QObject):
         self.writer.setMaxThreadCount(1)
         self._queued = 0
         self._queue_lock = Lock()
+        if hasattr(client, "_ahead"):
+            client._ahead.writer = WeakMethod(self._enqueue)
         self.pending = set()
         self.animations = {}
         self.external = set()
@@ -331,7 +334,7 @@ class Media(QObject):
         history = getattr(self.client, "history", None)
         if (
             history
-            and key.startswith("files/")
+            and key.startswith(("files/", "users/", "emoji/"))
             and not (api.offline or api.demo)
             and api.token
             and api.channel_id
