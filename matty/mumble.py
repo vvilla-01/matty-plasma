@@ -85,23 +85,46 @@ def audio_format():
 
 
 class Speaker:
-    def __init__(self):
+    def __init__(self, device):
         self.codec = Opus()
-        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), audio_format())
-        self.sink.setBufferSize(19200)
+        self.sink = self.output = None
+        self.route(device)
+
+    def route(self, device):
+        # Keep the Opus decoder state. Only the PCM destination changes.
+        self.stop()
+        if not device:
+            return
+        fmt = audio_format()
+        self.stereo = not device.isFormatSupported(fmt)
+        if self.stereo:
+            fmt.setChannelCount(2)
+        self.sink = QAudioSink(device, fmt)
+        self.sink.setBufferSize(19200 * fmt.channelCount())
         self.output = self.sink.start()
 
     def feed(self, packet):
         frame = self.codec.convert(packet)
-        if frame and self.output and self.sink.bytesFree() >= len(frame):
+        if not frame or not self.output:
+            return
+        if self.stereo:
+            # Some HDMI outputs support only stereo. Repeat each mono sample.
+            samples = memoryview(frame).cast("h")
+            pair = memoryview(bytearray(2 * len(frame))).cast("h")
+            pair[::2] = pair[1::2] = samples
+            frame = bytes(pair)
+        if self.sink.bytesFree() >= len(frame):
             self.output.write(frame)
 
     def stop(self):
-        self.sink.reset()
+        if self.sink:
+            self.sink.reset()
+            self.output = self.sink = None
 
 
 class Mumble(QObject):
     changed = Signal()
+    outputsChanged = Signal()
     rosterChanged = Signal()
     notice = Signal(str)
     audioReceived = Signal(int, bytes)
@@ -121,6 +144,11 @@ class Mumble(QObject):
     channel = Property(int, lambda s: s.current, notify=rosterChanged)
     holdMode = Property(bool, lambda s: s.hold_mode, notify=changed)
     restricted = Property(bool, lambda s: s.held, notify=changed)
+    outputOptions = Property("QVariantList", lambda s: s._options, notify=outputsChanged)
+    selectedOutput = Property(str, lambda s: s._selection, notify=outputsChanged)
+    outputName = Property(
+        str, lambda s: s._output.description() if s._output else "", notify=outputsChanged
+    )
 
     def __init__(self, api, bridge=None, playback=True):
         super().__init__()
@@ -128,6 +156,9 @@ class Mumble(QObject):
         self.bridge = None
         self.socket = self.mic = None
         self.playback = playback
+        self._devices = self._output = None
+        self._selection = ""
+        self._options = []
         self.speakers = {}
         self.timer = QTimer(self, interval=5000)
         self.timer.timeout.connect(self._tick)
@@ -170,12 +201,40 @@ class Mumble(QObject):
         }
         if not self.deafened and not self._was_deafened:
             if room != self._audible_room:
-                self.bridge.play_cue("join" if room is not None else "leave")
+                self.bridge.play_cue("join" if room is not None else "leave", self._output)
             elif room is not None and listeners != self._listeners:
-                self.bridge.play_cue("other_join" if listeners - self._listeners else "other_leave")
+                self.bridge.play_cue(
+                    "other_join" if listeners - self._listeners else "other_leave", self._output
+                )
         self._audible_room = room
         self._listeners = listeners
         self._was_deafened = self.deafened
+
+    @Slot(str)
+    def chooseOutput(self, key):
+        if self._devices is not None and any(row["key"] == key for row in self._options):
+            self._selection = key
+            self._refresh_outputs()
+
+    def _refresh_outputs(self):
+        if self._devices is None:
+            return
+        devices = {bytes(d.id()).hex(): d for d in self._devices.audioOutputs() if not d.isNull()}
+        default = self._devices.defaultAudioOutput()
+        lost = self._selection and self._selection not in devices
+        if lost:
+            self._selection = ""
+        self._options = [{"key": "", "name": default.description()}]
+        self._options.extend({"key": key, "name": d.description()} for key, d in devices.items())
+        target = devices.get(self._selection, default)
+        previous = self._output
+        self._output = None if target.isNull() else target
+        if (previous.id() if previous else None) != (target.id() if self._output else None):
+            for speaker in self.speakers.values():
+                speaker.route(self._output)
+        self.outputsChanged.emit()
+        if lost:
+            self.notice.emit("Audio output disconnected. Following the system default.")
 
     def _bridge(self):
         if self.active and self.bridge.active:
@@ -208,6 +267,13 @@ class Mumble(QObject):
         self.buffer = bytearray()
         self.changed.emit()
         self.rosterChanged.emit()
+        if self._devices is not None:
+            self._devices.audioOutputsChanged.disconnect(self._refresh_outputs)
+            self._devices.deleteLater()
+            self._devices = self._output = None
+            self._selection = ""
+            self._options = []
+            self.outputsChanged.emit()
 
     def _error(self, msg):
         self.leave()
@@ -366,6 +432,11 @@ class Mumble(QObject):
             return
         if kind == 5:
             self.session = msg.session
+            if self.playback and self._devices is None:
+                # Device discovery is local and limited to the call lifetime.
+                self._devices = QMediaDevices(self)
+                self._devices.audioOutputsChanged.connect(self._refresh_outputs)
+                self._refresh_outputs()
             # Murmur 1.4 omits channel_id for root in the initial roster.
             # Only the named self record at ServerSync is a full snapshot.
             # Later UserState messages are deltas and cannot imply a move.
@@ -522,7 +593,9 @@ class Mumble(QObject):
             if session not in self.speakers:
                 if len(self.speakers) >= 16:
                     return
-                self.speakers[session] = Speaker()
+                self.speakers[session] = Speaker(self._output)
+                if self._output and not self.speakers[session].output:
+                    self.notice.emit("Could not start voice playback. Choose another audio output.")
             self.speakers[session].feed(packet)
         first = session not in self.speaking
         self.speaking[session] = time.monotonic()

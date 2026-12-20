@@ -15,7 +15,7 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible
+    readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
@@ -163,6 +163,10 @@ FocusScope {
     }
     function menu(post,item) {
         chat.target = post
+        if (post.localOnly) {
+            if (post.sendError) delivery.open()
+            return
+        }
         chat.editReason=client.editReason(post.id)
         if (tv) {
             const overlay=C.Overlay.overlay
@@ -215,8 +219,25 @@ FocusScope {
     }
     Connections {
         target: client
-        function onOpenChat() { chat.jump() }
-        function onTimeline() { chat.schedulePosition() }
+        function onOpenChat() {
+            reactions.close()
+            delivery.close()
+            expressions.close()
+            actions.close()
+            remove.close()
+            chat.jump()
+        }
+        function onDraftRestored(message) {
+            if (!chat.editing && !compose.text) {
+                compose.text=message
+                compose.cursorPosition=compose.length
+            }
+        }
+        function onTimeline() {
+            if (delivery.visible && !client.posts.some(p=>p.id===chat.target.id && p.localOnly && p.sendError))
+                delivery.close()
+            chat.schedulePosition()
+        }
         function onPosted() {
             const edit=chat.editing
             chat.editing=""
@@ -239,6 +260,8 @@ FocusScope {
             download.close()
             upload.close()
             actions.close()
+            reactions.close()
+            delivery.close()
             remove.close()
             expressions.close()
             compose.clear()
@@ -352,7 +375,7 @@ FocusScope {
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(client.posts[index-1]?.create_at).toDateString()
                     selected: messages.activeFocus && messages.currentIndex===index && client.bigscreen
                     onMenuRequested: button=>chat.menu(modelData,button)
-                    onReactionRequested: expressions.pick(modelData.id)
+                    onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id)
                 }
@@ -467,7 +490,7 @@ FocusScope {
                             textFormat: TextEdit.PlainText; color: ui.fg
                             verticalAlignment: TextEdit.AlignVCenter
                             background: Item {}
-                            readOnly: client.sending
+                            readOnly: client.composerBusy
                             placeholderTextColor: ui.muted
                             placeholderText: client.rootId ? qsTr("Reply to thread") : qsTr("Message %1").arg(client.channel.display_name || "")
                             Component.onCompleted: emojiEditor.attach(textDocument,Math.round(20*chat.u))
@@ -500,7 +523,9 @@ FocusScope {
                                     event.accepted=true
                                 } else if (event.key===Qt.Key_Tab && chat.options.length) {
                                     chat.take(chat.options[0]); event.accepted=true
-                                } else if ((event.key===Qt.Key_Return || event.key===Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                } else if ((event.key===Qt.Key_Return || event.key===Qt.Key_Enter) &&
+                                           !(event.modifiers & Qt.ShiftModifier) &&
+                                           (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) {
                                     event.accepted=true
                                     chat.submit()
                                 }
@@ -508,7 +533,7 @@ FocusScope {
                         }
                     }
                     ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs"); onClicked: expressions.pick() }
-                    ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.sending && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }
+                    ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }
                 }
                 DropArea { anchors.fill: parent; onDropped: drop=>{ for(const file of drop.urls) client.upload(file) } }
             }
@@ -532,12 +557,19 @@ FocusScope {
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
                 y=Math.max(8,Math.round((parent.height-height)/2))
-                currentIndex=chat.targetMedia.length>0 ? 0 : 1
-                itemAt(currentIndex).forceActiveFocus(Qt.TabFocusReason)
+                for (let i=0; i<count; ++i) {
+                    if (itemAt(i)?.visible && itemAt(i).enabled) {
+                        currentIndex=i
+                        itemAt(i).forceActiveFocus(Qt.TabFocusReason)
+                        break
+                    }
+                }
             }
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                      !remove.visible && !expressions.visible) chat.focusMessages()
+                      !remove.visible && !expressions.visible && !reactions.visible) chat.focusMessages()
+        SharedPostAction { id: sharedOpen; post: chat.target }
+        SharedPostAction { post: chat.target; secondary: true }
         WorkspaceAction {
             text: qsTr("View photos and videos")
             icon.name: "view-preview"
@@ -547,7 +579,7 @@ FocusScope {
             onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
         WorkspaceAction { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
-        WorkspaceAction { text: qsTr("React"); icon.name: "smiley-add"; onTriggered: expressions.pick(chat.target.id) }
+        WorkspaceAction { text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
         WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.append("> "+chat.target.message.replace(/\n/g,"\n> ")+"\n") }
         WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
@@ -570,7 +602,62 @@ FocusScope {
         standardButtons: C.Dialog.Yes|C.Dialog.Cancel
         onAccepted: client.postAction(chat.target.id,"delete")
     }
-    ExpressionPicker { id: expressions; onInsert: value=>chat.append(value) }
+    Reactions {
+        id: reactions
+        onMore: postId=>expressions.pick(postId)
+        onClosed: if (chat.tv && !expressions.visible && chat.visible) chat.focusMessages()
+    }
+    C.Popup {
+        id: delivery
+        objectName: "failedDelivery"
+        parent: C.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(480*chat.u,ui.width-32)
+        modal: true
+        focus: true
+        closePolicy: C.Popup.CloseOnEscape
+        padding: 20*chat.u
+        background: Rectangle { radius: 14*chat.u; color: ui.bg; border.color: ui.line }
+        onOpened: retryPost.takeFocus()
+        onClosed: if (chat.tv && chat.visible) chat.focusMessages()
+        contentItem: ColumnLayout {
+            spacing: 14*chat.u
+            ExtraText { text: qsTr("Message not sent"); font.weight: Font.DemiBold; font.pixelSize: 22*chat.u }
+            ExtraText { text: chat.target.sendError || ""; font.pixelSize: 16*chat.u; maximumLineCount: 4; elide: Text.ElideRight }
+            ExtraText { text: qsTr("Retry sends the same message and attachments. Discard removes the local copy."); color: ui.muted; font.pixelSize: 15*chat.u }
+            RowLayout {
+                Layout.fillWidth: true
+                AdaptiveButton {
+                    id: retryPost
+                    objectName: "retryPost"
+                    title: qsTr("Retry")
+                    primary: true
+                    tvRight: discardPost.item
+                    onTriggered: { delivery.close(); client.resolvePost(chat.target.id,true) }
+                }
+                AdaptiveButton {
+                    id: discardPost
+                    objectName: "discardPost"
+                    title: qsTr("Discard")
+                    tvLeft: retryPost.item
+                    tvRight: keepPost.item
+                    onTriggered: { delivery.close(); client.resolvePost(chat.target.id,false) }
+                }
+                Item { Layout.fillWidth: true }
+                AdaptiveButton {
+                    id: keepPost
+                    title: qsTr("Cancel")
+                    tvLeft: discardPost.item
+                    onTriggered: delivery.close()
+                }
+            }
+        }
+    }
+    ExpressionPicker {
+        id: expressions
+        sendImmediately: !chat.editing && !client.composerBusy && client.settings.sendGifsImmediately
+        onInsert: value=>chat.append(value)
+    }
     ExtraSheet {
         id: pasteDialog
         objectName: "pasteConfirmation"
@@ -579,7 +666,7 @@ FocusScope {
         onConversationChanged: if (visible) close()
         title: review.names?.length>1 ? qsTr("Upload files?") : qsTr("Upload file?")
         primary: qsTr("Upload")
-        canSubmit: !!review.names && !client.sending && !chat.editing
+        canSubmit: !!review.names && !client.composerBusy && !chat.editing
         onSubmitted: {
             client.confirmPaste()
             accept()

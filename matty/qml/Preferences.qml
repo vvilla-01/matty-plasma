@@ -14,7 +14,8 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds]}
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds]},
+        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite]}
     ]
     function selectSection(index, dir) {
         section = index
@@ -103,6 +104,15 @@ C.Dialog {
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: if (restoreItem?.visible && restoreItem.enabled) restoreItem.forceActiveFocus(Qt.TabFocusReason)
+    ExpressionPicker {
+        id: favoritePicker
+        objectName: "favoritePicker"
+        z: prefs.z+1
+        emojiOnly: true
+        builtInOnly: true
+        onInsert: value=>client.setting("doubleTapReaction", value.trim().replace(/:/g,""))
+        onClosed: if (prefs.visible) favorite.forceActiveFocus(Qt.TabFocusReason)
+    }
     component Hint: C.Label {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -371,10 +381,53 @@ C.Dialog {
                     Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
                     Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
                     Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
-                    Section { visible: prefs.tv && prefs.section===4; text: prefs.categories[4].title }
+                    Section { visible: !prefs.tv || prefs.section===4; text: prefs.categories[4].title }
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
+                    Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
+                    Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
+                    Option { id: showTyping; visible: !prefs.tv || prefs.section===5; key: "showTyping"; text: qsTr("Show who’s typing") }
+                    Option { id: sendTyping; visible: !prefs.tv || prefs.section===5; key: "sendTyping"; text: qsTr("Let others see when I’m typing") }
+                    Option { id: enterSends; visible: !prefs.tv || prefs.section===5; key: "enterToSend"; text: qsTr("Press Enter to send") }
+                    Option { id: gifSend; visible: !prefs.tv || prefs.section===5; key: "sendGifsImmediately"; text: qsTr("Send a picked GIF immediately as a separate post") }
+                    C.Button {
+                        id: favorite
+                        objectName: "chooseReaction"
+                        visible: !prefs.tv || prefs.section===5
+                        readonly property bool handlesDpad: prefs.tv
+                        readonly property bool nativeKeys: prefs.tv
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
+                        text: qsTr("Double-click reaction") + "    " + (extras.emojiVariant(client.settings.doubleTapReaction,"").symbol || qsTr("None"))
+                        onClicked: favoritePicker.pick()
+                        Keys.onPressed: event=>{
+                            if (!prefs.tv) return
+                            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
+                                prefs.step(favorite, event.key===Qt.Key_Up ? -1 : 1)
+                            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
+                            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
+                            else return
+                            event.accepted=true
+                        }
+                        Binding { target: favorite.contentItem; property: "visible"; value: false; when: prefs.tv }
+                        Binding { target: favorite.background; property: "visible"; value: false; when: prefs.tv }
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: prefs.tv
+                            color: favorite.activeFocus ? ui.accent : ui.panel
+                            radius: 9*ui.scale
+                            border.color: favorite.activeFocus ? ui.fg : ui.line
+                            C.Label {
+                                anchors { left: parent.left; leftMargin: 14*ui.scale; verticalCenter: parent.verticalCenter }
+                                text: favorite.text
+                                color: favorite.activeFocus ? prefs.onAccent : ui.fg
+                                font.pixelSize: Math.round(17*ui.scale)
+                            }
+                        }
+                    }
+                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Ctrl+Enter sends. Shift+Enter starts a new line. The double-click reaction also appears first in the reactions menu.") }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
                     C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
                 }

@@ -9,6 +9,8 @@ Popup {
     signal insert(string text)
     property string postId: ""
     property bool emojiOnly: false
+    property bool builtInOnly: false
+    property bool sendImmediately: false
     property bool gifMode: false
     property bool loading: false
     property string loadError: ""
@@ -53,7 +55,9 @@ Popup {
         gifMode = false
         category.currentIndex = 0
         query.clear()
-        available = client.emojiRows()
+        const all = client.emojiRows()
+        available = builtInOnly ? all.filter(e=>!e.id) : all
+        recents = client.recentEmoji().map(name=>available.find(e=>e.name===name)).filter(Boolean)
         open()
     }
     function setMode(gifs) {
@@ -105,10 +109,11 @@ Popup {
         if (gifMode) {
             if (!allowGifs || !item.url) return
             close()
-            insert("![gif](" + item.url + ") ")
+            if (sendImmediately) client.sendGif(item.url)
+            else insert("![gif](" + item.url + ") ")
         } else {
             const result = item.id ? item : extras.emojiVariant(item.name, tones[tone.currentIndex] || "")
-            recents = [item].concat(recents.filter(x => x.name !== item.name)).slice(0, 32)
+            if (!postId && !builtInOnly) client.noteEmoji(item.name)
             close()
             if (pid) client.react(pid, result.name)
             else insert(":" + result.name + ": ")
@@ -144,7 +149,7 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             ExtraText {
-                text: picker.emojiOnly ? qsTr("Choose an emoji") :
+                text: picker.gifMode && picker.sendImmediately ? qsTr("Select a GIF to send now") : picker.emojiOnly ? qsTr("Choose an emoji") :
                       picker.postId ? qsTr("Add a reaction") : qsTr("Add an expression")
                 font.pixelSize: Math.round(18 * ui.scale)
                 font.weight: Font.DemiBold

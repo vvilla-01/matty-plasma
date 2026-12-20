@@ -10,6 +10,7 @@ Item {
     property bool selected
     readonly property real u: ui.scale
     readonly property bool tv: client.bigscreen
+    readonly property bool compact: !!client.settings.compactMessages
     readonly property bool grouped: !first && !post.newDivider && !!post.grouped
     signal menuRequested(var button)
     signal reactionRequested()
@@ -36,10 +37,13 @@ Item {
             readyGifs = ready
     }
     signal viewRequested(var files, int position)
-    implicitHeight: items.implicitHeight+(row.grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
+    implicitHeight: items.implicitHeight+(compact ? (grouped ? 3 : 7) : grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
     HoverHandler { id: hover }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menuRequested(more) }
-    TapHandler { onDoubleTapped: client.react(row.post.id,"thumbsup"); onLongPressed: if (!linkPreview.item?.pressed) row.menuRequested(more) }
+    TapHandler {
+        onDoubleTapped: if (!row.post.localOnly && client.settings.doubleTapReaction) client.react(row.post.id, client.settings.doubleTapReaction)
+        onLongPressed: if (!linkPreview.item?.pressed) row.menuRequested(more)
+    }
     Rectangle {
         anchors.fill: parent
         anchors.margins: row.selected ? Math.round(row.u) : 0
@@ -51,7 +55,7 @@ Item {
     ColumnLayout {
         id: items
         anchors { left: parent.left; right: parent.right; leftMargin: 17*row.u; rightMargin: 17*row.u; verticalCenter: parent.verticalCenter }
-        spacing: 5*row.u
+        spacing: (row.compact ? 2 : 5)*row.u
         RowLayout {
             visible: row.first
             Layout.fillWidth: true
@@ -74,11 +78,12 @@ Item {
             spacing: 12*row.u; Layout.fillWidth: true
             Item {
                 Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
+                visible: !row.compact
                 Avatar { user: row.post.author; size: 39*row.u; visible: !row.grouped }
                 TapHandler { onTapped: ui.profile(row.post.author) }
             }
             ColumnLayout {
-                Layout.fillWidth: true; spacing: 4*row.u
+                Layout.fillWidth: true; spacing: (row.compact ? 1 : 4)*row.u
                 RowLayout {
                     visible: !row.grouped
                     spacing: 9*row.u; Layout.fillWidth: true
@@ -173,7 +178,20 @@ Item {
                         horizontalAlignment: Image.AlignLeft
                     }
                 }
-                C.Button { visible: !!row.post.clip || !!row.post.plan; text: row.post.clip ? qsTr("Open clip") : qsTr("Open plan"); icon.name: row.post.clip ? "media-playback-start" : "view-calendar"; onClicked: ui.showPlugin(row.post.clip?"clip":"plan",row.post.clip||row.post.plan) }
+                Loader {
+                    active: !!row.post.clip || !!row.post.plan
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: (row.tv ? 600 : 445)*row.u
+                    sourceComponent: SharedPostCard {
+                        post: row.post
+                        inView: ui.visible && ui.visibility !== Window.Minimized &&
+                                row.visible && !!row.ListView.view &&
+                                row.y+row.height>=row.ListView.view.contentY &&
+                                row.y<row.ListView.view.contentY+row.ListView.view.height
+                    }
+                }
                 Loader {
                     id: linkPreview
                     active: !!row.post.linkCard?.url
@@ -226,6 +244,27 @@ Item {
                         ActionIcon { glyph: "document-save"; tip: qsTr("Save file"); onClicked: row.saveRequested(file.modelData) }
                     }
                 }
+                RowLayout {
+                    visible: !!row.post.localOnly
+                    Layout.fillWidth: true
+                    C.Label {
+                        text: row.post.sendError || qsTr("Sending…")
+                        color: row.post.sendError ? ui.fg : ui.muted
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        font.pixelSize: (row.tv ? 16 : 13)*row.u
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    AdaptiveButton {
+                        visible: !!row.post.sendError
+                        glyph: "view-refresh"
+                        title: row.tv ? qsTr("OK · Retry or discard") : qsTr("Retry or discard")
+                        onTriggered: row.menuRequested(more)
+                    }
+                }
                 Flow {
                     Layout.fillWidth: true; spacing: 5; visible: row.post.reacts.length>0 || (row.post.reply_count>0 && !client.rootId)
                     Repeater {
@@ -238,6 +277,7 @@ Item {
                             property bool mine: modelData.ids.includes(client.myId)
                             C.ToolTip.visible: hovered; C.ToolTip.text: modelData.users.join(", ")
                             onClicked: client.react(row.post.id,modelData.name)
+                            onPressAndHold: row.reactionRequested()
                             background: Rectangle { radius: height/2; color: react.mine ? ui.tint : ui.subtle; border.width: react.mine || react.hovered || react.visualFocus ? 1 : 0; border.color: ui.accent }
                             contentItem: RowLayout {
                                 id: reactionLabel
@@ -273,7 +313,7 @@ Item {
     Rectangle {
         anchors { top: parent.top; right: parent.right; rightMargin: 10; topMargin: 2 }
         width: tools.implicitWidth; height: tools.implicitHeight; radius: 7; color: ui.panel
-        visible: (!row.tv && hover.hovered) || tools.activeFocus
+        visible: !row.post.localOnly && ((!row.tv && hover.hovered) || tools.activeFocus)
         Row {
             id: tools
             ActionIcon { glyph: "smiley-add"; tip: qsTr("React"); onClicked: row.reactionRequested() }

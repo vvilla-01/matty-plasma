@@ -53,6 +53,20 @@ C.Dialog {
                 Math.min(top - 28*ui.scale, Math.max(view.contentY, top + item.height + 8 - view.height))))
         }
     }
+    MumbleOutput { id: outputs; z: pane.z+1 }
+    component CallButton: C.Button {
+        id: action
+        font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
+        Layout.minimumHeight: client.bigscreen ? 43*ui.scale : implicitHeight
+        Rectangle {
+            visible: client.bigscreen && action.activeFocus
+            anchors.fill: parent
+            color: "transparent"
+            border.color: action.palette.highlight
+            border.width: Math.ceil(2*ui.scale)
+            radius: 5*ui.scale
+        }
+    }
     contentItem: ColumnLayout {
         spacing: 9*ui.scale
         C.Label {
@@ -93,14 +107,14 @@ C.Dialog {
         }
         RowLayout {
             visible: mumble.active
-            C.Button {
+            CallButton {
                 visible: mumble.connected && !mumble.holdMode
                 text: mumble.muted ? qsTr("Unmute") : qsTr("Mute")
                 icon.name: mumble.muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 enabled: !mumble.busy && !mumble.restricted && !mumble.deafened
                 onClicked: mumble.toggleMute()
             }
-            C.Button {
+            CallButton {
                 visible: mumble.connected
                 enabled: !mumble.busy
                 text: mumble.deafened ? qsTr("Enable audio") : qsTr("Deafen")
@@ -108,7 +122,13 @@ C.Dialog {
                 onClicked: mumble.toggleDeafen()
             }
             Item { Layout.fillWidth: true }
-            C.Button { id: leave; text: mumble.connected ? qsTr("Leave") : qsTr("Cancel"); icon.name: "call-stop"; onClicked: mumble.leave() }
+            CallButton {
+                id: leave
+                readonly property var tvDown: output.visible ? output : null
+                text: mumble.connected ? qsTr("Leave") : qsTr("Cancel")
+                icon.name: "call-stop"
+                onClicked: mumble.leave()
+            }
         }
         RowLayout {
             visible: !mumble.active
@@ -131,6 +151,36 @@ C.Dialog {
                     mumble.join(server.text,user.text,password.text,pin.text)
                     password.clear()
                 }
+            }
+        }
+        RowLayout {
+            visible: mumble.connected
+            Layout.fillWidth: true
+            PanelButton {
+                id: output
+                objectName: "directVoiceOutput"
+                text: qsTr("Output")
+                icon.name: "audio-volume-high"
+                onClicked: outputs.chooseFrom(output)
+                Keys.onUpPressed: leave.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onDownPressed: {
+                    if (hold.enabled) hold.forceActiveFocus(Qt.TabFocusReason)
+                    else rooms.focusRoom(0)
+                }
+                Keys.onPressed: event=>{
+                    if (event.key===Qt.Key_Select) {
+                        click()
+                        event.accepted=true
+                    }
+                }
+            }
+            C.Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: mumble.outputName || qsTr("No audio output")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: (client.bigscreen ? 16 : 14)*ui.scale
             }
         }
         C.CheckBox {

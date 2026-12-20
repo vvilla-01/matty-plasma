@@ -4,6 +4,8 @@ import org.kde.kirigami as K
 
 C.MenuItem {
     id: entry
+    // On X11 the menu can appear under a parked cursor and steal D-pad focus.
+    Binding { target: entry; property: "hoverEnabled"; value: false; when: client.bigscreen }
     readonly property bool lit: activeFocus || highlighted || down
     readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : ui.fg
     Binding { target: entry.background; property: "visible"; value: false; when: client.bigscreen }

@@ -5,11 +5,13 @@ import hashlib
 import json
 import ssl
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication as QCoreApplication
 
+from matty.formatting import decorate
 from matty.plugin import BASE, BOARDS, CLIPS, PREFIX, Plugin, looks_like_token
 from matty.release import DIGESTS, PINS, _manifest_matches, _verify, verify_release
 
@@ -141,6 +143,116 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.api.resolve("/clips/share?id=" + clip, {})[2], {"channelId": "games"})
         self.p.share("plan", plan, "games")
         self.assertEqual(self.api.resolve("/schedule/share", {})[2], {"channelId": "games", "id": plan})
+
+    def test_only_canonical_post_types_activate_cards(self):
+        ident = fixture("clip-top")["id"]
+        post = dict(id="a", user_id="bob", message="fallback", props={"villanet_clip_id": ident})
+        for kind in ("", "custom_villanet_clip_copy", "custom_villanet_plan"):
+            plain = decorate(dict(post, type=kind), {}, set())
+            self.assertTrue(plain["parts"])
+            self.assertFalse(plain["clip"] or plain["plan"])
+        post["type"] = "custom_villanet_clip"
+        card = decorate(post, {}, set())
+        self.assertEqual(card["clip"], ident)
+        self.assertFalse(card["parts"])
+        post["props"]["villanet_clip_gone"] = "deleted"
+        self.assertTrue(decorate(post, {}, set())["clipGone"])
+        for invalid in ("", "ab", [ident], ident + ",", ident.upper()):
+            post["props"]["villanet_clip_id"] = invalid
+            self.assertFalse(decorate(post, {}, set())["clip"])
+
+    def test_visible_clip_requests_coalesce_and_deletions_are_final(self):
+        self.linked()
+        ids = [f"{i:016x}" for i in range(27)]
+        for ident in [*ids, ids[0], "invalid-id"]:
+            self.p.trackClip(ident, True)
+        self.p.trackClip(ids[0], False)
+        self.p.trackClip(ids[-1], False)
+        self.p._shared.pump()
+        self.api.resolve("/clips/cards?ids=" + ",".join(ids[:25]), {"cards": dict.fromkeys(ids[:25])})
+        self.p._shared.pump()
+        self.api.resolve("/clips/cards?ids=" + ids[25], {"cards": {ids[25]: None}})
+        self.assertEqual(self.p.sharedClip(ids[0]), {"state": "gone"})
+        self.p._shared.changed()
+        self.p._shared.pump()
+        self.p.playSharedClip(ids[0])
+        self.assertFalse(self.api.calls)
+
+    def test_shared_clip_authorization_and_reset(self):
+        clip = fixture("clip-top")
+        ident = clip["id"]
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.assertFalse(self.api.calls)
+        self.linked()
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.p.refresh()
+        self.api.resolve("/access", dict(fixture("access"), access="locked"))
+        self.api.resolve("/clips/cards?ids=" + ident, {"cards": {ident: clip}})
+        self.api.resolve("/release", None, "Not present", 404)
+        self.assertEqual(self.p.sharedClip(ident), {"state": "locked"})
+        self.assertFalse(self.p.sharedPoster(ident))
+        self.p.playSharedClip(ident)
+        self.p.vote(ident, True)
+        self.assertFalse(self.p.player.active or self.api.calls)
+        self.assertNotEqual(self.p.shareOwner, Plugin(self.api).shareOwner)
+
+    def test_vote_refresh_cannot_roll_back_local_result(self):
+        self.linked()
+        clip = fixture("clip-top")
+        ident = clip["id"]
+        path = "/clips/cards?ids=" + ident
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.p._update(dict(self.p._snapshot, clips={"version": "new"}))
+        self.api.resolve(path, {"cards": {ident: clip}})
+        entry = self.p._shared.entries[ident]
+        self.assertLess(entry.due, time.monotonic() + 34)
+        entry.due = 0
+        self.p._shared.pump()
+        self.p.vote(ident, False)
+        self.api.resolve("/clips/vote?id=" + ident, {"upvotes": 1, "voted": False})
+        self.api.resolve(path, {"cards": {ident: clip}})
+        self.assertEqual(self.p.sharedClip(ident)["upvotes"], 1)
+        self.assertFalse(self.p.sharedClip(ident)["voted"])
+        self.p.trackClip(ident, False)
+        self.p._update(dict(self.p._snapshot, clips={"version": "newer"}))
+        self.assertFalse(self.p._shared.timer.isActive())
+        self.assertFalse(self.p.sharedPoster(ident))
+        self.assertFalse(self.api.calls)
+
+    def test_shared_clip_votes_playback_and_expiration(self):
+        ident = self.clips()
+        clip = fixture("clip-top")
+        path = "/clips/cards?ids=" + ident
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.api.resolve(path, {"cards": {ident: dict(clip, id="wrong")}})
+        self.assertEqual(self.p.sharedClip(ident)["state"], "retry")
+        self.p.retryClip(ident)
+        self.api.resolve(path, {"cards": {ident: clip}})
+        self.assertEqual(self.p.sharedClip(ident)["top"], 1)
+        self.p.sharedPoster(ident)
+        req = self.api.resolve(f"/clips/thumb?id={ident}&v={clip['thumb']}", b"")
+        self.assertTrue(req[3]["media"])
+        self.p.vote(ident, False)
+        self.p.vote(ident, False)
+        self.api.resolve("/clips/vote?id=" + ident, dict(voted=False, upvotes=1))
+        self.assertFalse(self.api.calls)
+        self.assertEqual(self.p.sharedClip(ident)["upvotes"], 1)
+        self.assertFalse(self.p.clips[0]["voted"])
+        self.p.playSharedClip(ident)
+        self.assertTrue(self.p.player.active)
+        self.api.resolve("/clips/video?id=" + ident, None, "expired", 410)
+        self.assertEqual(self.p.sharedClip(ident), {"state": "gone"})
+        other = "1234567890abcdef"
+        self.p.trackClip(other, True)
+        self.p._shared.pump()
+        expired = dict(clip, id=other, expiresAt=int(time.time() * 1000) - 5000)
+        self.api.resolve("/clips/cards?ids=" + other, {"cards": {other: expired}})
+        self.assertEqual(self.p.sharedClip(other), {"state": "gone"})
+        self.assertFalse(self.api.calls)
 
     def test_download_rejects_foreign_ticket_and_redirect(self):
         clip = self.clips()

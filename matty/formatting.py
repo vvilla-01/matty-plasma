@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from PySide6.QtGui import QTextDocument
 
+from .clip_cards import SHARE_ID
 from .composer import TOKENS
 from .emoji import EMOJI
 
@@ -444,7 +445,7 @@ def beside_gifs(text, ready):
     return _GIF_TOKEN.sub(omit, text).strip()
 
 
-def decorate(post, users, saved, body=None, custom=None):
+def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
     p = dict(post)
     p["author"] = dict(
         users.get(
@@ -468,7 +469,7 @@ def decorate(post, users, saved, body=None, custom=None):
     p["files"] = meta.get("files") or [{"id": x, "name": "Attachment"} for x in p.get("file_ids") or []]
     p["attachments"] = [v for v in props.get("attachments") or [] if isinstance(v, dict)]
     p["saved"] = p["id"] in saved
-    p["linkCard"] = link_card(meta.get("embeds"))
+    p["linkCard"] = link_card(meta.get("embeds")) if link_previews else {}
     if (
         not p["message"]
         and not p["files"]
@@ -508,8 +509,21 @@ def decorate(post, users, saved, body=None, custom=None):
         and all(name in EMOJI or name in custom for name in names)
         and not re.sub(r":[a-zA-Z0-9_+-]+:", "", p["message"]).strip()
     )
-    p["clip"] = props.get("villanet_clip_id", "")
-    p["plan"] = props.get("villanet_plan_id", "")
+    # A normal message, or the plugin's *_copy fallback, can carry arbitrary
+    # props. Only the two canonical types replace their text with an active card.
+    p["clip"] = p["plan"] = ""
+    for kind in ("clip", "plan"):
+        if p.get("type") == "custom_villanet_" + kind:
+            ident = props.get("villanet_" + kind + "_id")
+            if isinstance(ident, str) and SHARE_ID.fullmatch(ident):
+                p[kind] = ident
+                p["parts"], p["inlineGifs"], p["linkCard"] = [], [], {}
+                p["clipGone"] = kind == "clip" and "villanet_clip_gone" in props
+                p["clipTitle"] = str(props.get("villanet_clip_title") or "")[:512]
+                p["clipStreamer"] = str(props.get("villanet_clip_streamer") or "")[:128]
+                ms = str(props.get("villanet_clip_duration_ms") or "")
+                p["clipDuration"] = int(ms) if re.fullmatch("[0-9]{1,10}", ms) else 0
+            break
     reactions = {}
     for r in meta.get("reactions") or []:
         name = r.get("emoji_name", "")

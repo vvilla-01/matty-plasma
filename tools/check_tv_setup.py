@@ -65,6 +65,25 @@ def run(*_):
             before = client.settings["voiceSounds"]
             key(Qt.Key_Select)
             assert client.settings["voiceSounds"] != before
+            for name in (
+                "compactMessages",
+                "linkPreviews",
+                "showTyping",
+                "sendTyping",
+                "enterToSend",
+                "sendGifsImmediately",
+            ):
+                key(Qt.Key_Down, 90)
+                focused("option_" + name)
+                previous = client.settings[name]
+                key(Qt.Key_Select)
+                assert client.settings[name] != previous
+                key(Qt.Key_Select)
+            key(Qt.Key_Down)
+            focused("chooseReaction")
+            key(Qt.Key_Select, 300)
+            key(Qt.Key_Back, 300)
+            focused("chooseReaction")
             key(Qt.Key_Back, 350)
             focused("settingsButton")
             key(Qt.Key_Up)

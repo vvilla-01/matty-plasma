@@ -51,6 +51,27 @@ class Offline(unittest.TestCase):
             self.assertEqual(Config(path, True).default, "https://chat.example.org")
             self.assertNotIn("password", path.read_text())
 
+    def test_protected_export_is_checked_before_replace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "defaults.json"
+            path.write_bytes(b"untouched")
+            cfg = Config(template=True)
+            with (
+                patch.object(Path, "read_bytes", return_value=b"user:role:matty_plasma_t:s0"),
+                patch("os.getxattr", return_value=b"user:object_r:user_home_t:s0") as label,
+            ):
+                with self.assertRaisesRegex(FileExistsError, "new filename"):
+                    cfg.save(path)
+                self.assertEqual(path.read_text(), "untouched")
+                label.return_value = b"user:object_r:matty_plasma_export_t:s0"
+                cfg.save(path)
+                self.assertIn("servers", path.read_text())
+                alias = path.with_suffix(".link")
+                alias.symlink_to(path)
+                with self.assertRaises(FileExistsError):
+                    cfg.save(alias)
+                self.assertTrue(alias.is_symlink())
+
     def test_secrets_and_duplicates_rejected(self):
         server = {"name": "Community", "url": "https://chat.example.org"}
         for data in (

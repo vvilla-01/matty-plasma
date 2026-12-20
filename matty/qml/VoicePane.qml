@@ -16,7 +16,7 @@ Item {
     signal headerRequested()
 
     function controls() {
-        return [leave, route, settings, mic, audio, hold].filter(x => x.visible && x.enabled)
+        return [leave, route, settings, mic, audio, hold, output].filter(x => x.visible && x.enabled)
     }
     function firstFocus() {
         const first = controls()[0]
@@ -73,6 +73,7 @@ Item {
         onActiveFocusChanged: if (activeFocus) root.reveal(root.tv && roomIndex>=0 ? roomList.itemAt(roomIndex) : button)
     }
 
+    MumbleOutput { id: outputs }
     QQC.ScrollView {
         id: scroller
         anchors.fill: parent
@@ -175,6 +176,23 @@ Item {
                         text: mumble.holdMode ? qsTr("Disable push to talk") : qsTr("Push to talk · F8")
                         highlighted: mumble.holdMode
                         onClicked: mumble.setHoldMode(!mumble.holdMode)
+                    }
+                }
+                RowLayout {
+                    visible: root.listening && routing.direct
+                    Layout.fillWidth: true
+                    VoiceButton {
+                        id: output
+                        objectName: "panelVoiceOutput"
+                        text: qsTr("Output")
+                        icon.name: "audio-volume-high"
+                        onClicked: outputs.chooseFrom(output)
+                    }
+                    Caption {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: mumble.outputName || qsTr("No audio output")
+                        color: ui.muted
                     }
                 }
                 Caption {

@@ -4,13 +4,17 @@ import base64
 import collections
 import json
 import re
+import secrets
 import time
+from pathlib import Path
 from urllib.parse import urlencode
 
 from PySide6.QtCore import Property, QBuffer, QIODevice, QObject, QSaveFile, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImageReader
 
 from .banner import BannerEditor, GifPreview, crop_rect
+from .clip_cards import SHARE_ID, ClipCards
+from .config import check_export
 from .release import verify_release
 from .whep import Player
 
@@ -63,6 +67,7 @@ class Plugin(QObject):
     changed = Signal()
     imagesChanged = Signal()
     cardsChanged = Signal()
+    shareChanged = Signal()
     sectionChanged = Signal()
     notice = Signal(str)
     releaseResult = Signal(int, str)
@@ -72,6 +77,8 @@ class Plugin(QObject):
         self.api = api
         self._voice = None
         self._player = Player(self)
+        self._share_owner = secrets.token_hex(16)
+        self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
         self._profile_movie = GifPreview()
         self._revision = self._epoch = self._generation = 0
@@ -133,12 +140,14 @@ class Plugin(QObject):
         self._pending.clear()
         self._tags.clear()
         self._cache.clear()
+        self._shared.clear()
         self._snapshot = self._accounts = self._boards = self._banners = {}
         self._clips = []
         self._clips_version = None
         self._profile = ""
         self._seen = {}
         self._roster()
+        self.shareChanged.emit()
         self.cardsChanged.emit()
         self.imagesChanged.emit()
 
@@ -265,6 +274,8 @@ class Plugin(QObject):
         self._notify()
 
     revision = Property(int, lambda self: self._revision, notify=changed)
+    shareOwner = Property(str, lambda self: self._share_owner, constant=True)
+    scheduleLoaded = Property(bool, lambda self: bool(self._snapshot), notify=cardsChanged)
     available = Property(bool, lambda self: bool(self._access), notify=changed)
     name = Property(str, lambda self: str(self._access.get("name") or "Matty"), notify=changed)
     version = Property(str, lambda self: str(self._access.get("version") or ""), notify=changed)
@@ -504,6 +515,8 @@ class Plugin(QObject):
             self._drop()
             self.refreshAccess()
             return
+        if _map(self._snapshot.get("clips")) != _map(snapshot.get("clips")):
+            self._shared.changed()
         self._snapshot = snapshot
         if self._player.handle and not any(s.get("handle") == self._player.handle for s in self.streams):
             self._player.stop()
@@ -577,12 +590,47 @@ class Plugin(QObject):
             self._action("/me/link", method="DELETE", done=lambda _: self.refresh())
 
     @Slot(str, bool)
+    def trackClip(self, ident, shown):
+        if not shown or (self.enabled and not self._preview):
+            self._shared.track(ident, shown)
+
+    @Slot(str, result="QVariantMap")
+    def sharedClip(self, ident):
+        if not SHARE_ID.fullmatch(ident):
+            return {"state": "invalid"}
+        if not self.enabled:
+            return {"state": "locked"}
+        return self._shared.get(ident)
+
+    @Slot(str, result=str)
+    def sharedPoster(self, ident):
+        if ident not in self._shared.visible:
+            return ""
+        thumb = self.sharedClip(ident).get("thumb")
+        return self._picture(_query("/clips/thumb", id=ident, v=thumb)) if thumb else ""
+
+    @Slot(str)
+    def retryClip(self, ident):
+        if self.enabled and not self._preview:
+            self._shared.retry(ident)
+
+    @Slot(str)
+    def playSharedClip(self, ident):
+        card = self.sharedClip(ident)
+        if card["state"] == "ready" and ident in self._shared.visible and not self._preview:
+            self._player.clip(card["title"] or "Clip", _query("/clips/video", id=ident))
+
+    @Slot(str, bool)
     def vote(self, ident, up):
-        clip = next((c for c in self._clips if c.get("id") == ident), None)
-        if not clip or not clip.get("canVote") or self.access != "linked":
+        clip = self.sharedClip(ident)
+        if clip["state"] in ("loading", "invalid", "retry"):
+            clip = next((c for c in self._clips if c.get("id") == ident), {})
+        key = "vote:" + ident
+        if not clip.get("canVote") or self.access != "linked" or key in self._pending:
             return
 
         def voted(data):
+            self._shared.voted(ident, data)
             for row in self._clips:
                 if row.get("id") == ident:
                     row.update({k: data[k] for k in ("voted", "upvotes") if k in data})
@@ -591,7 +639,18 @@ class Plugin(QObject):
         if self._preview:
             voted({"voted": up, "upvotes": clip["upvotes"] + int(up) - int(clip.get("voted", False))})
         else:
-            self._action(_query("/clips/vote", id=ident), {"up": up}, done=voted)
+            self._pending.add(key)
+
+            def result(data, error, status, _):
+                self._pending.discard(key)
+                if status == 410 and self.enabled:
+                    self._shared.gone(ident)
+                if error:
+                    self.notice.emit(error)
+                elif isinstance(data, dict):
+                    voted(data)
+
+            self._request("POST", _query("/clips/vote", id=ident), result, {"up": up})
 
     @Slot(str, bool)
     def join(self, ident, joining):
@@ -620,8 +679,15 @@ class Plugin(QObject):
         self._action(path, data, done=lambda _: self.notice.emit("Shared to this conversation."))
 
     def load_media(self, path, callback):
-        if self.enabled:
-            return self._request("GET", path, callback, raw=True, media=True)
+        if not self.enabled:
+            return
+
+        def loaded(data, error, status, headers):
+            if status == 410 and self.enabled and path.startswith("/clips/video?id="):
+                self._shared.gone(path.split("=", 1)[1])
+            callback(data, error, status, headers)
+
+        return self._request("GET", path, loaded, raw=True, media=True)
 
     def offer(self, body, handle, callback):
         if self.enabled and self.api.allow_webrtc:
@@ -662,6 +728,11 @@ class Plugin(QObject):
         def write(data, error, status, headers):
             if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
                 self.notice.emit(error or "Invalid MP4 video.")
+                return
+            try:
+                check_export(Path(file.toLocalFile()))
+            except OSError as exc:
+                self.notice.emit(str(exc))
                 return
             output = QSaveFile(file.toLocalFile())
             if output.open(QIODevice.WriteOnly) and output.write(data) == len(data) and output.commit():

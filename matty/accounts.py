@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from . import conversations as conv
 from .network import Transport
+from .outbox import Outbox
 
 
 def decoded(value):
@@ -63,6 +64,8 @@ class Account(QObject):
         self.team = self.channel = self.thread = ""
         self.last_channel, self.folds = {}, {}
         self.drafts, self.uploads = {}, {}
+        self.outbox = Outbox()
+        self.recent_emoji = []
         self.channels, self.latest, self.recent = {}, {}, {}
         self.alerts = {}
         # A panel is created only after this account has been opened. Its
@@ -285,6 +288,10 @@ class Account(QObject):
                 return
             if event == "posted" and duplicate(self.recent, pid):
                 return
+            if event == "posted":
+                self.outbox.acknowledge(post)
+            elif event == "post_deleted":
+                self.outbox.forget(cid, pid)
             self.invalidate(cid, pid if event == "post_deleted" else None)
             if event == "posted" and post.get("user_id") != self.api.my_id:
                 self.client._alert(post, data, self)
@@ -303,6 +310,7 @@ class Account(QObject):
             ):
                 self.invalidate(cid)
                 self.channels.pop(cid, None)
+                self.outbox.forget(cid)
                 if self.channel == cid:
                     self.channel = self.thread = ""
                 for mapping in (self.drafts, self.uploads):
@@ -344,6 +352,8 @@ class Account(QObject):
         if self.closed:
             return
         self.closed = True
+        self.outbox.items.clear()
+        self.recent_emoji.clear()
         self.retry.stop()
         self.refresh.stop()
         self.client.accountEnded.emit(self.serial)

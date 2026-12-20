@@ -3,9 +3,12 @@
 import json
 import os
 import re
+import stat
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+
+from .emoji import EMOJI
 
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
 DEFAULTS = {
@@ -23,6 +26,13 @@ DEFAULTS = {
     "cache": False,
     "preload": False,
     "colorNames": True,
+    "showTyping": True,
+    "sendTyping": True,
+    "linkPreviews": True,
+    "compactMessages": False,
+    "enterToSend": True,
+    "sendGifsImmediately": False,
+    "doubleTapReaction": "heart",
     "members": True,
     "autoplayGifs": True,
     "remoteGifs": not QUBES,
@@ -119,6 +129,7 @@ def validate(data):
             key not in DEFAULTS
             or type(v) is not type(DEFAULTS[key])
             or (key in CHOICES and v not in CHOICES[key])
+            or (key == "doubleTapReaction" and v and v not in EMOJI)
         ):
             raise ValueError("Unknown or invalid setting: " + str(key))
         clean["settings"][key] = v
@@ -131,7 +142,37 @@ def read(path):
     return validate(json.loads(path.read_text()))
 
 
-def atomic(path, content):
+def _label_type(context):
+    fields = context.split(b":", 3)
+    return fields[2] if len(fields) == 4 else b""
+
+
+def check_export(path):
+    """Avoid trying to unlink an unrelated or relabeled home file."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        raise FileExistsError("Choose a new filename. This path is not a regular file.")
+    try:
+        domain = _label_type(Path("/proc/self/attr/current").read_bytes())
+    except OSError:
+        # A system without SELinux still uses the normal save dialog.
+        return
+    if domain != b"matty_plasma_t":
+        return
+    try:
+        label = _label_type(os.getxattr(path, "security.selinux", follow_symlinks=False))
+    except OSError:
+        label = b""
+    if label != b"matty_plasma_export_t":
+        raise FileExistsError("Choose a new filename. Matty cannot replace this protected file.")
+
+
+def atomic(path, content, *, export=False):
+    if export:
+        check_export(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         try:
@@ -231,7 +272,9 @@ class Config:
         )
         if destination or not self.template:
             atomic(
-                destination or self.path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+                destination or self.path,
+                (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
+                export=destination is not None,
             )
 
 

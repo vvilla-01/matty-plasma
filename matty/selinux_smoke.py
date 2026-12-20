@@ -70,6 +70,8 @@ def _template(win, client):
     win.findChild(QObject, "useDirectVoice").setProperty("checked", True)
     win.findChild(QObject, "mainActionButton").click()
     client.setting("allowWebRTC", False)
+    client.setting("sendTyping", False)
+    client.setting("doubleTapReaction", "rocket")
     client.setting("disposableLinks", True)
     client.setting("remember", False)
     _require(not client.signedIn and not client.config.path.exists(), "Template changed personal state.")
@@ -80,7 +82,8 @@ def _template(win, client):
         cfg.default == "https://chat.example.invalid"
         and cfg.servers[0].get("mumble") == "voice.example.invalid:64738"
         and cfg.settings["disposableLinks"]
-        and not any(cfg.settings[k] for k in ("allowWebRTC", "remember", "autoConnect")),
+        and cfg.settings["doubleTapReaction"] == "rocket"
+        and not any(cfg.settings[k] for k in ("allowWebRTC", "remember", "autoConnect", "sendTyping")),
         "Offline template export or import failed.",
     )
     cfg.save()
@@ -98,7 +101,7 @@ def _template(win, client):
 
 
 def _remote(win):
-    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtTest import QTest
 
@@ -106,6 +109,27 @@ def _remote(win):
     QTest.keyClick(win, Qt.Key_Select)
     QTest.qWait(170)
     _require(not win.property("tvLanding"), "OK did not open the conversation.")
+    # A virtual Wayland output can stop issuing frame callbacks when the
+    # test window becomes unexposed. Render the newly visible chat before
+    # sending input to its delegates, even when running without a screen.
+    _require(not win.grabWindow().isNull(), "The TV conversation did not render.")
+    QTest.qWait(120)
+    timeline = win.findChild(QObject, "timeline")
+    _require(
+        timeline
+        and timeline.property("height") > 0
+        and timeline.property("currentIndex") == timeline.property("count") - 1,
+        "The TV timeline did not select the newest message.",
+    )
+    for key in (Qt.Key_Select, Qt.Key_Down, Qt.Key_Select):
+        QTest.keyClick(win, key)
+        QTest.qWait(250)
+    _require(
+        win.activeFocusItem() and win.activeFocusItem().objectName() == "quickReaction0",
+        "The TV reaction bar did not receive focus.",
+    )
+    QTest.keyClick(win, Qt.Key_Back)
+    QTest.qWait(250)
     for key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Select):
         QTest.keyClick(win, key)
         QTest.qWait(100)
@@ -155,7 +179,16 @@ def _probe(win, client):
     if not client.bigscreen:
         # The isolated registry forces a first-use scanner pass. No peer,
         # socket or microphone is created by the factory checks.
+        from PySide6.QtGui import QImage
+
+        from .outgoing import sanitize
+        from .paste import encode_png
         from .voice_peer import load_gst
+
+        source = QImage(24, 24, QImage.Format_RGB32)
+        source.fill(0xFFFF0000)
+        image = sanitize("sample.png", encode_png(source))[2]
+        _require(QImage.fromData(image).size() == source.size(), "Photo cleaning failed.")
 
         load_gst()
         print("PASS software video conversion and GStreamer discovery", flush=True)

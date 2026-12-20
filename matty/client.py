@@ -1,7 +1,6 @@
 """Qt application model. Only an explicit sign-in or a saved opt-in starts a session."""
 
 import html
-import mimetypes
 import re
 import secrets
 import subprocess
@@ -16,8 +15,10 @@ from . import conversations as conv
 from .accounts import Account, decoded, duplicate
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
-from .emoji import PICKABLE
+from .emoji import EMOJI, PICKABLE
 from .formatting import decorate, display
+from .outbox import Outbox
+from .outgoing import sanitize
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
 from .plugin import looks_like_token
 from .sample import sample
@@ -54,6 +55,7 @@ class Client(QObject):
     focusComposer = Signal(str)
     tvKeyboard = Signal(QObject)
     posted = Signal()
+    draftRestored = Signal(str)
     newPost = Signal(bool)
     accountChanged = Signal()
     panelChanged = Signal()
@@ -91,7 +93,14 @@ class Client(QObject):
     busy = prop("busy", bool, changed)
     restoring = prop("restoring", bool, changed)
     retrying = prop("retrying", bool, changed)
-    sending = prop("sending", bool, changed)
+    composerBusy = prop("sending", bool, changed)
+
+    @Property(bool, notify=changed)
+    def sending(self):
+        return self._sending or any(
+            not item.error for item in self.outbox.rows(self._channelId, self._rootId)
+        )
+
     online = prop("online", bool, changed)
     error = prop("error", str, changed)
     site = prop("site", str, changed)
@@ -140,6 +149,33 @@ class Client(QObject):
     @Slot(result=LIST)
     def emojiRows(self):
         return self._emoji
+
+    @Slot(result=LIST)
+    def recentEmoji(self):
+        return self._recent_emoji
+
+    @Slot(str)
+    def noteEmoji(self, name):
+        if name and any(name == entry["name"] for entry in self._emoji):
+            self._recent_emoji[:] = [name, *(n for n in self._recent_emoji if n != name)][:24]
+
+    @Slot(result=LIST)
+    def quickReactions(self):
+        names = [
+            self._settings["doubleTapReaction"],
+            *self._recent_emoji,
+            "+1",
+            "heart",
+            "joy",
+            "fire",
+            "eyes",
+            "tada",
+        ]
+        return [
+            dict(name=n, symbol=EMOJI.get(n, ""), image=self._custom.get(n, ""))
+            for n in dict.fromkeys(names)
+            if n in EMOJI or n in self._custom
+        ][:6]
 
     @Slot(result=LIST)
     def memberRows(self):
@@ -318,6 +354,8 @@ class Client(QObject):
         self._edit_seconds = None
         self._clock_offset = 0
         self._emoji = list(PICKABLE)
+        self.outbox = Outbox()
+        self._recent_emoji = []
         self.history = None
         self.flagged = set()
         self._giphy = ""
@@ -336,6 +374,7 @@ class Client(QObject):
         self._destination = self._landing = None
         self._demoPosts = {}
         self._gen = 0
+        self._timeline_revision = 0
         self._search = 0
         self._cached_session = False
         self._synced = False
@@ -416,6 +455,11 @@ class Client(QObject):
                     self._forget_credentials(site)
         if key == "collapsed" and self._channelId:
             self._open(self._channelId)
+        if key == "showTyping" and not value:
+            self.typingTimer.stop()
+            self._clear_typing()
+        if key == "linkPreviews" and self._channelId:
+            self._render()
         self._save()
         if (
             key in ("remember", "autoConnect", "cache")
@@ -815,6 +859,7 @@ class Client(QObject):
         self._cached_session = account.cached
         self._recent_events, self._last_alert = account.recent, account.latest
         self.drafts, self._uploads = account.drafts, account.uploads
+        self.outbox, self._recent_emoji = account.outbox, account.recent_emoji
         self._last_channel, self._folds = account.last_channel, account.folds
         self._landing = destination or (account.team, account.channel, account.thread)
         self._error = ""
@@ -1399,14 +1444,7 @@ class Client(QObject):
             for removed in lost:
                 self._forget_conversation(removed)
             if self._channelId in lost:
-                self._gen += 1
-                self._member_fetch += 1
-                self._channelId = self._rootId = self.api.channel_id = ""
-                self._channel, self._channelInfo = {}, {}
-                self._channelBusy = self._loading = False
-                self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
-                self.timeline.emit()
-                self.roster.emit()
+                self._close_lost_channel()
             for c in self._channels:
                 old = previous.get(c["id"], {})
                 for key in ("muted", "mentions", "unread"):
@@ -1592,7 +1630,20 @@ class Client(QObject):
                 {"channel_id": cid, "user_id": uid, "mark_unread": mark},
             )
 
+    def _close_lost_channel(self):
+        self._gen += 1
+        self._member_fetch += 1
+        self._channelId = self._rootId = self.api.channel_id = ""
+        self._channel, self._channelInfo = {}, {}
+        self._channelBusy = self._loading = False
+        self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
+        self.timeline.emit()
+        self.roster.emit()
+        self.navigation.emit()
+        self.changed.emit()
+
     def _forget_conversation(self, cid):
+        self.outbox.forget(cid)
         if self._active:
             self.channelLost.emit(self._active.serial, cid)
             self._active.channels.pop(cid, None)
@@ -1694,6 +1745,8 @@ class Client(QObject):
         self.navigation.emit()
         self.changed.emit()
         self.openChat.emit()
+        if self.outbox.rows(cid, root):
+            self._render()
         if self._returning_to_panel:
             # Populate the restored draft even though the panel has focus.
             self._returning_to_panel = False
@@ -1809,7 +1862,13 @@ class Client(QObject):
 
     @Slot()
     def older(self):
-        if self._posts and not self._loading and not self._demo and not self._rootId:
+        if (
+            self._posts
+            and not self._posts[0].get("localOnly")
+            and not self._loading
+            and not self._demo
+            and not self._rootId
+        ):
             if self._reached_start:
                 self.feedback.emit("Beginning of conversation")
                 return
@@ -1817,6 +1876,7 @@ class Client(QObject):
 
     def load(self, before=""):
         gen = self._gen
+        revision = self._timeline_revision
         cid, root = self._channelId, self._rootId
         if not cid:
             return
@@ -1835,7 +1895,9 @@ class Client(QObject):
                     self._render()
                 self.feedback.emit(error)
                 return
-            if self.history and (self.history is not history or not current()):
+            if (not before and revision != self._timeline_revision) or (
+                self.history and (self.history is not history or not current())
+            ):
                 # The cache changed or an edit or deletion arrived during the request.
                 self.load(before)
                 return
@@ -1847,6 +1909,8 @@ class Client(QObject):
             if root and (data.get("posts") or {}).get(root):
                 posts.append(data["posts"][root])
             fresh = {p["id"]: p for p in posts}
+            for post in posts:
+                self.outbox.acknowledge(post)
             if before:
                 self.raw = {**fresh, **self.raw}
             else:
@@ -1890,7 +1954,17 @@ class Client(QObject):
         divider = False
         for p in items:
             text = p.get("message") or ""
-            row = decorate(p, self.users, self.flagged, self._html.get(text), self._custom)
+            row = decorate(
+                p,
+                self.users,
+                self.flagged,
+                self._html.get(text),
+                self._custom,
+                link_previews=self._settings["linkPreviews"],
+            )
+            row["localOnly"] = False
+            if row.get("clip") or row.get("plan"):
+                row["shareOwner"] = self.plugin.shareOwner
             rendered[text] = row["body"]
             root = p.get("root_id")
             if root and not self._rootId and conv.valid_id(root):
@@ -1920,6 +1994,12 @@ class Client(QObject):
             )
             out.append(row)
         self._html = rendered
+        # Local rows are presentation only. They never enter raw, the cache,
+        # pagination cursors, or read receipts.
+        for item in self.outbox.rows(self._channelId, self._rootId):
+            row = decorate(item.post(), self.users, self.flagged, custom=self._custom, link_previews=False)
+            row.update(localOnly=True, sendError=item.error, inlineGifs=[], grouped=False, newDivider=False)
+            out.append(row)
         if self._posts != out:
             self._posts = out
             self.timeline.emit()
@@ -1943,17 +2023,20 @@ class Client(QObject):
             or self._loading
         ):
             return
-        latest = self._posts[-1]["id"]
+        newest = self._last_delivered()
+        if not newest:
+            return
+        latest = newest["id"]
         if latest == self._viewed:
             return
         self._viewed = latest
         cid = self._channelId
         account = self._active
         root = self._rootId
-        stamp = conv.number(self._posts[-1].get("create_at"))
+        stamp = conv.number(newest.get("create_at"))
         if self._rootId:
             # Never mark replies newer than the visible snapshot as read.
-            shown = conv.number(self._posts[-1].get("create_at")) or clock()
+            shown = stamp or clock()
 
             def read_thread(data, error, *_):
                 if not error and account:
@@ -1969,7 +2052,7 @@ class Client(QObject):
                     and self._viewed == latest
                     and not self._rootId
                     and self._posts
-                    and self._posts[-1]["id"] == latest
+                    and self._last_delivered().get("id") == latest
                 ):
                     if account:
                         account.seen(cid, "", stamp)
@@ -1988,6 +2071,9 @@ class Client(QObject):
                 done,
                 {"channel_id": cid, "collapsed_threads_supported": True},
             )
+
+    def _last_delivered(self):
+        return next((p for p in reversed(self._posts) if not p.get("localOnly")), {})
 
     def receive(self, event, data):
         if event.startswith("custom_ceo.villa.matty_"):
@@ -2017,6 +2103,7 @@ class Client(QObject):
             self._people()
         elif (
             event == "typing"
+            and self._settings["showTyping"]
             and data.get("channel_id") == self._channelId
             and data.get("user_id") != self._myId
         ):
@@ -2040,7 +2127,11 @@ class Client(QObject):
             if event == "channel_deleted" or (
                 event == "user_removed" and data.get("user_id") == self._myId
             ):
-                self._drop_history(data.get("channel_id"))
+                cid = data.get("channel_id")
+                if conv.valid_id(cid):
+                    self._forget_conversation(cid)
+                    if cid == self._channelId:
+                        self._close_lost_channel()
             self._sync()
             if self._channelId:
                 self._loadMembers(self._channelId)
@@ -2241,10 +2332,15 @@ class Client(QObject):
     def updatePost(self, p):
         if not p.get("id"):
             return
+        if p.get("delete_at"):
+            self.outbox.forget(p.get("channel_id"), p["id"])
+        if self.outbox.acknowledge(p):
+            self.changed.emit()
         if p.get("channel_id") != self._channelId:
             self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
             return
         pid = p["id"]
+        self._timeline_revision += 1
         new = pid not in self.raw
         if self.history and (p.get("delete_at") or p.get("edit_at") or not new):
             self.history.changed(self._channelId)
@@ -2285,7 +2381,13 @@ class Client(QObject):
     @Slot(str)
     def draft(self, text):
         self.drafts[(self._channelId, self._rootId)] = text
-        if text and not self._demo and self._channelId and time.monotonic() - self._last_type > 4:
+        if (
+            text
+            and self._settings["sendTyping"]
+            and not self._demo
+            and self._channelId
+            and time.monotonic() - self._last_type > 4
+        ):
             if self._active:
                 self._active.api.send(
                     "user_typing", {"channel_id": self._channelId, "parent_id": self._rootId}
@@ -2295,6 +2397,118 @@ class Client(QObject):
     @Slot(result=str)
     def currentDraft(self):
         return self.drafts.get((self._channelId, self._rootId), "")
+
+    @Slot(str)
+    def sendGif(self, url):
+        # A GIF is its own post. Never submit the user's draft or selections
+        # simply because they picked a GIF.
+        from .media import giphy_asset
+
+        if (
+            self._canGif
+            and self._settings["sendGifsImmediately"]
+            and giphy_asset(url)
+            and not self._contains_credential(url)
+        ):
+            self._enqueue(f"![gif]({url})", standalone=True)
+
+    def _enqueue(self, text, standalone=False):
+        owner = self._active
+        if not owner or owner.closed or owner in self._closing or not self._channelId or self._template:
+            return
+        if len(self.outbox.items) >= 64:
+            self.feedback.emit(
+                "Too many pending posts on this server. Retry or discard failed posts first."
+            )
+            return
+        item = self.outbox.add(
+            self._channelId,
+            self._rootId,
+            self._myId,
+            text,
+            [] if standalone else self._attachments,
+            clock(),
+        )
+        if not standalone:
+            self.drafts.pop(item.destination, None)
+            self._attachments.clear()
+        self._render()
+        if standalone:
+            self.newPost.emit(True)
+        else:
+            self.posted.emit()
+        self.changed.emit()
+        self._deliver(owner, item, restore=not standalone)
+
+    def _deliver(self, owner, item, restore=False):
+        def result(post, error, status=0, *_):
+            box = owner.outbox
+            # A socket echo, refresh, channel removal or sign-out may have
+            # already settled this post while the HTTP response was in flight.
+            if owner.closed or owner in self._closing or box.items.get(item.key) is not item:
+                return
+            current = owner.active and item.destination == (self._channelId, self._rootId)
+            if (
+                not error
+                and isinstance(post, dict)
+                and conv.valid_id(post.get("id"))
+                and item.matches(post)
+            ):
+                del box.items[item.key]
+                if owner.active:
+                    self.updatePost(post)
+                else:
+                    owner.invalidate(item.channel)
+            else:
+                item.error = error or "No delivery confirmation from the server."
+                # Preserve the existing correction workflow on a definite
+                # refusal. A newer draft or attachment always takes priority.
+                if (
+                    restore
+                    and current
+                    and status in (400, 403, 413, 422)
+                    and not self.currentDraft()
+                    and not self._attachments
+                    and not self._sending
+                ):
+                    del box.items[item.key]
+                    self.drafts[item.destination] = item.message
+                    self._attachments.extend(item.uploads)
+                    self.draftRestored.emit(item.message)
+                    self.feedback.emit(item.error)
+                if current:
+                    self._render()
+                elif not owner.active:
+                    self.feedback.emit(f"{owner.name} · A message could not be sent.")
+            if owner.active:
+                self.changed.emit()
+
+        owner.request("POST", "/posts", result, item.payload())
+
+    @Slot(str, bool)
+    def resolvePost(self, key, retry):
+        item = self.outbox.items.get(key)
+        if not (
+            item
+            and item.error
+            and self._active
+            and not self._active.closed
+            and self._active not in self._closing
+            and item.destination == (self._channelId, self._rootId)
+        ):
+            return
+        if retry:
+            if self._contains_credential(item.message):
+                self.feedback.emit(
+                    "This looks like a token. Discard the message and use the sign-in field."
+                )
+                return
+            item.error = ""
+            self._deliver(self._active, item)
+        else:
+            del self.outbox.items[key]
+        self._render()
+        self.changed.emit()
 
     @Slot(str, str)
     def send(self, message, edit):
@@ -2308,6 +2522,9 @@ class Client(QObject):
             return
         if any(not f.get("id") for f in self._attachments):
             self.feedback.emit("Wait for uploads to finish.")
+            return
+        if not self._demo and not edit and not message.startswith("/"):
+            self._enqueue(message)
             return
         cid, root = self._channelId, self._rootId
         self._sending = True
@@ -2346,10 +2563,7 @@ class Client(QObject):
                 "file_ids": [f["id"] for f in self._attachments],
             }
             payload["pending_post_id"] = self._myId + ":" + str(clock())
-            if self._demo:
-                sent(dict(payload, id=secrets.token_hex(8), create_at=clock(), user_id=self._myId), "")
-            else:
-                self.req("POST", "/posts", sent, payload)
+            sent(dict(payload, id=secrets.token_hex(8), create_at=clock(), user_id=self._myId), "")
 
     @Slot(str, str)
     def postAction(self, pid, action):
@@ -2436,6 +2650,8 @@ class Client(QObject):
             if error:
                 self.feedback.emit(error)
             else:
+                if add:
+                    self.noteEmoji(name)
                 self._reaction(r, add)
 
         if self._demo:
@@ -2755,8 +2971,10 @@ class Client(QObject):
         items = self._attachments
         if len(items) >= MAX_FILES or len(file) > MAX_BYTES:
             raise ValueError(LIMIT_MESSAGE)
+        name, mime, file = sanitize(name, file)
+        if len(file) > MAX_BYTES:
+            raise ValueError(LIMIT_MESSAGE)
         boundary = secrets.token_hex(16)
-        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         body = (
             (
                 f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{self._channelId}\r\n'
@@ -2803,7 +3021,7 @@ class Client(QObject):
                 self.feedback.emit(error)
                 return
             try:
-                atomic(Path(url.toLocalFile()), data)
+                atomic(Path(url.toLocalFile()), data, export=True)
                 self.feedback.emit("Attachment saved.")
             except OSError as exc:
                 self.feedback.emit(str(exc))

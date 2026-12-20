@@ -140,6 +140,35 @@ def run(*_):
                 keys(Qt.Key_Escape)
             ready(a)
             assert all(len(s.sockets) == 1 and s.sockets[0].isValid() and not s.errors for s in (a, b))
+            # Interrupt one local delivery. Retry via the real message actions
+            # and check that composing another draft does not lose either.
+            request = client._active.request
+            sent = []
+
+            def interrupted(method, path, callback, body=None):
+                if method == "POST" and path == "/posts":
+                    sent.append(body)
+                    if len(sent) == 1:
+                        QTimer.singleShot(60, lambda: callback(None, "Server unavailable", 503, {}))
+                        return
+                return request(method, path, callback, body)
+
+            client._active.request = interrupted
+            qml("chat.submit()")
+            wait(lambda: client.posts[-1].get("sendError"))
+            assert not item("composer").property("text")
+            qml("chat.append('New draft')")
+            qml("chat.focusMessages()")
+            QTest.qWait(240)
+            keys("OK" if tv else Qt.Key_Return)
+            wait(lambda: item("failedDelivery").property("opened"))
+            assert window.activeFocusItem().objectName() == "retryPostButton"
+            keys("OK" if tv else Qt.Key_Space)
+            wait(lambda: not client.sending and len(sent) == 2)
+            assert sent[0] == sent[1] and sent[0]["message"] == "Alpha draft"
+            assert client.posts[-1]["id"] == "mine"
+            assert client.currentDraft() == item("composer").property("text") == "New draft"
+            print("PASS retry from timeline, same pending ID, newer draft preserved")
             print(
                 "PASS",
                 "Bigscreen" if tv else "Desktop",

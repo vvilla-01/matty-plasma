@@ -135,16 +135,26 @@ class Voice(QObject):
             if type(p.get("session")) is int and p["session"] != self._session
         }
 
-    def play_cue(self, name):
+    def play_cue(self, name, device=None):
         if not self.sounds or self.deafened:
             return
         from PySide6.QtMultimedia import QSoundEffect
 
+        # Direct Mumble can select a device. Bridge cues follow the desktop.
+        if device is None:
+            from PySide6.QtMultimedia import QMediaDevices
+
+            device = QMediaDevices.defaultAudioOutput()
+        if device.isNull():
+            return
         if name not in self.effects:
-            sound = self.effects[name] = QSoundEffect(self)
+            sound = self.effects[name] = QSoundEffect(device, self)
             sound.setVolume(0.35)
             sound.setSource(QUrl.fromLocalFile(str(HERE / "sounds" / f"voice_{name}.wav")))
-        self.effects[name].play()
+        sound = self.effects[name]
+        if sound.audioDevice().id() != device.id():
+            sound.setAudioDevice(device)
+        sound.play()
 
     def roster(self, access, snapshot):
         """Called only with the plugin's current access and streams documents."""

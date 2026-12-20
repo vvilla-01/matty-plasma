@@ -52,14 +52,16 @@ def gif_crop(rect, width, height):
     return [v / 10000 if v % 10000 else v // 10000 for v in (min(x, 10000 - w), min(y, 10000 - h), w, h)]
 
 
-def clean_gif(raw):
+def clean_gif(raw, *, banner=True):
     """Check frame bounds and budgets. Preserve timing, looping and frames without private metadata."""
-    if len(raw) > 8 * MIB:
+    if banner and len(raw) > 8 * MIB:
         raise ValueError("Choose a GIF no larger than 8 MiB.")
     if len(raw) < 13 or raw[:6] not in (b"GIF87a", b"GIF89a"):
         raise ValueError(BAD_IMAGE)
     width, height = struct.unpack_from("<HH", raw, 6)
-    if min(width, height) < 64 or max(width, height) > 2400:
+    if not min(width, height):
+        raise ValueError(BAD_IMAGE)
+    if banner and (min(width, height) < 64 or max(width, height) > 2400):
         raise ValueError("Each side of a GIF must be between 64 and 2400 pixels.")
 
     def palette(flags):
@@ -80,9 +82,13 @@ def clean_gif(raw):
                 raise ValueError(BAD_IMAGE)
             frames += 1
             pixels += w * h
-            if frames > 300 or pixels > 419_430_400:
+            if banner and (frames > 300 or pixels > 419_430_400):
                 raise ValueError("Choose a shorter GIF or one with smaller frames.")
+            if frames > 100_000:
+                raise ValueError(BAD_IMAGE)
             pos += 11 + palette(flags)  # Image descriptor, palette and LZW code size.
+            if pos >= len(raw) or not 2 <= raw[pos - 1] <= 8 or not raw[pos]:
+                raise ValueError(BAD_IMAGE)
             keep = True
         elif block == 0x21 and pos + 3 <= len(raw):
             label = raw[pos + 1]
@@ -105,6 +111,8 @@ def clean_gif(raw):
         # Both image data and extension payloads are runs of size-prefixed blocks.
         while pos < len(raw) and raw[pos]:
             pos += 1 + raw[pos]
+        if pos >= len(raw):
+            raise ValueError(BAD_IMAGE)
         pos += 1
         if keep:
             output += raw[start:pos]

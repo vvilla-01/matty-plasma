@@ -32,6 +32,8 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 - `routing.py` binds plugin channel IDs to the current account and its saved voice endpoint. `mumble.py` implements direct voice. `voice.py` and `voice_peer.py` implement the separate optional plugin bridge. Only the latter uses a WebRTC audio worker.
 - `matty/Mumble_pb2.py` was generated with Fedora's protoc 33.5 from the accompanying Mumble 1.4.287 definitions. Regenerate with `protoc -I matty --python_out=matty matty/Mumble.proto`. Keep the BSD license. Emoji provenance is in `matty/emoji-NOTICE.txt`. The app icon, voice sounds, local contract fixtures and public signing certificates are from the two Unlicense Matty repositories. Their public keys verify the server plugin manifest, and do not sign this client.
 
+- `outbox.py` tracks pending text and file IDs per account and conversation. Only confirmed server posts reach history. `outgoing.py` prepares sanitized media before attachment and avatar uploads. `clip_cards.py` manages scoped lookups for shared clips.
+
 ## Companion check and tests
 
 The compatibility baselines are Android commit `130fa5081dcbb2047b52de190a2e76e640cb715f` and plugin commit `dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
@@ -46,6 +48,8 @@ python3 tools/smoke.py --demo --bigscreen
 python3 tools/smoke.py --panel
 python3 tools/smoke.py --panel --bigscreen
 python3 tools/smoke.py --restore
+python3 tools/check_shared_posts.py
+python3 tools/check_shared_posts.py --bigscreen
 python3 tools/check_launcher.py
 python3 tools/check_gifs.py
 python3 tools/check_timeline.py

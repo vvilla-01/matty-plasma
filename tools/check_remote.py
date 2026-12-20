@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -76,8 +76,24 @@ def run(*_):
             press(ok)
             check("chat.activeFocus")
             print("PASS — TV home, shortcuts, unread rail, restored focus and Back")
-            press(ok, down)
+            press(ok)
             check("chat.menuOpen")
+            first_action = window.activeFocusItem()
+            QTest.mouseMove(window, QPoint(window.width() // 2, window.height() // 2))
+            QTest.qWait(120)
+            assert window.activeFocusItem() == first_action
+            press(down)
+            press(ok)
+            check("ui.activeFocusItem.objectName==='quickReaction0'")
+            press(down)
+            check(
+                "ui.activeFocusItem.objectName==='reactionUser' && ui.activeFocusItem.modelData.group.ids.length===2"
+            )
+            press(up, right, ok)
+            check("!chat.menuOpen && chat.activeFocus")
+            check("client.posts[client.posts.length-1].reacts.some(r=>r.ids.includes(client.myId))")
+            print("PASS — remote quick reactions, who reacted and return to timeline")
+            press(ok)
             press(back)
             check("!chat.menuOpen && chat.activeFocus")
             press(left, left)

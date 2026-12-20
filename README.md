@@ -24,7 +24,7 @@ Enter your Mattermost site URL, including any deployment subpath. **Save server*
 3. Use **Servers** to switch chats. Each entry shows its connection state and pending alerts. On Bigscreen, press Left twice from the messages, move up to the Matty icon and press OK. Use Up, Down, OK and Back to switch. Back from the server list returns to your previous workspace.
 4. Sign out from a server's row to stop its connection. All other signed-in servers keep running. Quitting Matty closes all connections.
 
-Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. Wait for in-progress sends and uploads before switching. To change user on the same server, sign out there first.
+Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. Ordinary posts finish on the original connection after switching. Wait for in-progress uploads, edits and commands before switching. To change user on the same server, sign out there first.
 
 **Voice and playback stay on the server where you started them.** Switching chats, opening a notification or adding another server keeps a Mumble call, a bridge call, a live stream, a clip or an attachment video running. Your microphone stays in its current state. The controls show the source server. To join a different call, leave the current one first. Starting a new Matty clip or stream replaces the previous one. Signing out of the source server ends its activity.
 
@@ -61,7 +61,19 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
+Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. If the device disappears, sound follows the system default.
+
 ## Chat and media
+
+**Settings → Chat** controls compact spacing, link cards, incoming and outgoing typing indicators, Enter-to-send, immediate GIF sending and the double-click reaction. Ctrl+Enter sends even with Enter-to-send disabled. Shift+Enter inserts a line break. Choosing a GIF adds it to the draft by default. With immediate sending enabled, selecting a GIF sends a separate post and keeps the existing draft and uploads.
+
+**React** opens six quick choices and the names of people who reacted. Press Down to browse the names and OK to view a profile. The plus button opens the full emoji picker. The first choice is your favorite. Recent emoji stay in the current login.
+
+**Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory until sent, discarded, access is lost, you sign out or Matty exits. Matty never resends them automatically.
+
+Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a plan from its card or from the TV message menu. Locked or expired items respect the server's access rules.
+
+Before uploading supported photos and videos, Matty removes common embedded location and camera metadata from an in-memory copy. Originals stay unchanged. JPEG, PNG, GIF, WebP and MP4-family containers have dedicated handlers. Some other camera images convert to PNG. An unreadable recognized format may be rejected. Check filenames, visible or audible content and timed data tracks yourself. Documents, WebM and unrelated formats pass through unchanged.
 
 The sidebar follows the server's channel categories. Fold a category to keep the current chat, mentions and unmuted unread channels in view. The envelope in the team rail opens direct and group conversations. Open channel details for the member count, full topic, channel search, mute and leave actions. On TV, press Menu from the message list or move up to the header, then move right to the information button.
 
@@ -91,7 +103,7 @@ If you enable encrypted history with the desktop wallet, Matty also caches recen
 | Settings | Ctrl+, |
 | Send or insert a line break | Enter or Shift+Enter |
 | Message actions | Right click, long press, or Enter on a selected TV message |
-| Quick thumbs-up | Double click a message |
+| Favorite reaction | Double-click a message |
 | Move between TV channels and chat | Left from chat, then Up or Down and OK to select |
 | Back | Escape or remote Back |
 | Quit, including tray mode | Ctrl+Q or Quit Matty from the tray |
@@ -105,7 +117,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.8.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.8.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.9.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.9.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

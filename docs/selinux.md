@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.8.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.8.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.9.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.9.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -34,7 +34,7 @@ On Qubes, install both packages in the template. Use the template's normal packa
 | `matty_plasma_exec_t` | Root-owned application entry point. System Python keeps its normal label. Isolated Python ignores user import paths. |
 | `matty_plasma_ro_t` | Packaged code, QML, icons, helper tools and other assets under `/usr/share/matty-plasma`. Read-only to the client and browser. |
 | `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
-| `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Existing files of unrelated types cannot be overwritten. Use a new filename if an export was relabeled. |
+| `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
 | `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. Redirects and a successful secure cookie return through private pipes. |
 
@@ -94,7 +94,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.8.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.9.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

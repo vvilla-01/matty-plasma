@@ -13,6 +13,7 @@ from PySide6.QtCore import Property, QLocale, QTime, QTimer, QUrl, Signal, Slot
 from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
 from .formatting import markdown
+from .outgoing import sanitize
 
 
 def custom_status(user):
@@ -636,15 +637,15 @@ class Extras(Admin):
                 raise ValueError
             with path.open("rb") as file:
                 data = file.read(10 * 1024 * 1024 + 1)
-            ext = next(
-                ext
-                for sig, ext in ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF8", "gif"))
-                if data.startswith(sig)
-            )
+            if len(data) > 10 * 1024 * 1024 or not data.startswith(
+                (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
+            ):
+                raise ValueError
+            _, mime, data = sanitize(path.name, data)
             if len(data) > 10 * 1024 * 1024:
                 raise ValueError
-        except (StopIteration, OSError, ValueError):
+        except (OSError, ValueError):
             self._set(profileError="Choose a local JPEG, PNG or GIF up to 10 MiB.")
             return
-        body, headers = multipart("image", "avatar." + ext, "image/" + ext, data)
+        body, headers = multipart("image", "avatar." + mime.split("/")[1], mime, data)
         self._save("POST", f"/users/{self.api.my_id}/image", body, headers=headers)
