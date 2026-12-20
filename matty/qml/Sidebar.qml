@@ -13,7 +13,7 @@ Rectangle {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: account.visible || chooser.visible || leaveCall.visible
+    readonly property bool menuOpen: account.visible || chooser.visible
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#111723" : "white"
     readonly property var team: client.teams.find(t=>t.id===client.teamId) || ({})
     readonly property real u: ui.scale
@@ -31,18 +31,10 @@ Rectangle {
     function closeMenus() {
         account.close()
         chooser.close()
-        leaveCall.close()
-        leaveCall.url=""
     }
     function choose(url) {
         chooser.close()
         if (url===client.site) return
-        if ((voice.active || mumble.active) && !ui.accountFor(url)?.retrying) {
-            leaveCall.url=url
-            leaveCall.open()
-        } else changeServer(url)
-    }
-    function changeServer(url) {
         if (url) client.activateServer(url)
         else client.chooseServers()
     }
@@ -117,7 +109,8 @@ Rectangle {
             else item.click()
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
             const step=key===Qt.Key_Up ? -1 : 1
-            if (i>=0) focusRail(rail[(i+step+rail.length)%rail.length])
+            if (i===0 && step<0 && ui.hasActivity) ui.focusActivity()
+            else if (i>=0) focusRail(rail[(i+step+rail.length)%rail.length])
             else if (item===newMessage) {
                 if (step<0) moveFocus(channelList.count-1)
                 else focusItem(workspace)
@@ -305,7 +298,7 @@ Rectangle {
                 NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
                 NavItem { id: threads; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
                 NavItem { id: saved; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
-                NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: mumble.active; onClicked: ui.directVoice() }
+                NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
                 NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
             }
             Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line; Layout.leftMargin: 12; Layout.rightMargin: 12 }
@@ -314,6 +307,21 @@ Rectangle {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 8*nav.u
                 clip: true
                 model: nav.conversations
+                // Read receipts and voice events can rebuild the delegates while
+                // a remote user is choosing a channel. Keep the same button focused.
+                property string focusedRow: ""
+                function rowKey(item) {
+                    if (item.type==="H") return "category-"+item.category
+                    if (item.type==="V") return "room-"+item.room.number
+                    return "channel-"+item.id
+                }
+                function restoreRow() {
+                    if (!visible || !activeFocus || !focusedRow) return
+                    const index=nav.conversations.findIndex(c=>rowKey(c)===focusedRow)
+                    if (index>=0) nav.moveFocus(index)
+                    else nav.focusActive()
+                }
+                onModelChanged: if (nav.tv && activeFocus) Qt.callLater(restoreRow)
                 spacing: 2
                 C.ScrollBar.vertical: C.ScrollBar {}
                 delegate: Column {
@@ -345,7 +353,7 @@ Rectangle {
                     }
                     NavItem {
                         id: row
-                        objectName: entry.heading ? "category-"+entry.modelData.category : entry.audio ? "room-"+entry.room.number : "channel-"+entry.modelData.id
+                        objectName: channelList.rowKey(entry.modelData)
                         text: entry.audio ? entry.room.name : entry.modelData.display_name || entry.modelData.name
                         leftPadding: (10 + (entry.audio ? Math.min(entry.room.depth,3)*10 : 0))*nav.u
                         glyph: entry.heading ? (entry.modelData.folded ? "arrow-right" : "arrow-down")
@@ -366,7 +374,10 @@ Rectangle {
                         Keys.onDownPressed: nav.moveFocus(entry.index+1)
                         Keys.onRightPressed: { if (client.bigscreen) click() }
                         Keys.onLeftPressed: nav.tv ? nav.focusRail() : search.forceActiveFocus(Qt.TabFocusReason)
-                        onActiveFocusChanged: if (activeFocus) channelList.positionViewAtIndex(entry.index,ListView.Contain)
+                        onActiveFocusChanged: if (activeFocus) {
+                            channelList.focusedRow=objectName
+                            channelList.positionViewAtIndex(entry.index,ListView.Contain)
+                        }
                     }
                     Repeater {
                         model: entry.audio ? (entry.room.people||[]) : []
@@ -444,7 +455,7 @@ Rectangle {
                 objectName: "connectedServers"
                 Layout.fillWidth: true
                 readonly property real rowHeight: Math.round(76*nav.u)
-                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*.53,count*rowHeight)
+                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*(ui.hasActivity ? .42 : .53),count*rowHeight)
                 clip: true
                 model: chooser.urls
                 readonly property bool nativeKeys: true
@@ -469,10 +480,14 @@ Rectangle {
                     readonly property bool nativeKeys: true
                     readonly property var info: ui.accountFor(modelData) || ({})
                     readonly property bool selected: connected.activeFocus && ListView.isCurrentItem
+                    readonly property bool calling: ui.inCall && routing.callSite===modelData
+                    readonly property bool playing: ui.attachmentSite===modelData ||
+                        (client.playback.active && client.playbackSite===modelData)
                     width: connected.width-(connected.contentHeight>connected.height ? 14 : 0)
                     height: connected.rowHeight
                     activeFocusOnTab: false
                     Accessible.name: [info.name,modelData,ui.accountStatus(info),
+                        calling ? qsTr("In call") : "",playing ? qsTr("Playing") : "",
                         info.active ? qsTr("Current server") : "",info.alerts ? qsTr("%1 alerts").arg(info.alerts) : ""].filter(Boolean).join(" · ")
                     background: Rectangle {
                         radius: 8*nav.u
@@ -504,6 +519,16 @@ Rectangle {
                             }
                         }
                         K.Icon {
+                            visible: connection.calling
+                            source: "audio-headphones"; isMask: true; color: ui.accent
+                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                        }
+                        K.Icon {
+                            visible: connection.playing
+                            source: "video-display"; isMask: true; color: ui.accent
+                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                        }
+                        K.Icon {
                             visible: !!connection.info.active
                             source: "emblem-ok-symbolic"; isMask: true; color: ui.accent
                             implicitWidth: 19*nav.u; implicitHeight: implicitWidth
@@ -523,31 +548,21 @@ Rectangle {
                 Layout.fillWidth: true
                 title: qsTr("Add or manage servers"); glyph: "list-add"
                 tvUp: connected.count ? connected : null
-                tvDown: chooser.standardButton(C.Dialog.Close)
+                tvDown: controls.visible ? controls.item : chooser.standardButton(C.Dialog.Close)
                 onTriggered: nav.choose("")
             }
-        }
-    }
-    C.Dialog {
-        id: leaveCall
-        objectName: "confirmServerChange"
-        exit: Transition {}
-        property string url
-        parent: C.Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(ui.width-48,430*nav.u)
-        title: qsTr("Leave voice call?")
-        focus: true; modal: true
-        font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
-        standardButtons: C.Dialog.Cancel | C.Dialog.Ok
-        onOpened: {
-            standardButton(C.Dialog.Ok).text=qsTr("Leave and continue")
-            standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
-        }
-        onAccepted: nav.changeServer(url)
-        contentItem: C.Label {
-            wrapMode: Text.Wrap
-            text: qsTr("Changing servers ends this call. You’ll stay signed in and keep receiving notifications.")
+            AdaptiveButton {
+                id: controls
+                objectName: "showActivity"
+                visible: ui.hasActivity
+                Layout.fillWidth: true
+                glyph: "configure"
+                title: !ui.inCall ? qsTr("Playback controls") :
+                    ui.hasPlayback ? qsTr("Call and playback controls") : qsTr("Call controls")
+                tvUp: manage.item
+                tvDown: chooser.standardButton(C.Dialog.Close)
+                onTriggered: { chooser.close(); Qt.callLater(ui.focusActivity) }
+            }
         }
     }
     C.Menu {

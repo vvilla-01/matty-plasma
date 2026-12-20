@@ -30,7 +30,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.6.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.7.0")
     args = parser.parse_args()
     if args.self_test_selinux and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("run --self-test-selinux by itself")
@@ -75,7 +75,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.6.0")
+    app.setApplicationVersion("0.7.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -113,8 +113,9 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     editor = EmojiEditor(media)
     mumble = Mumble(api, voice)
     mumble.notice.connect(client.feedback)
-    client.sessionEnded.connect(mumble.leave)
     routing = PanelVoice(client, mumble)
+    client.routing = routing
+    routing.changed.connect(client._schedule_trim)
     engine = QQmlApplicationEngine()
     for name, obj in dict(
         client=client,
@@ -127,6 +128,13 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
         emojiEditor=editor,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
+
+    def bind_panel():
+        context = engine.rootContext()
+        context.setContextProperty("plugin", client.plugin)
+        context.setContextProperty("voice", client.voice)
+
+    client.panelChanged.connect(bind_panel)
     engine.load(QUrl.fromLocalFile(str(root / "qml/Main.qml")))
     if not engine.rootObjects():
         return 1
@@ -259,6 +267,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None):
     finally:
         win.removeEventFilter(remote)
         client.disconnectServer()
+        client.panelChanged.disconnect(bind_panel)
         tray.deleteLater()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

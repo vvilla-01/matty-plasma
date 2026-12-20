@@ -15,9 +15,69 @@ C.ApplicationWindow {
     minimumHeight: 450
     visibility: client.bigscreen ? Window.FullScreen : Window.Windowed
     property bool canHide: false
+    readonly property var call: routing.call
+    readonly property bool inCall: !!call?.active
+    readonly property bool awayFromCall: inCall && (!client.signedIn || routing.callSite!==client.site)
+    readonly property string callName: routing.callName
+    readonly property bool hasPlayback: playback.visible || attachmentPlayback.visible
+    readonly property bool hasActivity: inCall || hasPlayback
+    readonly property string attachmentSite: chat.viewer.movie ? chat.viewer.ownerSite : ""
+    property Item activityOrigin: null
+    readonly property bool focusInActivity: {
+        for (let item = activeFocusItem; item; item = item.parent)
+            if (item===callBar || item===playback || item===attachmentPlayback) return true
+        return false
+    }
+    function focusActivity() {
+        if (!hasActivity) return
+        activityOrigin=activeFocusItem
+        if (attachmentPlayback.visible) attachmentPlayback.focusControls()
+        else aboveAttachment()
+    }
+    function aboveAttachment() {
+        if (playback.visible) playback.focusControls(false)
+        else if (inCall) callBar.enter()
+    }
+    function belowCall() {
+        if (playback.visible) playback.focusControls(false)
+        else belowPlayback()
+    }
+    function belowPlayback() {
+        if (attachmentPlayback.visible) attachmentPlayback.focusControls()
+        else returnFromActivity()
+    }
+    function returnFromActivity() {
+        const origin=activityOrigin
+        activityOrigin=null
+        playback.previousFocus=null
+        if (origin && origin.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
+        else if (!client.signedIn) setup.initialFocus()
+        else if (chat.visible) chat.focusMessages()
+        else sidebar.focusActive()
+    }
     component CallButton: C.ToolButton {
+        id: action
+        readonly property bool nativeKeys: client.bigscreen
         font.pixelSize: Math.round((client.bigscreen ? 15 : 13)*ui.scale)
-        Layout.minimumHeight: client.bigscreen ? 34*ui.scale : implicitHeight
+        Layout.minimumHeight: client.bigscreen ? 36*ui.scale : 32
+        display: callBar.compact ? C.AbstractButton.IconOnly : C.AbstractButton.TextBesideIcon
+        Accessible.name: text
+        C.ToolTip.visible: callBar.compact && (hovered || activeFocus)
+        C.ToolTip.text: text
+        Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
+        Keys.onPressed: event=>{
+            if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) click()
+            else if ([Qt.Key_Left,Qt.Key_Right].includes(event.key)) callBar.step(action,event.key===Qt.Key_Right)
+            else if (event.key===Qt.Key_Down) ui.belowCall()
+            else if ([Qt.Key_Escape,Qt.Key_Close,Qt.Key_Back].includes(event.key)) ui.returnFromActivity()
+            else return
+            event.accepted=true
+        }
+        Rectangle {
+            visible: parent.activeFocus && client.bigscreen
+            anchors.fill: parent; radius: 6
+            color: "transparent"; border.color: ui.accent; border.width: Math.ceil(2*ui.scale)
+        }
     }
     onClosing: event => { if (canHide) { event.accepted = false; hide() } }
     readonly property real scale: client.bigscreen ? Math.max(1.25, Math.min(3.75, width / 1024, height / 570)) : 1
@@ -77,7 +137,14 @@ C.ApplicationWindow {
         voiceSelection=number
         Qt.callLater(()=>ui.focusRoom(number))
     }
-    function directVoice() { directPane.returnTo=ui.activeFocusItem; directPane.open() }
+    function directVoice() {
+        if (ui.inCall && !mumble.active) {
+            client.returnToCall(routing.callSite)
+            return
+        }
+        directPane.returnTo=ui.activeFocusItem
+        directPane.open()
+    }
     function settings() { preferences.open() }
     function profile(user) { extraUI.profile(user) }
     function search(mode,query="") { finder.find(mode,query) }
@@ -88,7 +155,13 @@ C.ApplicationWindow {
         if (kind) plugin.showPost(kind,key)
     }
     function back() {
-        if (showingPlugin) { showingPlugin = false; showNav = true; sidebar.focusActive(); return }
+        if (showingPlugin) {
+            showingPlugin = false
+            showNav = true
+            // Wait for hidden TV channel delegates to regain their geometry.
+            Qt.callLater(()=>{ if (showNav && !showingPlugin && client.signedIn) sidebar.focusActive() })
+            return
+        }
         if (client.bigscreen && client.signedIn && (chat.handleBack() || sidebar.handleBack())) return
         if (client.rootId) { client.thread(""); return }
         if (client.signedIn) { showNav = true; sidebar.focusActive(); return }
@@ -109,7 +182,11 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+K"; enabled: client.signedIn; onActivated: ui.search("channels") }
     Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
     Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
-    Shortcut { sequence: "Ctrl+Shift+S"; enabled: client.signedIn && !client.isDemo && !ui.popupFocused; onActivated: sidebar.switchServer() }
+    Shortcut {
+        sequence: "Ctrl+Shift+S"
+        enabled: client.signedIn && !client.isDemo && !ui.popupFocused
+        onActivated: sidebar.switchServer()
+    }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     readonly property bool popupFocused: {
         const overlay = C.Overlay.overlay
@@ -120,7 +197,7 @@ C.ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         // In the TV workspace the focused surface owns Back, including modal popups.
-        enabled: !ui.popupFocused && !(client.bigscreen && client.signedIn) && !setup.confirming && !quitTv.visible
+        enabled: !ui.popupFocused && !ui.focusInActivity && !(client.bigscreen && client.signedIn) && !setup.confirming && !quitTv.visible
                  && !keyboard.visible && !chat.menuOpen && !sidebar.menuOpen && !restore.visible
                  && !preferences.visible && !finder.visible && !directPane.visible && !openLink.visible
                  && !voiceLogin.visible && !playback.expanded && !chat.galleryOpen && !chat.pasteOpen
@@ -138,6 +215,8 @@ C.ApplicationWindow {
             Qt.callLater(chat.enter)
         }
         function onSessionEnded() {
+            ui.activityOrigin=null
+            playback.minimize()
             keyboard.field = null
             ui.dismissForSwitch(keyboard)
             hideToast.stop()
@@ -175,38 +254,140 @@ C.ApplicationWindow {
     }
     TvKeyboard { id: keyboard }
     Notices {}
-    Setup { id: setup; anchors.fill: parent; visible: !client.signedIn }
     ColumnLayout {
         anchors.fill: parent
-        visible: client.signedIn
         spacing: 0
         RowLayout {
-            visible: client.isDemo || !client.online || voice.active || mumble.active
+            id: callBar
+            objectName: "callBar"
+            visible: ui.inCall
+            Layout.fillWidth: true
+            Layout.leftMargin: 12*ui.scale
+            Layout.rightMargin: 10*ui.scale
+            Layout.topMargin: 4*ui.scale
+            Layout.bottomMargin: 4*ui.scale
+            spacing: 6*ui.scale
+            readonly property bool compact: ui.width<790*ui.scale
+            readonly property bool micOn: ui.inCall && !ui.call.muted
+            function controls() {
+                return [callOwner,channels,microphone,leave].filter(item=>item.visible && item.enabled)
+            }
+            function enter() {
+                const first=controls()[0]
+                if (first) first.forceActiveFocus(Qt.TabFocusReason)
+            }
+            function step(item,forward) {
+                const list=controls()
+                const next=(list.indexOf(item)+(forward ? 1 : -1)+list.length)%list.length
+                if (list[next]) list[next].forceActiveFocus(Qt.TabFocusReason)
+            }
+            K.Icon {
+                source: callBar.micOn ? "microphone-sensitivity-high" : "microphone-sensitivity-muted"
+                isMask: true
+                color: callBar.micOn ? ui.accent : ui.muted
+                implicitWidth: 22*ui.scale; implicitHeight: implicitWidth
+            }
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 1
+                C.Label {
+                    id: callState
+                    objectName: "callState"
+                    Layout.fillWidth: true
+                    font.pixelSize: Math.round((client.bigscreen ? 15 : 13)*ui.scale)
+                    font.weight: Font.DemiBold
+                    color: ui.fg; textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: !ui.inCall ? "" : [
+                        callBar.micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
+                            mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off"),
+                        ui.callName, ui.call.label
+                    ].filter(Boolean).join("  ·  ")
+                }
+                C.Label {
+                    Layout.fillWidth: true
+                    font.pixelSize: Math.round((client.bigscreen ? 14 : 12)*ui.scale)
+                    color: ui.muted; textFormat: Text.PlainText; elide: Text.ElideRight
+                    text: !ui.inCall ? "" : ui.call.status || (ui.call.restricted ? qsTr("Server muted") : "")
+                    visible: !!text
+                }
+            }
+            CallButton {
+                id: callOwner
+                objectName: "callOwner"
+                visible: ui.awayFromCall && !!routing.callSite
+                text: qsTr("Return to server")
+                icon.name: "go-previous"
+                onClicked: client.activateServer(routing.callSite)
+            }
+            CallButton {
+                id: channels
+                objectName: "callChannels"
+                text: qsTr("Channels")
+                icon.name: "audio-headphones"
+                onClicked: ui.directVoice()
+            }
+            CallButton {
+                id: microphone
+                objectName: "callMute"
+                visible: !!ui.call?.connected && !(mumble.active && mumble.holdMode)
+                enabled: ui.inCall && !ui.call.busy && !ui.call.restricted && !ui.call.deafened
+                text: callBar.micOn ? qsTr("Mute") : qsTr("Unmute")
+                icon.name: callBar.micOn ? "microphone-sensitivity-muted" : "microphone-sensitivity-high"
+                onClicked: ui.call.toggleMute()
+            }
+            CallButton {
+                id: leave
+                objectName: "callLeave"
+                text: qsTr("Leave")
+                icon.name: "call-stop"
+                onClicked: {
+                    if (activeFocus) ui.returnFromActivity()
+                    ui.call.leave()
+                }
+            }
+        }
+        RowLayout {
+            id: connectionBar
+            visible: client.signedIn && (client.isDemo || !client.online)
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 10
             C.Label {
                 Layout.fillWidth: true
-                color: (voice.active || mumble.active) ? "#27ae87" : ui.muted
-                text: mumble.active ? ("Mumble  ·  "+(mumble.busy ? mumble.status : mumble.label)+(!mumble.muted ? qsTr("  ·  Microphone on") : mumble.holdMode ? qsTr("  ·  Hold F8 to talk") : "")) : voice.active ? voice.label : client.isDemo ? qsTr("Local demo  ·  Messages stay in memory") : qsTr("Reconnecting to live updates…")
+                color: ui.muted
+                text: client.isDemo ? qsTr("Local demo  ·  Messages stay in memory") : qsTr("Reconnecting to live updates…")
                 textFormat: Text.PlainText
                 font.pixelSize: (client.bigscreen ? 15 : 13) * ui.scale
                 elide: Text.ElideRight
             }
-            CallButton { visible: mumble.active; text: qsTr("Channels"); onClicked: ui.directVoice() }
-            CallButton { visible: mumble.connected && !mumble.holdMode; enabled: !mumble.busy && !mumble.restricted && !mumble.deafened; text: mumble.muted ? qsTr("Unmute") : qsTr("Mute"); onClicked: mumble.toggleMute() }
-            CallButton { visible: mumble.active; text: qsTr("Leave"); onClicked: mumble.leave() }
-            CallButton { visible: voice.active; text: voice.muted ? qsTr("Unmute") : qsTr("Mute"); onClicked: voice.toggleMute() }
-            CallButton { visible: voice.active; text: qsTr("Leave"); onClicked: voice.leave() }
-            CallButton {
-                visible: client.isDemo || !client.online
+            C.ToolButton {
+                font.pixelSize: Math.round((client.bigscreen ? 15 : 13)*ui.scale)
+                Layout.minimumHeight: client.bigscreen ? 34*ui.scale : implicitHeight
                 text: client.isDemo ? qsTr("Exit demo") : qsTr("Retry")
                 onClicked: client.isDemo ? client.disconnectServer() : client.refresh()
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line; visible: client.isDemo || !client.online || voice.active || mumble.active }
-        PluginPlayer { id: playback; Layout.fillWidth: true }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line; visible: connectionBar.visible || ui.inCall }
+        PluginPlayer {
+            id: playback
+            objectName: "pluginPlayback"
+            Layout.fillWidth: true
+            player: client.playback
+            ownerName: client.playbackName
+            callStatus: callState.text
+            awayFromOwner: !!client.playbackSite && (!client.signedIn || client.site!==client.playbackSite)
+            attachmentActive: chat.viewer.movie
+            onReturnRequested: client.returnToPlayback()
+            onSwitchRequested: sidebar.switchServer()
+            onUpRequested: if (ui.inCall) callBar.enter()
+            onDownRequested: ui.belowPlayback()
+            onBackRequested: ui.returnFromActivity()
+        }
+        AttachmentPlayer { id: attachmentPlayback; Layout.fillWidth: true; viewer: chat.viewer }
+        Setup { id: setup; Layout.fillWidth: true; Layout.fillHeight: true; visible: !client.signedIn }
         RowLayout {
+            visible: client.signedIn
             Layout.fillHeight: true
             Layout.fillWidth: true
             spacing: 0
@@ -228,7 +409,7 @@ C.ApplicationWindow {
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: ui.showPeople }
             People { Layout.preferredWidth: 228*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
         }
-        }
+    }
     Extras { id: extraUI; anchors.fill: parent }
     Preferences { id: preferences }
     DirectMumble { id: directPane }

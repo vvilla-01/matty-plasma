@@ -56,6 +56,11 @@ class Client(QObject):
     posted = Signal()
     newPost = Signal(bool)
     accountChanged = Signal()
+    panelChanged = Signal()
+    playbackChanged = Signal()
+    channelLost = Signal(str, str)
+    mediaRemoved = Signal(str, str, str)
+    pluginVideoRequested = Signal()
     serverNotification = Signal(str, str, str, str, str, str, str, float)
     accountEnded = Signal(str)
     dismissAlert = Signal(str, str)
@@ -169,6 +174,12 @@ class Client(QObject):
         self.sso = None
         self._accounts = {}
         self._active = None
+        self._idle_plugin, self._idle_voice = plugin, voice
+        self._playing = self.routing = None
+        self._returning_to_panel = False
+        self._trim = QTimer(self, singleShot=True, interval=0)
+        self._trim.timeout.connect(self._trim_panels)
+        self.navigation.connect(self._panel_context)
         self._return_site = self._startup = ""
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
@@ -180,12 +191,107 @@ class Client(QObject):
         # The workspace transport is REST-only. Each Account owns its socket.
         api.expired.connect(self._expired)
         extras.postUpdated.connect(self.updatePost)
-        extras.pluginInstalling.connect(voice.leave)
+        extras.pluginInstalling.connect(self._before_plugin_install)
         extras.pluginInstalled.connect(self._plugin_restart)
         self.typingTimer = QTimer(self, singleShot=True, interval=5000)
         self.typingTimer.timeout.connect(self._clear_typing)
         self.refreshTimer = QTimer(self, interval=45000)
         self.refreshTimer.timeout.connect(self._sync)
+
+    @Slot(str, result=str)
+    def accountName(self, site):
+        account = self._accounts.get(site)
+        if not account:
+            return site
+        label = account.name
+        if any(other is not account and other.name == label for other in self._accounts.values()):
+            return site
+        return label
+
+    @Property(QObject, notify=playbackChanged)
+    def playback(self):
+        return self._playing.plugin.player if self._playing else self.plugin.player
+
+    @Property(str, notify=playbackChanged)
+    def playbackSite(self):
+        return self._playing.site if self._playing else ""
+
+    @Property(str, notify=playbackChanged)
+    def playbackName(self):
+        return self.accountName(self.playbackSite)
+
+    def _player_changed(self):
+        player = self.sender()
+        if player is None:
+            return
+        if player.active:
+            owner = next(
+                (a for a in self._accounts.values() if a.plugin and a.plugin.player is player), None
+            )
+            if not owner or self._playing is owner:
+                return
+            # Replacing a clip/stream is an explicit user action. A workspace
+            # change never enters this branch, even for identical stream IDs.
+            previous, self._playing = self._playing, owner
+            if previous:
+                previous.plugin.player.stop()
+        elif self._playing and self._playing.plugin.player is player:
+            self._playing = None
+        else:
+            return
+        self.playbackChanged.emit()
+        self._schedule_trim()
+
+    def _panel_context(self):
+        if self._active:
+            self._active.api.team_id = self._teamId
+            self._active.api.channel_id = self._channelId
+
+    def _schedule_trim(self):
+        if not self._trim.isActive():
+            self._trim.start()
+
+    def _trim_panels(self):
+        # Defer cleanup until the call/player has finished emitting changes.
+        voice_site = self.routing.callSite if self.routing else ""
+        for account in list(self._accounts.values()):
+            if not account.panel_running:
+                continue
+            account.plugin.in_call = account.voice.active or account.site == voice_site
+            if not account.active and account is not self._playing and not account.plugin.in_call:
+                account.stop_panel()
+
+    def _set_panel(self, account):
+        if account:
+            account.prepare_panel()
+            self.plugin, self.voice = account.plugin, account.voice
+        else:
+            self.plugin, self.voice = self._idle_plugin, self._idle_voice
+        self.panelChanged.emit()
+        self.playbackChanged.emit()
+
+    def _before_plugin_install(self):
+        self.voice.leave()
+
+    @Slot()
+    def returnToPlayback(self):
+        if self._playing:
+            self._return_to_panel(self._playing, 0 if self.playback.live else 1)
+
+    @Slot(str)
+    def returnToCall(self, site):
+        account = self._accounts.get(site)
+        if account and self.routing and self.routing.callSite == site:
+            self._return_to_panel(account, 3)
+
+    def _return_to_panel(self, account, section):
+        if not account.active:
+            self._activate(account)
+        if account.active:
+            if not self._channelId:
+                self._returning_to_panel = True
+            self.plugin.selectSection(section)
+            self.showPanel.emit("", "")
 
     def _end_restore(self):
         self.restoreTimer.stop()
@@ -250,8 +356,18 @@ class Client(QObject):
         mode = self.mode or self._settings["mode"]
         self._bigscreen = bigscreen_mode(mode)
         self.api.allow_webrtc = self._settings["allowWebRTC"]
-        self.voice.sounds = self._settings["voiceSounds"]
+        self._idle_voice.sounds = self._settings["voiceSounds"]
+        # Importing defaults or disabling WebRTC must also affect parked accounts.
+        for account in self._accounts.values():
+            account.api.allow_webrtc = self.api.allow_webrtc
+            if account.voice:
+                account.voice.sounds = self._settings["voiceSounds"]
+                if not self.api.allow_webrtc and account.voice.active:
+                    account.voice.leave()
+                if not self.api.allow_webrtc and account.plugin.player.live:
+                    account.plugin.player.stop()
         self.voice.changed.emit()
+        self.playbackChanged.emit()
         self._canGif = bool(self._giphy and self._settings["remoteGifs"])
         self.prefs.emit()
         self.accountChanged.emit()
@@ -288,11 +404,6 @@ class Client(QObject):
             self.config.settings["autoConnect"] = True
         if key == "mode":
             self.mode = ""
-        if key == "allowWebRTC" and not value:
-            if self.voice.active:
-                self.voice.leave()
-            if self.plugin.player.live:
-                self.plugin.player.stop()
         if key == "cache" and not value:
             self._disable_history()
         if key == "remember" and not value:
@@ -709,6 +820,7 @@ class Client(QObject):
         self._error = ""
         self._busy = False
         self._signedIn = True
+        self._set_panel(account)
         self.changed.emit()
         self.userData.emit()
         self.accountChanged.emit()
@@ -722,7 +834,7 @@ class Client(QObject):
         self.req("GET", "/users/me/preferences", self._got_preferences)
         self.req("GET", "/config/client?format=old", self._got_config)
         self.req("GET", "/emoji?per_page=200&sort=name", self._got_emoji)
-        self.plugin.start()
+        account.start_panel()
         self.extras.start()
         self.refreshTimer.start()
 
@@ -954,6 +1066,7 @@ class Client(QObject):
         # the server is completing the logout.
         self._closing.add(account)
         self.accountEnded.emit(account.serial)
+        account.stop_panel()
         if account.active:
             self._busy = True
             self.changed.emit()
@@ -984,6 +1097,7 @@ class Client(QObject):
         account = self._active
         account.park()
         self._clear_workspace()
+        self._trim_panels()
         account.refresh.start()
         self.accountChanged.emit()
         return True
@@ -1050,19 +1164,24 @@ class Client(QObject):
         self.accountChanged.emit()
 
     def _clear_workspace(self):
+        previous = self._active
         self._active = None
+        self._returning_to_panel = False
         if self._demo:
             self.config.settings = self._beforeDemo
             self._preferences()
         self.refreshTimer.stop()
         self.typingTimer.stop()
-        self.voice.reset()
-        self.plugin.reset()
+        if not previous:
+            self.voice.reset()
+            self.plugin.reset()
         self.extras.reset()
         self.api.reset()
         self._reset()
         self._error = ""
         self.sessionEnded.emit()
+        if previous:
+            self._set_panel(None)
         for signal in (
             self.changed,
             self.userData,
@@ -1475,6 +1594,7 @@ class Client(QObject):
 
     def _forget_conversation(self, cid):
         if self._active:
+            self.channelLost.emit(self._active.serial, cid)
             self._active.channels.pop(cid, None)
             for pid, row in list(self._active.alerts.items()):
                 if row[0] == cid:
@@ -1574,6 +1694,10 @@ class Client(QObject):
         self.navigation.emit()
         self.changed.emit()
         self.openChat.emit()
+        if self._returning_to_panel:
+            # Populate the restored draft even though the panel has focus.
+            self._returning_to_panel = False
+            self.showPanel.emit("", "")
         if self._demo:
             self._channel.update(unread=False, mentions=0)
             self._memberIds = (
@@ -2000,10 +2124,7 @@ class Client(QObject):
             self.notify.emit(title, body, cid)
             self.notification.emit(html.escape(title), *fields)
         if preview:
-            label = account.name
-            if any(other is not account and other.name == label for other in self._accounts.values()):
-                label = account.site
-            title = label + " · " + title
+            title = self.accountName(account.site) + " · " + title
         self.serverNotification.emit(account.serial, html.escape(title), *fields)
 
     def _open_destination(self, team, channel, thread):

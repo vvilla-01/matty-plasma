@@ -5,7 +5,7 @@ import org.kde.kirigami as K
 C.Dialog {
     id: pane
     font.pixelSize: 14 * ui.scale
-    title: qsTr("Direct Mumble")
+    title: pane.inCall ? qsTr("Mumble · %1").arg(ui.callName) : qsTr("Direct Mumble")
     width: Math.min(ui.width-36,565*ui.scale)
     height: Math.min(ui.height-36,605*ui.scale)
     anchors.centerIn: parent
@@ -14,10 +14,16 @@ C.Dialog {
     focus: true
     readonly property bool inCall: mumble.active
     property var returnTo: null
+    property bool otherServer: false
     function firstFocus() {
         if (opened) (inCall ? leave : server).forceActiveFocus(Qt.TabFocusReason)
     }
-    onInCallChanged: Qt.callLater(firstFocus)
+    onInCallChanged: {
+        // A call opened from Setup or another server has no local join form.
+        if (visible && !inCall && otherServer) close()
+        else Qt.callLater(firstFocus)
+    }
+    onAboutToShow: otherServer=ui.awayFromCall
     onOpened: {
         const site = client.servers.find(s=>s.url===client.site)
         server.text=site?.mumble||""
@@ -29,8 +35,9 @@ C.Dialog {
         password.clear()
         const origin = returnTo
         Qt.callLater(() => {
-            if (client.signedIn && !pane.visible && origin && origin.visible && origin.enabled)
-                origin.forceActiveFocus(Qt.TabFocusReason)
+            if (pane.visible || !origin) return
+            if (origin.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
+            else if (pane.otherServer) ui.returnFromActivity()
         })
         returnTo = null
     }
@@ -56,7 +63,7 @@ C.Dialog {
             text: client.isDemo ? qsTr("Sign in to a Mattermost server to use direct voice. The local demo stays offline.") :
                 mumble.status || (mumble.connected ? mumble.label + "  ·  " + (mumble.restricted ? qsTr("Server muted") : mumble.deafened ? qsTr("Deafened") :
                     mumble.muted ? qsTr("Listening") : qsTr("Microphone on")) :
-                qsTr("Connect directly over TLS. You’ll join muted. This replaces any active plugin voice call."))
+                qsTr("Connect directly over TLS. You’ll join muted."))
         }
         C.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true; visible: !mumble.active
@@ -117,7 +124,7 @@ C.Dialog {
                 }
             }
             AdaptiveButton {
-                enabled: !client.isDemo && !!user.text.trim() && !!server.text.trim()
+                enabled: !client.isDemo && !ui.inCall && !!user.text.trim() && !!server.text.trim()
                 title: qsTr("Join muted"); glyph: "audio-headphones"; primary: true
                 onTriggered: {
                     if (save.checked && !client.saveMumble(server.text,pin.text)) return

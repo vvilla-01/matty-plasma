@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise real TLS and Opus between two local clients with a disposable Murmur instance."""
+"""Exercise real TLS and Opus while switching two loopback Mattermost sessions."""
 
 import array
 import hashlib
+import json
 import math
 import os
 import secrets
@@ -13,45 +14,52 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from PySide6.QtCore import QCoreApplication, QObject, Signal
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
+from PySide6.QtCore import QCoreApplication
+from test_session import Mattermost
+
+from matty.client import Client
+from matty.config import Config
+from matty.extras import Extras
 from matty.mumble import Mumble, Opus, pb
+from matty.network import Transport
+from matty.plugin import BASE, PREFIX, Plugin
 from matty.routing import PanelVoice
 from matty.voice import Voice
 
 
-class PanelClient(QObject):
-    feedback = Signal(str)
-    userData = Signal()
-    prefs = Signal()
-    sessionEnded = Signal()
-    signedIn = True
-    template = isDemo = False
-    site = "https://chat.example.invalid"
-    myId = "ava"
-    me = {"username": "Ava"}
-    settings = {"allowWebRTC": False}
+class Workspace(Mattermost):
+    """The two independent logins deliberately advertise the same Mumble rooms."""
 
-    def __init__(self, addr, pin, channels):
-        super().__init__()
-        self.servers = [{"url": self.site, "mumble": addr, "sha256": pin}]
-        self.api = SimpleNamespace(
-            offline=False,
-            demo=False,
-            my_id=self.myId,
-            token="local-sample",
-            base=self.site,
-            allow_webrtc=False,
-        )
-        self.voice = Voice(self.api)
-        self.voice.sounds = False
-        self.voice.roster(
-            {"contract": 4, "access": "linked", "voice": {"talk": "on"}},
-            {"voice": {"connected": True, "channels": channels}},
-        )
+    def _dispatch(self, method, path, body, headers):
+        if path.startswith(BASE + "/"):
+            if headers.get("authorization") != "Bearer " + self.token:
+                self.errors.append("Incorrect plugin login")
+                return 401, {}
+            if path == BASE + "/access":
+                return 200, dict(
+                    contract=4, access="linked", configured=True, version="4.7.0", voice={"talk": "on"}
+                )
+            if path == BASE + "/streams":
+                return 200, {"voice": {"connected": True, "channels": self.rooms}}
+            if path == BASE + "/release":
+                return 404, {}
+            return 200, {}
+        return super()._dispatch(method, path, body, headers)
+
+
+def workspace():
+    config = Config()
+    config.settings.update(
+        remember=False, autoConnect=False, cache=False, voiceSounds=False, allowWebRTC=False
+    )
+    api = Transport()
+    plugin = Plugin(api)
+    plugin.voice = Voice(api)
+    return Client(config, api, plugin, plugin.voice, Extras(api))
 
 
 class Local:
@@ -67,7 +75,7 @@ def wait(test, timeout=6):
     assert test(), (a.status, b.status)
 
 
-def exercise(server):
+def exercise(server, client):
     path = Path.cwd()
     subprocess.run(
         [
@@ -109,6 +117,9 @@ def exercise(server):
         stdout=subprocess.DEVNULL,
     )
     owner = Mumble(Local(), playback=False)
+    alpha, beta = Workspace(), Workspace()
+    beta.token = "sample-session-beta"
+    client.routing = routing = PanelVoice(client, a)
     proc = subprocess.Popen([server, "-fg", "-ini", str(path / "server.ini")], stderr=subprocess.DEVNULL)
     try:
         end = time.monotonic() + 12
@@ -121,9 +132,6 @@ def exercise(server):
                 time.sleep(0.1)
         else:
             raise TimeoutError("Mumble server did not start")
-        a.join(addr, "Ava", "sample", "0" * 64)
-        wait(lambda: not a.active)
-        assert "certificate" in a.status.lower(), a.status
         b.join(addr, "Ben", "sample", pin)
         owner.join(addr, "SuperUser", initial, pin)
         wait(lambda: owner.connected and b.connected)
@@ -133,14 +141,24 @@ def exercise(server):
         wait(lambda: len(b.users) == 1)
         rooms = [{"id": num, **info} for num, info in b.rooms.items()]
         game = next(k for k in b.rooms if k)
-        client = PanelClient(addr, pin, rooms)
-        routing = PanelVoice(client, a)
+        for label, origin in (("Alpha", alpha), ("Beta", beta)):
+            origin.rooms = rooms
+            client.saveServer(label, origin.url, "", addr, pin)
+
+        def enter(origin):
+            client.login(origin.url, "token", "", origin.token, "")
+            wait(lambda: client.online and client.posts and client.voice.panelAllowed)
+
+        enter(alpha)
+        a.join(addr, "Ava", "sample", "0" * 64)
+        wait(lambda: not a.active)
+        assert "certificate" in a.status.lower(), a.status
         prompts = []
         routing.prompt.connect(lambda name, user: prompts.append((name, user)))
         assert routing.direct and routing.canJoin and not client.voice.canJoin
         routing.join(game)
         wait(lambda: len(prompts) == 1)
-        assert prompts == [("Game room", "Ava")] and not a.active
+        assert prompts == [("Game room", "iris")] and not a.active
         routing.authenticate("Ava", "sample")
         wait(lambda: a.connected and not a.busy and len(a.users) == 2)
         assert a.current == game and a.muted and b.muted and not client.voice.active
@@ -159,12 +177,30 @@ def exercise(server):
         data = array.array(
             "h", [int(9000 * math.sin(2 * math.pi * 400 * i / 48000)) for i in range(960)]
         ).tobytes()
-        for i in range(12):
+        sock, session = a.socket, a.session
+        for i in range(100):
+            if i == 12:
+                client.chooseServers()
+                assert routing.mismatch and routing.callSite == alpha.url
+            elif i == 25:
+                enter(beta)
+                assert routing.mismatch and not routing.canJoin and routing.callSite == alpha.url
+                routing.join(0)
+            elif i in (45, 75):
+                client.activateServer(alpha.url)
+                wait(lambda: client.online and client.posts and not routing.mismatch)
+            elif i == 60:
+                client.activateServer(beta.url)
+                wait(lambda: client.online and client.posts and routing.mismatch)
+            assert (
+                a.session == session and a.socket is sock and a.active and a.holdMode and a.current == game
+            )
             a.speak(encoder.convert(data))
             for _ in range(4):
                 app.processEvents()
                 time.sleep(0.005)
-        wait(lambda: len(frames) >= 8)
+        wait(lambda: len(frames) == 100)
+        print("PASS — one Mumble socket and session through setup and four workspace changes")
         out = decoder.convert(frames[0])
         assert len(out) == 1920 and any(out)
         print(f"PASS — {len(frames)} tunneled Opus frames received, PCM decoded")
@@ -176,10 +212,27 @@ def exercise(server):
         print("PASS — switched to root through panel and synchronized channel roster")
         a.toggleDeafen()
         wait(lambda: b.users[a.session].get("self_deaf"))
-        a.leave()
-        wait(lambda: len(b.users) == 1)
-        print("PASS — deafen and leave synchronized")
+        client.activateServer(beta.url)
+        wait(lambda: client.online and client.posts and routing.mismatch)
+        assert len(alpha.sockets) == len(beta.sockets) == 1
+        # The background server removes the selected channel from its live roster.
+        alpha.broadcast(
+            PREFIX + "streams", payload=json.dumps({"voice": {"connected": True, "channels": []}})
+        )
+        wait(lambda: len(b.users) == 1 and not a.active)
+        assert client.site == beta.url and client.online and routing.canJoin
+        assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
+        print("PASS — deafen synchronized and owner-side room revocation ended the call")
+        routing.join(0)
+        wait(lambda: len(prompts) == 2)
+        routing.authenticate("Ava", "sample")
+        wait(lambda: a.connected and not a.busy and b.users.get(a.session, {}).get("self_mute"))
+        assert a.current == 0 and a.muted and routing.callSite == beta.url
+        print("PASS — joined the server's starting room directly and verified mute on the peer")
     finally:
+        client.disconnectServer()
+        alpha.close()
+        beta.close()
         owner.leave()
         a.leave()
         b.leave()
@@ -193,8 +246,10 @@ def exercise(server):
 
 if __name__ == "__main__":
     app = QCoreApplication([])
-    a, b = Mumble(Local(), playback=False), Mumble(Local(), playback=False)
     exe = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "mumble-server"
     with tempfile.TemporaryDirectory() as temp:
         os.chdir(temp)
-        exercise(exe)
+        os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = temp
+        client = workspace()
+        a, b = Mumble(client.api, client.voice, playback=False), Mumble(Local(), playback=False)
+        exercise(exe, client)

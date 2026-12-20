@@ -55,7 +55,8 @@ FocusScope {
     property string editReason: ""
     property var target: ({})
     property var attachment: ({})
-    readonly property bool galleryOpen: viewer.visible
+    readonly property alias viewer: galleryView
+    readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
     readonly property var targetMedia: media.galleryFiles(target.files || [])
     property int unread: 0
@@ -72,8 +73,10 @@ FocusScope {
         chat.editing = ""
         compose.text = client.currentDraft()
         compose.cursorPosition=compose.length
-        if (client.bigscreen) focusMessages()
-        else compose.forceActiveFocus()
+        if (chat.visible) {
+            if (client.bigscreen) focusMessages()
+            else compose.forceActiveFocus()
+        }
         schedulePosition()
     }
     function jump() {
@@ -232,7 +235,7 @@ FocusScope {
             chat.anchorPost=chat.selectedPost=""
             chat.followingEnd=true
             chat.scrollOffset=chat.unread=0
-            viewer.reset()
+            galleryView.switchWorkspace()
             download.close()
             upload.close()
             actions.close()
@@ -347,14 +350,14 @@ FocusScope {
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: expressions.pick(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
-                    onViewRequested: (files, position)=>viewer.present(files, position)
+                    onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id)
                 }
                 onMovementEnded: {
                     forceLayout()
                     chat.keepPlace()
                 }
                 onContentYChanged: if (interacting) chat.keepPlace()
-                Keys.onSpacePressed: if (currentItem?.galleryFiles.length) viewer.present(currentItem.galleryFiles, 0)
+                Keys.onSpacePressed: if (currentItem?.galleryFiles.length) galleryView.present(currentItem.galleryFiles, 0, currentItem.modelData.id)
                 Keys.onLeftPressed: ui.back()
                 Keys.onRightPressed: if (compose.visible) compose.forceActiveFocus(Qt.TabFocusReason)
                 Keys.onReturnPressed: if (currentItem) chat.menu(currentItem.modelData,currentItem)
@@ -520,7 +523,7 @@ FocusScope {
                 itemAt(currentIndex).forceActiveFocus(Qt.TabFocusReason)
             }
         }
-        onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !viewer.visible &&
+        onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
                       !remove.visible && !expressions.visible) chat.focusMessages()
         C.MenuItem {
             text: qsTr("View photos and videos")
@@ -528,7 +531,7 @@ FocusScope {
             visible: chat.targetMedia.length>0
             height: visible ? implicitHeight : 0
             enabled: visible
-            onTriggered: viewer.present(chat.targetMedia, 0)
+            onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
         C.MenuItem { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
         C.MenuItem { text: qsTr("React"); icon.name: "smiley-add"; onTriggered: expressions.pick(chat.target.id) }
@@ -607,10 +610,12 @@ FocusScope {
         onAccepted: if (chat.attachment.id) client.download(chat.attachment.id,selectedFile)
     }
     Gallery {
-        id: viewer
+        id: galleryView
+        workspace: client.signedIn ? client.site : ""
+        onSwitchRequested: Qt.callLater(()=>sidebar.switchServer())
         onSaveRequested: file=>chat.saveAttachment(file)
         onClosed: Qt.callLater(()=>{
-            if (client.bigscreen && client.signedIn && chat.visible && !viewer.visible)
+            if (client.bigscreen && client.signedIn && chat.visible && !galleryView.visible)
                 messages.forceActiveFocus(Qt.TabFocusReason)
         })
     }

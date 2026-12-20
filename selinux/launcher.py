@@ -46,10 +46,18 @@ os.environ["ORC_CODE"] = "backup"
 # guest or app qube without a usable GPU use Qt's raster scene graph.
 if (
     os.environ.get("LIBGL_ALWAYS_SOFTWARE", "").lower() in {"1", "true", "yes"}
+    or os.environ.get("QT_QUICK_BACKEND", "").lower() == "software"
     or Path("/run/qubes").exists()
     or not any(os.access(f"/dev/dri/renderD{i}", os.R_OK | os.W_OK) for i in range(128, 192))
 ):
-    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    # Qt Multimedia can still create an offscreen GL context for YUV
+    # conversion (video thumbnails and raster playback). Mesa's llvmpipe
+    # needs execmem even here. Use its non-JIT softpipe driver instead.
+    os.environ.update(
+        QT_QUICK_BACKEND="software",
+        LIBGL_ALWAYS_SOFTWARE="1",
+        GALLIUM_DRIVER="softpipe",
+    )
 
 # Do not let libpulse try to secure (chmod) a shared session directory.
 runtime = os.environ.get("XDG_RUNTIME_DIR")

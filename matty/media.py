@@ -134,6 +134,7 @@ class Media(QObject):
     imageFailed = Signal(str, str)
     video = Signal(str)
     videoFailed = Signal(str)
+    videoEnded = Signal()
     videoProgress = Signal(float)
     gifs = Signal("QVariantList")
 
@@ -152,6 +153,7 @@ class Media(QObject):
             client.prefs.connect(self._preferences_changed)
         self.http = QNetworkAccessManager(self)
         self.fd = self.play_reply = None
+        self.video_origin = None
         self.play_serial = self.generation = self.session = 0
         self.stills = OrderedDict()
         self.no_still = OrderedDict()
@@ -160,9 +162,31 @@ class Media(QObject):
         self.decoder = self.sink = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
         self.timeout.timeout.connect(self._finish_still)
-        client.sessionEnded.connect(self.clear)
+        client.sessionEnded.connect(self._switch)
+        if hasattr(client, "accountEnded"):
+            client.accountEnded.connect(self._revoke)
+            client.channelLost.connect(self._revoke)
+            client.mediaRemoved.connect(self._revoke)
+            client.pluginVideoRequested.connect(self._replace)
 
-    def clear(self):
+    def _switch(self):
+        # Images, search results and decoders are strictly workspace-local.
+        # Only the one playing video may retain its owner and private fd.
+        self.clear(keep_video=bool(self.video_origin))
+
+    def _revoke(self, serial, channel=None, post=None):
+        if self.video_origin:
+            origin, room, pid = self.video_origin
+            if origin == serial and (channel is None or channel == room) and (post is None or post == pid):
+                self._replace()
+
+    def _replace(self):
+        if self.video_origin:
+            self.videoEnded.emit()
+            if self.video_origin:
+                self.closeVideo()
+
+    def clear(self, keep_video=False):
         self.session += 1
         self.generation += 1
         self._cancel_external()
@@ -176,7 +200,8 @@ class Media(QObject):
         self.still_key = ""
         self.still_target = None
         self._stop_decoder()
-        self.closeVideo()
+        if not keep_video:
+            self.closeVideo()
         self.gifs.emit([])
 
     @Slot(str, result=QUrl)
@@ -486,6 +511,7 @@ class Media(QObject):
 
     @Slot()
     def closeVideo(self):
+        self.video_origin = None
         self.play_serial += 1
         reply, self.play_reply = self.play_reply, None
         if reply is not None and reply.isRunning():
@@ -496,7 +522,8 @@ class Media(QObject):
 
     @Slot(str)
     @Slot(str, float)
-    def play(self, key, size=0):
+    @Slot(str, float, str)
+    def play(self, key, size=0, post=""):
         self.closeVideo()
         if not re.fullmatch(r"[a-zA-Z0-9]+", key) or self.client.api.demo or not self.client.api.my_id:
             self.videoFailed.emit("Video unavailable.")
@@ -560,7 +587,12 @@ class Media(QObject):
             self.video.emit(f"file:///proc/self/fd/{self.fd}")
 
         # Drain the authenticated reply incrementally into a private, seekable file in memory.
-        reply = self.client.req("GET", "/files/" + key, got, raw=True, media=True)
+        account = getattr(self.client, "_active", None)
+        if account:
+            self.video_origin = (account.serial, self.client.channelId, post)
+            reply = account.api.request("GET", "/api/v4/files/" + key, got, raw=True, media=True)
+        else:
+            reply = self.client.req("GET", "/files/" + key, got, raw=True, media=True)
         if reply is not None:
             self.play_reply = reply
             bound_reply(reply, VIDEO_LIMIT)

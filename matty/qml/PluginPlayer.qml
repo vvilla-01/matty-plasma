@@ -5,7 +5,16 @@ import QtMultimedia
 
 Item {
     id: root
-    readonly property var player: plugin.player
+    property var player: plugin.player
+    property string ownerName: ""
+    property string callStatus: ""
+    property bool awayFromOwner: false
+    property bool attachmentActive: false
+    signal returnRequested()
+    signal switchRequested()
+    signal upRequested()
+    signal downRequested()
+    signal backRequested()
     readonly property real u: ui.scale
     readonly property bool expanded: screen.visible
     readonly property bool clipReady: !player.live && player.ready
@@ -14,12 +23,19 @@ Item {
     visible: player.active
     implicitHeight: expanded ? 0 : Math.round(78 * u)
 
+    function minimize() {
+        // The workspace can disappear while this view still owns the same
+        // live sink. Never return focus to a control belonging to its old chat.
+        previousFocus=null
+        if (expanded) screen.close()
+    }
     function elapsed(ms) {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
     }
-    function focusControls() {
-        if (!stage.activeFocus) previousFocus = ui.activeFocusItem
+    function focusControls(remember=true) {
+        if (!remember) previousFocus=null
+        else if (!stage.activeFocus) previousFocus = ui.activeFocusItem
         resizeButton.forceActiveFocus(Qt.TabFocusReason)
     }
     function returnFocus() {
@@ -51,11 +67,19 @@ Item {
     }
     function key(event) {
         switch (event.key) {
+        case Qt.Key_Menu:
+        case Qt.Key_S:
+            if (!expanded || (event.key===Qt.Key_S &&
+                (!(event.modifiers & Qt.ControlModifier) || !(event.modifiers & Qt.ShiftModifier)))) return
+            minimize()
+            switchRequested()
+            break
         case Qt.Key_Back:
         case Qt.Key_Close:
         case Qt.Key_Escape:
             if (expanded) screen.close()
-            else returnFocus()
+            else if (previousFocus) returnFocus()
+            else backRequested()
             break
         case Qt.Key_M:
             player.toggleMute()
@@ -82,11 +106,11 @@ Item {
 
     Shortcut {
         sequence: "Ctrl+J"
-        enabled: root.visible && !root.expanded
+        enabled: root.visible && !root.expanded && !root.attachmentActive
         onActivated: root.focusControls()
     }
     // Let the remote control the compact player without leaving the conversation.
-    readonly property bool mediaKeys: visible && !expanded && !stage.activeFocus
+    readonly property bool mediaKeys: visible && !expanded && !stage.activeFocus && !attachmentActive
     Shortcut { sequence: "Media Play"; enabled: root.mediaKeys; onActivated: root.setPlaying(true) }
     Shortcut { sequence: "Media Pause"; enabled: root.mediaKeys; onActivated: root.setPlaying(false) }
     Shortcut { sequence: "Toggle Media Play/Pause"; enabled: root.mediaKeys; onActivated: root.playPause() }
@@ -157,8 +181,9 @@ Item {
             if (event.key === Qt.Key_Escape) event.accepted = true
         }
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Down && !root.expanded) {
-                root.returnFocus()
+            if (!root.expanded && (event.key===Qt.Key_Up || event.key===Qt.Key_Down)) {
+                if (event.key===Qt.Key_Up) root.upRequested()
+                else root.downRequested()
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
@@ -225,7 +250,8 @@ Item {
                 spacing: 2 * root.u
                 QQC.Label {
                     Layout.fillWidth: true
-                    text: root.player.title || plugin.name
+                    objectName: "playbackTitle"
+                    text: root.player.title || root.ownerName || plugin.name
                     textFormat: Text.PlainText
                     color: ui.fg
                     elide: Text.ElideRight
@@ -234,18 +260,30 @@ Item {
                 }
                 QQC.Label {
                     Layout.fillWidth: true
-                    text: root.player.error ? (root.expanded ? qsTr("Playback failed") : root.player.error) :
+                    objectName: "playbackState"
+                    readonly property string stateText: root.player.error ? (root.expanded ? qsTr("Playback failed") : root.player.error) :
                           !root.player.ready ? qsTr("Loading…") :
                           root.player.live ? qsTr("Live") :
                           root.elapsed(root.player.position) + " / " + root.elapsed(root.player.duration)
+                    text: [root.ownerName,stateText].filter(Boolean).join("  ·  ")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: ui.muted
                     font.pixelSize: 13 * root.u
                 }
+                QQC.Label {
+                    Layout.fillWidth: true
+                    visible: root.expanded && !!text
+                    text: root.callStatus
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: ui.fg
+                    font.pixelSize: 13 * root.u
+                }
                 TapHandler { onTapped: root.toggleSize() }
             }
             Control {
+                objectName: "playbackPause"
                 visible: root.clipReady
                 glyph: root.player.paused ? "media-playback-start" : "media-playback-pause"
                 tip: root.player.paused ? qsTr("Play") : qsTr("Pause")
@@ -271,27 +309,28 @@ Item {
                 Keys.onDownPressed: event => event.accepted = false
             }
             Control {
+                objectName: "playbackMute"
                 glyph: root.player.muted ? "audio-volume-muted" : "audio-volume-high"
                 tip: root.player.muted ? qsTr("Unmute") : qsTr("Mute")
                 onClicked: root.player.toggleMute()
             }
             Control {
-                visible: !root.expanded && !ui.showingPlugin
+                objectName: "playbackOwner"
+                visible: !root.expanded && (!ui.showingPlugin || root.awayFromOwner)
                 glyph: "video-display"
-                tip: qsTr("Return to %1").arg(plugin.name)
-                onClicked: {
-                    plugin.selectSection(root.player.live ? 0 : 1)
-                    ui.showPlugin()
-                }
+                tip: qsTr("Return to %1").arg(root.ownerName || plugin.name)
+                onClicked: root.returnRequested()
             }
             Control {
                 id: resizeButton
+                objectName: "playbackResize"
                 glyph: root.expanded ? "view-restore" : "view-fullscreen"
                 tip: root.expanded ? qsTr("Minimize player") : qsTr("Full screen")
                 onClicked: root.toggleSize()
             }
             Control {
                 id: done
+                objectName: "playbackStop"
                 glyph: "window-close"
                 tip: qsTr("Stop and close")
                 onClicked: root.player.stop()

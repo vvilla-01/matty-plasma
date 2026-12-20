@@ -111,6 +111,7 @@ class Plugin(QObject):
         self._epoch += 1
         self._timer.stop()
         self._retry.stop()
+        self.in_call = False
         self._preview = self._visible = self._busy = False
         self._access = {}
         self._section = LIVE
@@ -140,6 +141,14 @@ class Plugin(QObject):
         self._roster()
         self.cardsChanged.emit()
         self.imagesChanged.emit()
+
+    def park(self):
+        # Keep access and roster updates on the original authenticated socket.
+        # Forms, profile media and editor state belong to the visible panel.
+        self.panelVisible(False)
+        self._banner_editor.cancel()
+        self.closeProfile()
+        self._target = ""
 
     def start(self):
         self.reset()
@@ -330,11 +339,13 @@ class Plugin(QObject):
             self.refresh()
 
     def _periodic(self):
-        if self._player.active:
+        # A direct Mumble call also depends on the panel's room permissions.
+        watching = self._player.active or self.in_call
+        if watching:
             self.refreshAccess()
-        if self.enabled and self._visible:
+        if self.enabled and (self._visible or watching):
             self._read("streams")
-            if self._section == BOARDS:
+            if self._visible and self._section == BOARDS:
                 self._read("boards")
 
     def _request(self, method, path, callback, body=None, **options):

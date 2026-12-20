@@ -24,7 +24,11 @@ Enter your Mattermost site URL, including any deployment subpath. **Save server*
 3. Use **Servers** to switch chats. Each entry shows its connection state and pending alerts. On Bigscreen, press Left twice from the messages, move up to the Matty icon and press OK. Use Up, Down, OK and Back to switch. Back from the server list returns to your previous workspace.
 4. Sign out from a server's row to stop its connection. All other signed-in servers keep running. Quitting Matty closes all connections.
 
-Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. A switch ends voice and playback in the previous workspace. Wait for in-progress sends and uploads before switching. To change user on the same server, sign out there first.
+Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. Wait for in-progress sends and uploads before switching. To change user on the same server, sign out there first.
+
+**Voice and playback stay on the server where you started them.** Switching chats, opening a notification or adding another server keeps a Mumble call, a bridge call, a live stream, a clip or an attachment video running. Your microphone stays in its current state. The controls show the source server. To join a different call, leave the current one first. Starting a new Matty clip or stream replaces the previous one. Signing out of the source server ends its activity.
+
+On Bigscreen, press Menu from expanded playback to switch servers. Press Up from **Servers** to reach the call and playback controls, then use Left, Right and OK. On desktop use Ctrl+Shift+S to switch and Ctrl+J for player controls.
 
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
@@ -88,7 +92,7 @@ If you enable encrypted history with the desktop wallet, Matty also caches recen
 | Back | Escape or remote Back |
 | Quit, including tray mode | Ctrl+Q or Quit Matty from the tray |
 
-The workspace menu contains server plugins, account controls and server switching. **Switch server** closes local activity and leaves remembered sessions in the wallet. **Sign out** removes the saved session and encrypted history for the active account and requests server logout for password and SSO sessions. Personal access tokens must be revoked on the server.
+The workspace menu contains server plugins, account controls and server switching. **Switch server** opens the server list and keeps signed-in accounts connected. **Sign out** removes the saved session and encrypted history for the active account and requests server logout for password and SSO sessions. Personal access tokens must be revoked on the server.
 
 ## Install on another Fedora 45 machine
 
@@ -97,7 +101,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.6.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.6.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.7.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.7.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

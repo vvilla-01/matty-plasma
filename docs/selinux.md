@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.6.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.6.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.7.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.7.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -39,6 +39,8 @@ On Qubes, install both packages in the template. Use the template's normal packa
 | `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. Redirects and a successful secure cookie return through private pipes. |
 
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
+
+On app qubes and systems using software rendering, the launcher selects Qt's raster scene graph and Mesa softpipe. Qt can use an offscreen graphics context for video even when the window uses the raster renderer. The installed self-test converts a synthetic YUV frame to catch failures in this path. The policy grants no process `execmem` permission.
 
 Each signed-in server has a separate live socket within the same application domain. The RPM launcher sets the client's XDG data home to its private cache subtree so KDE notification setup can probe a writable location under Matty's own label. Existing user settings and wallet entries retain their locations.
 
@@ -88,7 +90,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.6.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.7.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

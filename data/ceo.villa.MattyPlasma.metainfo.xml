@@ -13,7 +13,7 @@
     The offline template editor prepares public settings for use in Qubes OS.</p>
   </description>
   <launchable type="desktop-id">ceo.villa.MattyPlasma.desktop</launchable>
-  <releases><release version="0.6.0" type="development" date="2026-12-20"/><release version="0.5.0" type="development" date="2026-12-20"/><release version="0.4.0" type="development" date="2026-12-20"/><release version="0.3.1" type="development" date="2026-12-20"/><release version="0.3.0" type="development" date="2026-12-20"/><release version="0.2.0" type="development" date="2026-12-20"/><release version="0.1.0" type="development" date="2026-12-19"/></releases>
+  <releases><release version="0.7.0" type="development" date="2026-12-20"/><release version="0.6.0" type="development" date="2026-12-20"/><release version="0.5.0" type="development" date="2026-12-20"/><release version="0.4.0" type="development" date="2026-12-20"/><release version="0.3.1" type="development" date="2026-12-20"/><release version="0.3.0" type="development" date="2026-12-20"/><release version="0.2.0" type="development" date="2026-12-20"/><release version="0.1.0" type="development" date="2026-12-19"/></releases>
   <supports><control>keyboard</control><control>pointing</control><control>tv-remote</control></supports>
   <content_rating type="oars-1.1">
     <content_attribute id="social-chat">intense</content_attribute>

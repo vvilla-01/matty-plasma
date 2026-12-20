@@ -227,6 +227,16 @@ Rectangle {
                             required property int index
                             objectName: "server" + index
                             readonly property var session: ui.accountFor(modelData.url)
+                            readonly property bool nativeKeys: setup.tv && index===0 && ui.hasActivity
+                            Keys.onPressed: event=>{
+                                if (!nativeKeys) return
+                                if (event.key===Qt.Key_Up) ui.focusActivity()
+                                else if (event.key===Qt.Key_Down) tvDown.forceActiveFocus(Qt.TabFocusReason)
+                                else if (event.key===Qt.Key_Right) tvRight.forceActiveFocus(Qt.TabFocusReason)
+                                else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) click()
+                                else return
+                                event.accepted=true
+                            }
                             readonly property Item tvUp: index ? serverList.itemAt(index-1) : settingsButton.item
                             readonly property Item tvDown: index+1 < serverList.count ? serverList.itemAt(index+1) : mainAction.item
                             readonly property Item tvRight: leave.visible ? leave : favorite

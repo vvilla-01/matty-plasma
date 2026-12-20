@@ -98,7 +98,7 @@ FocusScope {
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
-                    if (plugin.player.active) playback.focusControls()
+                    if (ui.hasActivity) ui.focusActivity()
                 } else if (event.key === Qt.Key_Down) root.firstFocus()
                 else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
             } else if (account.visible) {

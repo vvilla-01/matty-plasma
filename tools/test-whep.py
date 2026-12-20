@@ -3,22 +3,34 @@
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from check_mumble import Workspace, workspace
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtMultimedia import QVideoSink
+from PySide6.QtTest import QTest
 
-from matty.plugin import Plugin
+from matty.plugin import BASE
 from matty.whep import _gst
 
 
-class LocalSite:
-    allow_webrtc = True
-    my_id = "leo"
+class LiveSite(Workspace):
+    def _dispatch(self, method, path, body, headers):
+        if path == BASE + "/whep":
+            try:
+                assert headers.get("authorization") == "Bearer " + self.token
+                return 200, self.answer(body, headers.get("x-stream-handle"))
+            except Exception as exc:
+                self.errors.append(str(exc))
+                return 400, {"message": "Invalid offer"}
+        if path == BASE + "/streams":
+            return 200, {"configured": True, "streams": [{"handle": "test", "title": "Test pattern"}]}
+        return super()._dispatch(method, path, body, headers)
 
 
 def main():
@@ -45,7 +57,18 @@ def main():
         pipe.add(branch)
         branch.link(server)
     pipe.set_state(Gst.State.PLAYING)
-    plugin = Plugin(LocalSite())
+    alpha, beta = LiveSite(), LiveSite()
+    beta.token = "other-local-session"
+    client = workspace()
+    client.setting("allowWebRTC", True)
+    for site in (beta, alpha):
+        client.login(site.url, "token", "", site.token, "")
+        for _ in range(250):
+            QTest.qWait(15)
+            if client.online and client.posts and client.plugin.streams:
+                break
+        assert client.online and client.posts and client.plugin.streams
+    plugin = client.plugin
     count = 0
     sink = QVideoSink()
 
@@ -54,10 +77,16 @@ def main():
         if video.isValid() and video.width() == 320 and video.height() == 180:
             count += 1
             if count == 5:
+                client.activateServer(alpha.url)
+            elif count == 10:
+                client.chooseServers()
+            elif count == 15:
+                client.activateServer(beta.url)
+            elif count == 20:
                 app.quit()
 
-    def offer(body, handle, callback):
-        plugin.player.attach(sink)
+    def offer(body, handle):
+        assert client.site == beta.url and plugin.api.base == alpha.url
         assert handle == "test"
         assert body.count(b"a=recvonly") == 2
         assert body.count(b"m=video") == body.count(b"m=audio") == 1
@@ -75,25 +104,38 @@ def main():
         server.emit("set-local-description", answer, promise)
         promise.wait()
 
-        def ready():
-            local = server.get_property("local-description")
-            callback(local.sdp.as_text().encode(), "", 200, {})
-
-        QTimer.singleShot(1000, ready)
+        QTest.qWait(1000)
+        local = server.get_property("local-description")
+        return local.sdp.as_text().encode()
 
     try:
         sink.videoFrameChanged.connect(frame)
-        plugin.offer = offer
-        plugin.player.watch("Test pattern", "test")
+        alpha.answer = offer
+        plugin.player.opening.connect(lambda: plugin.player.attach(sink))
+        plugin.watch("test")
+        pipeline = plugin.player.pipe
+        client.activateServer(beta.url)
         QTimer.singleShot(12000, app.quit)
         app.exec()
-        if count < 5:
+        if count < 20:
             raise RuntimeError(plugin.player.error or "Timed out waiting for VP8 frames")
-        print(f"Received {count} local 320×180 VP8 frames with silent Opus audio.")
+        assert client.site == beta.url and client.playbackSite == alpha.url
+        assert client.playback.pipe is pipeline and client.playback.sink is sink
+        assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
+        assert [sum(call[1] == BASE + "/whep" for call in site.calls) for site in (alpha, beta)] == [1, 0]
+        client.setting("allowWebRTC", False)
+        assert not plugin.player.active and plugin.player.pipe is None
+        print(
+            f"PASS {count} VP8 frames with silent Opus, one owner-authenticated offer and one pipeline through four switches, privacy override"
+        )
     finally:
-        plugin.reset()
+        client.disconnectServer()
+        alpha.close()
+        beta.close()
         pipe.set_state(Gst.State.NULL)
 
 
 if __name__ == "__main__":
-    main()
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = temp
+        main()

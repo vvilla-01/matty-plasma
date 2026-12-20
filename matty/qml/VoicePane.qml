@@ -128,7 +128,7 @@ Item {
                 }
                 VoiceButton {
                     id: route
-                    visible: !voice.active && !mumble.active && !!routing.host && client.settings.allowWebRTC
+                    visible: !ui.inCall && !!routing.host && client.settings.allowWebRTC
                     objectName: "switchVoiceRoute"
                     text: routing.direct ? qsTr("Use bridge") : qsTr("Use direct")
                     onClicked: routing.useBridge(routing.direct)
@@ -172,7 +172,7 @@ Item {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: {
-                    if (routing.mismatch) return qsTr("A different Mumble server is connected. Leave that call before joining here.")
+                    if (routing.mismatch) return qsTr("In a call on %1. Leave it before joining another channel here.").arg(ui.callName)
                     if (root.call.status) return root.call.status
                     if (root.call.restricted) return qsTr("The server has muted you.")
                     if (root.listening) {
@@ -184,7 +184,7 @@ Item {
                     if (voice.reason) return voice.reason
                     if (routing.direct) return qsTr("Join muted as %1 over TLS. Matty will ask if the server needs a password.").arg(client.me.username || "")
                     if (!client.settings.allowWebRTC) return qsTr("Save a Mumble address or enable WebRTC in Settings to use the bridge.")
-                    return qsTr("The bridge uses UDP and replaces your other Matty voice session.")
+                    return qsTr("The bridge uses UDP. You’ll join muted.")
                 }
                 wrapMode: Text.Wrap
                 color: root.listening && !root.call.muted ? root.live : ui.muted
@@ -247,7 +247,7 @@ Item {
                                 id: join
                                 roomIndex: card.index
                                 objectName: "voiceJoin"+card.modelData.number
-                                visible: voice.panelAllowed && (routing.direct || client.settings.allowWebRTC) && card.modelData.number >= 0
+                                visible: !routing.mismatch && voice.panelAllowed && (routing.direct || client.settings.allowWebRTC) && card.modelData.number >= 0
                                 enabled: routing.canJoin && !card.joined && (!root.ownCall || root.listening)
                                 text: card.joined ? qsTr("Here") : root.listening ? qsTr("Move") : qsTr("Join muted")
                                 Accessible.name: text + " · " + card.modelData.name

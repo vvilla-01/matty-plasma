@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Exercise the real window, player and decoder against two local Mattermost servers."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+os.environ.update(
+    QT_QPA_PLATFORM="offscreen",
+    QT_QUICK_BACKEND="software",
+    QT_FORCE_STDERR_LOGGING="1",
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
+)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+
+from PySide6.QtCore import QObject, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from test_session import Mattermost
+
+from matty.__main__ import main
+from matty.plugin import BASE
+
+original = QApplication.exec
+errors = []
+tv = "--bigscreen" in sys.argv
+
+
+def log(kind, context, message):
+    if ".qml:" in message or "polish()" in message:
+        print(message, file=sys.stderr)
+        errors.append(message)
+
+
+def sample(path):
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=12",
+            "-t",
+            "25",
+            "-c:v",
+            "libvpx-vp9",
+            "-deadline",
+            "realtime",
+            "-cpu-used",
+            "8",
+            "-threads",
+            "2",
+            "-movflags",
+            "+faststart",
+            path,
+        ],
+        check=True,
+        timeout=30,
+    )
+    return path.read_bytes()
+
+
+class Site(Mattermost):
+    def __init__(self, name, clip):
+        super().__init__()
+        self.token = name + "-test-session"
+        self.name = name
+        self.clip = clip
+        self.overrides["POST", "/channels/members/me/view"] = (200, {})
+        for uid in ("otto", "iris"):
+            self.overrides["GET", f"/users/{uid}/image"] = (404, {})
+
+    def _dispatch(self, method, path, body, headers):
+        if headers.get("authorization") != "Bearer " + self.token:
+            self.errors.append("Mismatched server credentials")
+            return 401, {}
+        if path == BASE + "/access":
+            return 200, dict(name=self.name, access="linked", contract=4, configured=True, version="4.7.0")
+        if path == BASE + "/streams":
+            return 200, {"configured": True, "streams": []}
+        if path == BASE + "/release":
+            return 404, {}
+        if path == BASE + "/accounts":
+            return 200, {}
+        if path == BASE + "/clips":
+            return 200, {"clips": [dict(id="same", title=self.name + " clip")]}
+        if path in (BASE + "/clips/video", "/files/movie"):
+            return 200, self.clip
+        return super()._dispatch(method, path, body, headers)
+
+
+def run(*_):
+    window = next(w for w in QApplication.topLevelWindows() if isinstance(w, QQuickWindow))
+    context = QQmlEngine.contextForObject(window)
+    client = context.contextProperty("client")
+    media = context.contextProperty("media")
+    clip = sample(Path(os.environ["XDG_CACHE_HOME"]) / "fixture.mp4")
+    a, b = Site("Alpha", clip), Site("Beta", clip)
+
+    def qml(code):
+        e = QQmlExpression(context, window, code)
+        value, _ = e.evaluate()
+        assert not e.hasError(), e.error().toString()
+        return value
+
+    def wait(check):
+        for _ in range(220):
+            QTest.qWait(20)
+            if check():
+                return
+        raise AssertionError(
+            (
+                client.site,
+                client.error,
+                client.playback.title,
+                client.playback.error,
+                client.playback.position,
+                window.activeFocusItem(),
+                a.errors,
+                b.errors,
+            )
+        )
+
+    def ready(server):
+        wait(
+            lambda: (
+                client.site == server.url
+                and client.online
+                and client.posts
+                and client.plugin.enabled
+                and not client.api.replies
+            )
+        )
+        assert qml("plugin.name") == server.name
+        assert context.contextProperty("voice") is client.voice
+
+    def execute():
+        try:
+            window.setVisibility(QQuickWindow.Visibility.Windowed)
+            window.resize(1280, 720)
+            window.requestActivate()
+            QTest.qWait(170)
+            for server in (b, a):
+                client.saveServer(server.name, server.url, "")
+                client.login(server.url, "token", "", server.token, "")
+                ready(server)
+            qml("chat.append('draft on Alpha')")
+            owner = client.plugin
+            owner.selectSection(1)
+            wait(lambda: owner.clips)
+            owner.playClip("same")
+            player = owner.player
+            assert client.playback is player and player.active
+            # Switch synchronously before the loopback download can complete.
+            client.activateServer(b.url)
+            ready(b)
+            wait(lambda: player.position > 100 and player.sink and player.sink.videoFrame().isValid())
+            assert qml("playback.player === client.playback && !playback.expanded")
+            assert client.playbackSite == a.url and player.title == "Alpha clip"
+            sink, decoder, serial = player.sink, player.media, player.serial
+            start = player.position
+            client.chooseServers()
+            wait(lambda: player.position > start + 200)
+            assert not client.signedIn and qml("playback.visible")
+            client.returnToPlayback()
+            ready(a)
+            wait(lambda: qml("ui.showingPlugin && plugin.section===1"))
+            assert client.plugin is owner and player.media is decoder and player.sink is sink
+            assert client.currentDraft() == "draft on Alpha" and qml("chat.visible") is False
+            qml("ui.back()")
+            QTest.qWait(120)
+            if qml("ui.narrow"):
+                # Back from the TV panel focuses the channel list.
+                assert qml("ui.showNav && !ui.showingPlugin")
+                wait(lambda: window.activeFocusItem().objectName() == "channel-town")
+                QTest.keyClick(window, Qt.Key_Right)
+            wait(lambda: qml("chat.visible"))
+            assert window.findChild(QObject, "composer").property("text") == "draft on Alpha"
+            player.toggleMute()
+            player.togglePause()
+            wait(lambda: player.paused)
+            at = player.position
+            client.activateServer(b.url)
+            ready(b)
+            QTest.qWait(280)
+            assert (
+                player.serial == serial
+                and player.muted
+                and player.paused
+                and abs(player.position - at) < 100
+            )
+            player.togglePause()
+            wait(lambda: player.position > at + 150)
+            print(
+                "PASS clip in flight, same decoder and video sink, Setup, return to source, mute and pause"
+            )
+            client.plugin.selectSection(1)
+            wait(lambda: client.plugin.clips)
+            client.plugin.playClip("same")
+            wait(lambda: client.playback.title == "Beta clip" and client.playback.position > 50)
+            assert not player.active and client.playbackSite == b.url
+            qml("playback.minimize()")
+            client.playback.stop()
+            client.activateServer(a.url)
+            ready(a)
+            qml(
+                'chat.viewer.present([{id:"movie",name:"Clip",size:0,video:true},{id:"other",name:"Private"}],0,"hello")'
+            )
+            client.activateServer(b.url)
+            ready(b)
+            wait(lambda: qml("chat.viewer.docked && chat.viewer.moviePlayer.position>150"))
+            assert qml(
+                "chat.viewer.files.length===1 && !chat.viewer.ownWorkspace && attachmentPlayback.visible"
+            )
+            fd = media.fd
+            at = qml("chat.viewer.moviePlayer.position")
+            qml("chat.viewer.restore()")
+            wait(lambda: qml("chat.viewer.visible && chat.viewer.moviePlayer.position") > at + 100)
+            if tv:
+                QTest.keyClick(window, Qt.Key_Menu)
+            else:
+                QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier | Qt.ShiftModifier)
+            wait(lambda: qml("sidebar.menuOpen && chat.viewer.docked"))
+            QTest.keyClick(window, Qt.Key_Escape)
+            wait(lambda: not qml("sidebar.menuOpen"))
+            client.activateServer(a.url)
+            ready(a)
+            assert (
+                media.fd == fd and qml("chat.viewer.ownWorkspace && chat.viewer.moviePlayer.position") > at
+            )
+            client.activateServer(b.url)
+            ready(b)
+            client.signOutServer(a.url)
+            wait(lambda: media.fd is None and not qml("chat.viewer.movie"))
+            assert client.site == b.url and client.online
+            for server in (a, b):
+                assert len(server.sockets) == 1 and not server.errors, server.errors
+                assert sum(r[1] == BASE + "/clips/video" for r in server.calls) == 1
+                assert sum(r[1] == "/files/movie" for r in server.calls) == int(server is a)
+            print(
+                "PASS explicit replacement, colliding IDs, attachment in flight, docking, owner logout and isolation"
+            )
+        except Exception as exc:
+            traceback.print_exc()
+            errors.append(exc)
+        finally:
+            client.disconnectServer()
+            a.close()
+            b.close()
+            QApplication.quit()
+
+    QTimer.singleShot(230, execute)
+    return original()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = temp
+        Path(temp, "matty-plasma").mkdir()
+        Path(temp, "matty-plasma/settings.json").write_text(
+            json.dumps({"settings": {"remember": False, "autoConnect": False}})
+        )
+        qInstallMessageHandler(log)
+        QApplication.exec = run
+        result = main()
+        sys.exit(result or int(bool(errors)))

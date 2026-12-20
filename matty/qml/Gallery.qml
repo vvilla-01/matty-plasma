@@ -18,6 +18,40 @@ C.Popup {
     background: Rectangle { color: "#07090c" }
 
     signal saveRequested(var file)
+    signal switchRequested()
+    property string workspace: ""
+    property string ownerSite: ""
+    property string postId: ""
+    property bool docked: false
+    property Item previewHost: null
+    readonly property alias moviePlayer: player
+    readonly property alias audio: sound
+    readonly property bool ownWorkspace: workspace===ownerSite
+    function minimize() {
+        if (!movie || !previewHost) return
+        docked=true
+        close()
+    }
+    function restore() {
+        if (!docked) return
+        priorVisibility=ui.visibility
+        docked=false
+        chrome=true
+        open()
+        surface.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function switchWorkspace() {
+        if (!movie || !previewHost || problem) { reset(); return }
+        // Never allow Next, Save or image fetches to reuse a new account's token.
+        files=[current]
+        position=0
+        minimize()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+S"
+        enabled: gallery.visible && gallery.movie && !!gallery.previewHost
+        onActivated: { gallery.minimize(); gallery.switchRequested() }
+    }
     property var files: []
     property int position: -1
     readonly property var current: files[position] || ({})
@@ -32,8 +66,11 @@ C.Popup {
     readonly property bool loaded: movie ? !!player.source.toString() : photo.status===Image.Ready
     readonly property real u: ui.scale
 
-    function present(list, index) {
+    function present(list, index, post="") {
         if (!list.length || index<0 || index>=list.length) return
+        docked=false
+        ownerSite=workspace
+        postId=post
         if (!visible) priorVisibility=ui.visibility
         files=list.slice()
         open()
@@ -45,7 +82,7 @@ C.Popup {
         position=index
         chrome=true
         surface.forceActiveFocus()
-        if (movie) media.play(current.id, current.size)
+        if (movie) media.play(current.id, current.size || 0, postId)
         else photo.path="files/"+current.id
     }
     function release() {
@@ -60,13 +97,18 @@ C.Popup {
         problem=""
     }
     function reset() {
+        docked=false
         release()
+        postId=ownerSite=""
         files=[]
         close()
     }
     onAboutToHide: {
-        release()
-        files=[]
+        if (!docked) {
+            release()
+            files=[]
+            postId=ownerSite=""
+        }
         if (ui.visibility===Window.FullScreen && priorVisibility!==Window.FullScreen)
             ui.visibility=priorVisibility
     }
@@ -100,7 +142,7 @@ C.Popup {
     }
     function controls(forward) {
         chrome=true
-        const buttons=[surface, save, expand, closeButton, previous, next, minus, fit, plus, pause, seek, mute]
+        const buttons=[surface, save, minimizeButton, expand, closeButton, previous, next, minus, fit, plus, pause, seek, mute]
             .filter(item=>item.visible && item.enabled)
         const index=buttons.findIndex(item=>item.activeFocus)
         buttons[(index+(forward ? 1 : -1)+buttons.length)%buttons.length].forceActiveFocus(Qt.TabFocusReason)
@@ -109,7 +151,12 @@ C.Popup {
         const key=event.key
         const right=key===Qt.Key_Right
         if ([Qt.Key_Close, Qt.Key_Back, Qt.Key_Escape, Qt.Key_MediaStop].includes(key)) close()
-        else if (key===Qt.Key_S && event.modifiers & Qt.ControlModifier) saveRequested(current)
+        else if (movie && previewHost && (key===Qt.Key_Menu || (key===Qt.Key_S &&
+                 (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)))) {
+            minimize()
+            switchRequested()
+        }
+        else if (key===Qt.Key_S && event.modifiers & Qt.ControlModifier && ownWorkspace) saveRequested(current)
         else if (key===Qt.Key_Plus || key===Qt.Key_Equal) magnify(zoom*1.5)
         else if (key===Qt.Key_Minus) magnify(zoom/1.5)
         else if (key===Qt.Key_0) magnify(1)
@@ -132,11 +179,12 @@ C.Popup {
     Connections {
         target: media
         function onVideo(src) {
-            if (gallery.visible && gallery.movie) {
+            if ((gallery.visible || gallery.docked) && gallery.movie) {
                 player.source=src
                 player.play()
             }
         }
+        function onVideoEnded() { if (gallery.movie) gallery.reset() }
         function onVideoFailed(reason) { if (gallery.movie) gallery.problem=reason }
         function onVideoProgress(fraction) { if (gallery.movie) gallery.progress=fraction }
         function onImageFailed(path, reason) { if (path===photo.path) gallery.problem=reason }
@@ -181,8 +229,13 @@ C.Popup {
                 visible: !gallery.movie
                 onStatusChanged: if (status===Image.Error) gallery.problem=qsTr("Could not display this picture.")
             }
-            VideoOutput { id: display; anchors.fill: parent; visible: gallery.movie }
-            PlayerFallback { anchors.fill: parent; sink: display.videoSink; visible: gallery.movie }
+            Item {
+                parent: gallery.docked && gallery.previewHost ? gallery.previewHost : stage
+                anchors.fill: parent
+                visible: gallery.movie
+                VideoOutput { id: display; anchors.fill: parent }
+                PlayerFallback { anchors.fill: parent; sink: display.videoSink }
+            }
             MediaPlayer {
                 id: player
                 videoOutput: display
@@ -279,7 +332,15 @@ C.Popup {
                     color: "white"
                     elide: Text.ElideMiddle
                 }
-                Control { id: save; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
+                Control { id: save; visible: gallery.ownWorkspace; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
+                Control {
+                    id: minimizeButton
+                    objectName: "minimizeAttachment"
+                    visible: gallery.movie && !!gallery.previewHost
+                    glyph: "window-minimize"
+                    tip: qsTr("Keep video playing while browsing")
+                    onClicked: gallery.minimize()
+                }
                 Control {
                     id: expand
                     visible: gallery.priorVisibility!==Window.FullScreen

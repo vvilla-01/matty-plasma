@@ -59,6 +59,7 @@ class Voice(QObject):
         self._serial = 0
         self._session = None
         self._identity = None
+        self._join_blocked = False
         self._wait = QTimer(self, singleShot=True)
         self._wait.timeout.connect(
             lambda: self._retry("The voice server did not answer. Check its UDP port.")
@@ -79,10 +80,18 @@ class Voice(QObject):
     status = Property(str, lambda self: self._status, notify=changed)
     reason = Property(str, lambda self: self._reason, notify=changed)
     panelAllowed = Property(bool, lambda self: self._allowed, notify=changed)
-    canJoin = Property(bool, lambda self: self._allowed and self._online(), notify=changed)
+    canJoin = Property(
+        bool, lambda self: self._allowed and self._online() and not self._join_blocked, notify=changed
+    )
     channel = Property(int, lambda self: self._number, notify=changed)
     talking = Property("QVariantList", lambda self: self._talking, notify=changed)
     channels = Property("QVariantList", lambda self: self._channels, notify=rosterChanged)
+
+    def set_join_blocked(self, blocked):
+        """The router owns admission. This never changes an ongoing call."""
+        if self._join_blocked != blocked:
+            self._join_blocked = blocked
+            self.changed.emit()
 
     def reset(self):
         if self._session is not None:
@@ -166,8 +175,14 @@ class Voice(QObject):
                     self.play_cue("other_join" if now - then else "other_leave")
             self._channels = rows
             self.rosterChanged.emit()
+        revoked = (
+            voice.get("connected")
+            and isinstance(voice.get("channels"), list)
+            and not any(row["number"] == self._number for row in rows)
+        )
         if self.active and (
-            not permitted
+            revoked
+            or not permitted
             or talk.get("talk") == "off"
             or not self._online()
             or self._identity != self._account()

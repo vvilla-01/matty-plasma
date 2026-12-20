@@ -116,6 +116,23 @@ def _remote(win):
     QTest.qWait(200)
 
 
+def _video():
+    """Exercise the same YUV conversion used by posters and software playback."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
+
+    size = QSize(320, 180)
+    frame = QVideoFrame(QVideoFrameFormat(size, QVideoFrameFormat.PixelFormat.Format_YUV420P))
+    _require(frame.map(QVideoFrame.MapMode.WriteOnly), "Could not map the test video frame.")
+    try:
+        for i in range(frame.planeCount()):
+            frame.bits(i)[:] = bytes([128]) * frame.mappedBytes(i)
+    finally:
+        frame.unmap()
+    image = frame.toImage()
+    _require(image.size() == size and 90 < image.pixelColor(4, 4).green() < 165, "Video conversion failed.")
+
+
 def _probe(win, client):
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtTest import QTest
@@ -130,6 +147,7 @@ def _probe(win, client):
         return _template(win, client)
     _require(client.isDemo and client.api.offline and client.posts, "Offline demo did not load.")
     _require(client.bigscreen == (client.mode == "Bigscreen"), "Layout selection failed.")
+    _video()
     if client.bigscreen:
         _remote(win)
         _require(client.channelId == "announcements", "Remote OK did not switch channels.")

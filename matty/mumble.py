@@ -125,7 +125,7 @@ class Mumble(QObject):
     def __init__(self, api, bridge=None, playback=True):
         super().__init__()
         self.api = api
-        self.bridge = bridge
+        self.bridge = None
         self.socket = self.mic = None
         self.playback = playback
         self.speakers = {}
@@ -143,15 +143,24 @@ class Mumble(QObject):
         self._listeners = set()
         self._was_deafened = False
         self.leave()
+        self.bind_bridge(bridge)
+        if playback:
+            self.changed.connect(self._room_sounds)
+
+    def bind_bridge(self, bridge):
+        """Use the call owner's bridge for audio cues and mutual exclusion."""
+        if self.bridge is bridge:
+            return
+        if self.bridge:
+            self.bridge.changed.disconnect(self._bridge)
+        self.bridge = bridge
         if bridge:
             bridge.changed.connect(self._bridge)
-            if playback:
-                self.changed.connect(self._room_sounds)
 
     def _room_sounds(self):
         # Use the same Matty cues for both transports. Don't announce the
         # temporary room chosen by Murmur or replay events missed while deaf.
-        if self.busy:
+        if self.busy or not self.bridge:
             return
         room = self.current if self.connected and self.current >= 0 else None
         listeners = {
@@ -221,7 +230,8 @@ class Mumble(QObject):
             self._error("Enter a Mumble username.")
             return
         if self.bridge and self.bridge.active:
-            self.bridge.leave()
+            self.notice.emit("Leave the current voice call before joining another.")
+            return
         self.endpoint = (host, port, self.pin)
         self.destination = target
         self.entering = target is not None
@@ -356,6 +366,12 @@ class Mumble(QObject):
             return
         if kind == 5:
             self.session = msg.session
+            # Murmur 1.4 omits channel_id for root in the initial roster.
+            # Only the named self record at ServerSync is a full snapshot.
+            # Later UserState messages are deltas and cannot imply a move.
+            me = self.users.get(self.session, {})
+            if me.get("name"):
+                me.setdefault("channel_id", 0)
             self.reason = ""
             if self.destination:
                 if not self.matches(self.destination):
@@ -365,7 +381,12 @@ class Mumble(QObject):
                     return
                 # A login starts in the server's chosen room. Do not play any
                 # audio there or enable capture until the selected room is confirmed.
-                self._send_move(self.destination)
+                if me.get("channel_id") == self.destination["number"]:
+                    # A redundant move can also cause Murmur to ignore the
+                    # self-mute flags. Send only the initial mute state here.
+                    self._state()
+                else:
+                    self._send_move(self.destination)
             else:
                 self._state()
             self.meter.start()

@@ -65,6 +65,10 @@ class Account(QObject):
         self.drafts, self.uploads = {}, {}
         self.channels, self.latest, self.recent = {}, {}, {}
         self.alerts = {}
+        # A panel is created only after this account has been opened. Its
+        # transport is never rebound to a different Mattermost login.
+        self.plugin = self.voice = None
+        self.panel_running = False
 
     @property
     def active(self):
@@ -151,6 +155,8 @@ class Account(QObject):
         if self.active:
             self.client._connection(online)
         elif online and self.was_online:
+            if self.panel_running:
+                self.plugin.refresh()
             # Recover membership changes missed while disconnected.
             self.refresh.start()
         self.was_online |= online
@@ -160,6 +166,41 @@ class Account(QObject):
         for row in rows:
             self.channels[row["id"]] = {k: row[k] for k in ("type", "team_id", "muted") if k in row}
 
+    def prepare_panel(self):
+        if not self.plugin:
+            from .plugin import Plugin
+            from .voice import Voice
+
+            self.voice = Voice(self.api)
+            self.plugin = Plugin(self.api)
+            self.voice.setParent(self)
+            self.plugin.setParent(self)
+            self.plugin.voice = self.voice
+            self.plugin.player.changed.connect(self.client._player_changed)
+            self.plugin.player.opening.connect(self.client.pluginVideoRequested)
+            self.plugin.notice.connect(self._notice)
+            self.voice.changed.connect(self.client._schedule_trim)
+        self.api.allow_webrtc = self.client.settings["allowWebRTC"]
+        self.voice.sounds = self.client.settings["voiceSounds"]
+
+    def _notice(self, text):
+        if self.active:
+            self.client.feedback.emit(text)
+
+    def start_panel(self):
+        if self.panel_running:
+            # Keep in-flight WHEP negotiation, the clip buffer and the voice peer.
+            self.plugin.refreshAccess()
+        else:
+            self.panel_running = True
+            self.plugin.start()
+
+    def stop_panel(self):
+        if self.panel_running:
+            self.panel_running = False
+            self.voice.reset()
+            self.plugin.reset()
+
     def park(self):
         c = self.client
         self.user, self.team = c.me, c.teamId
@@ -168,6 +209,9 @@ class Account(QObject):
         self.history = c.history
         self.drafts, self.uploads = c.drafts, c._uploads
         self.remember_channels(c.channels)
+        self.api.team_id = self.api.channel_id = ""
+        if self.panel_running:
+            self.plugin.park()
 
     def memberships(self):
         """Fetch compact per-team notification metadata only for a background login."""
@@ -220,7 +264,17 @@ class Account(QObject):
         ):
             self.seen(cid, "")
         if event == "post_deleted":
-            self.dismiss(decoded(data.get("post")).get("id"))
+            removed = decoded(data.get("post"))
+            self.dismiss(removed.get("id"))
+            if conv.valid_id(removed.get("id")) and conv.valid_id(removed.get("channel_id")):
+                self.client.mediaRemoved.emit(self.serial, removed["channel_id"], removed["id"])
+        if conv.valid_id(cid) and (
+            event == "channel_deleted"
+            or (event == "user_removed" and data.get("user_id") == self.api.my_id)
+        ):
+            self.client.channelLost.emit(self.serial, cid)
+        if not self.active and self.panel_running and event.startswith("custom_ceo.villa.matty_"):
+            self.plugin.event(event, data)
         if self.active:
             self.client.receive(event, data)
             return
@@ -292,7 +346,8 @@ class Account(QObject):
         self.closed = True
         self.retry.stop()
         self.refresh.stop()
+        self.client.accountEnded.emit(self.serial)
+        self.stop_panel()
         self.api.reset()
         self.key = self.history = None
-        self.client.accountEnded.emit(self.serial)
         self.deleteLater()
