@@ -12,8 +12,8 @@ C.Popup {
     parent: C.Overlay.overlay
     x: Math.round((parent.width-width)/2)
     y: Math.round((parent.height-height)/2)
-    width: Math.min(ui.width-48,714*u)
-    height: Math.min(ui.height-32,426*u)
+    width: Math.min(ui.width-2*ui.tvSafe,842*u)
+    height: Math.min(ui.height-2*ui.tvSafe,467*u)
     readonly property real u: Math.min(ui.scale,ui.height/452)
     padding: 18*u
     property var field: null
@@ -38,8 +38,9 @@ C.Popup {
     readonly property bool secret: field && field.echoMode !== undefined && field.echoMode !== TextInput.Normal
     focus: true
     modal: true
+    C.Overlay.modal: Rectangle { color: Qt.alpha(ui.bg,.88) }
     closePolicy: C.Popup.CloseOnEscape
-    background: Rectangle { radius: 16*pad.u; color: ui.bg; border.color: ui.line }
+    background: Rectangle { radius: 16*pad.u; color: ui.panel; border.color: ui.line }
     function typeIn(target) {
         if (visible || !target || !target.visible || !target.enabled || target.readOnly) return
         field=target
@@ -112,19 +113,27 @@ C.Popup {
         }
         ColumnLayout {
             anchors.fill: parent
-            spacing: 7*pad.u
-            C.Label {
+            spacing: 8*pad.u
+            RowLayout {
                 Layout.fillWidth: true
-                color: ui.muted
-                font.pixelSize: 15*pad.u
-                text: pad.field?.placeholderText || qsTr("Enter text")
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
+                C.Label {
+                    Layout.fillWidth: true
+                    color: ui.muted
+                    font.pixelSize: 17*pad.u
+                    text: pad.field?.placeholderText || qsTr("Enter text")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+                C.Label {
+                    color: ui.muted
+                    font.pixelSize: 15*pad.u
+                    text: qsTr("Back closes keyboard")
+                }
             }
             C.Label {
                 objectName: "keyboardPreview"
                 Layout.fillWidth: true
-                font.pixelSize: 21*pad.u
+                font.pixelSize: 24*pad.u
                 textFormat: Text.PlainText
                 text: !pad.field ? "" : pad.secret ? "•".repeat(Math.min(pad.field.length,40)) :
                     pad.field.text.slice(0,pad.field.cursorPosition)+"│"+pad.field.text.slice(pad.field.cursorPosition)
@@ -152,9 +161,9 @@ C.Popup {
                             Layout.preferredWidth: 1
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            color: chosen ? ui.accent : ui.subtle
+                            color: chosen ? ui.accent : strip.index===4 && index===4 ? ui.tint : ui.subtle
                             radius: 7*pad.u
-                            border.width: chosen ? 2 : 1
+                            border.width: chosen ? Math.ceil(2*pad.u) : 1
                             border.color: chosen ? ui.fg : ui.line
                             Accessible.role: Accessible.Button
                             Accessible.name: index===3 && strip.index===4 ? qsTr("Backspace") : modelData
@@ -162,7 +171,7 @@ C.Popup {
                             Accessible.onPressAction: pad.choose(strip.index,index)
                             C.Label {
                                 anchors.centerIn: parent
-                                font.pixelSize: (strip.index===4 ? 17 : 21)*pad.u
+                                font.pixelSize: (strip.index===4 ? 19 : 23)*pad.u
                                 font.weight: Font.DemiBold
                                 color: keycap.chosen ? (ui.accent.hslLightness>.6 ? "#111111" : "white") : ui.fg
                                 textFormat: Text.PlainText

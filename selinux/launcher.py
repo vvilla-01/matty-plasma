@@ -42,6 +42,22 @@ os.environ["QT_XCB_NO_MITSHM"] = "1"
 # The GStreamer ORC fallback uses precompiled routines.
 os.environ["ORC_CODE"] = "backup"
 
+# Keep video decoding independent of the desktop's Intel iHD SysV segments.
+# FFmpeg and GStreamer's scanner both probe codecs before playing a video.
+# Use software codecs and retain the normal Qt Quick GPU rendering path.
+os.environ.update(
+    QT_FFMPEG_DECODING_HW_DEVICE_TYPES=",",
+    QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=",",
+    LIBVA_DRIVERS_PATH="/usr/share/matty-plasma/no-va-drivers",
+    GST_DISABLE_UDMABUF="1",
+    QT_FORCE_STDERR_LOGGING="1",
+)
+# The scanner also enumerates Vulkan drivers. Mesa's software Vulkan
+# driver opens /dev/udmabuf independently of GStreamer's own allocator.
+# Keep hardware drivers available and preserve any existing exclusions.
+disabled = os.environ.get("VK_LOADER_DRIVERS_DISABLE", "")
+os.environ["VK_LOADER_DRIVERS_DISABLE"] = (disabled + "," if disabled else "") + "lvp_icd*"
+
 # llvmpipe compiles shaders into writable/executable memory. On a headless
 # guest or app qube without a usable GPU use Qt's raster scene graph.
 if (

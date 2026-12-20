@@ -8,6 +8,9 @@ FocusScope {
     id: root
     signal closeRequested()
     readonly property real u: ui.scale
+    readonly property bool tv: client.bigscreen
+    readonly property bool compact: tv && height < 455*u
+    readonly property color onAccent: ui.dark ? "#07182a" : "white"
     readonly property bool narrow: width < 600 * u
     readonly property int section: plugin.enabled ? plugin.section : 5
     readonly property bool linked: plugin.access === "linked"
@@ -113,21 +116,14 @@ FocusScope {
     component Caption: QQC.Label {
         textFormat: Text.PlainText
         color: ui.fg
-        font.pixelSize: 14 * root.u
+        font.pixelSize: (root.tv ? 17 : 14) * root.u
         elide: Text.ElideRight
     }
     component Secondary: Caption {
-        font.pixelSize: 13 * root.u
+        font.pixelSize: (root.tv ? 16 : 13) * root.u
         color: ui.muted
     }
-    component Press: QQC.Button {
-        readonly property bool nativeKeys: true
-        font.pixelSize: 14 * root.u
-        implicitHeight: Math.max(34 * root.u, implicitContentHeight + 10)
-        focusPolicy: Qt.StrongFocus
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
-    }
+    component Press: PanelButton {}
     component Tool: Press {
         flat: true
         property string hint: ""
@@ -140,21 +136,26 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: ui.bg }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Math.round(14 * root.u)
-        spacing: 10 * root.u
+        anchors.margins: root.tv ? ui.tvSafe : Math.round(14 * root.u)
+        anchors.topMargin: !root.tv ? anchors.margins : (ui.hasActivity ? 8*root.u : ui.tvSafe)
+        anchors.bottomMargin: root.compact ? 15*root.u : anchors.margins
+        spacing: (root.compact ? 6 : 10) * root.u
         RowLayout {
             Layout.fillWidth: true
             spacing: 7 * root.u
             Tool {
                 id: close
                 icon.name: "go-previous"
-                hint: qsTr("Back to conversation")
+                text: root.tv ? qsTr("Back") : ""
+                hint: root.tv ? text : qsTr("Back to conversation")
                 onClicked: root.closeRequested()
             }
             Caption {
                 Layout.fillWidth: true
                 text: ui.narrow && ui.serverName ? ui.serverName+" · "+plugin.name : plugin.name
-                font.pixelSize: 20 * root.u
+                font.pixelSize: (root.tv ? 24 : 20) * root.u
+                Layout.minimumWidth: 0
+                Layout.leftMargin: root.tv ? 10*root.u : 0
                 font.weight: Font.DemiBold
             }
             QQC.BusyIndicator {
@@ -166,6 +167,7 @@ FocusScope {
             Tool {
                 id: refresh
                 icon.name: "view-refresh"
+                text: root.tv && !root.narrow ? qsTr("Refresh") : ""
                 hint: qsTr("Refresh plugin")
                 visible: !plugin.demoMode
                 enabled: !plugin.busy
@@ -174,6 +176,7 @@ FocusScope {
             Tool {
                 id: settings
                 icon.name: "configure"
+                text: root.tv && !root.narrow ? qsTr("Access") : ""
                 hint: qsTr("Plugin access")
                 highlighted: root.section === 5
                 onClicked: {
@@ -185,7 +188,7 @@ FocusScope {
         RowLayout {
             visible: plugin.enabled
             Layout.fillWidth: true
-            spacing: 2 * root.u
+            spacing: (root.tv ? 8 : 2) * root.u
             Repeater {
                 id: tabs
                 model: root.tabLabels
@@ -196,9 +199,10 @@ FocusScope {
                     required property var modelData
                     objectName: "pluginTab" + index
                     readonly property bool selected: root.section === index
+                    readonly property color ink: root.tv && activeFocus ? root.onAccent : selected ? ui.accent : ui.fg
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: 42 * root.u
+                    implicitHeight: (root.tv && !root.compact ? 48 : 42) * root.u
                     Accessible.name: modelData[0]
                     Accessible.role: Accessible.PageTab
                     focusPolicy: Qt.StrongFocus
@@ -224,10 +228,12 @@ FocusScope {
                         root.focusContent()
                     }
                     background: Rectangle {
-                        radius: 7 * root.u
-                        color: tab.selected ? Qt.alpha(ui.accent, 0.16) : tab.hovered ? ui.subtle : "transparent"
-                        border.color: tab.visualFocus ? ui.accent : "transparent"
-                        border.width: 2
+                        radius: (root.tv ? 11 : 7) * root.u
+                        color: root.tv && tab.activeFocus ? ui.accent : tab.selected ? Qt.alpha(ui.accent,.16)
+                               : tab.hovered ? ui.subtle : root.tv ? ui.panel : "transparent"
+                        border.color: root.tv ? tab.activeFocus ? ui.fg : tab.selected ? ui.accent : ui.line
+                                             : tab.visualFocus ? ui.accent : "transparent"
+                        border.width: root.tv ? (tab.activeFocus ? Math.ceil(2*root.u) : 1) : 2
                     }
                     contentItem: RowLayout {
                         spacing: 5 * root.u
@@ -235,23 +241,24 @@ FocusScope {
                         Kirigami.Icon {
                             visible: !root.narrow || tab.width < 58 * root.u
                             source: tab.modelData[1]
-                            implicitHeight: 17 * root.u
+                            implicitHeight: (root.tv ? 22 : 17) * root.u
                             implicitWidth: implicitHeight
-                            color: tab.selected ? ui.accent : ui.fg
+                            isMask: root.tv
+                            color: tab.ink
                         }
                         Caption {
                             visible: tab.width >= 58 * root.u
                             text: tab.modelData[0]
-                            font.pixelSize: (root.narrow ? 13 : 14) * root.u
+                            font.pixelSize: (root.tv && !root.narrow ? 18 : root.narrow ? 13 : 14) * root.u
                             font.weight: tab.selected ? Font.DemiBold : Font.Normal
-                            color: tab.selected ? ui.accent : ui.fg
+                            color: tab.ink
                         }
                         Item { Layout.fillWidth: true }
                     }
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+        Rectangle { visible: !root.tv; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
         Secondary {
             visible: plugin.contract > 4
             Layout.fillWidth: true
@@ -278,9 +285,58 @@ FocusScope {
                 id: order
                 objectName: "pluginOrder"
                 readonly property bool nativeKeys: true
-                font.pixelSize: 14 * root.u
-                implicitHeight: Math.max(34 * root.u, implicitContentHeight + 10)
-                implicitWidth: Math.min(root.width * 0.5, 216 * root.u)
+                font.pixelSize: (root.tv ? 17 : 14) * root.u
+                implicitHeight: Math.max((root.tv ? 42 : 34) * root.u, implicitContentHeight + 10)
+                implicitWidth: Math.min(root.width * 0.5, (root.tv ? 248 : 216) * root.u)
+                Binding { target: order.popup; property: "width"; value: order.width; when: root.tv }
+                Binding { target: order; property: "delegate"; value: tvOrderOption; when: root.tv }
+                Component {
+                    id: tvOrderOption
+                    QQC.ItemDelegate {
+                        id: option
+                        required property int index
+                        width: ListView.view ? ListView.view.width : order.width
+                        implicitHeight: Math.round(45*root.u)
+                        highlighted: order.highlightedIndex===index
+                        text: order.textAt(index)
+                        leftPadding: 14*root.u
+                        contentItem: Caption {
+                            color: option.highlighted ? root.onAccent : ui.fg
+                            text: option.text
+                            font.weight: Font.DemiBold
+                        }
+                        background: Rectangle { color: option.highlighted ? ui.accent : ui.panel }
+                    }
+                }
+                Binding { target: order.background; property: "visible"; value: false; when: root.tv }
+                Binding { target: order.indicator; property: "visible"; value: false; when: root.tv }
+                Binding { target: order.contentItem; property: "visible"; value: false; when: root.tv }
+                Rectangle {
+                    visible: root.tv
+                    anchors.fill: parent
+                    radius: height/2
+                    color: order.activeFocus ? ui.accent : ui.panel
+                    border.color: order.activeFocus ? ui.fg : ui.line
+                    border.width: order.activeFocus ? Math.ceil(2*root.u) : 1
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 16*root.u
+                        anchors.rightMargin: 16*root.u
+                        Caption {
+                            Layout.fillWidth: true
+                            color: order.activeFocus ? root.onAccent : ui.fg
+                            text: order.currentText
+                            font.weight: Font.DemiBold
+                        }
+                        Kirigami.Icon {
+                            source: "go-down"
+                            color: order.activeFocus ? root.onAccent : ui.accent
+                            isMask: true
+                            implicitWidth: 20*root.u
+                            implicitHeight: implicitWidth
+                        }
+                    }
+                }
                 Accessible.name: qsTr("View")
                 model: root.section === 1 ? [qsTr("Newest"),qsTr("Top")] :
                     [qsTr("Airtime this month"), qsTr("Airtime all time")].concat(
@@ -317,7 +373,7 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: true
             highlightMoveDuration: 120
-            QQC.ScrollBar.vertical: QQC.ScrollBar {}
+            QQC.ScrollBar.vertical: QQC.ScrollBar { policy: root.tv ? QQC.ScrollBar.AlwaysOff : QQC.ScrollBar.AsNeeded }
             readonly property var board: plugin.boards[["month","allTime","watchMonth","watchAllTime"][order.currentIndex]] || []
             model: {
                 if (root.section === 0) return plugin.streams
@@ -341,6 +397,7 @@ FocusScope {
                 if (currentIndex < 0) currentIndex = 0
                 const row = model[currentIndex]
                 selectedKey = row?.id || row?.handle || ""
+                if (root.tv) positionViewAtIndex(currentIndex,ListView.Contain)
                 if (currentItem) currentItem.forceActiveFocus(Qt.TabFocusReason)
                 else forceActiveFocus(Qt.TabFocusReason)
             }
@@ -401,12 +458,15 @@ FocusScope {
                         }
                     }
                 }
-                width: cards.width - 12
+                readonly property bool poster: root.tv && (stream || clipItem)
+                readonly property real posterHeight: Math.max(90*root.u,Math.min(190*root.u,(cards.height-cards.spacing)/2 - 22*root.u))
+                width: cards.width - (root.tv ? 0 : 12)
                 height: row.implicitHeight + (board ? 12 : 22) * root.u
-                color: tile.highlighted ? Qt.alpha(ui.accent, 0.13) : pointer.hovered ? ui.subtle : ui.panel
+                color: root.tv && focused ? Qt.tint(ui.panel,Qt.alpha(ui.accent,.15)) :
+                       tile.highlighted ? Qt.alpha(ui.accent, 0.13) : pointer.hovered ? ui.subtle : ui.panel
                 border.color: focused || tile.highlighted ? ui.accent : ui.line
-                border.width: focused ? 2 : 1
-                radius: 10 * root.u
+                border.width: focused ? (root.tv ? Math.ceil(3*root.u) : 2) : 1
+                radius: (root.tv ? 14 : 10) * root.u
                 Accessible.role: Accessible.Button
                 Accessible.name: title.text
                 Accessible.onPressAction: activate()
@@ -424,10 +484,11 @@ FocusScope {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.margins: 12 * root.u
-                    spacing: 12 * root.u
+                    spacing: (root.tv ? 22 : 12) * root.u
                     Rectangle {
                         visible: tile.stream || tile.clipItem
-                        Layout.preferredWidth: Math.round(Math.min(180 * root.u, tile.width * 0.30))
+                        Layout.preferredWidth: Math.round(tile.poster ? Math.min(tile.posterHeight*16/9,tile.width*.38)
+                                                                      : Math.min(180 * root.u, tile.width * 0.30))
                         Layout.preferredHeight: Math.round(width * 9 / 16)
                         radius: 7 * root.u
                         gradient: Gradient {
@@ -435,7 +496,21 @@ FocusScope {
                             GradientStop { position: 0; color: ["#143d59","#573377","#273362"][tile.index % 3] }
                             GradientStop { position: 1; color: ["#267d83","#934763","#5c62a0"][tile.index % 3] }
                         }
+                        // Keep the poster area useful before the authenticated
+                        // thumbnail arrives, and in the fully offline demo.
+                        Loader {
+                            anchors.fill: parent
+                            active: tile.poster && preview.status!==Image.Ready && root.visible
+                            sourceComponent: Item {
+                                Landscape {
+                                    anchors.fill: parent
+                                    transform: Scale { origin.x: parent.width/2; xScale: tile.index%2 ? -1 : 1 }
+                                }
+                                Rectangle { anchors.fill: parent; color: ["#332d6371","#50884278","#4727274d"][tile.index%3] }
+                            }
+                        }
                         Image {
+                            id: preview
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             clip: true
@@ -445,13 +520,15 @@ FocusScope {
                         }
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 30 * root.u
+                            width: (tile.poster ? 44 : 30) * root.u
                             height: width
                             radius: width / 2
-                            color: "#77000000"
+                            color: tile.poster ? "#bb0a1729" : "#77000000"
+                            border.color: tile.poster && tile.focused ? ui.accent : "transparent"
+                            border.width: Math.ceil(2*root.u)
                             Kirigami.Icon {
                                 anchors.centerIn: parent
-                                width: 18 * root.u
+                                width: (tile.poster ? 23 : 18) * root.u
                                 height: width
                                 source: tile.watching ? "internet-services" : "media-playback-start"
                                 color: "white"
@@ -461,7 +538,7 @@ FocusScope {
                         Rectangle {
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 4 * root.u
+                            anchors.margins: (tile.poster ? 8 : 4) * root.u
                             color: tile.stream && !modelData.paused && !modelData.alwaysOn ? "#bc2646" : "#b0000000"
                             radius: 3 * root.u
                             width: duration.width + 10 * root.u
@@ -472,7 +549,7 @@ FocusScope {
                                 text: tile.clipItem ? root.elapsed(modelData.durationMs || 0) : modelData.paused ?
                                       qsTr("Paused") : modelData.alwaysOn ? "24/7" : qsTr("LIVE")
                                 color: "white"
-                                font.pixelSize: 10 * root.u
+                                font.pixelSize: (tile.poster ? 14 : 10) * root.u
                                 font.weight: Font.DemiBold
                             }
                         }
@@ -494,14 +571,15 @@ FocusScope {
                         }
                     }
                     ColumnLayout {
-                        spacing: 3 * root.u
+                        spacing: (root.tv && !root.compact ? 6 : 3) * root.u
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         Caption {
                             id: title
                             Layout.fillWidth: true
                             text: modelData.title || modelData.displayName || qsTr("Untitled")
                             font.weight: Font.DemiBold
-                            font.pixelSize: 16 * root.u
+                            font.pixelSize: (tile.poster && !root.compact ? 24 : root.tv ? 20 : 16) * root.u
                         }
                         Secondary {
                             Layout.fillWidth: true
@@ -521,7 +599,7 @@ FocusScope {
                             text: tile.stream ? modelData.motd || "" : tile.plan ? modelData.attendees || "" : ""
                         }
                         Secondary {
-                            visible: tile.stream && !!text && !root.narrow
+                            visible: tile.stream && !!text && !root.narrow && !root.compact
                             Layout.fillWidth: true
                             text: (modelData.awards || []).map(x => x.label).join("  ·  ")
                         }
@@ -556,6 +634,7 @@ FocusScope {
                                 id: save
                                 visible: tile.clipItem && root.linked && !!modelData.canDownload && !plugin.demoMode
                                 icon.name: "document-save"
+                                text: root.tv && !root.narrow ? qsTr("Save") : ""
                                 hint: qsTr("Download clip")
                                 onClicked: {
                                     file.key = modelData.id
@@ -565,6 +644,7 @@ FocusScope {
                             Tool {
                                 id: send
                                 visible: root.shareable() && (tile.plan || (tile.clipItem && !!modelData.canShare))
+                                text: root.tv && !root.narrow ? qsTr("Share") : ""
                                 hint: qsTr("Share to this conversation")
                                 icon.name: "document-share"
                                 onClicked: root.requestShare(tile.clipItem ? "clip" : "plan", tile.modelData)
@@ -580,6 +660,13 @@ FocusScope {
                             }
                         }
                     }
+                    Caption {
+                        visible: tile.poster && !root.compact && !root.narrow && tile.focused && tile.activeFocus
+                        text: tile.stream ? (tile.watching ? qsTr("Open Twitch") : qsTr("Watch")) : qsTr("Play")
+                        color: ui.accent
+                        font.weight: Font.DemiBold
+                        Layout.rightMargin: 12*root.u
+                    }
                     Secondary {
                         visible: tile.board
                         text: tile.board ? qsTr("%1h %2m").arg(Math.floor(modelData.seconds / 3600))
@@ -593,7 +680,7 @@ FocusScope {
                 width: parent.width - 24
                 horizontalAlignment: Text.AlignHCenter
                 color: ui.muted
-                font.pixelSize: 15 * root.u
+                font.pixelSize: (root.tv ? 19 : 15) * root.u
                 wrapMode: Text.Wrap
                 text: [qsTr("Nobody is streaming right now."), qsTr("No clips are available."),
                        qsTr("No upcoming plans."), "", qsTr("No entries on this board yet.")][root.section] || ""

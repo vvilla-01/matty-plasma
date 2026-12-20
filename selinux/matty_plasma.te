@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.4.1)
+policy_module(matty_plasma, 0.8.0)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;
@@ -29,7 +29,7 @@ userdom_user_tmp_file(matty_plasma_tmp_t)
 gen_require(`
     type unconfined_t;
     role unconfined_r;
-    type config_home_t, cache_home_t, data_home_t;
+    type config_home_t, cache_home_t, data_home_t, user_fonts_cache_t;
     type user_home_dir_t, user_home_t, user_tmp_t;
     type session_dbusd_tmp_t, gconf_home_t;
     type tmpfs_t, udev_var_run_t, locale_t, root_t, systemd_resolved_var_run_t;
@@ -92,10 +92,8 @@ allow matty_plasma_gui self:fifo_file rw_fifo_file_perms;
 allow matty_plasma_gui self:unix_stream_socket create_stream_socket_perms;
 allow matty_plasma_gui self:unix_dgram_socket create_socket_perms;
 allow matty_plasma_gui self:shm create_shm_perms;
-# The Intel media driver synchronizes hardware decoding with a SysV
-# semaphore owned by the desktop session. No access to its shared memory.
+# Keep System V synchronization local to the application.
 allow matty_plasma_t self:sem create_sem_perms;
-allow matty_plasma_t unconfined_t:sem { associate getattr read unix_read unix_write write };
 
 # Shared settings are read-only. Add new Matty subdirectories using named
 # transitions even when an empty home has no XDG roots yet.
@@ -174,12 +172,19 @@ allow matty_plasma_gui unconfined_t:lnk_file { getattr read };
 # No file open or process ptrace permission on the parent.
 allow matty_plasma_gui unconfined_t:file read;
 rtkit_daemon_dbus_chat(matty_plasma_t)
+# Plasma session logging and the desktop network status monitor.
+logging_send_syslog_msg(matty_plasma_t)
+optional_policy(`
+    networkmanager_dbus_chat(matty_plasma_t)
+')
 # Read-only device discovery by GStreamer and Qt WebEngine.
 allow matty_plasma_gui udev_var_run_t:lnk_file read_lnk_file_perms;
+allow matty_plasma_t udev_var_run_t:file read_file_perms;
 allow matty_plasma_gui self:netlink_kobject_uevent_socket { create bind getattr getopt setopt read };
 xserver_read_user_xauth(matty_plasma_gui)
 xserver_stream_connect(matty_plasma_gui)
 xserver_use_user_fonts(matty_plasma_gui)
+allow matty_plasma_t user_fonts_cache_t:file map;
 dev_read_sysfs(matty_plasma_gui)
 dev_rw_dri(matty_plasma_gui)
 dev_map_dri(matty_plasma_gui)

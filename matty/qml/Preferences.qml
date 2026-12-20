@@ -6,6 +6,33 @@ C.Dialog {
     id: prefs
     readonly property bool tv: client.bigscreen
     property Item restoreItem
+    property int section: 0
+    readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
+    readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
+    readonly property var categories: [
+        {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames,collapsed]},
+        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen]},
+        {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload]},
+        {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds]}
+    ]
+    function selectSection(index, dir) {
+        section = index
+        viewport.contentItem.contentY = 0
+        if (!dir) {
+            navigation.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        const items = categories[index].controls.filter(b=>b.enabled)
+        items[dir>0 ? 0 : items.length-1]?.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function step(item, dir) {
+        const items = categories[section].controls.filter(b=>b.enabled)
+        const next = items.indexOf(item)+dir
+        if (next>=0 && next<items.length) items[next].forceActiveFocus(Qt.TabFocusReason)
+        else if (section+dir>=0 && section+dir<categories.length) selectSection(section+dir,dir)
+        else selectSection(section,0)
+    }
     function reveal() {
         if (!visible || !viewport.contentItem) return
         const item = ui.activeFocusItem
@@ -26,25 +53,39 @@ C.Dialog {
         target: ui
         function onActiveFocusItemChanged() { if (prefs.visible) Qt.callLater(prefs.reveal) }
     }
-    padding: 18 * ui.scale
+    padding: edge
     font.pixelSize: 14 * ui.scale
     anchors.centerIn: parent
-    width: Math.min(ui.width-36,(tv ? 650 : 590)*ui.scale)
-    height: Math.min(ui.height-36,680*ui.scale)
+    width: tv ? ui.width : Math.min(ui.width-36,590)
+    height: tv ? ui.height : Math.min(ui.height-36,680)
     title: qsTr("Settings")
     standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
     closePolicy: C.Popup.CloseOnEscape
     header: RowLayout {
-        C.Label {
+        spacing: prefs.tv ? 14*ui.scale : 5
+        Image {
+            visible: prefs.tv
             Layout.leftMargin: prefs.padding
             Layout.topMargin: prefs.padding
+            Layout.preferredHeight: 40*ui.scale
+            Layout.preferredWidth: Layout.preferredHeight
+            source: "../matty.svg"
+            sourceSize.width: 160
+        }
+        C.Label {
+            Layout.leftMargin: prefs.tv ? 0 : prefs.padding
+            Layout.topMargin: prefs.padding
             Layout.fillWidth: true
+            color: prefs.tv ? ui.fg : palette.windowText
             text: prefs.title
-            font.pixelSize: Math.round(21 * ui.scale)
+            font.pixelSize: Math.round((prefs.tv ? 31 : 21) * ui.scale)
             font.weight: Font.DemiBold
         }
         AdaptiveButton {
+            id: closeAction
             objectName: "prefsClose"
+            tvDown: navigation.itemAt(prefs.section)
+            tvLeft: navigation.itemAt(prefs.section)
             visible: prefs.tv
             Layout.topMargin: prefs.padding
             Layout.rightMargin: prefs.padding
@@ -57,6 +98,7 @@ C.Dialog {
     focus: true
     onAboutToShow: restoreItem = ui.activeFocusItem
     onOpened: {
+        section = 0
         viewport.contentItem.contentY = 0
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -65,13 +107,17 @@ C.Dialog {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         wrapMode: Text.Wrap
-        font.pixelSize: Math.round(14 * ui.scale)
+        font.pixelSize: Math.round((prefs.tv ? 16 : 14) * ui.scale)
+        color: prefs.tv ? ui.muted : palette.windowText
+        Layout.topMargin: prefs.tv ? 8*ui.scale : 0
     }
     component Section: C.Label {
         Layout.fillWidth: true
         font.bold: true
-        font.pixelSize: 16*ui.scale
-        Layout.topMargin: 12
+        color: prefs.tv ? ui.fg : palette.windowText
+        font.pixelSize: (prefs.tv ? 23 : 16)*ui.scale
+        Layout.topMargin: prefs.tv ? 0 : 12
+        Layout.bottomMargin: prefs.tv ? 6*ui.scale : 0
     }
     component Option: C.CheckBox {
         id: option
@@ -79,44 +125,61 @@ C.Dialog {
         Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
         required property string key
         objectName: "option_" + key
-        Layout.minimumHeight: prefs.tv ? 39 * ui.scale : 0
+        readonly property bool handlesDpad: prefs.tv
+        Keys.onPressed: event=>{
+            if (!prefs.tv) return
+            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
+                prefs.step(option, event.key===Qt.Key_Down ? 1 : -1)
+            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
+            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
+                if (!event.isAutoRepeat) click()
+            } else return
+            event.accepted=true
+        }
+        Layout.minimumHeight: prefs.tv ? Math.max(50*ui.scale,optionText.implicitHeight+18*ui.scale) : 0
         Layout.minimumWidth: 0
-        font.pixelSize: Math.round((prefs.tv ? 16 : 14) * ui.scale)
+        font.pixelSize: Math.round((prefs.tv ? 17 : 14) * ui.scale)
         Rectangle {
             z: 10
-            visible: client.bigscreen
+            visible: prefs.tv
             anchors.fill: parent
-            color: K.Theme.backgroundColor
-            radius: 5 * ui.scale
-            border.color: option.activeFocus ? ui.accent : "transparent"
-            border.width: Math.ceil(2 * ui.scale)
+            color: option.activeFocus ? ui.accent : ui.panel
+            radius: 9 * ui.scale
+            border.color: option.activeFocus ? ui.fg : ui.line
+            border.width: option.activeFocus ? Math.ceil(2 * ui.scale) : 1
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 7 * ui.scale
+                anchors.leftMargin: 14*ui.scale
+                anchors.rightMargin: 14*ui.scale
+                opacity: option.enabled ? 1 : .45
                 spacing: 10 * ui.scale
-                Rectangle {
-                    Layout.preferredHeight: 20 * ui.scale
-                    Layout.preferredWidth: Layout.preferredHeight
-                    radius: 3 * ui.scale
-                    border.color: option.checked ? ui.accent : K.Theme.textColor
-                    border.width: Math.ceil(ui.scale)
-                    color: option.checked ? ui.accent : "transparent"
-                    K.Icon {
-                        anchors.fill: parent
-                        visible: option.checked
-                        isMask: true
-                        color: ui.accent.hslLightness > 0.55 ? "#15191d" : "white"
-                        source: "checkmark"
-                    }
-                }
                 C.Label {
+                    id: optionText
                     text: option.text
-                    color: K.Theme.textColor
-                    opacity: option.enabled ? 1 : 0.55
-                    font.pixelSize: Math.round(16 * ui.scale)
+                    color: option.activeFocus ? prefs.onAccent : ui.fg
+                    font.pixelSize: Math.round(17 * ui.scale)
+                    font.weight: option.activeFocus ? Font.DemiBold : Font.Normal
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     wrapMode: Text.Wrap
+                }
+                Rectangle {
+                    Layout.preferredHeight: 23*ui.scale
+                    Layout.preferredWidth: 44*ui.scale
+                    radius: height/2
+                    color: option.checked ? option.activeFocus ? prefs.onAccent : ui.accent : "transparent"
+                    border.color: option.activeFocus ? prefs.onAccent : option.checked ? ui.accent : ui.muted
+                    border.width: Math.ceil(1.5*ui.scale)
+                    Rectangle {
+                        width: 15*ui.scale
+                        height: width
+                        radius: width/2
+                        color: option.checked ? option.activeFocus ? ui.accent : prefs.onAccent
+                                              : option.activeFocus ? prefs.onAccent : ui.muted
+                        x: option.checked ? parent.width - width - 4*ui.scale : 4*ui.scale
+                        anchors.verticalCenter: parent.verticalCenter
+                        Behavior on x { NumberAnimation { duration: 100 } }
+                    }
                 }
             }
         }
@@ -126,37 +189,42 @@ C.Dialog {
     }
     component Choice: C.ComboBox {
         id: choice
+        Binding { target: choice.background; property: "visible"; value: false; when: prefs.tv }
+        Binding { target: choice.indicator; property: "visible"; value: false; when: prefs.tv }
+        Binding { target: choice.contentItem; property: "visible"; value: false; when: prefs.tv }
         required property string key
         objectName: "choice_" + key
         readonly property bool handlesDpad: prefs.tv
-        Layout.minimumHeight: prefs.tv ? 42 * ui.scale : 0
+        Layout.minimumHeight: prefs.tv ? 50 * ui.scale : 0
         font.pixelSize: Math.round((prefs.tv ? 17 : 14) * ui.scale)
         Rectangle {
             anchors.fill: parent
             visible: client.bigscreen
-            color: K.Theme.backgroundColor
-            radius: 5 * ui.scale
-            border.color: choice.activeFocus ? ui.accent : K.Theme.disabledTextColor
+            readonly property color ink: choice.activeFocus ? prefs.onAccent : ui.fg
+            color: choice.activeFocus ? ui.accent : ui.panel
+            radius: 9 * ui.scale
+            border.color: choice.activeFocus ? ui.fg : ui.line
             border.width: choice.activeFocus ? Math.ceil(2 * ui.scale) : 1
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 7 * ui.scale
-                K.Icon { source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                anchors.margins: 11 * ui.scale
+                K.Icon { isMask: true; color: parent.parent.ink; source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
                 C.Label {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
+                    color: parent.parent.ink
                     text: choice.currentText
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     font.pixelSize: Math.round(17 * ui.scale)
                 }
-                K.Icon { source: "go-next"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                K.Icon { isMask: true; color: parent.parent.ink; source: "go-next"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
             }
         }
         Keys.onPressed: event => {
             if (!prefs.tv || popup.visible) return
             if (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
-                nextItemInFocusChain(event.key === Qt.Key_Down).forceActiveFocus(Qt.TabFocusReason)
+                prefs.step(choice, event.key===Qt.Key_Down ? 1 : -1)
             else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return].includes(event.key)) {
                 const index = (currentIndex + (event.key === Qt.Key_Left ? count - 1 : 1)) % count
                 client.setting(key, model[index])
@@ -167,55 +235,150 @@ C.Dialog {
         Layout.fillWidth: true
         onActivated: client.setting(key,currentText)
     }
-    contentItem: C.ScrollView {
-        id: viewport
-        clip: true
-        contentWidth: availableWidth
-        onAvailableHeightChanged: Qt.callLater(prefs.reveal)
-        contentHeight: options.implicitHeight
-        C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
-        ColumnLayout {
-            id: options
-            width: viewport.availableWidth - Math.max(16, viewport.effectiveScrollBarWidth)
-            spacing: Math.round(5 * ui.scale)
-            Section { text: qsTr("Appearance") }
-            Hint { visible: prefs.tv; text: qsTr("Use Left and Right to change a choice. Press OK to toggle a setting.") }
-            GridLayout {
-                columns: 2; columnSpacing: 14; Layout.fillWidth: true
-                C.Label { text: qsTr("Layout") }
-                Choice { id: mode; key: "mode"; model: ["Auto","Desktop","Bigscreen"] }
-                C.Label { text: qsTr("Theme") }
-                Choice { key: "theme"; model: ["System","Light","Dim","OLED"] }
-                C.Label { text: qsTr("Accent") }
-                Choice { key: "accent"; model: ["System","Blue","Red"] }
+    Binding { target: prefs; property: "margins"; value: 0; when: prefs.tv }
+    contentItem: Item {
+        Rectangle {
+            visible: prefs.tv
+            x: -prefs.leftPadding
+            y: prefs.bottomPadding + parent.height - prefs.height
+            width: prefs.width
+            height: prefs.height
+            color: ui.bg
+        }
+        RowLayout {
+            anchors.fill: parent
+            spacing: prefs.tv ? 30*ui.scale : 0
+            ColumnLayout {
+                visible: prefs.tv
+                Layout.fillHeight: true
+                Layout.preferredWidth: Math.min(290*ui.scale,ui.width*.32)
+                Layout.minimumWidth: 0
+                spacing: 7*ui.scale
+                Repeater {
+                    id: navigation
+                    model: prefs.tv ? prefs.categories : []
+                    delegate: C.ItemDelegate {
+                        id: tab
+                        required property var modelData
+                        required property int index
+                        readonly property bool chosen: prefs.section===index
+                        readonly property bool handlesDpad: true
+                        readonly property color ink: activeFocus ? prefs.onAccent : chosen ? ui.accent : ui.fg
+                        objectName: "settingsPage"+index
+                        Accessible.name: modelData.title
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: Math.min(54*ui.scale,ui.height*.1)
+                        leftPadding: 13*ui.scale
+                        rightPadding: 10*ui.scale
+                        onClicked: prefs.selectSection(index,1)
+                        Keys.onPressed: event=>{
+                            if (event.key===Qt.Key_Up && index===0) closeAction.takeFocus()
+                            else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
+                                prefs.selectSection((index+(event.key===Qt.Key_Up ? -1 : 1))%navigation.count,0)
+                            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
+                            else return
+                            event.accepted=true
+                        }
+                        background: Rectangle {
+                            color: tab.activeFocus ? ui.accent : tab.chosen ? ui.tint : tab.hovered ? ui.panel : "transparent"
+                            radius: 9*ui.scale
+                            border.color: tab.activeFocus ? ui.fg : "transparent"
+                            border.width: Math.ceil(2*ui.scale)
+                        }
+                        contentItem: RowLayout {
+                            spacing: 11*ui.scale
+                            K.Icon {
+                                source: tab.modelData.icon
+                                isMask: true
+                                color: tab.ink
+                                Layout.preferredHeight: 22*ui.scale
+                                Layout.preferredWidth: Layout.preferredHeight
+                            }
+                            C.Label {
+                                text: tab.modelData.title
+                                color: tab.ink
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                elide: Text.ElideRight
+                                font.pixelSize: Math.round(17*ui.scale)
+                                font.weight: tab.chosen ? Font.DemiBold : Font.Normal
+                            }
+                        }
+                    }
+                }
+                Item { Layout.fillHeight: true }
+                Hint {
+                    visible: ui.height > 475*ui.scale
+                    text: prefs.section===0 ? qsTr("Left and Right change a choice. Press OK to toggle a setting.")
+                                            : qsTr("Press OK to toggle a setting. Left returns to the sections.")
+                }
+                C.Label {
+                    visible: ui.height > 515*ui.scale
+                    color: ui.muted
+                    font.pixelSize: Math.round(14*ui.scale)
+                    text: qsTr("Back closes settings") + "    ·    " + Qt.application.version
+                }
             }
-            Option { key: "members"; text: qsTr("Show members in wide windows") }
-            Option { key: "colorNames"; text: qsTr("Color names in chat") }
-            Option { key: "collapsed"; text: qsTr("Group replies in threads") }
-            Section { text: qsTr("Notifications") }
-            Option { key: "notifications"; text: qsTr("Notify about mentions") }
-            Option { key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
-            Option { key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
-            Option { key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
-            Section { text: qsTr("Sessions and storage") }
-            Option { key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
-            Option { key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
-            Option { key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
-            Option { key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 conversations ahead") }
-            Hint {
-                text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
-                    qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages and pictures. Switching off the wallet also removes saved sessions.")
+            C.ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
+                id: viewport
+                clip: true
+                contentWidth: availableWidth
+                onAvailableHeightChanged: Qt.callLater(prefs.reveal)
+                contentHeight: options.implicitHeight
+                C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
+                C.ScrollBar.vertical.policy: prefs.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
+                ColumnLayout {
+                    id: options
+                    width: viewport.availableWidth - Math.max(prefs.tv ? 0 : 16, viewport.effectiveScrollBarWidth)
+                    spacing: Math.round((prefs.tv ? 8 : 5) * ui.scale)
+                    Section { visible: !prefs.tv || prefs.section===0; text: prefs.categories[0].title }
+                    GridLayout {
+                        visible: !prefs.tv || prefs.section===0
+                        columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
+                        rowSpacing: prefs.tv ? 8*ui.scale : 5
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Layout") }
+                        Choice { id: mode; key: "mode"; model: ["Auto","Desktop","Bigscreen"] }
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Theme") }
+                        Choice { id: theme; key: "theme"; model: ["System","Light","Dim","OLED"] }
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Accent") }
+                        Choice { id: accent; key: "accent"; model: ["System","Blue","Red"] }
+                    }
+                    Option { id: members; visible: !prefs.tv || prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
+                    Option { id: colorNames; visible: !prefs.tv || prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }
+                    Option { id: collapsed; visible: !prefs.tv || prefs.section===0; key: "collapsed"; text: qsTr("Group replies in threads") }
+                    Section { visible: !prefs.tv || prefs.section===1; text: prefs.categories[1].title }
+                    Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
+                    Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
+                    Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
+                    Option { id: stayOpen; visible: !prefs.tv || prefs.section===1; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
+                    Section { visible: !prefs.tv || prefs.section===2; text: prefs.categories[2].title }
+                    Option { id: remember; visible: !prefs.tv || prefs.section===2; key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
+                    Option { id: autoConnect; visible: !prefs.tv || prefs.section===2; key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
+                    Option { id: cache; visible: !prefs.tv || prefs.section===2; key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
+                    Option { id: preload; visible: !prefs.tv || prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 conversations ahead") }
+                    Hint {
+                        visible: !prefs.tv || prefs.section===2
+                        text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
+                            qsTr("The wallet stores a session token, never your password. Switching off storage clears cached messages and pictures. Switching off the wallet also removes saved sessions.")
+                    }
+                    Section { visible: !prefs.tv || prefs.section===3; text: prefs.categories[3].title }
+                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
+                    Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
+                    Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
+                    Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
+                    Section { visible: prefs.tv && prefs.section===4; text: prefs.categories[4].title }
+                    Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
+                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
+                    Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
+                    C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+                }
             }
-            Section { text: qsTr("Privacy and Qubes OS") }
-            Option { key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
-            Option { key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
-            Option { key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
-            Option { key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
-            Option { key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
-            Hint { text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
-            Option { key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
-            K.Separator { Layout.fillWidth: true }
-            C.Label { text: "Matty Plasma 0.7.0   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
         }
     }
 }

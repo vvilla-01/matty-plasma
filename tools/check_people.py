@@ -79,6 +79,8 @@ def run(*_):
             client._people()
             client.plugin._notify()
             QTest.qWait(430)
+            if qml("home.visible"):
+                key("ok")
             obj("chat-members").forceActiveFocus()
             key("ok")
             popup("memberPane")

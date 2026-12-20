@@ -42,7 +42,7 @@ START = {
 def label(context):
     """Keep the type, dropping the SELinux user, role and categories."""
     parts = context.split(":")
-    return parts[2] if len(parts) >= 3 and re.fullmatch(r"[a-z0-9_]{1,128}_t", parts[2]) else "?"
+    return parts[2] if len(parts) >= 3 and re.fullmatch(r"[A-Za-z0-9_]{1,128}_t", parts[2]) else "?"
 
 
 @dataclass

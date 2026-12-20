@@ -88,6 +88,9 @@ def verify(policy):
     require(APP, DATA, "file", "create open read write rename unlink")
     require(APP, DATA, "dir", "create search add_name remove_name")
     require(APP, APP, "udp_socket", "create bind read write")
+    require(APP, "user_fonts_cache_t", "file", "open read map")
+    require(APP, "udev_var_run_t", "file", "open read")
+    require(APP, "syslogd_var_run_t", "sock_file", "write")
     require(APP, "unreserved_port_t", "udp_socket", "name_bind")
     require(SSO, "matty_plasma_sso_tmp_t", "file", "create open read write unlink")
     require(SSO, SSO, "user_namespace", "create")
@@ -138,6 +141,14 @@ def verify(policy):
             forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
         if cls == "user_namespace" and source != SSO:
             forbidden.add("create")
+        if cls == "tcp_socket":
+            forbidden.update({"listen", "accept"})
+        if cls in {"shm", "sem"} and target in unconfined:
+            forbidden.update(permissions)
+        if cls == "chr_file" and target == "dma_device_t":
+            forbidden.update({"open", "read", "write", "map"})
+        if cls == "file" and target == "udev_var_run_t":
+            forbidden.update({"create", "write", "append", "unlink"})
         if cls == "process":
             if target in unconfined or (source, target) == (SSO, APP):
                 forbidden.update({"transition", "dyntransition"})

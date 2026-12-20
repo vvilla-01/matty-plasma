@@ -92,6 +92,8 @@ def run(*_):
             assert focus() == "loginSecret", focus()
             qml("setup.back();client.demo()")
             QTest.qWait(450)
+            assert focus() == "homeResume", focus()
+            key("ok")
             field = win.findChild(QObject, "composer")
             field.forceActiveFocus()
             key("ok")

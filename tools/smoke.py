@@ -86,6 +86,8 @@ def run(*_):
                     QTest.qWait(250)
                     assert qml("routing.direct && routing.canJoin && !client.settings.allowWebRTC")
                     if "--bigscreen" in sys.argv:
+                        qml("ui.openChannels()")
+                        QTest.qWait(150)
                         qml(
                             "sidebar.moveFocus(sidebar.conversations.findIndex(c=>c.type==='V' && c.room.number===2))"
                         )
@@ -147,6 +149,9 @@ def run(*_):
                 QTest.qWait(350)
                 assert qml("client.posts.length") > 3
                 if "--bigscreen" in sys.argv:
+                    assert qml("home.visible")
+                    QTest.keyClick(win, Qt.Key_Select)
+                    QTest.qWait(150)
                     QTest.keyClick(win, Qt.Key_Left)
                     QTest.qWait(150)
                     QTest.keyClick(win, Qt.Key_Down)

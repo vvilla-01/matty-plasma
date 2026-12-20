@@ -103,6 +103,11 @@ def run(*_):
                 client.saveServer(label, server.url, "")
                 client.login(server.url, "token", "", server.token, "")
                 ready(server)
+                if tv and server is a:
+                    assert qml("home.visible && !chat.visible") and not client.visibleChat
+                    assert not any(path == "/channels/members/me/view" for _, path, *_ in a.calls)
+                    keys("OK")
+                    wait(lambda: client.visibleChat)
                 qml("chat.append('" + label + " draft')")
                 assert client.currentDraft() == label + " draft"
                 if server is a:

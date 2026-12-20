@@ -6,7 +6,19 @@ import org.kde.kirigami as K
 
 Rectangle {
     id: setup
-    color: ui.panel
+    color: tv ? ui.bg : ui.panel
+    readonly property bool roomy: tv && width >= 850 * ui.scale
+    readonly property bool intro: welcome && !client.template
+    readonly property real safe: tv ? Math.min(ui.tvSafe, height * .06) : 0
+    readonly property string heading: auth ? qsTr("Sign in")
+        : list ? (client.template ? qsTr("Template defaults") : qsTr("Your servers"))
+        : old ? qsTr("Edit server") : client.template ? qsTr("Add a default server") : qsTr("Add a server")
+    readonly property string explanation: auth ? selected
+        : client.template ? qsTr("Offline editor. Export these settings for your TemplateVM. No passwords or tokens are included.")
+        : list && hasSessions ? qsTr("Select a server or add another. Connected servers keep receiving notifications.")
+        : list ? qsTr("Choose a Mattermost server to sign in.")
+        : old && ui.accountFor(old) ? qsTr("Changing the server address disconnects this account and clears its saved session.")
+        : qsTr("Enter your Mattermost address. You can save it offline and sign in later.")
     readonly property bool tv: client.bigscreen
     readonly property bool confirming: remove.visible || signOut.visible
     readonly property bool hasSessions: !client.template && client.accounts.length>0
@@ -104,13 +116,21 @@ Rectangle {
     component Field: C.TextField {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        implicitHeight: setup.tv ? Math.round(42*ui.scale) : Math.max(32,contentHeight+10)
+        id: field
+        implicitHeight: setup.tv ? Math.round(46*ui.scale) : Math.max(32,contentHeight+10)
+        Binding { target: field; property: "leftPadding"; value: 14*ui.scale; when: setup.tv }
+        Binding { target: field; property: "color"; value: ui.fg; when: setup.tv }
+        Binding { target: field; property: "placeholderTextColor"; value: ui.muted; when: setup.tv }
+        Binding { target: field.background; property: "visible"; value: false; when: setup.tv }
         font.pixelSize: Math.round((setup.tv ? 17 : 15) * ui.scale)
         Rectangle {
             anchors.fill: parent
-            visible: setup.tv && parent.activeFocus
-            color: "transparent"; radius: 5
-            border.width: Math.ceil(2 * ui.scale); border.color: ui.accent
+            visible: setup.tv
+            z: -1
+            color: ui.panel
+            radius: 8 * ui.scale
+            border.width: field.activeFocus ? Math.ceil(2.5 * ui.scale) : 1
+            border.color: field.activeFocus ? ui.accent : ui.line
         }
     }
     component Toggle: C.CheckBox {
@@ -119,14 +139,14 @@ Rectangle {
         Binding { target: toggle.indicator; property: "visible"; value: false; when: client.bigscreen }
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        Layout.minimumHeight: setup.tv ? 38 * ui.scale : 0
+        Layout.minimumHeight: setup.tv ? Math.max(44 * ui.scale, toggleLabel.implicitHeight + 20*ui.scale) : 0
         font.pixelSize: Math.round((setup.tv ? 16 : 14) * ui.scale)
         Rectangle {
             z: 10
             visible: client.bigscreen
             anchors.fill: parent
-            color: ui.bg
-            radius: 5 * ui.scale
+            color: ui.panel
+            radius: 8 * ui.scale
             border.color: toggle.activeFocus ? ui.accent : "transparent"
             border.width: Math.ceil(2 * ui.scale)
             RowLayout {
@@ -149,10 +169,11 @@ Rectangle {
                     }
                 }
                 C.Label {
+                    id: toggleLabel
                     text: toggle.text
                     color: ui.fg
                     opacity: toggle.enabled ? 1 : 0.55
-                    font.pixelSize: Math.round(16 * ui.scale)
+                    font.pixelSize: Math.round(17 * ui.scale)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     wrapMode: Text.Wrap
@@ -160,13 +181,29 @@ Rectangle {
             }
         }
     }
+    Landscape { anchors.fill: parent; visible: setup.tv }
+    Rectangle {
+        visible: setup.tv
+        anchors.fill: parent
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: ui.bg }
+            GradientStop { position: setup.intro ? .30 : .43; color: Qt.alpha(ui.bg,.96) }
+            GradientStop { position: setup.intro ? .525 : .63; color: Qt.alpha(ui.bg, setup.roomy ? .20 : .88) }
+            GradientStop { position: setup.intro ? .61 : .71; color: Qt.alpha(ui.bg, setup.roomy ? 0 : .72) }
+        }
+    }
     RowLayout {
-        anchors.centerIn: parent
-        width: Math.min(parent.width-36, (setup.wide ? 902 : 540)*ui.scale)
-        height: Math.min(parent.height-40, (setup.welcome ? 380 : setup.auth ? 607 : 548)*ui.scale)
+        id: layout
+        x: setup.tv ? Math.round(setup.roomy ? setup.width * .065 : setup.safe) : (setup.width-width)/2
+        y: Math.round((setup.height - height - hints.height)/2)
+        width: setup.tv ? Math.min(setup.width-2*x, (setup.roomy ? setup.intro ? 410 : 535 : 630)*ui.scale)
+                        : Math.min(parent.width-36, (setup.wide ? 902 : 540)*ui.scale)
+        height: setup.tv ? Math.min(setup.height-2*setup.safe-hints.height, top.implicitHeight + form.implicitHeight + 6*ui.scale)
+                         : Math.min(parent.height-40, (setup.auth ? 607 : 548)*ui.scale)
         spacing: 0
         Landscape {
-            visible: setup.wide
+            visible: !setup.tv && setup.wide
             Layout.preferredWidth: parent.width*.414
             Layout.fillHeight: true
             Column {
@@ -180,43 +217,87 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: ui.bg
-            border.color: ui.line
+            color: setup.tv ? "transparent" : ui.bg
+            border.color: setup.tv ? "transparent" : ui.line
+            ColumnLayout {
+                id: top
+                visible: setup.tv
+                width: parent.width
+                height: visible ? implicitHeight : 0
+                spacing: 7*ui.scale
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14*ui.scale
+                    Image {
+                        source: "../matty.svg"
+                        Layout.preferredHeight: (setup.intro ? 63 : 40)*ui.scale
+                        Layout.preferredWidth: Layout.preferredHeight
+                        sourceSize.width: 256
+                    }
+                    C.Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        color: ui.fg
+                        font.pixelSize: Math.round((setup.intro ? 53 : 30)*ui.scale)
+                        font.weight: Font.Bold
+                        text: setup.intro ? "Matty" : setup.heading
+                        elide: Text.ElideRight
+                    }
+                    C.Label {
+                        visible: setup.list && serverList.count>1
+                        text: qsTr("%1 saved").arg(serverList.count)
+                        color: ui.muted
+                        font.pixelSize: Math.round(16*ui.scale)
+                    }
+                    ActionIcon { visible: !setup.list; glyph: "configure"; tip: qsTr("Settings"); onClicked: ui.settings() }
+                }
+                C.Label {
+                    visible: !setup.list || setup.welcome
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.bottomMargin: (setup.intro ? 22 : 8)*ui.scale
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    color: ui.muted
+                    font.pixelSize: Math.round((setup.intro ? 20 : 16)*ui.scale)
+                    text: setup.intro ? qsTr("Mattermost for Plasma Bigscreen") : setup.explanation
+                }
+                Item { visible: setup.list && !setup.welcome; implicitHeight: 6*ui.scale }
+            }
             C.ScrollView {
                 id: scroll
                 anchors.fill: parent
-                anchors.margins: Math.round(Math.min((setup.tv ? 25 : 42)*ui.scale,parent.width*.07))
+                anchors.margins: setup.tv ? 0 : Math.round(Math.min(42*ui.scale,parent.width*.07))
+                anchors.topMargin: setup.tv ? top.height : anchors.margins
                 contentWidth: availableWidth
                 contentHeight: form.implicitHeight
                 clip: true
                 C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
+                C.ScrollBar.vertical.policy: setup.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
                 onAvailableHeightChanged: Qt.callLater(setup.reveal)
                 ColumnLayout {
                     id: form
                     width: scroll.availableWidth - Math.max(0, scroll.effectiveScrollBarWidth)
                     spacing: (setup.tv ? 10 : 13)*ui.scale
                     RowLayout {
+                        visible: !setup.tv
                         Layout.fillWidth: true
                         Image { visible: !setup.wide; source: "../matty.svg"; Layout.preferredHeight: 40; Layout.preferredWidth: 40 }
                         C.Label { Layout.fillWidth: true; color: ui.fg; font.pixelSize: 26*ui.scale; font.weight: Font.DemiBold
                             wrapMode: Text.Wrap
-                            text: setup.auth ? qsTr("Sign in") : setup.welcome ? (client.template ? qsTr("Template defaults") : qsTr("Welcome to Matty")) : setup.list ? (client.template ? qsTr("Template defaults") : qsTr("Your servers")) :
-                                 setup.old ? qsTr("Edit server") : client.template ? qsTr("Add a default server") : qsTr("Add a server") }
-                        ActionIcon { visible: !setup.tv || !setup.list; glyph: "configure"; tip: qsTr("Settings"); onClicked: ui.settings() }
+                            text: setup.heading }
+                        ActionIcon { glyph: "configure"; tip: qsTr("Settings"); onClicked: ui.settings() }
                     }
                     C.Label {
+                        visible: !setup.tv
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: ui.muted
                         font.pixelSize: 14*ui.scale
-                        text: setup.auth ? setup.selected :
-                             client.template ? qsTr("Offline editor. Export these settings for your TemplateVM. No passwords or tokens are included.") :
-                             setup.welcome ? qsTr("Connect to your Mattermost server or explore a local demo.") :
-                             setup.list && setup.hasSessions ? qsTr("Select a server or add another. Connected servers keep receiving notifications.") :
-                             setup.list ? qsTr("Choose a Mattermost server to sign in.") :
-                             setup.old && ui.accountFor(setup.old) ? qsTr("Changing the server address disconnects this account and clears its saved session.") :
-                             qsTr("Enter your Mattermost address. You can save it offline and sign in later.")
+                        text: setup.explanation
                     }
                     Repeater {
                         id: serverList
@@ -244,22 +325,29 @@ Rectangle {
                             Accessible.name: [modelData.name,modelData.url,ui.accountStatus(session)].filter(Boolean).join(" · ")
                             Layout.fillWidth: true
                             onClicked: client.template ? setup.markDefault(modelData.url) : setup.login(modelData.url)
+                            Binding { target: entry.background; property: "visible"; value: false; when: setup.tv }
+                            Binding { target: entry; property: "padding"; value: 10*ui.scale; when: setup.tv }
+                            readonly property bool lit: setup.tv && entry.activeFocus
+                            readonly property color ink: lit ? (ui.accent.hslLightness > .56 ? "#09172a" : "white") : ui.fg
                             Rectangle {
                                 anchors.fill: parent
-                                visible: setup.tv && entry.activeFocus
-                                color: "transparent"; radius: 6
-                                border.width: Math.ceil(2*ui.scale); border.color: ui.accent
+                                visible: setup.tv
+                                z: -1
+                                color: entry.lit ? ui.accent : ui.panel
+                                radius: 10*ui.scale
+                                border.width: entry.lit ? Math.ceil(2*ui.scale) : 1
+                                border.color: entry.lit ? ui.fg : ui.line
                             }
                             contentItem: RowLayout {
                                 spacing: 6
                                 ColumnLayout {
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                                    C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.name; elide: Text.ElideRight; color: ui.fg; font.bold: true; font.pixelSize: 15*ui.scale }
-                                    C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.url; elide: Text.ElideMiddle; color: ui.muted; font.pixelSize: 13*ui.scale }
+                                    C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.name; elide: Text.ElideRight; color: entry.ink; font.bold: true; font.pixelSize: (setup.tv ? 18 : 15)*ui.scale }
+                                    C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: entry.modelData.url; elide: Text.ElideMiddle; color: entry.lit ? entry.ink : ui.muted; font.pixelSize: (setup.tv ? 15 : 13)*ui.scale }
                                     C.Label {
                                         visible: !!entry.session
                                         Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideRight
-                                        color: entry.session?.online ? ui.fg : ui.muted
+                                        color: entry.lit || entry.session?.online ? entry.ink : ui.muted
                                         font.pixelSize: (setup.tv ? 14 : 13)*ui.scale
                                         text: ui.accountStatus(entry.session)
                                     }
@@ -267,7 +355,7 @@ Rectangle {
                                         visible: !!entry.modelData.mumble
                                         Layout.fillWidth: true; textFormat: Text.PlainText
                                         text: qsTr("Mumble · %1").arg(entry.modelData.mumble || "")
-                                        elide: Text.ElideMiddle; color: ui.muted; font.pixelSize: 12*ui.scale
+                                        elide: Text.ElideMiddle; color: entry.lit ? entry.ink : ui.muted; font.pixelSize: (setup.tv ? 14 : 12)*ui.scale
                                     }
                                 }
                                 Rectangle {
@@ -282,6 +370,7 @@ Rectangle {
                                 }
                                 ActionIcon {
                                     id: leave
+                                    ink: entry.ink
                                     objectName: "signOutServer"+entry.index
                                     readonly property Item tvLeft: entry
                                     readonly property Item tvRight: favorite
@@ -292,8 +381,8 @@ Rectangle {
                                         signOut.open()
                                     }
                                 }
-                                ActionIcon { id: favorite; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
-                                ActionIcon { id: change; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
+                                ActionIcon { id: favorite; ink: entry.lit ? entry.ink : selected ? ui.accent : ui.fg; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
+                                ActionIcon { id: change; ink: entry.ink; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
                                     setup.old = address.text = entry.modelData.url
                                     nickname.text = entry.modelData.name
                                     voiceAddress.text = entry.modelData.mumble || ""
@@ -301,23 +390,23 @@ Rectangle {
                                     advanced.checked = !!voiceAddress.text
                                     setup.stage = "edit"; address.forceActiveFocus()
                                 } }
-                                ActionIcon { id: trash; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
+                                ActionIcon { id: trash; ink: entry.ink; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
                             }
                         }
                     }
-                    C.Label { visible: setup.edit; text: qsTr("Server address"); color: ui.fg; font.pixelSize: 14*ui.scale; Layout.topMargin: 7 }
+                    C.Label { visible: setup.edit; text: qsTr("Server address"); color: ui.fg; font.pixelSize: (setup.tv ? 16 : 14)*ui.scale; Layout.topMargin: 7 }
                     Field {
                         id: address; objectName: "address"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: 40*ui.scale; font.pixelSize: 15*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
                         placeholderText: "https://chat.example.org"
                         onAccepted: nickname.forceActiveFocus()
                     }
-                    C.Label { visible: setup.edit; text: qsTr("Display name (optional)"); color: ui.fg; font.pixelSize: 14*ui.scale }
+                    C.Label { visible: setup.edit; text: qsTr("Display name (optional)"); color: ui.fg; font.pixelSize: (setup.tv ? 16 : 14)*ui.scale }
                     Field {
                         id: nickname; objectName: "serverName"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: 40*ui.scale; font.pixelSize: 15*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
                         placeholderText: qsTr("My community")
                         maximumLength: 80
                         onAccepted: advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)
@@ -327,6 +416,9 @@ Rectangle {
                     Field { id: voicePin; objectName: "voicePin"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Server certificate SHA-256 (optional)") }
                     C.ComboBox {
                         id: kind; objectName: "loginMethod"; Layout.fillWidth: true; visible: setup.auth
+                        Binding { target: kind.background; property: "visible"; value: false; when: setup.tv }
+                        Binding { target: kind.indicator; property: "visible"; value: false; when: setup.tv }
+                        Binding { target: kind.contentItem; property: "visible"; value: false; when: setup.tv }
                         Layout.minimumHeight: setup.tv ? 43 * ui.scale : 0
                         font.pixelSize: Math.round((setup.tv ? 17 : 14) * ui.scale)
                         readonly property bool handlesDpad: setup.tv
@@ -343,23 +435,24 @@ Rectangle {
                         Rectangle {
                             anchors.fill: parent
                             visible: client.bigscreen
-                            color: K.Theme.backgroundColor
+                            color: ui.panel
                             radius: 5 * ui.scale
-                            border.color: kind.activeFocus ? ui.accent : K.Theme.disabledTextColor
+                            border.color: kind.activeFocus ? ui.accent : ui.line
                             border.width: kind.activeFocus ? Math.ceil(2 * ui.scale) : 1
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.margins: 7 * ui.scale
-                                K.Icon { source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                                K.Icon { isMask: true; color: ui.fg; source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
                                 C.Label {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
+                                    color: ui.fg
                                     text: kind.currentText
                                     horizontalAlignment: Text.AlignHCenter
                                     elide: Text.ElideRight
                                     font.pixelSize: Math.round(17 * ui.scale)
                                 }
-                                K.Icon { source: "go-next"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                                K.Icon { isMask: true; color: ui.fg; source: "go-next"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
                             }
                         }
                         model: [qsTr("Password"),qsTr("Personal access token"),qsTr("GitLab single sign-on"),qsTr("Saved desktop session")]
@@ -373,13 +466,14 @@ Rectangle {
                     RowLayout {
                         Layout.topMargin: 7
                         Layout.fillWidth: true
+                        spacing: setup.tv ? 9*ui.scale : 5
                         AdaptiveButton {
                             id: mainAction
                             objectName: "mainAction"
                             Layout.fillWidth: setup.tv
                             tvUp: setup.list && serverList.count ? serverList.itemAt(serverList.count-1) : null
                             title: setup.auth ? (client.busy ? qsTr("Signing in…") : qsTr("Sign in")) : setup.list ? qsTr("Add server") : qsTr("Save server")
-                            glyph: setup.auth ? "go-next" : setup.list ? "list-add" : "document-save"
+                            glyph: setup.auth ? (setup.tv ? "" : "go-next") : setup.list ? "list-add" : "document-save"
                             enabled: !client.busy && (!setup.edit || address.text.trim()!=="")
                             primary: true
                             onTriggered: {
@@ -397,7 +491,7 @@ Rectangle {
                             onTriggered: client.returnToServer()
                         }
                     }
-                    C.Label { visible: client.template && !setup.list; color: ui.muted; text: qsTr("Changes stay in memory until export.") }
+                    C.Label { visible: client.template && !setup.list; color: ui.muted; font.pixelSize: setup.tv ? 15*ui.scale : ui.font.pixelSize; text: qsTr("Changes stay in memory until export.") }
                     AdaptiveButton {
                         objectName: "demo"
                         visible: setup.list && setup.tv && !client.template && !setup.hasSessions
@@ -432,6 +526,26 @@ Rectangle {
                         C.ToolButton { visible: !setup.auth; text: qsTr("Export"); icon.name: "document-export"; onClicked: { files.fileMode=Native.FileDialog.SaveFile; files.open() } }
                     }
                 }
+            }
+        }
+    }
+    RowLayout {
+        id: hints
+        visible: setup.tv && setup.height >= 440*ui.scale && setup.width >= 570*ui.scale
+        height: visible ? implicitHeight : 0
+        anchors.left: layout.left
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: setup.safe*.80
+        spacing: 20*ui.scale
+        Repeater {
+            model: [
+                ["↑ ↓",qsTr("Move")],
+                [qsTr("OK"),ui.activeFocusItem?.cursorPosition !== undefined ? qsTr("Type") : qsTr("Select")],
+                [qsTr("Back"),setup.list && !setup.canReturn ? qsTr("Exit") : qsTr("Return")]
+            ]
+            delegate: TvHint {
+                required property var modelData
+                button: modelData[0]; action: modelData[1]
             }
         }
     }

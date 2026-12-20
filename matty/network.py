@@ -80,7 +80,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.7.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.8.0 (Linux; KDE)")
         if self.token:
             req.setRawHeader(b"Authorization", b"Bearer " + self.token.encode())
         if not media:

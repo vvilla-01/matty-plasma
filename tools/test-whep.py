@@ -40,13 +40,15 @@ def main():
 
     Gst.ElementFactory.make("webrtcbin")
     ice = GObject.new(GObject.type_from_name("GstWebRTCNice"), name="remoteIce")
+    ice.set_property("ice-tcp", False)
     ice.get_property("agent").set_property("upnp", False)
     server = Gst.ElementFactory.make_with_properties("webrtcbin", ["ice-agent"], [ice])
     server.set_property("bundle-policy", rtc.WebRTCBundlePolicy.MAX_BUNDLE)
     pipe = Gst.Pipeline.new(None)
     pipe.add(server)
     for src in (
-        "audiotestsrc volume=0 is-live=true ! audioconvert ! audioresample ! opusenc ! "
+        "audiotestsrc volume=0 is-live=true ! audioconvert ! audioresample ! "
+        "audio/x-raw,channels=2,rate=48000 ! opusenc ! "
         "rtpopuspay pt=111 ! application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,"
         "clock-rate=(int)48000 ! queue",
         "videotestsrc is-live=true ! video/x-raw,width=320,height=180,framerate=12/1 ! "
@@ -88,6 +90,8 @@ def main():
     def offer(body, handle):
         assert client.site == beta.url and plugin.api.base == alpha.url
         assert handle == "test"
+        assert not plugin.player.ice.get_property("ice-tcp")
+        assert b"a=candidate:" not in body  # Broadcast Box receives a candidate-free offer.
         assert body.count(b"a=recvonly") == 2
         assert body.count(b"m=video") == body.count(b"m=audio") == 1
         msg = sdp.SDPMessage.new_from_text(body.decode())[1]
@@ -121,6 +125,7 @@ def main():
             raise RuntimeError(plugin.player.error or "Timed out waiting for VP8 frames")
         assert client.site == beta.url and client.playbackSite == alpha.url
         assert client.playback.pipe is pipeline and client.playback.sink is sink
+        assert client.playback.audio is not None, "Missing stereo Opus audio branch"
         assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
         assert [sum(call[1] == BASE + "/whep" for call in site.calls) for site in (alpha, beta)] == [1, 0]
         client.setting("allowWebRTC", False)

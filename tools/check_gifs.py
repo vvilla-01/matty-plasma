@@ -10,7 +10,7 @@ from pathlib import Path
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_FORCE_STDERR_LOGGING="1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -35,6 +35,11 @@ def run(*_):
             QTest.qWait(250)
             client = context.contextProperty("client")
             media = context.contextProperty("media")
+            if client.bigscreen:
+                assert win.property("tvLanding")
+                QTest.keyClick(win, Qt.Key.Key_Select)
+                QTest.qWait(200)
+                assert not win.property("tvLanding")
             calls = []
 
             def mock(method, path, callback, *args, **kwargs):
@@ -139,6 +144,6 @@ def run(*_):
 with tempfile.TemporaryDirectory() as temp:
     os.environ["XDG_CONFIG_HOME"] = temp
     QApplication.exec = run
-    sys.argv[1:] = ["--demo"]
+    sys.argv[1:] = ["--demo", "--bigscreen" if "--bigscreen" in sys.argv else "--desktop"]
     result = main()
     sys.exit(result or int(bool(errors)))

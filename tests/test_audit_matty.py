@@ -53,6 +53,24 @@ class AuditTests(unittest.TestCase):
         self.assertIn("unconfined_t -> matty_plasma_cache_t", text)
         self.assertEqual(text.count("Matty event "), 1)
 
+    def test_user_avc_preserves_mixed_case_service_type_and_redacts_broker_details(self):
+        body = (
+            "pid=775 subj=system_u:system_r:system_dbusd_t:s0 "
+            "msg='avc: denied { send_msg } for scontext=private_u:staff_r:matty_plasma_t:s0:c11,c99 "
+            "tcontext=system_u:system_r:NetworkManager_t:s0 tclass=dbus permissive=0 "
+            'exe="/usr/bin/dbus-broker" hostname=private.example terminal=?\''
+        )
+        status, text = invoke("--input", "-", stdin=record(body, "USER_AVC"))
+        self.assertEqual(status, 1)
+        self.assertIn("denied { send_msg }  matty_plasma_t -> NetworkManager_t  class dbus", text)
+        for sensitive in ("775", "private", "system_u", "staff_r", "c99", "dbus-broker", "system_dbusd"):
+            self.assertNotIn(sensitive, text)
+        invalid = body.replace("NetworkManager_t", "NetworkManager/private_t")
+        status, text = invoke("--input", "-", stdin=record(invalid, "USER_AVC"))
+        self.assertEqual(status, 3)
+        self.assertIn("matty_plasma_t -> ?  class dbus", text)
+        self.assertNotIn("private", text)
+
     def test_group_by_node_timestamp_and_serial_in_either_order(self):
         for kind, field in (("SYSCALL", "exe"), ("PATH", "name")):
             companion = record(f'{field}="/usr/bin/matty-plasma"', kind)

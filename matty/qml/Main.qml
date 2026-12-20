@@ -52,6 +52,7 @@ C.ApplicationWindow {
         playback.previousFocus=null
         if (origin && origin.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
         else if (!client.signedIn) setup.initialFocus()
+        else if (home.visible) home.enter()
         else if (chat.visible) chat.focusMessages()
         else sidebar.focusActive()
     }
@@ -80,23 +81,61 @@ C.ApplicationWindow {
         }
     }
     onClosing: event => { if (canHide) { event.accepted = false; hide() } }
-    readonly property real scale: client.bigscreen ? Math.max(1.25, Math.min(3.75, width / 1024, height / 570)) : 1
+    readonly property bool tv: client.bigscreen
+    readonly property real scale: tv ? Math.max(.85, Math.min(4.5, width / 1024, height / 570)) : 1
+    readonly property real tvSafe: tv ? Math.round(32*scale) : 0
     readonly property string theme: client.settings.theme
-    readonly property bool dark: theme === "OLED" || theme === "Dim" || (theme === "System" && K.Theme.backgroundColor.hslLightness < .5)
-    readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : K.Theme.backgroundColor
-    readonly property color panel: dark ? Qt.lighter(bg,1.12) : Qt.darker(bg,1.028)
-    readonly property color subtle: dark ? (theme === "OLED" ? "#15161b" : Qt.lighter(bg,1.26)) : Qt.darker(bg,1.065)
-    readonly property color fg: theme === "System" ? K.Theme.textColor : dark ? "#f1f3f8" : "#1d2735"
-    readonly property color muted: dark ? "#a4afbd" : "#5c6978"
+    readonly property bool night: tv && theme!=="Light"
+    readonly property bool dark: night || theme === "OLED" || theme === "Dim" || (theme === "System" && K.Theme.backgroundColor.hslLightness < .5)
+    readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : night ? "#0c1527" : K.Theme.backgroundColor
+    readonly property color panel: night && theme==="System" ? "#15233a" : dark ? Qt.lighter(bg,1.12) : Qt.darker(bg,1.028)
+    readonly property color subtle: night && theme==="System" ? "#203450" : dark ? (theme === "OLED" ? "#15161b" : Qt.lighter(bg,1.26)) : Qt.darker(bg,1.065)
+    readonly property color fg: night ? "#f4f8ff" : theme === "System" ? K.Theme.textColor : dark ? "#f1f3f8" : "#1d2735"
+    readonly property color muted: night ? "#adbed4" : dark ? "#a4afbd" : "#5c6978"
     readonly property color accent: client.settings.accent === "Red" ? (dark ? "#ff8588" : "#bf3541") :
-        client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : K.Theme.highlightColor
+                                client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : night ? "#72def5" : tv ? "#00647e" : K.Theme.highlightColor
     readonly property color tint: Qt.alpha(accent,dark ? .22 : .15)
     readonly property color line: Qt.alpha(fg,.12)
     readonly property color rail: dark ? Qt.darker(bg,1.28) : "#e5eaf0"
     color: bg
+    Palette {
+        id: tvPalette
+        window: ui.panel; windowText: ui.fg; text: ui.fg
+        base: ui.bg; alternateBase: ui.subtle; placeholderText: ui.muted
+        button: ui.subtle; buttonText: ui.fg; highlight: ui.accent
+        highlightedText: ui.dark ? "#081427" : "#ffffff"
+        link: ui.accent; light: ui.muted; mid: ui.line; dark: ui.rail
+        toolTipBase: ui.subtle; toolTipText: ui.fg
+    }
+    Binding { target: ui; property: "palette"; value: tvPalette; when: ui.tv }
     property bool showingPlugin: false
+    property bool tvLanding: false
+    property bool firstWorkspace: true
+    property bool panelFromHome: false
+    property bool channelsFromHome: false
+    function openHome() {
+        if (!tv || !client.signedIn) return
+        showingPlugin=false
+        tvLanding=true
+        Qt.callLater(home.enter)
+    }
+    function resumeChat() {
+        tvLanding=false
+        showingPlugin=false
+        showNav=!narrow
+        Qt.callLater(chat.focusMessages)
+    }
+    function openChannels() {
+        channelsFromHome=tvLanding
+        tvLanding=false
+        showingPlugin=false
+        showNav=true
+        Qt.callLater(sidebar.focusActive)
+    }
+    function leaveHome() { quitTv.open() }
+    onTvChanged: if (!tv) { tvLanding=false; showNav=!narrow }
     property bool membersVisible: client.settings.members
-    property bool narrow: width < 890 * scale
+    property bool narrow: tv || width < 890 * scale
     property bool showNav: true
     readonly property string serverName: {
         if (client.isDemo || !client.signedIn) return ""
@@ -149,21 +188,32 @@ C.ApplicationWindow {
     function profile(user) { extraUI.profile(user) }
     function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
+        if (!showingPlugin) panelFromHome=tvLanding
+        tvLanding=false
         voiceSelection=-1
         showingPlugin = true
         showNav = !narrow
         if (kind) plugin.showPost(kind,key)
     }
     function back() {
+        if (tv && tvLanding) { leaveHome(); return }
         if (showingPlugin) {
+            if (tv && panelFromHome) { openHome(); return }
             showingPlugin = false
             showNav = true
             // Wait for hidden TV channel delegates to regain their geometry.
             Qt.callLater(()=>{ if (showNav && !showingPlugin && client.signedIn) sidebar.focusActive() })
             return
         }
-        if (client.bigscreen && client.signedIn && (chat.handleBack() || sidebar.handleBack())) return
+        if (tv && client.signedIn) {
+            if (chat.handleBack()) return
+            if (sidebar.visible) {
+                if (channelsFromHome || !sidebar.handleBack()) openHome()
+                return
+            }
+        }
         if (client.rootId) { client.thread(""); return }
+        if (tv && client.signedIn) { openHome(); return }
         if (client.signedIn) { showNav = true; sidebar.focusActive(); return }
         if (setup.list && !client.busy && setup.canReturn) {
             client.returnToServer()
@@ -210,12 +260,23 @@ C.ApplicationWindow {
         function onShowProfile(user) { ui.profile(user) }
         function onShowPanel(kind,key) { ui.showPlugin(kind,key) }
         function onOpenChat() {
+            ui.channelsFromHome=false
             ui.showingPlugin = false
             ui.showNav = !ui.narrow
+            ui.tvLanding = ui.tv && ui.firstWorkspace && !client.rootId && !ui.hasActivity
+            ui.firstWorkspace=false
+            if (ui.tvLanding) {
+                client.visibleState(false,false)
+                Qt.callLater(home.enter)
+            }
             Qt.callLater(chat.enter)
         }
         function onSessionEnded() {
             ui.activityOrigin=null
+            ui.tvLanding=false
+            ui.panelFromHome=false
+            ui.channelsFromHome=false
+            if (!client.accounts.length) ui.firstWorkspace=true
             playback.minimize()
             keyboard.field = null
             ui.dismissForSwitch(keyboard)
@@ -250,7 +311,7 @@ C.ApplicationWindow {
             standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
         }
         onAccepted: Qt.quit()
-        onRejected: Qt.callLater(setup.initialFocus)
+        onRejected: { if (home.visible) Qt.callLater(home.enter); else Qt.callLater(setup.initialFocus) }
     }
     TvKeyboard { id: keyboard }
     Notices {}
@@ -262,8 +323,8 @@ C.ApplicationWindow {
             objectName: "callBar"
             visible: ui.inCall
             Layout.fillWidth: true
-            Layout.leftMargin: 12*ui.scale
-            Layout.rightMargin: 10*ui.scale
+            Layout.leftMargin: ui.tv ? ui.tvSafe : 12*ui.scale
+            Layout.rightMargin: ui.tv ? ui.tvSafe : 10*ui.scale
             Layout.topMargin: 4*ui.scale
             Layout.bottomMargin: 4*ui.scale
             spacing: 6*ui.scale
@@ -349,7 +410,7 @@ C.ApplicationWindow {
         }
         RowLayout {
             id: connectionBar
-            visible: client.signedIn && (client.isDemo || !client.online)
+            visible: client.signedIn && !home.visible && (client.isDemo ? !ui.tv : !client.online)
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 10
@@ -385,9 +446,15 @@ C.ApplicationWindow {
             onBackRequested: ui.returnFromActivity()
         }
         AttachmentPlayer { id: attachmentPlayback; Layout.fillWidth: true; viewer: chat.viewer }
+        TvHome {
+            id: home
+            objectName: "tvHome"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            visible: ui.tv && client.signedIn && ui.tvLanding
+        }
         Setup { id: setup; Layout.fillWidth: true; Layout.fillHeight: true; visible: !client.signedIn }
         RowLayout {
-            visible: client.signedIn
+            visible: client.signedIn && !home.visible
             Layout.fillHeight: true
             Layout.fillWidth: true
             spacing: 0

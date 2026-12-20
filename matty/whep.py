@@ -265,6 +265,9 @@ class Player(QObject):
         # object's floating reference can be consumed by PyGObject on lookup.
         Gst.ElementFactory.make("webrtcbin")  # Register the concrete ICE class.
         self.ice = GObject.new(GObject.type_from_name("GstWebRTCNice"), name="ice")
+        # Match the bridge's UDP-only ICE policy before gathering candidates.
+        # Passive TCP candidates would start a listener on each interface.
+        self.ice.set_property("ice-tcp", False)
         self.pc = pc = Gst.ElementFactory.make_with_properties("webrtcbin", ["ice-agent"], [self.ice])
         pipe.add(pc)
         pc.set_property("bundle-policy", rtc.WebRTCBundlePolicy.MAX_BUNDLE)

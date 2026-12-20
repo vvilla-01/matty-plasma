@@ -102,6 +102,10 @@ def _remote(win):
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtTest import QTest
 
+    _require(win.property("tvLanding"), "TV home did not load.")
+    QTest.keyClick(win, Qt.Key_Select)
+    QTest.qWait(170)
+    _require(not win.property("tvLanding"), "OK did not open the conversation.")
     for key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Select):
         QTest.keyClick(win, key)
         QTest.qWait(100)
@@ -148,6 +152,13 @@ def _probe(win, client):
     _require(client.isDemo and client.api.offline and client.posts, "Offline demo did not load.")
     _require(client.bigscreen == (client.mode == "Bigscreen"), "Layout selection failed.")
     _video()
+    if not client.bigscreen:
+        # The isolated registry forces a first-use scanner pass. No peer,
+        # socket or microphone is created by the factory checks.
+        from .voice_peer import load_gst
+
+        load_gst()
+        print("PASS software video conversion and GStreamer discovery", flush=True)
     if client.bigscreen:
         _remote(win)
         _require(client.channelId == "announcements", "Remote OK did not switch channels.")

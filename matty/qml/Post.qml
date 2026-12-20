@@ -84,7 +84,7 @@ Item {
                     spacing: 9*row.u; Layout.fillWidth: true
                     C.Label {
                         Layout.maximumWidth: Math.max(70,row.width*.45)
-                        text: ui.fullname(row.post.author); font.pixelSize: (row.tv ? 16 : 14.5)*row.u; font.weight: Font.DemiBold
+                        text: ui.fullname(row.post.author); font.pixelSize: (row.tv ? 17 : 14.5)*row.u; font.weight: Font.DemiBold
                         elide: Text.ElideRight; textFormat: Text.PlainText
                         color: client.settings.colorNames ? ui.personColor(row.post.user_id) : ui.fg
                         TapHandler { onTapped: ui.profile(row.post.author) }
@@ -128,7 +128,7 @@ Item {
                                 readonly property string rendered: segment.modelData.gifText && row.readyGifs.length ?
                                     media.gifHtml(segment.modelData.gifText, row.post.custom, row.readyGifs) : (segment.modelData.html || "")
                                 readonly property bool emptyText: !rendered
-                                font.pixelSize: (row.post.largeEmoji ? 32 : row.tv ? 18 : 15)*row.u
+                                font.pixelSize: (row.post.largeEmoji ? 32 : row.tv ? 20 : 15)*row.u
                                 readOnly: true; selectByMouse: true
                                 textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
                                 text: {
@@ -249,7 +249,7 @@ Item {
                                     Layout.preferredHeight: 17*row.u
                                 }
                                 C.Label {
-                                    color: ui.fg; font.pixelSize: 13*row.u; textFormat: Text.PlainText
+                                    color: ui.fg; font.pixelSize: (row.tv ? 15 : 13)*row.u; textFormat: Text.PlainText
                                     horizontalAlignment: Text.AlignHCenter
                                     text: (react.modelData.image ? "" : react.modelData.emoji+"  ")+react.modelData.ids.length
                                 }

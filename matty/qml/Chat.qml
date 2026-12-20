@@ -249,10 +249,14 @@ FocusScope {
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 0
+        anchors.leftMargin: ui.tvSafe
+        anchors.rightMargin: ui.tvSafe
+        anchors.topMargin: chat.tv && !ui.hasActivity ? Math.round(12*chat.u) : 0
+        anchors.bottomMargin: chat.tv ? Math.round(14*chat.u) : 0
         RowLayout {
-            Layout.fillWidth: true; Layout.preferredHeight: 62*chat.u; Layout.leftMargin: 17; Layout.rightMargin: 12
+            Layout.fillWidth: true; Layout.preferredHeight: (chat.tv ? 72 : 62)*chat.u; Layout.leftMargin: chat.tv ? 0 : 17; Layout.rightMargin: chat.tv ? 0 : 12
             spacing: 7*chat.u
-            ChatButton { id: backButton; visible: !!client.rootId || ui.narrow; glyph: "go-previous"; tip: qsTr("Back"); onClicked: ui.back() }
+            ChatButton { id: backButton; visible: !!client.rootId || ui.narrow; glyph: chat.tv && !client.rootId ? "go-home" : "go-previous"; tip: chat.tv && !client.rootId ? qsTr("Home") : qsTr("Back"); onClicked: if (chat.tv && !client.rootId) ui.openHome(); else if (chat.tv) client.thread(""); else ui.back() }
             C.Label { text: "#"; color: ui.muted; visible: !client.rootId && ["O","P"].includes(client.channel.type); font.pixelSize: 23*chat.u }
             ColumnLayout {
                 Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
@@ -278,13 +282,13 @@ FocusScope {
                 C.Label {
                     text: client.rootId ? qsTr("Thread in %1").arg(client.channel.display_name) : client.channel.display_name || qsTr("Conversations")
                     textFormat: Text.PlainText; color: ui.fg; Layout.fillWidth: true; elide: Text.ElideRight
-                    font.pixelSize: 18*chat.u; font.weight: Font.DemiBold
+                    font.pixelSize: (chat.tv ? 23 : 18)*chat.u; font.weight: Font.DemiBold
                 }
                 C.Label {
                     text: client.channelDescription(client.channel.header || client.channel.purpose || "")
-                    textFormat: Text.RichText; visible: !!text; Layout.fillWidth: true
+                    textFormat: Text.RichText; visible: !!text && (!chat.tv || !ui.serverName); Layout.fillWidth: true
                     Layout.maximumHeight: 23*chat.u
-                    clip: true; font.pixelSize: 12*chat.u; color: ui.muted
+                    clip: true; font.pixelSize: (chat.tv ? 15 : 12)*chat.u; color: ui.muted
                     onLinkActivated: link=>client.openLink(link)
                 }
             }
@@ -323,7 +327,7 @@ FocusScope {
                 onContentHeightChanged: chat.schedulePosition()
                 onCountChanged: chat.schedulePosition()
                 reuseItems: true
-                C.ScrollBar.vertical: C.ScrollBar {}
+                C.ScrollBar.vertical: C.ScrollBar { policy: chat.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
                 header: Item {
                     width: messages.width
                     height: older.visible ? older.implicitHeight+12 : 8
@@ -358,7 +362,7 @@ FocusScope {
                 }
                 onContentYChanged: if (interacting) chat.keepPlace()
                 Keys.onSpacePressed: if (currentItem?.galleryFiles.length) galleryView.present(currentItem.galleryFiles, 0, currentItem.modelData.id)
-                Keys.onLeftPressed: ui.back()
+                Keys.onLeftPressed: chat.tv && !client.rootId ? ui.openChannels() : ui.back()
                 Keys.onRightPressed: if (compose.visible) compose.forceActiveFocus(Qt.TabFocusReason)
                 Keys.onReturnPressed: if (currentItem) chat.menu(currentItem.modelData,currentItem)
                 Keys.onEnterPressed: if (currentItem) chat.menu(currentItem.modelData,currentItem)
@@ -408,7 +412,7 @@ FocusScope {
             }
         }
         ColumnLayout {
-            Layout.fillWidth: true; Layout.margins: 12*chat.u; spacing: 4
+            Layout.fillWidth: true; Layout.margins: chat.tv ? 0 : 12*chat.u; Layout.topMargin: 12*chat.u; spacing: 4
             visible: !!client.channelId
             C.Label { text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
             RowLayout {
@@ -508,13 +512,22 @@ FocusScope {
                 }
                 DropArea { anchors.fill: parent; onDropped: drop=>{ for(const file of drop.urls) client.upload(file) } }
             }
+            RowLayout {
+                visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
+                Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
+                spacing: 17*chat.u
+                TvHint { button: "←"; action: qsTr("Channels") }
+                TvHint { button: qsTr("OK"); action: qsTr("Actions") }
+                TvHint { button: "→"; action: qsTr("Write") }
+                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: chat.width>710*chat.u }
+                Item { Layout.fillWidth: true }
+                TvHint { button: qsTr("Back"); action: client.rootId ? qsTr("Channel") : qsTr("Home") }
+            }
         }
     }
-    C.Menu {
+    WorkspaceMenu {
         id: actions
         objectName: "messageActions"
-        font.pixelSize: chat.tv ? Math.round(16*chat.u) : ui.font.pixelSize
-        modal: chat.tv
         onOpened: {
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
@@ -525,7 +538,7 @@ FocusScope {
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
                       !remove.visible && !expressions.visible) chat.focusMessages()
-        C.MenuItem {
+        WorkspaceAction {
             text: qsTr("View photos and videos")
             icon.name: "view-preview"
             visible: chat.targetMedia.length>0
@@ -533,21 +546,21 @@ FocusScope {
             enabled: visible
             onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
-        C.MenuItem { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
-        C.MenuItem { text: qsTr("React"); icon.name: "smiley-add"; onTriggered: expressions.pick(chat.target.id) }
-        C.MenuItem { text: qsTr("Quote"); onTriggered: chat.append("> "+chat.target.message.replace(/\n/g,"\n> ")+"\n") }
-        C.MenuItem { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
-        C.MenuItem { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
-        C.MenuItem { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
-        C.MenuItem { text: qsTr("Copy text"); onTriggered: client.postAction(chat.target.id,"copy") }
-        C.MenuItem { text: qsTr("Copy link"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
-        C.MenuItem {
+        WorkspaceAction { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
+        WorkspaceAction { text: qsTr("React"); icon.name: "smiley-add"; onTriggered: expressions.pick(chat.target.id) }
+        WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.append("> "+chat.target.message.replace(/\n/g,"\n> ")+"\n") }
+        WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
+        WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
+        WorkspaceAction { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
+        WorkspaceAction { text: qsTr("Copy text"); onTriggered: client.postAction(chat.target.id,"copy") }
+        WorkspaceAction { text: qsTr("Copy link"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
+        WorkspaceAction {
             text: chat.editReason && chat.target.user_id===client.myId ? qsTr("Edit window closed") : qsTr("Edit")
             enabled: !chat.editReason
             C.ToolTip.visible: hovered && !!chat.editReason
             C.ToolTip.text: chat.editReason
              onTriggered: { chat.editing=chat.target.id; compose.text=chat.target.message; compose.forceActiveFocus() } }
-        C.MenuItem { text: qsTr("Delete"); enabled: chat.target.user_id===client.myId; onTriggered: remove.open() }
+        WorkspaceAction { text: qsTr("Delete"); enabled: chat.target.user_id===client.myId; onTriggered: remove.open() }
     }
     C.Dialog {
         id: remove

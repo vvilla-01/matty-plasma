@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.7.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.7.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.8.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.8.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -41,6 +41,10 @@ On Qubes, install both packages in the template. Use the template's normal packa
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
 
 On app qubes and systems using software rendering, the launcher selects Qt's raster scene graph and Mesa softpipe. Qt can use an offscreen graphics context for video even when the window uses the raster renderer. The installed self-test converts a synthetic YUV frame to catch failures in this path. The policy grants no process `execmem` permission.
+
+The Fedora launcher selects software video codecs in Qt Multimedia and blocks VA driver discovery in Matty and its GStreamer subprocesses. Intel iHD can otherwise try to synchronize with System V memory owned by the desktop session. Both GStreamer's optional udmabuf allocator and Mesa's software Vulkan driver can probe `/dev/udmabuf` during a fresh media scan. The launcher skips both for Matty only. Qt Quick still uses the GPU on supported hardware. Software decoding can increase CPU use at high resolutions.
+
+The policy permits mapping the user font cache and reading udev device records. It uses Fedora's desktop logging and NetworkManager D-Bus interfaces. The network monitor can query connectivity. Both WebRTC paths disable TCP ICE before collecting candidates. The linked policy test rejects permission to accept or listen for TCP connections, access unconfined System V shared memory or semaphores, write udev runtime files, or open the DMA device.
 
 Each signed-in server has a separate live socket within the same application domain. The RPM launcher sets the client's XDG data home to its private cache subtree so KDE notification setup can probe a writable location under Matty's own label. Existing user settings and wallet entries retain their locations.
 
@@ -90,7 +94,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.7.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.8.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

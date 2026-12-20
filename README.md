@@ -36,15 +36,19 @@ On Fedora, the desktop wallet saves session tokens after successful sign-in. **S
 
 ## Desktop and living room
 
-**Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens fullscreen with larger text, a two-pane workspace, visible focus and TV controls. On narrow screens the channel list and conversation take turns. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
+**Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens a full-screen TV home with a conversation shortcut, channel guide, messages, live video, clips and voice. The streaming tiles appear when the Matty Plugin is available. The TV home uses a dark palette by default and respects an explicit light, dim or OLED theme. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
+
+After the first connection, **Open conversation** resumes the current channel. **More conversations** prioritizes mentions and unread channels. The TV home leaves messages unread while you browse. During a call or playback, move up from **Servers** to reach the activity controls. The microphone stays with the original call. Notifications open their destination directly.
 
 | Remote | What it does |
 |---|---|
+| Arrow keys on TV home | Move between the top controls, current conversation, shortcuts and other channels |
 | Up and Down | Browse messages, rooms, menus and settings |
+| Menu | Open channel tools in a chat or choose a server from expanded video |
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item or a message’s actions. In an editable field, Select or Media Center OK opens the on-screen keyboard |
-| Back | Close the keyboard, menu or view. In the composer, return to messages. On the welcome screen, offer to quit |
+| Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
 
 The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
@@ -101,7 +105,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.7.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.7.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.8.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.8.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

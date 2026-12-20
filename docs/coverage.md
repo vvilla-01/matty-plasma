@@ -1,6 +1,6 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.7.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.8.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
 | Area | Included in this build | Remaining differences and limits |
 |---|---|---|
@@ -15,4 +15,4 @@ Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130
 | Direct voice | Integrated Mumble via TLS and Opus, per-site default in the plugin panel, server pin, channel tree, initial mute, push to talk, server mute, deafen and sound cues | See [Voice](voice.md) for identity and transport limits. |
 | Notifications | Simultaneous KDE alerts, per-server counters, scoped read and inline reply, open on the originating server, mute and DM controls, hidden previews and optional tray | Requires Matty running with a live WebSocket. No Android UnifiedPush or guaranteed backfill of missed alerts after an outage. Action support depends on the desktop notification service. |
 | Storage | Optional encrypted posts, names and viewed private chat images, GIFs and video previews, limited preload, per-user wallet | Up to 60 messages in 40 conversations, 400 media files and 96 MiB of media per account. No cold offline history browser or offline send queue. Settings and saved downloads are ordinary files. |
-| Plasma | Plasma launcher and taskbar identity, KDE controls, automatic desktop or TV session layout, D-pad focus, TV keyboard, media keys, system theme, light, dim and OLED chat palettes | Qt key injection covered common couch workflows. Physical remotes, CEC mappings, external file and wallet dialogs, web sign-in and a live Bigscreen login still need hands-on testing. |
+| Plasma | Plasma launcher and taskbar identity, KDE controls, automatic desktop or TV session layout, full-screen TV home, channel guide, TV settings, D-pad focus, TV keyboard, media keys, system theme, light, dim and OLED chat palettes | Qt key injection covered common couch workflows. Physical remotes, CEC mappings, external file and wallet dialogs, web sign-in and a live Bigscreen login still need hands-on testing. |
