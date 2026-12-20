@@ -63,7 +63,9 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
-Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If the device disappears, sound follows the system default.
+Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If Matty detects a lost headset, it mutes video, silences voice and closes the microphone. Restore listening and speaking separately.
+
+**Lock screen controls** use Plasma’s media row or remote media keys. Pause mutes your microphone. Press Next twice to leave. Unmuting while locked requires permission on the current call under **Settings → Voice and video**. See [lock screen controls and headphones](docs/voice.md#lock-screen-call-controls).
 
 ## Chat and media
 
@@ -123,7 +125,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.10.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.10.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.11.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

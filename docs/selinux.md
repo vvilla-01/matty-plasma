@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.10.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.10.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.11.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -36,7 +36,7 @@ On Qubes, install both packages in the template. Use the template's normal packa
 | `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
 | `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
-| `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab or Twitch browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. GitLab can return a session credential over a private pipe. The Twitch helper receives only the short-lived player address and a layout selection. |
+| `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab or Twitch browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. GitLab can return a session credential over a private pipe. The Twitch helper receives the short-lived player address, a layout selection and a fixed mute-only command through the existing pipe. |
 
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
 
@@ -96,8 +96,12 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.10.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.11.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 
 Manifest mode checks the paths and modes against the currently installed mapping. It cannot prove the RPM's installed labels or a live transition.
+
+## Lock screen and output monitoring
+
+The MPRIS call row uses the existing session-bus permission. It accepts no commands to open a URL, launch an app or change the system volume. The desktop client reads local PipeWire-Pulse sink and port data using the packaged `/usr/bin/pactl` in the same application domain. This adds no SELinux rules or access to input devices. The session lock, Media Controller shortcuts and audio routing remain under Plasma’s control.

@@ -160,12 +160,19 @@ def run(*_):
             owner.playClip("same")
             player = owner.player
             assert client.playback is player and player.active
+            routes = context.contextProperty("audioRoutes")
+            assert qml("ui.audioActive") and routes.devices
+            routes.protect()
+            assert player.muted
             # Switch synchronously before the loopback download can complete.
             client.activateServer(b.url)
             ready(b)
             wait(lambda: player.position > 100 and player.sink and player.sink.videoFrame().isValid())
             assert qml("playback.player === client.playback && !playback.expanded")
             assert client.playbackSite == a.url and player.title == "Alpha clip"
+            assert player.output.isMuted() and not client.playback.protectOutput()
+            player.toggleMute()
+            assert not player.output.isMuted()
             sink, decoder, serial = player.sink, player.media, player.serial
             start = player.position
             client.chooseServers()
@@ -185,7 +192,7 @@ def run(*_):
                 QTest.keyClick(window, Qt.Key_Right)
             wait(lambda: qml("chat.visible"))
             assert window.findChild(QObject, "composer").property("text") == "draft on Alpha"
-            player.toggleMute()
+            assert client.playback.protectOutput() and player.output.isMuted()
             player.togglePause()
             wait(lambda: player.paused)
             at = player.position
@@ -215,16 +222,38 @@ def run(*_):
             qml(
                 'chat.viewer.present([{id:"movie",name:"Clip",size:0,video:true},{id:"other",name:"Private"}],0,"hello")'
             )
+            assert qml("ui.audioActive") and routes.devices
+            routes.protect()
+            assert qml("chat.viewer.audio.muted")
             client.activateServer(b.url)
             ready(b)
             wait(lambda: qml("chat.viewer.docked && chat.viewer.moviePlayer.position>150"))
             assert qml(
                 "chat.viewer.files.length===1 && !chat.viewer.ownWorkspace && attachmentPlayback.visible"
             )
+            assert qml("chat.viewer.audio.muted && !chat.viewer.protectOutput()")
+            qml("attachmentPlayback.focusControls()")
+            QTest.keyClick(window, Qt.Key_Left)
+            assert window.activeFocusItem().objectName() == "attachmentMute"
+            QTest.keyClick(window, Qt.Key_Select)
+            assert not qml("chat.viewer.audio.muted")
+            assert qml("ui.audioActive") and routes.devices
+            routes.protect()
+            assert qml("chat.viewer.audio.muted")
             fd = media.fd
             at = qml("chat.viewer.moviePlayer.position")
             qml("chat.viewer.restore()")
             wait(lambda: qml("chat.viewer.visible && chat.viewer.moviePlayer.position") > at + 100)
+            assert qml("chat.viewer.audio.muted")
+            if tv:
+                for _ in range(10):
+                    if window.activeFocusItem().objectName() == "galleryMute":
+                        break
+                    QTest.keyClick(window, Qt.Key_Down)
+                assert window.activeFocusItem().objectName() == "galleryMute"
+                QTest.keyClick(window, Qt.Key_Select)
+                assert not qml("chat.viewer.audio.muted")
+            print("PASS headset loss during clip and attachment loading, docking and remote unmute")
             if tv:
                 QTest.keyClick(window, Qt.Key_Menu)
             else:

@@ -117,6 +117,7 @@ def main():
         alpha.answer = offer
         plugin.player.opening.connect(lambda: plugin.player.attach(sink))
         plugin.watch("test")
+        assert plugin.player.protectOutput()
         pipeline = plugin.player.pipe
         client.activateServer(beta.url)
         QTimer.singleShot(12000, app.quit)
@@ -126,6 +127,12 @@ def main():
         assert client.site == beta.url and client.playbackSite == alpha.url
         assert client.playback.pipe is pipeline and client.playback.sink is sink
         assert client.playback.audio is not None, "Missing stereo Opus audio branch"
+        assert client.playback.audio.get_property("mute")
+        client.playback.toggleMute()
+        assert not client.playback.audio.get_property("mute")
+        assert client.playback.protectOutput() and not client.playback.protectOutput()
+        assert client.playback.audio.get_property("mute") and client.playback.pipe is pipeline
+        print("PASS live stream muted before negotiation and after switching servers")
         assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
         assert [sum(call[1] == BASE + "/whep" for call in site.calls) for site in (alpha, beta)] == [1, 0]
         client.setting("allowWebRTC", False)

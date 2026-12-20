@@ -184,10 +184,19 @@ class TwitchWindow(QWidget):
             self.bar.setFont(font)
             self.bar.layout().setContentsMargins(self.width() // 30, 12, self.width() // 30, 12)
 
+    def _set_muted(self, muted):
+        self.page().setAudioMuted(muted)
+        self.buttons[0].setText("Unmute" if muted else "Mute")
+
     def mute(self):
-        page = self.page()
-        page.setAudioMuted(not page.isAudioMuted())
-        self.buttons[0].setText("Unmute" if page.isAudioMuted() else "Mute")
+        self._set_muted(not self.page().isAudioMuted())
+
+    def protectOutput(self):
+        self._set_muted(True)
+        self.bar.show()
+        if self.tv:
+            self.index = 0
+            self.buttons[0].setFocus(Qt.TabFocusReason)
 
     def external(self):
         self.outside = True

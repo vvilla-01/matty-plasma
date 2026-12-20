@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.10.0
+Version:        0.11.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense
@@ -28,6 +28,7 @@ Requires:       breeze-icon-theme
 Requires:       libsecret
 Requires:       openssl
 Requires:       opus
+Requires:       pulseaudio-utils
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       gstreamer1-plugins-bad-free

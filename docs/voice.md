@@ -26,7 +26,33 @@ Enter a hostname or `host:port`, your Mumble username and, when needed, your Mum
 
 **Join muted** connects to the server's initial room. Use the channel tree to move. The roster follows joins, leaves, speech and mute changes. **Unmute** captures the default microphone until you mute, deafen, move, lose the call or leave. The optional **Push to talk** checkbox switches back to mute and opens the microphone while F8 is held with Matty active. Releasing F8 or leaving the window stops that capture. Other Mumble users see push-to-talk participants as available to speak between key presses. The top strip keeps controls available while you chat. Switching servers retains the original connection and microphone state. Use the server name to return to the call. Leave the current call before joining another direct or bridge call.
 
-**Output** selects a device for incoming direct Mumble speech and call sounds. It follows the system default until you choose another output. The app preserves the decoder, microphone state and connection when changing outputs. Disconnecting the selected device sends voice to the current system default, which may be speakers. Leaving clears the choice. The plugin bridge uses its own audio route.
+**Output** selects a device for incoming direct Mumble speech and call sounds. It follows the system default until you choose another output. Choosing a different connected device keeps the decoder, microphone state and connection. Leaving clears the choice. The plugin bridge follows the desktop audio route.
+
+## Lock screen call controls
+
+In **Settings → Voice and video** choose **Control calls from the Plasma lock screen**. Fedora enables it by default. Qubes starts with it off. This setting applies to both voice paths, including a call on another server.
+
+On Plasma Desktop, allow media controls in KDE’s screen locking settings. The stock lock screen shows Matty through its [MPRIS media controls](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html). Plasma Bigscreen 6.8.4 has no media row on the password screen. Use the remote’s media keys when they are mapped to Plasma’s media shortcuts. The D-pad and OK still belong to the password dialog. Other media players can take priority.
+
+| Control | Effect on Matty while locked |
+|---|---|
+| Pause or the center button when the mic is on | Immediately mute the microphone, including a pending bridge unmute. Listening continues. |
+| Next twice or Stop twice | Leave the call or cancel a reconnect. Press twice within four seconds, at least 350 ms apart. |
+| Play twice when muted | Unmute only with permission for this call and lock. The same confirmation interval applies. |
+
+To allow unmuting, join a call, then choose **Allow Play twice to unmute on next lock** under **Voice and video**. Anyone with access to the remote, lock screen or session bus could then unmute the mic while locked. You can revoke this permission before locking. It expires on unlock, leaving, loss of call connection, deafen, push to talk or a server mute. The choice stays in memory and is excluded from all defaults. Unlocking leaves an already open mic on. Locking by itself does not change hands-free microphone state.
+
+Matty publishes only generic call status and hints while the session reports a lock and the call is active. The server, channel, usernames and chat content stay out of the media row. Unlocking removes the row. No session bus or locker means no lock-screen actions. Matty never requests a lock or unlock or changes KDE’s configuration.
+
+## When headphones disconnect
+
+When Matty detects loss of the call's headphones, it stops microphone capture, turns off incoming voice and cancels call sounds. Direct Mumble also disarms push to talk. The call stays connected and shows **Deafened**. Check the output device before choosing **Enable audio**. That restores listening only. Choose **Unmute** or re-enable push to talk separately when ready to speak. On Bigscreen use the directional buttons and OK in the voice panel.
+
+Both direct Mumble and the plugin bridge keep audio off through a reconnect. Plugging headphones back in does not resume a silenced call. If you have explicitly selected a device in direct Mumble, changing a different system output leaves the call alone. When the selected device disappears, the output picker returns to **System default**.
+
+A lost default headset also mutes active clips, WHEP, chat videos and the embedded Twitch player. A pending Twitch launch is canceled. Use the player’s **Unmute** action when ready. Matty watches Qt audio devices and, where available, local PipeWire-Pulse events through `pactl` from `pulseaudio-utils`. It checks the active analog jack as well as device names and form factors. A change from a private route to speakers triggers protection even if you changed the system default manually. Bluetooth audio is treated conservatively as private. The app leaves the system volume and device selection untouched.
+
+Protection depends on the audio system reporting the change and identifying the device or port. A generic audio adapter or a virtual output inside a qube may hide a physical unplug. Undetected changes can route speech to speakers, and audio already buffered may play before the event arrives. For a sensitive conversation, use **Deafen** before changing cables or devices.
 
 If an established connection drops, **Cancel reconnect** in the Mumble dialog or **Leave** in the call strip stops the retries. Matty waits 1, 2, 5 and 10 seconds between attempts. A stable connection of at least 30 seconds resets the limit. Each attempt rechecks the owner, original TLS endpoint, fingerprint and selected room. An interrupted channel move targets the requested room. Microphone and push-to-talk turn off immediately and stay off after the connection returns. Deafen and output choices are preserved. A first join failure, removal, invalid credentials, certificate problem, revoked access, mismatched room or owner sign-out ends the attempt. Saving a configuration or opening the app never starts voice.
 

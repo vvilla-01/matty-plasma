@@ -125,7 +125,7 @@ PIPELINE = """
     ! audio/x-raw,rate=48000,channels=1,format=S16LE
     ! audiomixer name=mixer ignore-inactive-pads=true
     ! audio/x-raw,rate=48000,channels=1,format=S16LE
-    ! volume name=output ! webrtcechoprobe name=echo ! audioconvert ! audioresample
+    ! volume name=output mute=true ! webrtcechoprobe name=echo ! audioconvert ! audioresample
     ! pulsesink client-name=Matty buffer-time=60000 latency-time=10000 async=false
 """
 

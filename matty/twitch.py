@@ -159,6 +159,18 @@ class Twitch(QObject):
         else:
             self._check()
 
+    @Slot(result=bool)
+    def protectOutput(self):
+        if not self.active:
+            return False
+        if self._browser:
+            self._browser.protectOutput()
+        else:
+            # A pending ticket could otherwise open an external player that
+            # has no connection to our mute controls.
+            self.stop()
+        return True
+
     @Slot()
     def stop(self):
         self._serial += 1

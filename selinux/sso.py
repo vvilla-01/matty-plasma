@@ -57,7 +57,9 @@ def browser(home):
 
     from matty.sso_process import site_line
 
-    line = sys.stdin.buffer.readline(4098)
+    # Do not let a buffered read swallow a mute command queued alongside
+    # the initial player ticket before the socket notifier is installed.
+    line = sys.stdin.buffer.raw.readline(4098)
     player = line.startswith((b"Twitch ", b"TwitchTV "))
     if player:
         from matty.twitch import player_line
@@ -88,7 +90,13 @@ def browser(home):
         win = SignIn(base, result.append, lambda _: None)
     notifier = QSocketNotifier(0, QSocketNotifier.Type.Read)
 
-    def cancel(*_):
+    def command(*_):
+        if player:
+            data = os.read(0, 256)
+            if data and not data.strip(b"M"):
+                win.protectOutput()
+                return
+        # EOF, any other input or an interrupted login closes the helper.
         notifier.setEnabled(False)
         win.close()
 
@@ -96,7 +104,7 @@ def browser(home):
         if status != QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus:
             app.exit(1)
 
-    notifier.activated.connect(cancel)
+    notifier.activated.connect(command)
     win.page().renderProcessTerminated.connect(renderer_stopped)
     win.show()
     status = app.exec()

@@ -239,6 +239,7 @@ class MediaTests(unittest.TestCase):
                 property color tint: "#224488"
                 property color fg: "white"
                 property string saved: ""
+                property bool silent: gallery.audio.muted
                 width: 720; height: 480; visible: true
                 Gallery { id: gallery; onSaveRequested: file=>ui.saved=file.id }
                 Component.onCompleted: gallery.present(media.galleryFiles([
@@ -255,6 +256,7 @@ class MediaTests(unittest.TestCase):
         try:
             win.requestActivate()
             gallery = win.findChild(QObject, "attachmentGallery")
+            self.assertFalse(gallery.protectOutput())
             self.client.pending[0][1](png(), "", 200, {})
             self.until(lambda: gallery.property("loaded"))
             QTest.keyClick(win, Qt.Key_Select)
@@ -265,6 +267,11 @@ class MediaTests(unittest.TestCase):
             QTest.keyClick(win, Qt.Key_Right)
             self.assertEqual(gallery.property("position"), 1)
             self.assertIsNotNone(self.media.fd)
+            gallery.setProperty("chrome", False)
+            self.assertTrue(gallery.protectOutput())
+            self.assertTrue(gallery.property("chrome"))
+            self.assertFalse(gallery.protectOutput())
+            self.assertTrue(win.property("silent"))
             QTest.keyClick(win, Qt.Key_Right)
             self.assertIsNone(self.media.fd)
             self.assertEqual(gallery.property("position"), 2)

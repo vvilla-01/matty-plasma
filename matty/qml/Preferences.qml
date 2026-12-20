@@ -15,7 +15,7 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,embedTwitch]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,lockControls,lockMic,embedTwitch]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite]}
     ]
     function selectSection(index, dir) {
@@ -420,6 +420,28 @@ C.Dialog {
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Option {
+                        id: lockControls
+                        visible: !prefs.tv || prefs.section===4
+                        key: "lockControls"
+                        text: qsTr("Control calls from the Plasma lock screen")
+                    }
+                    Hint {
+                        visible: (!prefs.tv || prefs.section===4) && client.settings.lockControls
+                        text: qsTr("Pause mutes your mic. Press Next twice to leave. Bigscreen uses the remote’s media keys.")
+                    }
+                    SettingAction {
+                        id: lockMic
+                        objectName: "lockMicPermission"
+                        visible: (!prefs.tv || prefs.section===4) && enabled
+                        enabled: client.settings.lockControls && callControls.available
+                        text: callControls.unmuteAllowed ? qsTr("Revoke locked mic access") : qsTr("Allow Play twice to unmute on next lock")
+                        onClicked: callControls.togglePermission()
+                    }
+                    Hint {
+                        visible: lockMic.visible
+                        text: qsTr("Anyone with the remote or session access could open this call’s microphone. Permission ends on unlock or disconnect.")
+                    }
                     Option { id: embedTwitch; visible: !prefs.tv || prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Opening the player connects to Twitch. Disposable links always open outside Matty.") }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }

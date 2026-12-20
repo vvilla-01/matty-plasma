@@ -27,6 +27,14 @@ C.Popup {
     readonly property alias moviePlayer: player
     readonly property alias audio: sound
     readonly property bool ownWorkspace: workspace===ownerSite
+    // The same AudioOutput lives through loading, docking and server switches.
+    // Keep the picture running. Only the user's audio button can restore sound.
+    function protectOutput() {
+        if (!movie || problem || sound.muted) return false
+        sound.muted=true
+        chrome=true
+        return true
+    }
     function minimize() {
         if (!movie || !previewHost) return
         docked=true
@@ -409,7 +417,14 @@ C.Popup {
                     color: "white"
                     text: gallery.elapsed(player.position)+" / "+gallery.elapsed(player.duration)
                 }
-                Control { id: mute; visible: gallery.movie; glyph: sound.muted ? "audio-volume-muted" : "audio-volume-high"; tip: sound.muted ? qsTr("Unmute") : qsTr("Mute"); onClicked: sound.muted=!sound.muted }
+                Control {
+                    id: mute
+                    objectName: "galleryMute"
+                    visible: gallery.movie
+                    glyph: sound.muted ? "audio-volume-muted" : "audio-volume-high"
+                    tip: sound.muted ? qsTr("Unmute") : qsTr("Mute")
+                    onClicked: sound.muted=!sound.muted
+                }
             }
         }
     }

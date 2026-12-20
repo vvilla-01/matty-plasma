@@ -104,6 +104,7 @@ class PlayerProcess(_Browser):
 
     def __init__(self, line, done):
         super().__init__(line, done, None)
+        self._mute_on_start = False
         # Do not forward wallet, session bus, proxy credentials or arbitrary
         # application variables into a web renderer.
         source = QProcessEnvironment.systemEnvironment()
@@ -122,6 +123,21 @@ class PlayerProcess(_Browser):
             if source.contains(key):
                 env.insert(key, source.value(key))
         self.worker.setProcessEnvironment(env)
+
+    def _started(self):
+        super()._started()
+        if self._mute_on_start:
+            self.protectOutput()
+
+    def protectOutput(self):
+        if self.done:
+            return
+        if self.line:
+            # The ticket must be the first message even if the device
+            # disappears before QProcess has finished starting.
+            self._mute_on_start = True
+        elif self.worker.write(b"M") != 1:
+            self._fail()
 
     def _fail(self):
         if not self.done:

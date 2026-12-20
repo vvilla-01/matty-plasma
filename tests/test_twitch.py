@@ -137,6 +137,70 @@ class TwitchTests(unittest.TestCase):
         self.assertFalse(self.t.active)
         self.process.assert_not_called()
 
+    def test_disconnect_cancels_pending_ticket_including_external_fallback(self):
+        self.assertFalse(self.t.protectOutput())
+        for reply, status in ((ANSWER, 200), ({"code": "watch_only"}, 403)):
+            cb = self.watch()
+            self.assertTrue(self.t.protectOutput())
+            cb(reply, "", status, {})
+            self.assertFalse(self.t.active)
+        self.process.assert_not_called()
+        self.c.openLink.assert_not_called()
+
+    def test_disconnect_mutes_browser_even_when_other_server_is_active(self):
+        self.watch()(ANSWER, "", 200, {})
+        self.c._active = None
+        self.c.panelChanged.emit()
+        self.assertTrue(self.t.protectOutput())
+        self.process.return_value.protectOutput.assert_called_once_with()
+        self.process.return_value.close.assert_not_called()
+        self.assertTrue(self.t.owns(self.p))
+
+    def test_tv_protection_is_mute_only_and_unmute_is_manual(self):
+        from matty.twitch_view import TwitchWindow
+
+        page = Mock()
+        window = SimpleNamespace(tv=True, buttons=[Mock()], bar=Mock(), page=lambda: page)
+        window._set_muted = lambda value: TwitchWindow._set_muted(window, value)
+        for _ in range(2):
+            TwitchWindow.protectOutput(window)
+        self.assertEqual([x.args for x in page.setAudioMuted.call_args_list], [(True,), (True,)])
+        window.buttons[0].setText.assert_called_with("Unmute")
+        window.bar.show.assert_called()
+        page.isAudioMuted.return_value = True
+        TwitchWindow.mute(window)
+        page.setAudioMuted.assert_called_with(False)
+        window.buttons[0].setText.assert_called_with("Mute")
+
+    def test_private_pipe_mute_waits_for_the_initial_ticket(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        program = Path(d) / "browser"
+        self.enterContext(patch("matty.sso_process.HELPER", str(program)))
+        line = player_line(SITE + PATH, True)
+        program.write_text(
+            "#!/usr/bin/python3 -IB\nimport sys,os\n"
+            f"assert sys.stdin.buffer.raw.readline(4098)=={line!r}\n"
+            "assert os.read(0, 1)==b'M'\n"
+            "assert os.read(0, 1)==b'M'\n"
+        )
+        program.chmod(0o700)
+        result = []
+        flow = PlayerProcess(line, lambda outside, error: result.append((outside, error)))
+        flow.show()
+        flow.protectOutput()
+        for _ in range(800):
+            self.app.processEvents()
+            if not flow.line:
+                break
+            time.sleep(0.005)
+        flow.protectOutput()
+        for _ in range(800):
+            self.app.processEvents()
+            if result:
+                break
+            time.sleep(0.005)
+        self.assertEqual(result, [(False, "")])
+
     def test_playback_stays_with_owner_and_ends_on_lost_access(self):
         self.watch()(ANSWER, "", 200, {})
         self.process.return_value.show.assert_called_once()

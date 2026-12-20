@@ -131,3 +131,84 @@ class DirectOutput(unittest.TestCase):
         self.assertTrue(self.call.deafened)
         self.assertEqual(self.call.outputName, "TV")
         self.sink.assert_not_called()
+
+    def headset(self, *, selected):
+        c, m = self.call, self.monitor
+        headset = Output("USB Headphones")
+        m.outputs.append(headset)
+        if not selected:
+            m.primary = headset
+        m.audioOutputsChanged.emit()
+        if selected:
+            c.chooseOutput(headset.id().hex())
+        self.assertEqual(c.outputName, headset.description())
+        c._listen(9, b"")
+        return headset
+
+    def test_selected_headphones_unplug_before_system_watcher(self):
+        c, m = self.call, self.monitor
+        headset = self.headset(selected=True)
+        old = c.speakers[9].sink
+        c.socket.bytesToWrite.return_value = 0
+        c.mic = mic = Mock()
+        c.hold_mode = True
+        self.assertFalse(c.protectOutput())  # unrelated default headset
+        m.primary = m.outputs[1]
+        m.audioOutputsChanged.emit()
+        self.assertFalse(c.deafened)
+        self.assertIs(c.mic, mic)
+        m.outputs.remove(headset)
+        m.audioOutputsChanged.emit()
+        self.assertTrue(c.connected and c.deafened and c.muted)
+        self.assertFalse(c.holdMode)
+        self.assertFalse(c.speakers or c.talking)
+        self.assertEqual(c.outputName, "TV")
+        self.assertEqual(c.selectedOutput, "")
+        mic.stop.assert_called_once()
+        old.reset.assert_called_once()
+        self.sink.assert_called_once()  # No replacement speaker.
+        self.bridge.stop_cues.assert_called_once()
+        self.assertFalse(c.protectOutput(headset.id().hex()))
+        m.outputs.append(headset)
+        m.audioOutputsChanged.emit()
+        self.assertTrue(c.deafened and c.muted)
+        c.toggleDeafen()
+        self.assertTrue(c.muted)
+        self.assertFalse(c.deafened)
+
+    def test_default_headphones_to_speaker_without_device_disappearance(self):
+        c, m = self.call, self.monitor
+        headset = self.headset(selected=False)
+        m.primary = m.outputs[0]
+        m.audioOutputsChanged.emit()
+        self.assertTrue(c.deafened)
+        self.assertFalse(c.speakers)
+        self.assertIn(headset, m.outputs)
+        self.sink.assert_called_once()
+
+    def test_selected_sink_port_change_only_protects_its_own_route(self):
+        c = self.call
+        self.headset(selected=True)
+        self.assertFalse(c.protectOutput(self.tv))
+        self.assertTrue(c.protectOutput(c.selectedOutput))
+        self.assertFalse(c.protectOutput(c.selectedOutput))
+        self.assertTrue(c.deafened)
+        self.assertFalse(c.speakers)
+
+    def test_selected_generic_device_disappears_with_cached_headphone_port(self):
+        c, m = self.call, self.monitor
+        c.chooseOutput(self.tv)
+        c.privateOutput = lambda device: device.id().hex() == self.tv
+        m.outputs.pop()
+        m.audioOutputsChanged.emit()
+        self.assertTrue(c.deafened)
+        self.assertEqual(c.selectedOutput, "")
+
+    def test_manual_output_change_preserves_call(self):
+        c = self.call
+        self.headset(selected=True)
+        speaker = c.speakers[9]
+        c.chooseOutput(self.tv)
+        self.assertFalse(c.deafened)
+        self.assertIs(c.speakers[9], speaker)
+        self.assertEqual(c.outputName, "TV")

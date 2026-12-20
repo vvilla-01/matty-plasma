@@ -43,6 +43,33 @@ class PlayerTests(unittest.TestCase):
     def tearDown(self):
         self.plugin.reset()
 
+    def test_headset_disconnect_latches_mute_without_toggling_it_back(self):
+        self.assertFalse(self.player.protectOutput())
+        self.plugin.playClip("one")
+        # A delayed clip response must pick up the mute state before playing.
+        self.assertTrue(self.player.protectOutput())
+        self.assertFalse(self.player.protectOutput())
+        self.assertTrue(self.player.muted)
+        self.plugin.playClip("one")
+        self.assertTrue(self.player.muted)
+        self.assertEqual(self.api.request.call_count, 1)
+        self.player.output = output = Mock()
+        self.player.toggleMute()
+        output.setMuted.assert_called_once_with(False)
+        self.assertTrue(self.player.protectOutput())
+        output.setMuted.assert_called_with(True)
+
+    def test_headset_disconnect_mutes_live_sink_without_tearing_it_down(self):
+        self.player._open("Live", handle="channel")
+        self.player.audio = vol = Mock()
+        self.assertTrue(self.player.protectOutput())
+        self.assertTrue(self.player.active)
+        self.assertFalse(self.player.protectOutput())
+        self.player.interrupt()
+        vol.set_property.assert_called_once_with("mute", True)
+        self.player.toggleMute()
+        vol.set_property.assert_called_with("mute", False)
+
     def test_reopening_shares_the_inflight_download_and_replacing_discards_it(self):
         self.plugin.playClip("one")
         request = self.api.request.call_args
@@ -142,6 +169,13 @@ class PlayerTests(unittest.TestCase):
             QTest.keyClick(window, Qt.Key_Left)
             QTest.keyClick(window, Qt.Key_Select)
             self.assertTrue(self.player.muted)
+            self.assertFalse(self.player.protectOutput())
+            QTest.keyClick(window, Qt.Key_Select)
+            self.assertFalse(self.player.muted)
+            self.assertTrue(self.player.protectOutput())
+            self.assertEqual(window.activeFocusItem().property("tip"), "Unmute")
+            QTest.keyClick(window, Qt.Key_Select)
+            self.assertFalse(self.player.muted)
             QTest.keyClick(window, Qt.Key_Escape)
             self.assertTrue(self.player.active)
             self.assertFalse(window.property("expanded"))

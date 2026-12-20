@@ -11,6 +11,7 @@ from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QAudioSource, QMediaD
 from PySide6.QtNetwork import QAbstractSocket, QSsl, QSslError, QSslSocket
 
 from . import Mumble_pb2 as pb
+from .audio_routes import is_headset
 from .config import address, fingerprint
 
 # The first four delays in Android's VoiceProtocol. Do not retry indefinitely.
@@ -172,6 +173,7 @@ class Mumble(QObject):
         self.bridge = None
         self.socket = self.mic = None
         self.playback = playback
+        self.privateOutput = is_headset
         self._devices = self._output = None
         self._selection = ""
         self._options = []
@@ -233,26 +235,40 @@ class Mumble(QObject):
     def chooseOutput(self, key):
         if self._devices is not None and any(row["key"] == key for row in self._options):
             self._selection = key
-            self._refresh_outputs()
+            self._refresh_outputs(manual=True)
 
-    def _refresh_outputs(self):
+    def _refresh_outputs(self, *, manual=False):
         if self._devices is None:
             return
         devices = {bytes(d.id()).hex(): d for d in self._devices.audioOutputs() if not d.isNull()}
         default = self._devices.defaultAudioOutput()
         lost = self._selection and self._selection not in devices
+        previous = self._output
+        target = devices.get(self._selection, default)
+        # Qt can report removal to this call before the session-wide watcher.
+        # Shut down the old sinks before anything can follow a fallback route.
+        silenced = False
+        if (
+            previous
+            and self.privateOutput(previous)
+            and (
+                bytes(previous.id()).hex() not in devices
+                or (not manual and (target.isNull() or not self.privateOutput(target)))
+            )
+        ):
+            silenced = self.protectOutput(self._selection)
         if lost:
             self._selection = ""
         self._options = [{"key": "", "name": default.description()}]
         self._options.extend({"key": key, "name": d.description()} for key, d in devices.items())
-        target = devices.get(self._selection, default)
-        previous = self._output
         self._output = None if target.isNull() else target
         if (previous.id() if previous else None) != (target.id() if self._output else None):
             for speaker in self.speakers.values():
                 speaker.route(self._output)
         self.outputsChanged.emit()
-        if lost:
+        if silenced:
+            self.notice.emit("Headphones disconnected. Voice and microphone are off.")
+        elif lost and not self.deaf:
             self.notice.emit("Audio output disconnected. Following the system default.")
 
     def _bridge(self):
@@ -689,6 +705,8 @@ class Mumble(QObject):
 
     def _listen(self, session, packet):
         self.audioReceived.emit(session, packet)
+        if self.deaf or not self.connected:
+            return
         if self.playback:
             if session not in self.speakers:
                 if len(self.speakers) >= 16:
@@ -750,9 +768,9 @@ class Mumble(QObject):
 
     def _stop_mic(self):
         if self.mic:
-            self.mic.stop()
-            self.mic.deleteLater()
-            self.mic = None
+            mic, self.mic = self.mic, None
+            mic.stop()
+            mic.deleteLater()
             self.input = None
             self.encoder = None
             self.speak(b"", True)
@@ -761,7 +779,7 @@ class Mumble(QObject):
         if (
             self.connected
             and not self.busy
-            and (not self.held or final)
+            and (not (self.held or self.deaf) or final)
             and self.socket.bytesToWrite() < 32000
         ):
             self._send(
@@ -770,7 +788,7 @@ class Mumble(QObject):
             self.sequence = (self.sequence + 2) & 0xFFFFFFFF
 
     def _capture(self):
-        while self.mic and self.input.bytesAvailable() >= 1920:
+        while self.mic and not self.deaf and self.input.bytesAvailable() >= 1920:
             frame = bytes(self.input.read(1920))
             if len(frame) == 1920:
                 self.speak(self.encoder.convert(frame))
@@ -788,6 +806,30 @@ class Mumble(QObject):
             elif not down and not self.muted:
                 self._stop_mic()
                 self._state()
+
+    def muteMicrophone(self):
+        """One-way mute, including a held or armed push-to-talk key."""
+        if not self.active or (self.muted and not self.hold_mode):
+            return False
+        self.hold_mode = False
+        self._stop_mic()
+        self._state()
+        return True
+
+    def protectOutput(self, device_key=""):
+        """Silence the affected call even during a join, move or reconnect."""
+        if not self.active or self.deaf or device_key != self._selection:
+            return False
+        self.deaf = self._was_deafened = True
+        self.hold_mode = False
+        self._stop_mic()
+        self._quiet()
+        self.speaking.clear()
+        if self.bridge:
+            self.bridge.stop_cues()
+        self._state()
+        self.rosterChanged.emit()
+        return True
 
     @Slot()
     def toggleMute(self):
@@ -820,4 +862,6 @@ class Mumble(QObject):
         if self.deaf:
             self._stop_mic()
             self._quiet()
+            if self.bridge:
+                self.bridge.stop_cues()
         self._state()

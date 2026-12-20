@@ -45,3 +45,9 @@ The template editor can set `sendTyping`, `showTyping`, `compactMessages`, `ente
 - [Embedded Twitch](twitch.md) starts off. Disposable links override `embedTwitch`. Leave disposable links on for external browsing in a separate qube.
 - Sharing works within a qube. Review files after transferring them to the destination qube through the usual Qubes flow. No cross-qube clipboard or filesystem access is added.
 - Mumble reconnects only after an established call drops. It does not start from a saved address alone and it keeps the microphone muted after reconnecting.
+
+## Voice privacy and the lock screen
+
+The template setting `lockControls` defaults to false in Qubes. Enabling it in an app qube works only with a compatible locker and media service on that qube’s own session bus. Matty has no connection to the dom0 lock screen. Permission to unmute while locked cannot be saved in the template. The template editor starts neither the call service nor an audio monitor.
+
+A virtual audio device can hide physical headphone changes from the app qube. If the qube sees the headset or active port disappear, the normal [output protection](voice.md#when-headphones-disconnect) applies. For sensitive calls use Deafen before unplugging and detach the microphone when it is unnecessary.

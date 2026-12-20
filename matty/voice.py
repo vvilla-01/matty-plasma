@@ -73,6 +73,11 @@ class Voice(QObject):
     active = Property(bool, lambda self: self._number >= 0, notify=changed)
     connected = Property(bool, lambda self: self._connected, notify=changed)
     muted = Property(bool, lambda self: not self._recording, notify=changed)
+    micPending = Property(
+        bool,
+        lambda self: self.muted and (self._want_mic or self._requested_state == (True, False)),
+        notify=changed,
+    )
     deafened = Property(bool, lambda self: self._deaf or self._remote_deaf, notify=changed)
     busy = Property(bool, lambda self: self._busy, notify=changed)
     restricted = Property(bool, lambda self: self._restricted, notify=changed)
@@ -156,6 +161,10 @@ class Voice(QObject):
             sound.setAudioDevice(device)
         sound.play()
 
+    def stop_cues(self):
+        for sound in self.effects.values():
+            sound.stop()
+
     def roster(self, access, snapshot):
         """Called only with the plugin's current access and streams documents."""
         access = as_map(access)
@@ -206,6 +215,8 @@ class Voice(QObject):
             timer.stop()
         self._busy = self._connected = self._recording = self._restricted = False
         self._remote_mute = self._remote_deaf = self._want_mic = False
+        self._requested_state = None
+        self._safety_pending = False
         self._capture_epoch = 0
         self._talking = []
         worker, self._worker = self._worker, None
@@ -295,7 +306,7 @@ class Voice(QObject):
             elif event.get("lost"):
                 self._retry("Lost the voice connection.")
             elif event.get("micError"):
-                self._state(False, self._deaf)
+                self.muteMicrophone()
                 self._status = "Check your microphone and its permissions, then unmute to try again."
                 self.changed.emit()
             elif "error" in event:
@@ -356,6 +367,8 @@ class Voice(QObject):
             self._number = state["channel"]
             self._remote_deaf = bool(state.get("selfDeafened"))
             self._remote_mute = bool(state.get("selfMuted"))
+            if self._send_safety_state():
+                return
             self._apply_local()
         elif isinstance(event.get("talking"), list):
             self._talking = [
@@ -388,6 +401,41 @@ class Voice(QObject):
             self._status = "The voice server still has you deafened. Try enabling audio again."
         self.changed.emit()
 
+    def _send_safety_state(self):
+        # Serialize with a previous unmute, move or join. The local worker is
+        # already silent. An older response must never re-enable either path.
+        if not self._safety_pending or not self.connected or self._busy:
+            return False
+        self._safety_pending = False
+        self._state(False, self._deaf)
+        return True
+
+    def _silence(self):
+        self._requested_state = None
+        self._want_mic = False
+        self._pending.stop()
+        self._safety_pending = True
+        if not self._send_safety_state():
+            self._apply_local()
+            self.changed.emit()
+
+    def muteMicrophone(self):
+        """A one-way command can also cancel an unmute awaiting confirmation."""
+        if not self.active or (self.muted and not self.micPending):
+            return False
+        self._silence()
+        return True
+
+    def protectOutput(self):
+        # Latch locally even when the remote side already reports deafened.
+        # A server change, retry or late "Enable audio" response cannot lift it.
+        if not self.active or (self._deaf and self._requested_state != (False, False)):
+            return False
+        self._deaf = True
+        self.stop_cues()
+        self._silence()
+        return True
+
     @Slot()
     def toggleMute(self):
         if self.connected and not self._busy and not self._restricted and not self.deafened:
@@ -396,12 +444,15 @@ class Voice(QObject):
     @Slot()
     def toggleDeafen(self):
         if self.connected and not self._busy:
+            if not self.deafened:
+                self.stop_cues()
             self._state(False, not self.deafened)
 
     def _state(self, mic, deaf, after=None):
         if not self.connected:
             return
         self._busy = True
+        self._requested_state = mic, deaf
         self._status = ""
         capture_epoch = self._capture_epoch
         self._want_mic = False
@@ -412,10 +463,13 @@ class Voice(QObject):
 
         def result(data, error, status):
             self._busy = False
+            self._requested_state = None
+            if self._send_safety_state():
+                return
             if error:
                 self._status = error
             else:
-                self._deaf = bool(data.get("deafened", deaf))
+                self._deaf = deaf or bool(data.get("deafened"))
                 self._want_mic = bool(
                     mic
                     and capture_epoch == self._capture_epoch
@@ -451,6 +505,8 @@ class Voice(QObject):
             self._status = error
             if not error and data.get("channel") == number:
                 self._number = number
+            if self._send_safety_state():
+                return
             self.changed.emit()
 
         self._post("move", {"channel": number}, result)

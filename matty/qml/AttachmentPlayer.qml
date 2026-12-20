@@ -84,6 +84,7 @@ Rectangle {
         }
         Control {
             id: audio
+            objectName: "attachmentMute"
             glyph: bar.viewer.audio.muted ? "audio-volume-muted" : "audio-volume-high"
             tip: bar.viewer.audio.muted ? qsTr("Unmute") : qsTr("Mute")
             onClicked: bar.viewer.audio.muted=!bar.viewer.audio.muted

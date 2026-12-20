@@ -13,6 +13,7 @@
     "remember": false,
     "cache": false,
     "keepOutbox": false,
+    "lockControls": false,
     "embedTwitch": false,
     "autoConnect": false,
     "remoteGifs": false,

@@ -1,6 +1,7 @@
 """A receive-only Broadcast Box peer. All UI and HTTP work stays on Qt's main thread."""
 
 import re
+from threading import Lock
 from time import monotonic
 
 from PySide6.QtCore import Property, QBuffer, QIODevice, QObject, QRectF, Qt, QTimer, QUrl, Signal, Slot
@@ -92,6 +93,7 @@ class Player(QObject):
         self.media = self.output = self.buffer = None
         self.handle = self._clip_path = self._title = self._error = ""
         self._active = self._ready = self._muted = self._paused = False
+        self._audio_lock = Lock()
         self.ticker = QTimer(self, interval=20)
         self.ticker.timeout.connect(self._poll)
         self._offer.connect(self._post_offer)
@@ -117,12 +119,23 @@ class Player(QObject):
 
     @Slot()
     def toggleMute(self):
-        self._muted = not self._muted
+        # A GStreamer streaming thread may be bringing up the audio branch
+        # while Qt reports that the output just changed.
+        with self._audio_lock:
+            self._muted = not self._muted
+            if self.audio:
+                self.audio.set_property("mute", self._muted)
         if self.output:
             self.output.setMuted(self._muted)
-        if self.audio:
-            self.audio.set_property("mute", self._muted)
         self.changed.emit()
+
+    @Slot(result=bool)
+    def protectOutput(self):
+        """Also latch mute while the clip downloads or the live peer negotiates."""
+        if not self.active or self.error or self.muted:
+            return False
+        self.toggleMute()
+        return True
 
     @Slot()
     def togglePause(self):
@@ -138,8 +151,7 @@ class Player(QObject):
         if not self.active or self.error:
             return
         if self.live:
-            if not self.muted:
-                self.toggleMute()
+            self.protectOutput()
         elif self.media:
             if self.media.isPlaying():
                 self.media.pause()
@@ -342,8 +354,9 @@ class Player(QObject):
             if serial != self.serial:
                 return
             if kind == "audio":
-                self.audio = branch.get_by_name("vol")
-                self.audio.set_property("mute", self._muted)
+                with self._audio_lock:
+                    self.audio = branch.get_by_name("vol")
+                    self.audio.set_property("mute", self._muted)
             else:
                 self.video = branch.get_by_name("screen")
             pipe.add(branch)
