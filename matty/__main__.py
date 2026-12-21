@@ -42,7 +42,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.16.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.17.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -104,7 +104,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.16.0")
+    app.setApplicationVersion("0.17.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -180,6 +180,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .push import Push
     from .routing import PanelVoice
     from .share import Share
+    from .tv_pointer import TvPointer
     from .voice import Voice
 
     share = Share()
@@ -349,6 +350,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
 
     remote = Remote()
     win.installEventFilter(remote)
+    pointer = TvPointer(win)
     if demo:
         QTimer.singleShot(0, client.demo)
     elif not cfg.template and probe is None:
@@ -366,6 +368,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         controls.close()
         push.close()
         share.close()
+        win.removeEventFilter(pointer)
         win.removeEventFilter(remote)
         media.detachPlayback()
         client.disconnectServer()

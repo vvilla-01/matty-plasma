@@ -30,7 +30,7 @@ FocusScope {
     function groups() {
         let tiles=[]
         for (let i=0;i<roomButtons.count;++i) tiles.push(roomButtons.itemAt(i))
-        return [[servers,lookup,settings],[resume],[channels,direct,live,clips,voiceRooms],tiles]
+        return [[servers,lookup,settings,activity],[resume],[channels,direct,live,clips,voiceRooms],tiles]
             .map(row=>row.filter(b=>b?.visible && b.enabled)).filter(row=>row.length>0)
     }
     function navigate(item,event) {
@@ -211,6 +211,7 @@ FocusScope {
             Tile { id: servers; objectName: "homeServers"; small: true; symbol: client.isDemo ? "application-exit" : "network-server"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Servers"); badge: client.alertCount; onClicked: client.isDemo ? client.disconnectServer() : sidebar.switchServer() }
             Tile { id: lookup; objectName: "homeSearch"; small: true; symbol: "search"; text: qsTr("Search"); onClicked: ui.search("search") }
             Tile { id: settings; objectName: "homeSettings"; small: true; symbol: "configure"; text: qsTr("Settings"); onClicked: ui.settings() }
+            Tile { id: activity; objectName: "homeActivity"; small: true; symbol: "notifications"; text: qsTr("Activity"); onClicked: ui.search("mentions") }
             Label { visible: !screen.tight; Layout.leftMargin: 10*screen.u; text: Qt.formatTime(screen.now,"hh:mm"); font.pixelSize: Math.round(20*screen.u); font.weight: Font.DemiBold }
         }
         ColumnLayout {

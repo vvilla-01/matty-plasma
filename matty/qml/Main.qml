@@ -135,7 +135,9 @@ C.ApplicationWindow {
         showNav=true
         Qt.callLater(sidebar.focusActive)
     }
-    function leaveHome() { quitTv.open() }
+    function leaveHome() {
+        if (tv && !quitTv.visible) quitTv.open()
+    }
     onTvChanged: if (!tv) { tvLanding=false; showNav=!narrow }
     property bool membersVisible: client.settings.members
     property bool narrow: tv || width < 890 * scale
@@ -223,7 +225,7 @@ C.ApplicationWindow {
             return
         }
         if (client.bigscreen && setup.list && !client.busy && !client.template) {
-            quitTv.open()
+            leaveHome()
             return
         }
         setup.back()
@@ -302,22 +304,7 @@ C.ApplicationWindow {
         }
         function onLinkRequest(url) { linkLabel.text = url; openLink.open() }
     }
-    C.Dialog {
-        id: quitTv
-        anchors.centerIn: parent
-        modal: true
-        focus: true
-        title: qsTr("Quit Matty?")
-        width: Math.min(370*ui.scale,ui.width-56)
-        font.pixelSize: 17*ui.scale
-        standardButtons: C.Dialog.Cancel | C.Dialog.Ok
-        onOpened: {
-            standardButton(C.Dialog.Ok).text = qsTr("Quit")
-            standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
-        }
-        onAccepted: Qt.quit()
-        onRejected: { if (home.visible) Qt.callLater(home.enter); else Qt.callLater(setup.initialFocus) }
-    }
+    TvQuit { id: quitTv }
     TvKeyboard { id: keyboard }
     TvKeypad { id: remoteTyping }
     Notices {}

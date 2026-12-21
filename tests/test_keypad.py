@@ -18,6 +18,8 @@ from PySide6.QtWidgets import QApplication
 from matty.__main__ import _window
 from matty.config import Config, validate
 from matty.keypad import Keypad, translated
+from tools.build_keypad import conversation_counts
+from tools.keypad_corpus import PARTITIONS, samples
 
 
 def press(win, key, *, repeat=False):
@@ -140,6 +142,62 @@ class RemoteInput(unittest.TestCase):
             self.assertEqual(c.currentDraft(), "see you testing")
             self.assertTrue(field.hasActiveFocus())
             self.assertFalse(pad.property("offering"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_chat_context_and_prefix_completion(self):
+        pad = Keypad()
+        for context, expected in (
+            ("i dont", "know"),
+            ("I don’t", "know"),
+            ("i’ll be", "there"),
+            ("join the voice", "channel"),
+            ("can u", "hear"),
+            ("please send me", "the"),
+            ("be right", "back"),
+            ("just got", "back"),
+        ):
+            with self.subTest(context=context):
+                choices = pad.nextWords(context)
+                self.assertEqual(choices[0], expected)
+                self.assertLessEqual(len(choices), 3)
+                self.assertEqual(len(set(choices)), len(choices))
+        self.assertEqual(pad.nextWords("@name"), [])
+        self.assertEqual(pad.nextWords("12345"), [])
+        self.assertEqual(pad.words("56", "i dont"), ["lo", "know", "56"])
+        self.assertEqual(pad.words("56"), ["lo", "56"])
+        self.assertEqual(pad.words("24", "the voice")[:3], ["ah", "ai", "channel"])
+
+    def test_chat_training_split_and_phrase_boundaries(self):
+        buckets = [i for partition in PARTITIONS.values() for i in partition]
+        self.assertEqual(sorted(buckets), list(range(256)))
+        self.assertEqual(PARTITIONS["holdout"], range(50, 256))
+        archive = self.home / "untrusted.zip"
+        archive.write_bytes(b"unexpected archive")
+        with self.assertRaises(ValueError):
+            list(samples(archive, "train"))
+        counts = conversation_counts(
+            [
+                ["i", "dont", "know", "i", "dont", "know"],
+                ["you", "|", "know"],
+                ["chat", "unknownword", "room"],
+                ["i", "don't", "know"],
+            ]
+        )
+        self.assertEqual(counts["i.don't"]["know"], 2)
+        self.assertFalse(counts["you"])
+        self.assertFalse(counts["chat"])
+
+    def test_contextual_completion_and_digit_undo_in_draft(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            field.insert(0, "i dont ")
+            sequence(win, "56*")
+            self.assertEqual(c.currentDraft(), "i dont know")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(pad.property("sequence"), "5")
+            sequence(win, "6*0")
+            self.assertEqual(c.currentDraft(), "i dont know ")
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 

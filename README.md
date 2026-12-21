@@ -58,9 +58,15 @@ After the first connection, **Open conversation** resumes the current channel. *
 | Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
 | Info in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
+### Activity and TV navigation
+
+On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Mentions** in the sidebar. Use the tabs to switch between personal mentions in this team, followed threads and saved posts. Choose the active tab again to refresh it. Open a result to read it in context.
+
+Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
+
 ### HP Media Center number pad
 
-**Testing** is **8 3 7 8 4 6 4**. Matty suggests “testing” first. Press **\*** once for “vesting” and **Left** to step back. You can also type **8 3 7 8 4** and press **\*** to complete “testing” early.
+**Testing** is **8 3 7 8 4 6 4**. Matty suggests “testing” first. Press **\*** once for “vesting” and **Left** to step back. You can also type **8 3 7 8 4** and press **\*** to complete “testing” early. In chat, try **5 6** then **\*** after “I don’t ” to complete “know”. The predictor recognizes casual spellings such as “dont” without editing them.
 
 After a word, press **0** for a space. In chat the strip can offer up to three next words. Press **\*** to insert the first one or press it again to cycle. Keep typing digits to ignore the suggestions. Try **7 3 3 → 0 → \* → 0 → \*** for “see you later”. **Clear** removes a selected next word in one press before acceptance.
 
@@ -164,7 +170,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.16.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.16.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.17.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.17.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

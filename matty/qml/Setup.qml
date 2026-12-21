@@ -195,9 +195,10 @@ Rectangle {
     }
     RowLayout {
         id: layout
-        x: setup.tv ? Math.round(setup.roomy ? setup.width * .065 : setup.safe) : (setup.width-width)/2
+        readonly property real tvInset: Math.round(setup.roomy ? setup.width * .065 : setup.safe)
+        x: setup.tv ? tvInset : (setup.width-width)/2
         y: Math.round((setup.height - height - hints.height)/2)
-        width: setup.tv ? Math.min(setup.width-2*x, (setup.roomy ? setup.intro ? 410 : 535 : 630)*ui.scale)
+        width: setup.tv ? Math.min(setup.width-2*tvInset, (setup.roomy ? setup.intro ? 410 : 535 : 630)*ui.scale)
                         : Math.min(parent.width-36, (setup.wide ? 902 : 540)*ui.scale)
         height: setup.tv ? Math.min(setup.height-2*setup.safe-hints.height, top.implicitHeight + form.implicitHeight + 6*ui.scale)
                          : Math.min(parent.height-40, (setup.auth ? 607 : 548)*ui.scale)

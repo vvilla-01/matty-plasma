@@ -1,8 +1,10 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.16.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.17.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-Version 0.16 adds [context-aware offline prediction](prediction.md), next-word suggestions, hashtag search, native post links, a D-pad link picker, mention highlighting and larger Unicode emoji. Post links target a reply inside the loaded thread. Matty does not automatically join channels from linked posts. The link picker lists up to 64 distinct destinations per post.
+Version 0.17 brings the Android Activity feeds together. On TV, use **Activity** on Home. On desktop choose **Mentions**, **Threads** or **Saved**. Mentions uses the current team’s Mattermost search for your @username and requests 60 results. It does not collect every @channel notification or notify-key match. Saved posts are account-wide. Threads cover the first 60 with an unread filter. Choose the active tab again to refresh. Exact reply targeting depends on the loaded thread and access to its channel.
+
+Bigscreen now clears idle mouse hover and uses its own quit prompt. [Offline T9](prediction.md) ranks conversational continuations and completes likely words after two digits. Post links target a reply inside the loaded thread. Matty does not automatically join channels from linked posts. The link picker lists up to 64 distinct destinations per post.
 
 | Area | Included in this build | Remaining differences and limits |
 |---|---|---|

@@ -49,6 +49,8 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 ## Companion check and tests
 
+The TV-only window filter in `matty/tv_pointer.py` clears Qt Quick hover on remote input, idle and mode changes. It never warps the pointer. Test the first pointer entry, movement, stationary events, delayed tooltips, real clicks and desktop mode with `tests/test_tv_pointer.py`. The Activity tests use temporary settings, simulated posts and a loopback server. They cover keyboard and mouse navigation and late responses after the account changes.
+
 The compatibility baselines are Android commit `130fa5081dcbb2047b52de190a2e76e640cb715f` and plugin commit `dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
 
 ```sh

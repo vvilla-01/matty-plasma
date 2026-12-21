@@ -153,6 +153,7 @@ class Client(QObject):
     attachments = prop("attachments", LIST, changed)
     results = prop("results", LIST, resultsChanged)
     searching = prop("searching", bool, resultsChanged)
+    searchError = prop("searchError", str, resultsChanged)
     emoji = prop("emoji", LIST, emojiChanged)
 
     @Slot(result=LIST)
@@ -415,7 +416,8 @@ class Client(QObject):
         self._demoPosts = {}
         self._gen = 0
         self._timeline_revision = 0
-        self._search = 0
+        self._search = object()
+        self._searchError = ""
         self._cached_session = False
         self._synced = False
         self.atEnd = True
@@ -1430,7 +1432,8 @@ class Client(QObject):
         self._destination = destination
         self.raw = {}
         self._loading = False
-        self._search += 1
+        self._search = object()
+        self._searchError = ""
         self._results, self._searching = [], False
         self.resultsChanged.emit()
         self.api.team_id = self._teamId = tid
@@ -2930,19 +2933,25 @@ class Client(QObject):
         else:
             self.req("DELETE", f"/users/{self._myId}/posts/{pid}/reactions/" + quote(name, safe=""), done)
 
+    @Slot(str, result=str)
+    def resultAuthor(self, uid):
+        return display(self.users[uid]) if uid in self.users else ""
+
     @Slot(str, str)
     def search(self, mode, query):
-        self._search += 1
-        gen = self._search
+        # A new workspace must never reuse the previous one's search token.
+        gen = self._search = object()
+        self._searchError = ""
         self._results = []
         self._searching = True
         self.resultsChanged.emit()
 
         def got(data, error, *_):
-            if gen != self._search:
+            if gen is not self._search:
                 return
             self._searching = False
             if error:
+                self._searchError = error
                 self.feedback.emit(error)
             elif mode in ("people", "channels", "teams", "direct"):
                 self._results = [
@@ -2963,12 +2972,42 @@ class Client(QObject):
                     )
                     for t in data.get("threads") or []
                     if isinstance(t, dict)
-                    and t.get("post")
+                    and isinstance(t.get("post"), dict)
                     and (mode != "unreadThreads" or t.get("unread_replies"))
                 ]
             else:
                 self._results = postlist(data)
+                if mode in ("mentions", "saved", "pinned"):
+                    self._results.sort(key=lambda p: conv.number(p.get("create_at")), reverse=True)
+            if mode in ("mentions", "threads", "unreadThreads", "saved", "pinned", "search"):
+                self._results = [
+                    p
+                    for p in self._results
+                    if conv.valid_id(p.get("id"))
+                    and conv.valid_id(p.get("channel_id"))
+                    and (not p.get("root_id") or conv.valid_id(p["root_id"]))
+                    and not p.get("delete_at")
+                ]
+                # The pinned endpoint can return more than one normal page.
+                # Keep every result, but bound the additional name lookup.
+                self._fetchUsers(
+                    p["user_id"] for p in self._results[:60] if conv.valid_id(p.get("user_id"))
+                )
             self.resultsChanged.emit()
+
+        if mode == "mentions":
+            # Match Android's current-team search. A draft or previous search term
+            # must never become part of this generated query.
+            name = self._me.get("username")
+            if not (
+                self._signedIn
+                and conv.valid_id(self._teamId)
+                and isinstance(name, str)
+                and re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", name)
+            ):
+                got({}, "Select a team to see your mentions.")
+                return
+            query = "@" + name
 
         if mode == "direct":
             got([c for c in self._channels if conv.is_direct(c)], "")
@@ -2984,6 +3023,9 @@ class Client(QObject):
                 items = [
                     p for v in self._demoPosts.values() for p in v if query.lower() in p["message"].lower()
                 ]
+                if mode in ("mentions", "threads", "unreadThreads", "search"):
+                    channels = {c["id"] for c in self._channels}
+                    items = [p for p in items if p["channel_id"] in channels]
                 if mode == "saved":
                     items = [p for p in items if p["id"] in self.flagged]
                 if mode == "pinned":

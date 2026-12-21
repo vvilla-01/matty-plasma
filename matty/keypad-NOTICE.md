@@ -6,6 +6,8 @@
 - Grady Ward’s [Moby Word Lists](https://www.gutenberg.org/ebooks/3201), placed in the public domain by the author. The [source page](https://www.gutenberg.org/files/3201/3201-h/3201-h.htm) links to the common dictionary and the two frequency lists.
 - [Tatoeba](https://tatoeba.org/en/downloads) contributors, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Only the English CC0 subset was used, from the December 19, 2026 export.
 
+- Tao Chen and Min-Yen Kan (2013), [Creating a Live, Public Short Message Service Corpus: The NUS SMS Corpus](https://arxiv.org/abs/1112.2468). The [collection described by Chen](https://kite1988.github.io/) supplied statistics from the training partition of the [public English SMS archive](https://github.com/kite1988/nus-sms-corpus). Only aggregate rankings of reviewed vocabulary are used. No message bodies or sender information are included.
+
 ## Reproduce the indexes
 
 Use a development environment with Python and `msgpack`. Place these inputs together in a directory.
@@ -14,4 +16,6 @@ Use a development environment with Python and `msgpack`. Place these inputs toge
 2. Save `common.txt`, `freq.txt` and `freq-int.txt` from Moby.
 3. For context regeneration also save [eng_sentences_CC0.tsv.bz2](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2). This export changes weekly. Use the pinned snapshot to reproduce the context index. Review changes in the source, license and evaluation before updating its digest.
 
-Run `python3 tools/build_keypad.py DIRECTORY`. The generator verifies each input against the SHA-256 digest in the script. Omitting the context snapshot leaves the checked-in context index intact. Building the RPM and typing both use the checked-in indexes offline. The evaluation corpus is separate and is never bundled.
+4. For context regeneration also save [smsCorpus_en_xml_2015.03.09_all.zip](https://github.com/kite1988/nus-sms-corpus/blob/master/smsCorpus_en_xml_2015.03.09_all.zip) as `nus.zip`. Only the training partition contributes to the index. See the [split and evaluation](../docs/prediction.md).
+
+Run `python3 tools/build_keypad.py DIRECTORY`. The generator verifies each input against its pinned SHA-256 digest before parsing. Omitting the context snapshot leaves the checked-in context index intact. Building the RPM and typing both use the checked-in indexes offline. Neither source corpus is bundled.

@@ -9,6 +9,11 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from matty.keypad_words import KEYS, SHORT_FORMS
+from tools.keypad_corpus import samples
+
 SOURCES = {
     "freq.txt": "ace4ecc06acf0d3df397cf4d680d0d9c7a308e4860c10eb9b9edf2f4e31076c9",
     "freq-int.txt": "179f741bbedba1aec01c134a2f399518d46372acb79995ed19ead76a8c55410b",
@@ -16,7 +21,7 @@ SOURCES = {
     "large_en.msgpack.gz": "dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c",
     "common.txt": "c7aa03c522e9e28bba1db692372119f21c73c646671af24b53a840e2d6f84fa7",
 }
-KEYS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999", "'")
+
 
 # Prefer conversational vocabulary over older formal or technical usages.
 # The core words keep short text abbreviations from displacing everyday terms.
@@ -120,7 +125,57 @@ def build(folder):
     return "".join(lines), set(ranked)
 
 
-def build_context(folder, vocabulary):
+# Only these short chat words and reviewed everyday vocabulary can influence
+# rankings from the SMS sample. Do not copy names or arbitrary abbreviations.
+EVERYDAY = {
+    word
+    for word in CORE
+    + CHAT
+    + """
+able about actually after ago agree ahead almost alone already alright also always another anything
+anyway around ask asked asleep ate attend available bad because been before being best better bit
+book both bought boy break bring brother brought but called came cannot car care case cause chance
+change class come confirm couple course dad day decided depends did different discuss does door
+dreams drink drop each early eat else email end ended enjoy even every everything far fast feel fell
+few finish finished first floor fly forget forgot forward found free friday friend front full gets
+girl give got group guess guys had half hang happen happened hard has having head helping her him
+his hope hopefully hour idea instead interested keep kind knew know knows last least lesson let
+likely little long look looks lost lot lots luck mail make many may maybe mean means middle might
+min mind mins minute minutes miss missed monday money most must name near never next nothing number
+off office old once only open other our over paper parents part pass pay pick place plan planning
+possible price probably problem put quite reach reached remember remind rest right safe said same
+save saw says seat second seem seems shall she shut since sleep sleeping small some someone
+something start stay still stop study stuff such sunday supposed take taking talked tell than they
+thing things thinking though thought through till together told took town train understand until use
+used usual very wake wanted wants was water week weeks went were whether which while whole will wish
+with within without woke wonder worries worry write wrong year yet
+""".split()
+    if len(word) > 1 or word in {"a", "i"}
+}
+
+
+def conversation_counts(messages):
+    """One vote per continuation per distinct message, even in repeated phrases."""
+    counts = defaultdict(Counter)
+    for words in messages:
+        observed = set()
+        prior = []
+        for token in words:
+            word = SHORT_FORMS.get(token, token)
+            if word not in EVERYDAY:
+                prior = []
+                continue
+            if prior:
+                observed.add((prior[-1], word))
+                if len(prior) == 2:
+                    observed.add((".".join(prior), word))
+            prior = [*prior[-1:], word]
+        for key, word in observed:
+            counts[key][word] += 1
+    return counts
+
+
+def build_context(folder, vocabulary, conversations):
     """Keep repeated continuations, never raw sentences or single observations."""
     counts = defaultdict(Counter)
     source = bz2.decompress(checked(folder, "eng_sentences_CC0.tsv.bz2")).decode()
@@ -140,9 +195,16 @@ def build_context(folder, vocabulary):
                 if len(prior) == 2:
                     counts[".".join(prior)][word] += 1
             prior = [*prior[-1:], word]
+    # Give conversational usage precedence over textbook English. Never
+    # include a pair or triple on the strength of isolated observations.
+    for key, options in conversation_counts(conversations).items():
+        for word, n in options.items():
+            if n >= 3 and word in vocabulary:
+                counts[key][word] += 20 * n
     lines = []
     for key in sorted(counts):
-        options = [word for word, n in counts[key].most_common(24) if n >= 3]
+        order = sorted(counts[key].items(), key=lambda pair: (-pair[1], pair[0]))
+        options = [word for word, n in order[:24] if n >= 3]
         if options:
             lines.append(f"{key} {' '.join(options)}\n")
     return "".join(lines)
@@ -152,8 +214,7 @@ if __name__ == "__main__":
     target = Path(__file__).resolve().parents[1] / "matty" / "keypad-en.txt"
     folder = Path(sys.argv[1])
     index, vocabulary = build(folder)
-    target.write_text(index, encoding="ascii")
     if (folder / "eng_sentences_CC0.tsv.bz2").exists():
-        target.with_name("keypad-context.txt").write_text(
-            build_context(folder, vocabulary), encoding="ascii"
-        )
+        model = build_context(folder, vocabulary, samples(folder / "nus.zip", "train"))
+        target.with_name("keypad-context.txt").write_text(model, encoding="ascii")
+    target.write_text(index, encoding="ascii")

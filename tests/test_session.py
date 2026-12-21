@@ -610,6 +610,72 @@ class SessionTests(unittest.TestCase):
             pending[3][2]({}, "")
             self.assertFalse(c.channels[-1]["unread"])
 
+    def test_mentions_use_account_and_team_then_open_reply_in_context(self):
+        self.login()
+        c, server = self.client, self.server
+        root = dict(HELLO, message="@iris welcome")
+        reply = dict(
+            root, id="reply", message="@iris join us?", root_id="hello", user_id="jane", create_at=2000000
+        )
+        posts = {
+            "hello": root,
+            "reply": reply,
+            "removed": dict(reply, id="removed", delete_at=1),
+            "bad": dict(reply, id="bad", root_id="../other"),
+        }
+        server.overrides["POST", "/teams/dev/posts/search"] = 200, {"posts": posts, "order": list(posts)}
+        server.overrides["POST", "/users/ids"] = (
+            200,
+            [{"id": "jane", "username": "jane", "nickname": "Jane"}],
+        )
+        server.overrides["GET", "/posts/hello/thread"] = (
+            200,
+            {"posts": {"hello": root, "reply": reply}, "order": ["reply", "hello"]},
+        )
+        server.overrides["GET", "/users/iris/teams/dev/threads/hello"] = 200, {}
+        c.search("mentions", "from:someone")
+        self.until(lambda: not c.searching and not c.api.replies)
+        self.assertIn(
+            {"terms": "@iris", "is_or_search": False, "page": 0, "per_page": 60},
+            [body for _, path, body, _ in server.calls if path == "/teams/dev/posts/search"],
+        )
+        self.assertEqual([p["id"] for p in c.results], ["reply", "hello"])
+        self.assertEqual(c.resultAuthor("jane"), "Jane")
+        self.assertEqual(c.rootId, "")
+        focused = []
+        c.focusPost.connect(focused.append)
+        c.result("mentions", "reply")
+        self.until(lambda: focused and not c.api.replies)
+        self.assertEqual((c.channelId, c.rootId, focused), ("town", "hello", ["reply"]))
+
+    def test_activity_ignores_stale_feeds_and_never_uses_template_network(self):
+        offline = self.make_client(template=True)
+        with patch.object(offline, "req") as send:
+            offline.search("mentions", "old query")
+            send.assert_not_called()
+            self.assertFalse(offline.searching or offline.results)
+        self.login()
+        c = self.client
+        pending = []
+        with patch.object(c, "req", side_effect=lambda *a: pending.append(a)):
+            c.search("mentions", "")
+            c.search("saved", "")
+            pending[0][2]({"posts": {"hello": HELLO}}, "")
+            self.assertTrue(c.searching)
+            self.assertFalse(c.results)
+            pending[1][2](None, "Not allowed.")
+            self.assertEqual(c.searchError, "Not allowed.")
+            c.search("mentions", "")
+            self.assertFalse(c.searchError)
+            late = pending[-1][2]
+            c.selectTeam("elsewhere")
+            late({"posts": {"hello": HELLO}}, "")
+            self.assertFalse(c.searching or c.results)
+            with patch.dict(c._me, username="iris in:secret"):
+                with patch.object(c, "req") as send:
+                    c.search("mentions", "")
+                    send.assert_not_called()
+
     def test_unread_threads_and_member_pagination(self):
         self.server.overrides["GET", "/users/iris/teams/dev/threads"] = (
             200,

@@ -8,6 +8,8 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QInputMethodEvent, QKeyEvent
 from PySide6.QtQuick import QQuickItem
 
+from .keypad_words import KEYS, SHORT_FORMS
+
 # Qt may leave the RC-6 special buttons unmapped. Scan codes below are XKB
 # keycodes (Linux input-event codes plus eight), not infrared scan codes.
 _XKB = {
@@ -94,10 +96,84 @@ _CHAT = {
     "how": "are do is",
     "how.are": "you things we",
     "how.is": "it everyone the",
-    "are.you": "there ready free",
-    "can.you": "hear see join",
+    "are.you": "going doing free",
+    "are.we": "still going playing",
+    "can.you": "hear send see",
+    "can.we": "meet talk play",
+    "could.you": "please send check",
+    "did.you": "get see hear",
+    "do.you": "want have know",
+    "do.we": "need have want",
+    "what.are": "you we they",
+    "how.do": "i you we",
+    "you.want": "to me a",
+    "want.to": "go play watch",
+    "need.to": "go get check",
+    "i.don't": "know think have",
+    "i.can't": "hear see find",
+    "i.just": "got saw sent",
+    "just.got": "back home your",
+    "i.think": "i we it's",
+    "i.have": "to a been",
+    "i.can": "hear see do",
+    "i.need": "to a some",
+    "i.want": "to a you",
+    "i'm.going": "to home out",
+    "i'm.not": "sure going feeling",
+    "i'll.be": "there back right",
+    "i.would": "like love have",
+    "will.be": "there late back",
+    "be.there": "in soon at",
+    "there.in": "a the about",
+    "in.a": "minute bit few",
+    "a.few": "minutes days more",
+    "have.a": "good great nice",
+    "have.to": "go get do",
+    "get.back": "to home from",
     "you.hear": "me us",
-    "i": "am can will",
+    "hear.me": "now clearly okay",
+    "join.us": "on in for",
+    "join.me": "in on for",
+    "on.mumble": "now tonight later",
+    "the.voice": "channel chat room",
+    "the.clip": "from you is",
+    "watch.the": "clip stream game",
+    "the.live": "stream channel feed",
+    "live.stream": "is on now",
+    "play.a": "game video clip",
+    "play.the": "game clip video",
+    "what.game": "are do should",
+    "what.time": "is are do",
+    "let's.play": "a again tonight",
+    "see.the": "video clip screen",
+    "my.mic": "is working again",
+    "the.audio": "is sounds works",
+    "audio.is": "working back fine",
+    "the.video": "is looks works",
+    "it.works": "now for fine",
+    "it.is": "working a the",
+    "is.it": "working still a",
+    "it's.not": "working a the",
+    "turn.the": "volume mic sound",
+    "the.volume": "down up is",
+    "thanks.for": "the letting your",
+    "thank.you": "for so very",
+    "you.for": "the your helping",
+    "for.the": "help update first",
+    "get.the": "message link app",
+    "send.me": "the a your",
+    "me.the": "link clip file",
+    "send.you": "the a my",
+    "the.link": "to is for",
+    "are.going": "to home out",
+    "let.you": "know in go",
+    "know.if": "you i we",
+    "talk.later": "tonight today then",
+    "see.if": "you i we",
+    "on.the": "way phone server",
+    "at.the": "same moment end",
+    "in.the": "morning same chat",
+    "i": "think am don't",
     "i.am": "going here testing",
     "i'm": "going here testing",
     "i.will": "be join call",
@@ -116,22 +192,19 @@ _CHAT = {
     "see.you": "later soon at",
     "talk.to": "you me them",
     "thank": "you goodness",
-    "thank.you": "for so very",
     "thanks": "for again everyone",
     "sounds": "good great like",
     "no": "problem worries thanks",
     "good": "morning night luck",
     "happy": "birthday holidays new",
     "what": "time do is",
-    "what.time": "is are do",
     "join": "us the voice",
     "join.the": "call channel game",
     "voice": "channel chat call",
     "call": "me you us",
-    "in.the": "morning chat channel",
     "playing": "tonight now with",
     "testing": "the my this",
-    "the": "same other first",
+    "the": "way same first",
 }
 
 
@@ -174,6 +247,7 @@ class Keypad(QObject):
         context = preceding[-42:].lower().replace("’", "'").split()[-2:]
         if not context or any(not re.fullmatch("[a-z]+(?:'[a-z]+)?", w) for w in context):
             return []
+        context = [SHORT_FORMS.get(w, w) for w in context]
         if self._context is None:
             try:
                 self._context = (
@@ -212,7 +286,7 @@ class Keypad(QObject):
             row = self._index[start]
             if row.startswith(digits + " "):
                 matches = row.split()[1:]
-                if preceding and len(matches) > 1:
+                if preceding:
                     prior = preceding.lower().split()[-1] if preceding.strip() else ""
                     options = self._suggestions(preceding)
 
@@ -225,6 +299,18 @@ class Keypad(QObject):
                         return options.index(word) if word in options else 100
 
                     matches.sort(key=score)
+                    # Preserve every exact spelling ahead of longer completions.
+                    # Even two digits can narrow an expected word to one press.
+                    if len(digits) >= 2:
+                        more = [
+                            word
+                            for word in options[:12]
+                            if len(word.replace("'", "")) >= len(digits) + 2
+                            and word.translate(KEYS).startswith(digits)
+                        ]
+                        if more:
+                            exact = [word for word in matches if len(word.replace("'", "")) == len(digits)]
+                            matches = list(dict.fromkeys([*exact, *more[:2], *matches]))
                 return matches + [digits]
         return [digits]
 

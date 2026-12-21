@@ -47,7 +47,7 @@ Rectangle {
         if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
     }
     function shortcuts() {
-        return [workspace,search,threads,saved,voiceButton,panel].filter(item=>item.visible)
+        return [workspace,search,mentions,threads,saved,voiceButton,panel].filter(item=>item.visible)
     }
     function moveFocus(index) {
         if (index<0) {
@@ -323,6 +323,7 @@ Rectangle {
                     width: browser.guide ? Math.round(220*nav.u) : Math.max(0,browser.width-2*x)
                     spacing: browser.guide ? 5*nav.u : 0
                     NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
+                    NavItem { id: mentions; objectName: "sidebarMentions"; visible: !nav.tv; text: qsTr("Mentions"); glyph: "notifications"; onClicked: ui.search("mentions") }
                     NavItem { id: threads; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
                     NavItem { id: saved; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
                     NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
@@ -366,6 +367,9 @@ Rectangle {
                         readonly property bool dm: ["D","G"].includes(modelData.type)
                         width: channelList.width-(channelList.contentHeight>channelList.height ? 13 : 0)
                         function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
+                        // Qt can restore focus to the delegate itself after a popup
+                        // or resize. The inner button owns the D-pad and highlight.
+                        onActiveFocusChanged: if (nav.tv && activeFocus) focusEntry()
                         RowLayout {
                             width: parent.width
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
@@ -611,6 +615,6 @@ Rectangle {
         C.MenuSeparator {}
         WorkspaceAction { objectName: "switchServer"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.isDemo ? client.disconnectServer() : nav.choose("") }
         WorkspaceAction { visible: !client.isDemo; height: visible ? implicitHeight : 0; text: qsTr("Sign out"); icon.name: "system-log-out"; onTriggered: client.logout() }
-        WorkspaceAction { visible: client.bigscreen; height: visible ? implicitHeight : 0; text: qsTr("Quit Matty"); icon.name: "application-exit"; onTriggered: Qt.quit() }
+        WorkspaceAction { visible: client.bigscreen; height: visible ? implicitHeight : 0; text: qsTr("Quit Matty"); icon.name: "application-exit"; onTriggered: Qt.callLater(ui.leaveHome) }
     }
 }
