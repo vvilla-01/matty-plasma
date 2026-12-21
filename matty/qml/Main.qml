@@ -106,6 +106,13 @@ C.ApplicationWindow {
     }
     onClosing: event => { if (canHide && !quitting) { event.accepted = false; hide() } }
     readonly property bool tv: client.bigscreen
+    readonly property string controller: client.settings.controller==="Auto"
+        ? (tv ? "HP MCE" : "Keyboard") : client.settings.controller
+    readonly property bool remoteDigits: controller==="HP MCE" && client.settings.tvKeypad!=="Off"
+    readonly property string menuKey: controller==="HP MCE" ? qsTr("DVD") :
+                                        controller==="Keyboard" ? "F6" : qsTr("Menu")
+    readonly property string toolsKey: controller==="TV remote" ? qsTr("Hold →") : menuKey
+    readonly property bool mediaSurface: chat.galleryOpen || playback.expanded
     readonly property real scale: tv ? Math.max(.85, Math.min(4.5, width / 1024, height / 570)) : 1
     readonly property real tvSafe: tv ? Math.round(32*scale) : 0
     readonly property string theme: client.settings.theme
@@ -274,6 +281,11 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; enabled: !ui.popupFocused; onActivated: ui.settings() }
     Shortcut { sequence: "Ctrl+K"; enabled: client.signedIn; onActivated: ui.search("channels") }
     Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
+    Shortcut {
+        sequence: "F6"
+        enabled: !ui.tv && client.signedIn && chat.visible && !ui.popupFocused && !ui.mediaSurface
+        onActivated: chat.remoteInfo()
+    }
     Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
     Shortcut {
         sequence: "Ctrl+Shift+S"
@@ -614,7 +626,8 @@ C.ApplicationWindow {
         id: openLink
         objectName: "confirmLink"
         title: client.settings.disposableLinks ? qsTr("Open in a disposable qube?") :
-               client.usesVacuumTube(message) ? qsTr("Open in VacuumTube?") : qsTr("Open in the browser?")
+               client.usesVacuumTube(message) ? qsTr("Open in VacuumTube?") :
+               client.usesSpotify(message) ? qsTr("Open in Spotify?") : qsTr("Open in the browser?")
         message: ""
         action: qsTr("Open")
         onAccepted: client.launch(message)

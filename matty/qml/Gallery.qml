@@ -277,6 +277,7 @@ C.Popup {
             onHeightChanged: gallery.pan(gallery.offsetX, gallery.offsetY)
             Picture {
                 id: photo
+                objectName: "galleryPhoto"
                 x: gallery.offsetX+drag.slide
                 y: gallery.offsetY
                 width: stage.width

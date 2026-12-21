@@ -14,6 +14,8 @@ from .reactions import valid_pins
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
 DEFAULTS = {
     "mode": "Auto",
+    "controller": "Auto",
+    "vimKeys": False,
     "tvKeypad": "Predictive",
     "theme": "System",
     "accent": "System",
@@ -24,6 +26,7 @@ DEFAULTS = {
     "confirmLinks": True,
     "disposableLinks": QUBES,
     "useVacuumTube": True,
+    "useSpotify": True,
     "allowWebRTC": not QUBES,
     "voiceSounds": True,
     "normalizeMedia": True,
@@ -49,6 +52,7 @@ DEFAULTS = {
     "collapsed": True,
 }
 CHOICES = {
+    "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
     "mode": ("Auto", "Desktop", "Bigscreen"),
     "theme": ("System", "Light", "Dim", "OLED"),

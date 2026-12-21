@@ -9,6 +9,9 @@ FocusScope {
     property real u: ui.scale
     readonly property bool tv: client.bigscreen
     readonly property bool onTimeline: messages.activeFocus
+    readonly property bool vimEnabled: !!client.settings.vimKeys && ui.controller==="Keyboard" &&
+        visible && ui.active && client.signedIn && !ui.popupFocused && !ui.mediaSurface &&
+        !menuOpen && !pasteOpen && !sidebar.menuOpen && !preferences.visible && !finder.visible && !keyboard.visible
     property string linkedPost: ""
     Timer { id: linkHighlight; interval: 3000; onTriggered: chat.linkedPost="" }
     function remoteWrite() {
@@ -18,6 +21,11 @@ FocusScope {
     }
     function remoteEmoji() { if (emotes.enabled && emotes.visible) emotes.click() }
     function remoteInfo() { pins.forceActiveFocus(Qt.TabFocusReason) }
+    function remoteRecent() {
+        messages.currentIndex=messages.count-1
+        jump()
+        focusMessages()
+    }
     Keys.onShortcutOverride: event=>{
         if (client.bigscreen && event.key===Qt.Key_Escape) event.accepted=true
     }
@@ -154,11 +162,17 @@ FocusScope {
         if (followingEnd) {
             const index=messages.count-1
             if (messages.currentIndex!==index) messages.currentIndex=index
-            messages.positionViewAtEnd()
-            messages.forceLayout()
-            const last=messages.itemAtIndex(index)
+            // Once the last post is on screen, follow its actual edge. A
+            // fresh positionViewAtEnd for every estimate change can churn
+            // buffered rows while the previews are still arriving.
+            let last=messages.itemAtIndex(index)
+            if (!last || last.y>messages.contentY+messages.height || last.y+last.height<messages.contentY) {
+                messages.positionViewAtEnd()
+                messages.forceLayout()
+                last=messages.itemAtIndex(index)
+            }
             if (last) {
-                const end=Math.max(messages.originY,last.y+last.height-messages.height)
+                const end=motion.bounded(last.y+last.height-messages.height)
                 if (Math.abs(messages.contentY-end)>1) messages.contentY=end
             }
         } else if (anchorPost) {
@@ -170,7 +184,13 @@ FocusScope {
                 messages.forceLayout()
                 const top=messages.itemAtIndex(index)
                 if (top) {
-                    const y=top.y+Math.min(anchorOffset,top.height-1)
+                    // Keep the focused post visible when its own size or the
+                    // available height changes. A tall post may be partway
+                    // through a screen-sized step.
+                    const span=top.height-messages.height
+                    const offset=selected===index ? Math.max(Math.min(0,span),Math.min(anchorOffset,Math.max(0,span)))
+                                                 : Math.min(anchorOffset,top.height-1)
+                    const y=motion.bounded(top.y+offset)
                     if (Math.abs(messages.contentY-y)>1) messages.contentY=y
                 }
             } else {
@@ -179,6 +199,7 @@ FocusScope {
             }
         }
         restoring=false
+        motion.shift=0
         refreshUnread()
     }
     function refreshUnread() {
@@ -194,13 +215,18 @@ FocusScope {
         unread=client.unreadBelow(row?.index ?? -1,row?.modelData?.id || "")
     }
     function rememberAnchor(remote=false) {
-        const top=messages.itemAt(2,messages.contentY+1) || messages.itemAtIndex(0)
-        anchorPost=top?.modelData?.id || ""
-        anchorOffset=top ? messages.contentY-top.y : 0
-        selectedPost=remote ? messages.currentItem?.modelData?.id || "" : ""
+        // A preview between the viewport edge and the selected post can
+        // expand by a full screen. Anchor a remote reader to the selection
+        // itself. Mouse and touch readers keep the top line in place.
+        const selected=remote ? messages.currentItem : null
+        const row=selected || messages.itemAt(2,messages.contentY+1) || messages.itemAtIndex(0)
+        anchorPost=row?.modelData?.id || ""
+        anchorOffset=row ? messages.contentY-row.y : 0
+        selectedPost=selected ? anchorPost : ""
     }
     function keepPlace(remote=false) {
         if (restoring || !messages.count) return
+        motion.shift=0
         layoutPass.stop()
         const last=messages.itemAtIndex(messages.count-1)
         const bottom=messages.contentY+messages.height
@@ -285,6 +311,7 @@ FocusScope {
         target: client.timelineModel
         function onModelAboutToBeReset() {
             messages.cancelOk()
+            messages.cancelVim()
             if (motion.running && !chat.followingEnd) chat.rememberAnchor(motion.keyed)
             motion.stop()
         }
@@ -296,6 +323,7 @@ FocusScope {
     Connections {
         target: client
         function onOpenChat() {
+            messages.cancelVim()
             chat.linkedPost=""
             linkHighlight.stop()
             reactions.close()
@@ -426,7 +454,7 @@ FocusScope {
                 onClicked: client.follow()
                 Keys.onPressed: event=>chat.moveButton(follow,event)
             }
-            TvHint { visible: chat.tv && chat.width>740*chat.u && !client.rootId; button: qsTr("Info"); action: qsTr("Tools") }
+            TvHint { visible: chat.tv && chat.width>740*chat.u && !client.rootId; button: ui.toolsKey; action: qsTr("Tools") }
             ChannelTool { id: pins; label: qsTr("Pins"); objectName: "chat-pins"; glyph: "pin"; tip: qsTr("Pinned messages"); onClicked: ui.search("pinned") }
             ChannelTool { id: find; label: qsTr("Search"); objectName: "chat-find"; glyph: "search"; tip: qsTr("Search"); onClicked: ui.search("search") }
             ChannelTool { id: members; label: qsTr("Members"); objectName: "chat-members"; glyph: "group"; tip: qsTr("Members"); selected: ui.showPeople; onClicked: {
@@ -442,6 +470,61 @@ FocusScope {
             ListView {
                 id: messages
                 objectName: "timeline"
+                // Vim is an optional second set of list bindings. Never
+                // claim keys in an editor, header button or popup.
+                readonly property bool vimFocused: chat.vimEnabled && activeFocus &&
+                    (ui.activeFocusItem===messages || ui.activeFocusItem===currentItem)
+                property int pendingVim: 0
+                Timer { id: firstG; interval: 800 }
+                function cancelVim() {
+                    pendingVim=0
+                    firstG.stop()
+                }
+                onVimFocusedChanged: if (!vimFocused) cancelVim()
+                function vimPress(event) {
+                    if (!vimFocused) return false
+                    const key=event.key
+                    if (key!==Qt.Key_G || event.modifiers) firstG.stop()
+                    if (!event.isAutoRepeat) pendingVim=0
+                    if (key===Qt.Key_G && event.modifiers===Qt.ShiftModifier) {
+                        if (!event.isAutoRepeat) chat.remoteRecent()
+                        return true
+                    }
+                    if (event.modifiers) return false
+                    if (key===Qt.Key_J || key===Qt.Key_K) {
+                        motion.step(key===Qt.Key_J ? 1 : -1)
+                        return true
+                    }
+                    if (key===Qt.Key_G) {
+                        if (!event.isAutoRepeat && count) {
+                            if (!firstG.running) firstG.start()
+                            else {
+                                firstG.stop()
+                                motion.stop()
+                                cancelFlick()
+                                currentIndex=0
+                                positionViewAtIndex(0,ListView.Beginning)
+                                forceLayout()
+                                chat.keepPlace(true)
+                            }
+                        }
+                        return true
+                    }
+                    // A held i or / must not type repeats into the newly
+                    // focused text field. Switch focus on release instead.
+                    if (![Qt.Key_H,Qt.Key_L,Qt.Key_I,Qt.Key_Slash].includes(key)) return false
+                    if (!event.isAutoRepeat) pendingVim=key
+                    return true
+                }
+                Keys.onReleased: event=>{
+                    if (!pendingVim || event.key!==pendingVim || event.isAutoRepeat) return
+                    pendingVim=0
+                    if (!vimFocused || event.modifiers) return
+                    event.accepted=true
+                    if (event.key===Qt.Key_H) ui.openChannels()
+                    else if (event.key===Qt.Key_Slash) ui.search("search")
+                    else chat.remoteWrite()
+                }
                 anchors.fill: parent
                 property bool nativeKeys: true
                 // Only act on a completed gesture for the same, still focused
@@ -499,6 +582,10 @@ FocusScope {
                 cacheBuffer: visible ? Math.round(Math.min(height*.76,440*chat.u)) : 0
                 readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
                 highlightFollowsCurrentItem: false
+                // A late decode can move a row during ListView layout. Shift
+                // the visual content for that frame, then reconcile contentY
+                // after Qt has finished recycling delegates.
+                contentItem.transform: Translate { y: motion.shift }
                 onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
@@ -528,11 +615,19 @@ FocusScope {
                     readonly property var modelData: entry
                     required property int index
                     width: messages.width
-                    onHeightChanged: if (index===messages.count-1 || modelData?.id===chat.anchorPost) chat.schedulePosition()
+                    onHeightChanged: {
+                        if (index===messages.count-1 && chat.followingEnd) motion.tailMoved(y+height)
+                        else if (modelData?.id===chat.anchorPost || index===messages.count-1) chat.schedulePosition()
+                    }
+                    onYChanged: {
+                        if (pooled || !modelData?.id) return
+                        if (chat.followingEnd && index===messages.count-1) motion.tailMoved(y+height)
+                        else if (modelData.id===chat.anchorPost || modelData.id===motion.anchorPost) motion.rowMoved(modelData.id,y)
+                    }
                     post: modelData
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(modelData.previousStamp).toDateString()
                     selected: chat.linkedPost===modelData?.id ||
-                              (messages.activeFocus && messages.currentIndex===index && (client.bigscreen || motion.keyed))
+                              (messages.activeFocus && messages.currentIndex===index && (client.bigscreen || motion.keyed || messages.vimFocused))
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
@@ -552,7 +647,8 @@ FocusScope {
                 Keys.onReturnPressed: if (currentItem) chat.menu(currentItem.modelData,currentItem)
                 Keys.onEnterPressed: if (currentItem) chat.menu(currentItem.modelData,currentItem)
                 Keys.onPressed: event=>{
-                    if (chat.tv && event.key===Qt.Key_Menu) {
+                    if (vimPress(event)) event.accepted=true
+                    else if (chat.tv && event.key===Qt.Key_Menu) {
                         pins.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted=true
                     }
@@ -657,7 +753,7 @@ FocusScope {
                             property bool t9Space: false
                             implicitWidth: 1
                             objectName: "composer"
-                            readonly property bool remoteEntry: chat.tv && client.settings.tvKeypad!=="Off"
+                            readonly property bool remoteEntry: chat.tv && ui.remoteDigits
                             readonly property real draftSpace: chat.height-footer.parent.y-footer.y-editorBox.y
                             readonly property var tvUp: uploads.count ? uploads : messages
                             readonly property var tvDown: sendButton.enabled ? sendButton : emotes
@@ -674,7 +770,10 @@ FocusScope {
                             }
                             onRemoteEntryChanged: remotePad.remoteEditor(compose,remoteEntry)
                             onReadOnlyChanged: remotePad.remoteEditor(compose,remoteEntry)
-                            onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
+                            onActiveFocusChanged: {
+                                if (!activeFocus) pendingVimExit=false
+                                else if (remoteEntry) Qt.inputMethod.hide()
+                            }
                             onTextChanged: {
                                 t9Space=false
                                 emojiEditor.schedule()
@@ -685,8 +784,26 @@ FocusScope {
                                     Qt.callLater(chat.suggest)
                                 }
                             }
+                            property bool pendingVimExit: false
+                            function vimEscape(event) {
+                                return chat.vimEnabled && activeFocus && !inputMethodComposing &&
+                                    !event.modifiers && event.key===Qt.Key_Escape
+                            }
+                            Keys.onShortcutOverride: event=>{ if (vimEscape(event)) event.accepted=true }
+                            Keys.onReleased: event=>{
+                                if (!pendingVimExit || event.key!==Qt.Key_Escape || event.isAutoRepeat) return
+                                pendingVimExit=false
+                                if (vimEscape(event)) {
+                                    event.accepted=true
+                                    chat.handleBack()
+                                }
+                            }
                             Keys.onPressed: event=>{
-                                if (chat.tv && !event.modifiers && event.key===Qt.Key_Left && cursorPosition===0 && attachButton.enabled) {
+                                if (!event.isAutoRepeat) pendingVimExit=false
+                                if (vimEscape(event)) {
+                                    event.accepted=true
+                                    if (!event.isAutoRepeat) pendingVimExit=true
+                                } else if (chat.tv && !event.modifiers && event.key===Qt.Key_Left && cursorPosition===0 && attachButton.enabled) {
                                     attachButton.forceActiveFocus(Qt.TabFocusReason)
                                     event.accepted=true
                                 } else if (chat.tv && !event.modifiers && event.key===Qt.Key_Right && cursorPosition===length) {
@@ -732,7 +849,7 @@ FocusScope {
                 visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
                 Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
                 spacing: 17*chat.u
-                readonly property bool typing: compose.activeFocus && client.settings.tvKeypad!=="Off"
+                readonly property bool typing: compose.activeFocus && ui.remoteDigits
                 readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
                                                    messages.currentItem?.readyGifs.length)
                 readonly property bool movie: !picture && !!messages.currentItem?.galleryFiles.length
@@ -740,14 +857,14 @@ FocusScope {
                 readonly property string tapAction: picture ? qsTr("View") : movie ? qsTr("Play")
                     : messages.destinations.length>1 ? qsTr("Links") : shortcut ? qsTr("Open link") : qsTr("Actions")
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
-                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
-                TvHint { button: qsTr("Hold OK"); action: qsTr("Actions"); visible: !parent.typing && parent.shortcut && chat.width>750*chat.u }
-                TvHint { button: qsTr("OK ×2"); action: qsTr("React"); visible: !parent.typing && chat.width>700*chat.u }
+                TvHint { button: parent.typing ? "Clear" : ui.controller==="Keyboard" ? qsTr("Enter") : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
+                TvHint { button: ui.controller==="Keyboard" ? qsTr("Hold Enter") : qsTr("Hold OK"); action: qsTr("Actions"); visible: !parent.typing && parent.shortcut && chat.width>750*chat.u }
+                TvHint { button: ui.controller==="Keyboard" ? qsTr("Enter ×2") : qsTr("OK ×2"); action: qsTr("React"); visible: !parent.typing && chat.width>700*chat.u }
                 TvHint { button: parent.typing ? (remoteTyping.mode || "#") : "→"; action: parent.typing ? qsTr("Mode") : qsTr("Write") }
-                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>(parent.shortcut ? 1040 : 870)*chat.u }
-                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>(parent.shortcut ? 1200 : 1040)*chat.u }
+                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && ui.remoteDigits && chat.width>(parent.shortcut ? 1040 : 870)*chat.u }
+                TvHint { button: qsTr("Hold →"); action: qsTr("Tools"); visible: !parent.typing && ui.controller==="HP MCE" && chat.width>(parent.shortcut ? 1200 : 1020)*chat.u }
                 Item { Layout.fillWidth: true }
-                TvHint { button: qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
+                TvHint { button: ui.controller==="Keyboard" ? "Esc" : qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
             }
         }
     }

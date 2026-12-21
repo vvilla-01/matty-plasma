@@ -12,7 +12,6 @@ from PySide6.QtNetwork import QNetworkInformation
 from .conversations import number, valid_id
 from .storage import ahead_pictures
 
-PAGE = 60
 SINCE_LIMIT = 1000
 MAX_CHANNELS = 12
 MAX_IMAGES = 60
@@ -33,7 +32,9 @@ def merge_changes(held, records, channel, collapsed):
     if not isinstance(records, dict) or len(records) >= SINCE_LIMIT:
         return None
     latest = {p["id"]: p for p in held}
-    oldest = min((number(p.get("create_at")) for p in held), default=0) if len(held) >= PAGE else 0
+    # A deletion can shorten a previously full page. Its lower boundary
+    # must still exclude older edits to avoid skipping intervening messages.
+    oldest = min((number(p.get("create_at")) for p in held), default=0)
     removed = set()
     for pid, row in records.items():
         if not isinstance(row, dict) or row.get("id") != pid or row.get("channel_id", channel) != channel:

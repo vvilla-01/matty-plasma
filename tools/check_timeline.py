@@ -11,14 +11,25 @@ from unittest.mock import patch
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import (
+    QBuffer,
+    QCoreApplication,
+    QEvent,
+    QIODevice,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import main
+from matty.media import image_source
 
 original = QApplication.exec
 errors = []
@@ -137,6 +148,65 @@ def run(*_):
         qml("currentItem.height=undefined", timeline)
         QTest.keyClick(window, Qt.Key_End)
         latest("smooth bidirectional traversal of a tall preview")
+
+    def late_photo():
+        # A compact server placeholder becomes a portrait photo between the
+        # top edge and the selected post. Check the actual displayed position,
+        # including the first frame after layout and the subsequent page prepend.
+        def entry(i):
+            item = post("lounge", i)
+            item["message"] = f"Post {i}"
+            if i % 2 == 0:
+                photo = dict(id=f"img{i}", name="pic.png", mime_type="image/png", width=1000, height=100)
+                item["metadata"] = {"files": [photo]}
+            return item
+
+        media = QQmlEngine.contextForObject(window).contextProperty("media")
+        replace([entry(i) for i in range(50, 150)])
+        # A software renderer may spend the first event-loop turn building
+        # the delegates. Let the queued positioning pass run after that turn.
+        QTest.qWait(20)
+        latest("100 posts with photo placeholders")
+        for _ in range(8):
+            QTest.keyClick(window, Qt.Key_Up)
+            QTest.qWait(55)
+        QTest.qWait(270)
+        assert qml("currentItem.modelData.id", timeline) == "lounge141"
+        image = QImage(180, 420, QImage.Format_RGB32)
+        image.fill(Qt.blue)
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        assert image.save(buffer, "PNG")
+        key = "files/img140/preview"
+        height = "itemAtIndex(currentIndex-1).height"
+        start = qml(height, timeline)
+        point = "currentItem.mapToItem(messages,0,0).y"
+        positions = [qml(point, timeline)]
+
+        def sample():
+            positions.append(qml(point, timeline))
+
+        window.afterAnimating.connect(sample)
+        try:
+            media.ready.emit(key, media._remember(key, image_source(bytes(buffer.data()))))
+            for _ in range(80):
+                QTest.qWait(20)
+                if qml(height, timeline) > start + 100:
+                    break
+            QTest.qWait(160)
+            assert qml(height, timeline) > start + 100, snapshot()
+            sample()
+            replace([entry(i) for i in range(150)])
+            QTest.qWait(220)
+            sample()
+        finally:
+            window.afterAnimating.disconnect(sample)
+        assert qml("currentItem.modelData.id", timeline) == "lounge141"
+        assert max(positions) - min(positions) < 2, positions
+        assert not client.atEnd and qml("motion.shift===0", timeline)
+        print("PASS selected post stayed still through portrait decode and history prepend", flush=True)
+        QTest.keyClick(window, Qt.Key_End)
+        latest("return from late media")
 
     def held_return():
         # Mix cached and newly created delegate types. Prepend history in
@@ -325,6 +395,7 @@ def run(*_):
                 assert snapshot()["index"] == anchor["index"], snapshot()
                 QTest.keyClick(window, Qt.Key_End)
                 latest("remote return to latest")
+                late_photo()
                 held_return()
         except Exception as exc:
             import traceback

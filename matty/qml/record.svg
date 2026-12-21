@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="216" viewBox="0 0 216 216">
+  <defs>
+    <linearGradient id="sleeve" x2=".95" y2="1">
+      <stop stop-color="#91eb99"/><stop offset=".56" stop-color="#2a9995"/><stop offset="1" stop-color="#183160"/>
+    </linearGradient>
+    <linearGradient id="vinyl" x2=".5" y2="1">
+      <stop stop-color="#122235"/><stop offset=".4" stop-color="#21495a"/><stop offset="1" stop-color="#0e152c"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="216" height="216" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="216" height="216" fill="url(#sleeve)"/>
+    <path fill="#cbffac" fill-opacity=".49" d="M-20 174L112-30H80L-20 115ZM-20 207L137-30H126L-20 189Z"/>
+    <g transform="translate(137 123)">
+      <circle r="102" fill="url(#vinyl)"/>
+      <g fill="none" stroke="#90cbd2" stroke-opacity=".28" stroke-width="1.6">
+        <circle r="96"/><circle r="91"/><circle r="85"/><circle r="79"/><circle r="71"/>
+        <circle r="65"/><circle r="59"/><circle r="51"/><circle r="45"/>
+      </g>
+      <circle r="37" fill="#ebf2ac"/>
+      <circle r="15" fill="none" stroke="#172443" stroke-opacity=".3" stroke-width="2"/>
+      <circle r="5" fill="#12293c"/>
+    </g>
+  </g>
+</svg>

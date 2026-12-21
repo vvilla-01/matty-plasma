@@ -1,4 +1,4 @@
-"""Check both sides of the VacuumTube bridge without playing real media."""
+"""Check the VacuumTube and Spotify bridge without playing real media."""
 
 import os
 import unittest
@@ -8,6 +8,7 @@ from PySide6.QtCore import QUrl
 
 from data import vacuumtube as broker
 from matty import vacuumtube as tube
+from matty.formatting import SPOTIFY_KINDS
 
 VIDEO = "abc123_X-Yz"
 WATCH = "https://www.youtube.com/watch?v=" + VIDEO
@@ -43,11 +44,11 @@ class VacuumTube(unittest.TestCase):
 
     def test_lookup_is_async_deduplicated_and_refreshable(self):
         with (
-            patch.object(tube, "_request", return_value=True) as request,
-            patch.object(tube, "_present", False),
-            patch.object(tube, "_checking", False),
-            patch.object(tube, "_callbacks", []),
-            patch.object(tube, "_expires", 0),
+            patch.object(tube.player, "_request", return_value=True) as request,
+            patch.object(tube.player, "_present", False),
+            patch.object(tube.player, "_checking", False),
+            patch.object(tube.player, "_callbacks", []),
+            patch.object(tube.player, "_expires", 0),
         ):
             notify = Mock()
             self.assertFalse(tube.available(notify))
@@ -118,3 +119,96 @@ class VacuumTube(unittest.TestCase):
                     run.call_args.args[0], ["/usr/bin/flatpak", "run", "rocks.shy.VacuumTube", "--", target]
                 )
                 self.assertFalse(run.call_args.kwargs.get("shell"))
+
+
+class SpotifyBroker(unittest.TestCase):
+    song = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+
+    def setUp(self):
+        self.allowed = self.enterContext(patch.object(broker, "allowed", return_value=True))
+        self.query = self.enterContext(patch.object(broker.subprocess, "run"))
+        self.query.return_value.returncode = 0
+        self.query.return_value.stdout = b"app/com.spotify.Client/x86_64/stable\n"
+        self.run = self.enterContext(patch.object(broker.subprocess, "Popen"))
+        self.run.return_value.wait.return_value = 0
+
+    def call(self, method, uri=None):
+        params = broker.GLib.Variant("()", ()) if uri is None else broker.GLib.Variant("(s)", (uri,))
+        invocation = Mock()
+        broker.receive(None, ":1.2", "/VacuumTube", broker.SERVICE, method, params, invocation)
+        invocation.return_value.assert_called_once()
+        return invocation.return_value.call_args.args[0].unpack()[0]
+
+    def test_exact_dbus_signatures_and_credential_gate(self):
+        node = broker.Gio.DBusNodeInfo.new_for_xml(broker.XML)
+        interface = node.interfaces[0]
+        self.assertEqual(interface.name, broker.SERVICE)
+        self.assertEqual(
+            {
+                method.name: (
+                    "".join(a.signature for a in method.in_args),
+                    "".join(a.signature for a in method.out_args),
+                )
+                for method in interface.methods
+            },
+            {
+                "Available": ("", "b"),
+                "Launch": ("s", "b"),
+                "SpotifyAvailable": ("", "b"),
+                "SpotifyLaunch": ("s", "b"),
+            },
+        )
+        self.allowed.return_value = False
+        self.assertFalse(self.call("SpotifyAvailable"))
+        self.assertFalse(self.call("SpotifyLaunch", self.song))
+        self.assertEqual(self.allowed.call_count, 2)
+        self.query.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_spotify_canonical_objects_only(self):
+        self.assertTrue(self.call("SpotifyAvailable"))
+        self.assertEqual(
+            self.query.call_args.args[0], ["/usr/bin/flatpak", "info", "--show-ref", "com.spotify.Client"]
+        )
+        self.run.assert_not_called()
+        for kind in SPOTIFY_KINDS:
+            uri = self.song.replace("track", kind)
+            self.assertTrue(self.call("SpotifyLaunch", uri))
+            self.assertEqual(
+                self.run.call_args.args[0], ["/usr/bin/flatpak", "run", "com.spotify.Client", uri]
+            )
+            self.assertFalse(self.run.call_args.kwargs.get("shell"))
+        self.assertEqual(self.run.call_count, 8)
+
+    def test_validation_precedes_probe_and_services_do_not_cross(self):
+        for invalid in (
+            "",
+            WATCH,
+            "https://open.spotify.com/track/" + self.song[-22:],
+            "--command=sh",
+            self.song.replace("track", "user"),
+            self.song.replace("track", "TRACK"),
+            self.song[:-1],
+            self.song + "a",
+            self.song[:-1] + "é",
+            self.song[:-1] + "_",
+            self.song + "?si=tracking",
+            self.song + ":extra",
+            self.song + "\n",
+            self.song + " --command=sh",
+            self.song + "x" * 150,
+        ):
+            self.assertFalse(self.call("SpotifyLaunch", invalid), invalid)
+        self.assertFalse(self.call("Launch", self.song))
+        self.query.assert_not_called()
+        self.run.assert_not_called()
+        for ref in (
+            b"app/rocks.shy.VacuumTube/x86_64/stable",
+            b"app/com.spotify.Client.Other/x86_64/stable",
+        ):
+            self.query.return_value.stdout = ref
+            self.assertFalse(self.call("SpotifyAvailable"))
+            self.assertFalse(self.call("SpotifyLaunch", self.song))
+        self.run.assert_not_called()
+        self.query.side_effect = FileNotFoundError()
+        self.assertFalse(self.call("SpotifyAvailable"))

@@ -12,7 +12,7 @@ Item {
     anchors.fill: parent
     visible: shown
     readonly property real u: ui.scale
-    readonly property string preference: client.settings.tvKeypad || "Predictive"
+    readonly property string preference: ui.remoteDigits ? client.settings.tvKeypad : "Off"
     readonly property bool inKeyboard: keyboard.visible && ui.activeFocusItem?.objectName==="tvKeyboardKeys"
     readonly property Item field: {
         if (!ui.tv || preference==="Off") return null
@@ -230,7 +230,7 @@ Item {
         linger.stop()
         if (ui.popupFocused || !client.signedIn || ui.focusInActivity || chat.galleryOpen ||
                 playback.expanded || keyboard.visible || chat.menuOpen || sidebar.menuOpen) return false
-        if (!["home","guide","previous","next","search","info","write","emoji"].includes(action)) return false
+        if (!["home","guide","previous","next","search","info","write","emoji","recent"].includes(action)) return false
         if (repeat) return true
         if (action==="home") ui.openHome()
         else if (action==="guide") ui.openChannels()
@@ -245,6 +245,7 @@ Item {
         else if (action==="write") chat.remoteWrite()
         else if (action==="emoji") chat.remoteEmoji()
         else if (action==="info") chat.remoteInfo()
+        else if (action==="recent") chat.remoteRecent()
         return true
     }
 

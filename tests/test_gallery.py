@@ -15,7 +15,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from test_media import Client, png
+from test_media import Client, oriented_jpeg, png
 
 from matty.media import Media
 
@@ -94,6 +94,30 @@ class GalleryTests(unittest.TestCase):
                 return
             self.key(Qt.Key_Down)
         self.fail(f"Could not focus {name}")
+
+    def test_gallery_honors_all_exif_orientations_on_original_jpeg(self):
+        image = self.win.findChild(QQuickItem, "galleryPhoto")
+        # The encoded raster has a red left half and a blue right half.
+        # Verify which half is painted at the top left after each transform.
+        for orientation in range(1, 9):
+            with self.subTest(orientation=orientation):
+                index = orientation + 2
+                self.win.present(index)
+                path, reply, _ = self.client.pending[-1]
+                self.assertEqual(path, f"/files/a{index}")
+                reply(oriented_jpeg(orientation), "", 200, {})
+                self.until(lambda: self.gallery.property("loaded"))
+                QTest.qWait(55)
+                width = image.property("paintedWidth")
+                height = image.property("paintedHeight")
+                self.assertAlmostEqual(width / height, 2 if orientation <= 4 else 0.5, places=2)
+                frame = self.win.grabWindow()
+                point = image.mapToScene(
+                    QPointF(image.width() / 2 - width / 5, image.height() / 2 - height / 5)
+                )
+                pixel = frame.pixelColor((point * frame.devicePixelRatio()).toPoint())
+                self.assertGreater(abs(pixel.red() - pixel.blue()), 160)
+                self.assertEqual(pixel.red() > pixel.blue(), orientation in (1, 4, 5, 6))
 
     def test_remote_info_and_channel_buttons_keep_immersive_mode(self):
         self.photo()

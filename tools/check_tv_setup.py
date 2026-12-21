@@ -78,7 +78,11 @@ def run(*_):
             for name in (
                 "normalizeMedia",
                 "lockControls",
-                *([] if client.settings["disposableLinks"] else ["embedTwitch", "useVacuumTube"]),
+                *(
+                    []
+                    if client.settings["disposableLinks"]
+                    else ["embedTwitch", "useVacuumTube", "useSpotify"]
+                ),
                 "compactMessages",
                 "linkPreviews",
                 "showTyping",
@@ -91,6 +95,9 @@ def run(*_):
                 if name == "useVacuumTube":
                     hint = window.findChild(QObject, "vacuumTubeHint")
                     assert hint.isVisible() and "VacuumTube" in hint.property("text")
+                if name == "useSpotify":
+                    hint = window.findChild(QObject, "spotifyHint")
+                    assert hint.isVisible() and "Spotify" in hint.property("text")
                 previous = client.settings[name]
                 key(Qt.Key_Select)
                 assert client.settings[name] != previous

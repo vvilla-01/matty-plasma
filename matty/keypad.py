@@ -29,6 +29,9 @@ _XKB = {
     176: Qt.Key_AudioRewind,
     216: Qt.Key_AudioForward,
 }
+# HP RC1804911/06. A receiver can send these as Qt-unknown XF86 keysyms or
+# as native XKB codes. DVD Menu is distinct from Plasma's Menu shortcut.
+_MCE = {397: "options", 394: "recent", 385: "recent", 374: "search"}
 _XF86 = {
     0x1008FF55: Qt.Key_Clear,
     0x1008FFA3: Qt.Key_Red,
@@ -603,11 +606,16 @@ def _weights(payload):
     return total, tuple((w, (n - 0.5) / total) for w, n in counts)
 
 
+def scan_code(event):
+    symbol = event.nativeVirtualKey()
+    if 0x10081000 <= symbol <= 0x100813FF:
+        return symbol - 0x10081000 + 8
+    return event.nativeScanCode()
+
+
 def translated(event):
     key, symbol = event.key(), event.nativeVirtualKey()
-    scan = event.nativeScanCode()
-    if 0x10081000 <= symbol <= 0x100813FF:
-        scan = symbol - 0x10081000 + 8
+    scan = scan_code(event)
     if 520 <= scan <= 531:
         return (
             (int(Qt.Key_0) + scan - 520) if scan < 530 else (Qt.Key_Asterisk, Qt.Key_NumberSign)[scan - 530]
@@ -828,6 +836,24 @@ class Keypad(QObject):
             return False
         key = translated(event)
         action = _ACTIONS.get(key, "finish")
+        # Profile-specific bindings only apply inside this Bigscreen window.
+        # Keep standard Qt shortcuts, navigation and Back in every profile.
+        profile = win.property("controller")
+        if profile == "HP MCE":
+            action = _MCE.get(scan_code(event), action)
+        if key == Qt.Key_F6 or (key == Qt.Key_TopMenu and profile == "HP MCE"):
+            action = "options"
+        if action == "options" and not event.modifiers() & Qt.ShiftModifier:
+            if event.isAutoRepeat():
+                return True
+            # Gallery uses Info for its chrome. Menu can switch workspaces.
+            if win.property("mediaSurface"):
+                key = Qt.Key_Info
+            elif win.tvKey("info", False):
+                return True
+            else:
+                key = Qt.Key_Menu
+            action = "finish"
         if event.modifiers() & Qt.ShiftModifier and action not in ("#", "*"):
             action = "finish"
         if win.tvKey(action, event.isAutoRepeat()):

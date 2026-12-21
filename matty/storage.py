@@ -17,6 +17,7 @@ MEDIA_BYTES = 96 * 1024 * 1024
 MEDIA_FILES = 400
 CHAT_BYTES = 96 * 1024 * 1024
 CHANNELS = 200
+PAGE = 100
 POSTS = 400
 PEOPLE = 2000
 KEPT_BYTES = 4 * 1024 * 1024
@@ -287,6 +288,11 @@ class History:
             snapshot = json.loads(data)
             if collapsed is not None and snapshot["collapsed"] != collapsed:
                 return {}
+            # A change-only sync cannot fill in older messages missing from
+            # a previous release's shorter initial page. Keep those rows
+            # visible but request the full new window on the next refresh.
+            if len(snapshot["posts"]) < PAGE and snapshot.get("page_size") != PAGE:
+                snapshot["watermark"] = 0
             # Names may have arrived after the timeline was written. Consult
             # only the people involved in this conversation.
             people = snapshot["people"]
@@ -348,7 +354,7 @@ class History:
         )
         recent = sorted(eligible, key=lambda p: p["create_at"])[-POSTS:]
         snapshot = _snapshot(recent, ChainMap(users, self.names()), custom or {})
-        snapshot.update(collapsed=collapsed, watermark=number(watermark))
+        snapshot.update(collapsed=collapsed, watermark=number(watermark), page_size=PAGE)
         data = json.dumps(snapshot, separators=(",", ":")).encode()
         if len(data) > 7 * 1024 * 1024:
             self.remove(channel)

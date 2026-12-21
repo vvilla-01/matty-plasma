@@ -33,6 +33,7 @@ Item {
             anchors.fill: parent
             source: still.opacity<1 ? tile.file.miniature : ""
             fillMode: Image.PreserveAspectFit
+            autoTransform: true
             cache: false
         }
         K.Icon {
@@ -56,7 +57,10 @@ Item {
             playing: !tile.file.gif || client.settings.autoplayGifs !== false
             paused: !!tile.file.gif && !tile.inView
             opacity: status===Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 170 } }
+            Behavior on opacity {
+                enabled: !still.warm && tile.inView && still.status===Image.Ready
+                NumberAnimation { duration: 150 }
+            }
         }
         Rectangle {
             visible: !!tile.file.video

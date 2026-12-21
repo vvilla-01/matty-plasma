@@ -331,7 +331,7 @@ Rectangle {
                 }
                 TvHint {
                     visible: browser.guide && channelList.activeFocus && !channelList.focusedRow.startsWith("room-")
-                    button: qsTr("Menu")
+                    button: ui.menuKey
                     action: qsTr("Categories")
                     Layout.rightMargin: 16*nav.u
                 }

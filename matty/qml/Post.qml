@@ -246,7 +246,8 @@ Item {
                     visible: active && !row.readyGifs.includes(row.post.linkCard.url)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.maximumWidth: 490 * row.u
+                    Layout.maximumWidth: (row.post.linkCard?.provider ?
+                        Math.max(270,Math.min(540,row.post.linkCard.embedWidth || 540)) : 490)*row.u
                     sourceComponent: LinkCard {
                         card: row.post.linkCard
                         onMenuRequested: row.menuRequested(more)

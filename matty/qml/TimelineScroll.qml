@@ -13,13 +13,41 @@ MouseArea {
     property int anchorIndex
     property real anchorY
     property real correction
+    property real shift: 0
     acceptedButtons: Qt.NoButton
     scrollGestureEnabled: false
 
     function stop() {
         travel.stop()
         anchorPost=""
+        shift=0
         keyed=false
+    }
+    // Called inside ListView's layout pass. Only move the scene transform
+    // here. Re-entering layout by setting contentY can recycle a live row.
+    function tailMoved(bottom) {
+        if (chat.restoring || view.interacting || running) return
+        const offset=view.contentY+view.height-bottom
+        if (view.contentHeight>view.height && Math.abs(offset)<view.height) shift=offset
+        chat.schedulePosition()
+    }
+    function rowMoved(id,y) {
+        if (chat.restoring || view.interacting) return
+        if (running) {
+            if (id===anchorPost) shift=anchorY+correction-y
+        } else if (!chat.followingEnd && id===chat.anchorPost) {
+            shift=view.contentY-chat.anchorOffset-y
+            chat.schedulePosition()
+        }
+    }
+    function settleShift() {
+        if (!shift) return
+        // A key can arrive before the next animation or deferred layout.
+        if (running) {
+            correction-=shift
+            view.contentY=bounded(view.contentY-shift)
+            shift=0
+        } else chat.positionTimeline()
     }
     function bounded(y) {
         // contentHeight and originY are estimates for mixed media and text.
@@ -33,6 +61,7 @@ MouseArea {
     function glide(y,delta,fromKey) {
         const repeat=running && keyed===fromKey && direction===delta
         travel.stop()
+        shift=0
         anchorPost=""
         if (view.flicking) view.cancelFlick()
         keyed=fromKey
@@ -62,6 +91,17 @@ MouseArea {
             travel.to=destination
             travel.start()
         } else if (distance*delta>0) view.contentY=destination
+        keepPlace()
+    }
+    function keepPlace() {
+        // A recycled delegate can acquire its real media height during a
+        // glide. Positioning by its old edge can leave the bottom of the
+        // selection clipped, even when Down has reached the newest post.
+        const row=view.currentItem
+        if (keyed && !running && row && row.height<=view.height) {
+            const y=bounded(Math.max(row.y+row.height-view.height, Math.min(row.y,view.contentY)))
+            if (Math.abs(y-view.contentY)>1) view.contentY=y
+        }
         chat.keepPlace(keyed)
     }
     NumberAnimation {
@@ -69,7 +109,7 @@ MouseArea {
         target: motion
         property: "animatedY"
         easing.type: Easing.OutQuad
-        onFinished: { motion.anchorPost=""; chat.keepPlace(motion.keyed) }
+        onFinished: { motion.anchorPost=""; motion.keepPlace() }
     }
     property real animatedY
     onAnimatedYChanged: {
@@ -80,6 +120,7 @@ MouseArea {
         const row=keyed ? view.currentItem : view.itemAtIndex(anchorIndex)
         if (anchorPost && row?.modelData?.id===anchorPost) correction=row.y-anchorY
         view.contentY=bounded(Math.round(animatedY+correction))
+        shift=0
     }
 
     function step(delta) {
@@ -87,6 +128,7 @@ MouseArea {
         // frame. Resolve pending row indices before computing the step.
         view.forceLayout()
         if (!view.count) return false
+        settleShift()
         const y=running && keyed ? travel.to+correction : view.contentY
         const h=view.height
         const row=view.currentItem
@@ -123,6 +165,7 @@ MouseArea {
         }
         const lines=Qt.styleHints.wheelScrollLines || 3
         const delta=-angle*lines*24*ui.scale/120
+        settleShift()
         const start=running && !keyed && direction*delta>0 ? travel.to+correction : view.contentY
         const limit=view.height*1.25
         glide(Math.max(view.contentY-limit,Math.min(view.contentY+limit,start+delta)),Math.sign(delta),false)

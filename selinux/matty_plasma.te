@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.24.0)
+policy_module(matty_plasma, 0.25.0)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;

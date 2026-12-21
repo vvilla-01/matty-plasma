@@ -1,5 +1,6 @@
 """Foreground scheduling, authenticated picture routes and cursor-driven chat refresh."""
 
+import json
 import unittest
 from unittest.mock import Mock, patch
 
@@ -129,7 +130,7 @@ class LoadAhead(unittest.TestCase):
     def test_preload_sequential_private_pictures_and_no_read_receipts(self):
         c, h = self.prepare()
         c._preload()
-        self.sent("/channels/elsewhere/posts?per_page=60")(
+        self.sent("/channels/elsewhere/posts?per_page=100")(
             {"posts": {"parent": self.attachment()}}, "", 200, {}
         )
         self.assertEqual(c.req.call_count, 1)
@@ -235,25 +236,42 @@ class LoadAhead(unittest.TestCase):
         self.sent(f"/channels/{fixture.CID}/posts?since=50")(
             {"posts": {str(i): {} for i in range(1000)}}, "", 200, {}
         )
-        fresh = self.sent(f"/channels/{fixture.CID}/posts?per_page=60")
+        fresh = self.sent(f"/channels/{fixture.CID}/posts?per_page=100")
         fresh({"posts": {"third": latest}}, "", 200, {})
         self.assertEqual(list(c.raw), ["third"])
+
+    def test_pre_upgrade_snapshot_serves_its_rows_while_filling_the_larger_page(self):
+        c, h = self.prepare()
+        cid = fixture.CID
+        page = [fixture.post(id=str(i), create_at=i) for i in range(1, 101)]
+        old = h.put(cid, page[-60:], c.users, collapsed=True, watermark=100)
+        old.pop("page_size")
+        h.path(cid).write_bytes(h._seal(json.dumps(old).encode(), h._context(cid)))
+        c.window.isActive.return_value = False
+        c._open(cid)
+        self.assertEqual(len(c.posts), 60)
+        self.sent(f"/channels/{cid}/posts?per_page=100")({"posts": {p["id"]: p for p in page}}, "")
+        self.assertEqual(len(c.posts), 100)
+        self.assertEqual(len(h.get(cid)["posts"]), 100)
+        c._open(cid)
+        self.assertEqual(len(c.posts), 100)
+        self.sent(f"/channels/{cid}/posts?since=100")
 
     def test_loaded_older_page_remains_available_beyond_one_page(self):
         c, h = self.prepare()
         page = {
             str(i): fixture.post(id=str(i), create_at=i, message="msg", file_ids=[], metadata={})
-            for i in range(1, 121)
+            for i in range(1, 201)
         }
         c.load()
-        self.sent(f"/channels/{fixture.CID}/posts?per_page=60")(
-            {"posts": dict(list(page.items())[60:])}, "", 200, {}
+        self.sent(f"/channels/{fixture.CID}/posts?per_page=100")(
+            {"posts": dict(list(page.items())[100:])}, "", 200, {}
         )
-        older = self.sent(f"/channels/{fixture.CID}/posts?per_page=60")
-        self.assertIn("before=61", c.req.call_args.args[1])
-        older({"posts": dict(list(page.items())[:60])}, "", 200, {})
-        self.assertEqual(len(h.get(fixture.CID)["posts"]), 120)
-        self.assertEqual(h.get(fixture.CID)["watermark"], 120)
+        older = self.sent(f"/channels/{fixture.CID}/posts?per_page=100")
+        self.assertIn("before=101", c.req.call_args.args[1])
+        older({"posts": dict(list(page.items())[:100])}, "", 200, {})
+        self.assertEqual(len(h.get(fixture.CID)["posts"]), 200)
+        self.assertEqual(h.get(fixture.CID)["watermark"], 200)
 
     def test_failed_refresh_retries_visible_chat_and_stops_after_channel_change(self):
         c, h = self.prepare()

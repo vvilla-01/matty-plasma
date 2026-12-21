@@ -83,7 +83,7 @@ def run(*_):
                 key("ok")
             for edge in (QEvent.KeyPress, QEvent.KeyRelease):
                 QCoreApplication.sendEvent(
-                    win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 366, 0x10081166, 0)
+                    win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 397, 0x10081185, 0)
                 )
             QTest.qWait(120)
             assert focus() == "chat-pins", focus()

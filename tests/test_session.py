@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
+from matty.formatting import decorate
 from matty.network import Transport
 from matty.plugin import Plugin
 from matty.voice import Voice
@@ -262,6 +263,87 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(c.posts)
         self.until(lambda: not c.api.replies)
 
+    def test_latest_hundred_survive_rapid_switches_and_prepend_reuses_decorated_posts(self):
+        c = self.client
+        self.server.messages = {str(i): dict(HELLO, id=str(i), create_at=i) for i in range(101, 201)}
+        self.login()
+        self.assertFalse(c.history)
+        self.assertEqual(len(c.posts), 100)
+        with patch.object(c, "req") as fetch:
+            c.atEnd = False
+            c.nearStart()
+            path, respond = fetch.call_args.args[1:3]
+            self.assertIn("per_page=100", path)
+            self.assertIn("before=101", path)
+            older = {str(i): dict(HELLO, id=str(i), create_at=i) for i in range(1, 102)}
+            with patch("matty.client.decorate", wraps=decorate) as render:
+                respond({"posts": older}, "")
+                self.assertEqual(render.call_count, 100)
+            self.assertEqual(len(c.posts), 200)
+            for other in ("town", "direct", "direct"):
+                c.selectChannel(other)
+                c.selectChannel("town")
+                self.assertIn("/channels/town/posts?per_page=100", fetch.call_args.args[1])
+                self.assertEqual([p["id"] for p in c.posts], [str(i) for i in range(101, 201)])
+            with patch("matty.client.decorate", wraps=decorate) as render:
+                fetch.call_args.args[2]({"posts": self.server.messages}, "")
+                render.assert_not_called()
+            self.assertFalse(c.history)
+
+    def test_thread_event_invalidates_recent_parent_channel(self):
+        self.login()
+        c = self.client
+        with patch.object(c, "req"):
+            c.thread("hello")
+            self.assertIsNotNone(c._recent_pages.get("town"))
+            c.updatePost(dict(HELLO, delete_at=123))
+            c.selectChannel("town")
+            self.assertFalse(c.posts)
+
+    def test_disconnected_response_cannot_override_reconnect_refresh(self):
+        self.login()
+        c = self.client
+        with patch.object(c, "req") as fetch:
+            c.load()
+            stale = fetch.call_args.args[2]
+            c._connection(False)
+            c._connection(True)
+            fresh = fetch.call_args.args[2]
+            self.assertIsNot(fresh, stale)
+            fresh({"posts": {"hello": dict(HELLO, message="New")}}, "")
+            stale({"posts": {"hello": HELLO}}, "")
+            self.assertEqual(c.posts[0]["message"], "New")
+            c.selectChannel("direct")
+            c.selectChannel("town")
+            self.assertEqual(c.posts[0]["message"], "New")
+
+    def test_live_deletion_below_a_hundred_does_not_disable_history_paging(self):
+        self.server.messages = {str(i): dict(HELLO, id=str(i), create_at=i) for i in range(1, 101)}
+        self.login()
+        c = self.client
+        with patch.object(c, "req") as fetch:
+            c.updatePost(dict(self.server.messages["1"], delete_at=500))
+            self.assertEqual(len(c.posts), 99)
+            c.atEnd = False
+            c.nearStart()
+            self.assertIn("before=2", fetch.call_args.args[1])
+
+    def test_recent_page_invalidated_on_team_change_or_loss_of_membership(self):
+        self.login()
+        c = self.client
+        with patch.object(c, "req") as fetch:
+            c.selectChannel("direct")
+            self.assertIsNotNone(c._recent_pages.get("town"))
+            fetch.call_args.args[2](
+                {"posts": {"message": dict(HELLO, id="message", channel_id="direct")}}, ""
+            )
+            c.receive("user_removed", {"user_id": "iris", "channel_id": "town"})
+            self.assertIsNone(c._recent_pages.get("town"))
+            c.selectChannel("another")
+            self.assertIsNotNone(c._recent_pages.get("direct"))
+            c.selectTeam("elsewhere")
+            self.assertIsNone(c._recent_pages.get("direct"))
+
     def test_recent_page_invalidated_on_remote_edit_and_disconnect(self):
         self.login()
         c = self.client
@@ -271,10 +353,60 @@ class SessionTests(unittest.TestCase):
                 c.receive("post_edited", {"post": json.dumps(dict(HELLO, message="Edited"))})
             else:
                 c._connection(False)
-            self.assertIsNone(c._recent_pages.take("town"))
+            self.assertIsNone(c._recent_pages.get("town"))
             c.selectChannel("town")
             self.assertFalse(c.posts)
             self.until(lambda: not c.api.replies)
+
+    def test_spotify_link_launch_setting_and_browser_fallback(self):
+        client = self.client
+        url = "https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=tracking"
+        prompts = []
+        client.linkRequest.connect(prompts.append)
+        client.config.settings.update(disposableLinks=False, confirmLinks=True)
+        with (
+            patch("matty.spotify.available", return_value=True) as installed,
+            patch("matty.spotify.launch", return_value=True) as launch,
+            patch("matty.vacuumtube.available") as youtube,
+            patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser,
+        ):
+            client.openPostLink(url)
+            self.assertTrue(client.usesSpotify(url))
+            launch.assert_called_once()
+            self.assertFalse(prompts)
+            browser.assert_not_called()
+            client.openLink(url)
+            self.assertEqual(prompts, [url])
+            installed.reset_mock()
+            client.config.settings["disposableLinks"] = True
+            client.openPostLink(url)
+            client.config.settings.update(disposableLinks=False, useSpotify=False)
+            client.openPostLink(url)
+            self.assertFalse(client.usesSpotify(url))
+            self.assertEqual(prompts, [url] * 3)
+            installed.assert_not_called()
+            client.config.settings.update(useSpotify=True, confirmLinks=False)
+            installed.return_value = False
+            client.openPostLink(url)
+            self.assertEqual(client.spotifyStatus, "missing")
+            browser.assert_called_once_with(QUrl(url))
+            youtube.assert_not_called()
+            launch.assert_called_once()
+
+    def test_spotify_stale_lookup_cannot_open_an_earlier_song(self):
+        c = self.client
+        url = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+        c.config.settings.update(disposableLinks=False, confirmLinks=True)
+        with (
+            patch("matty.spotify.available", return_value=True) as installed,
+            patch("matty.spotify.checking", return_value=True),
+            patch("matty.spotify.launch") as launch,
+        ):
+            c.openPostLink(url)
+            callback = installed.call_args.args[0]
+            c.openPostLink("https://example.test/other")
+            callback()
+            launch.assert_not_called()
 
     def test_youtube_post_activation_only_bypasses_prompt_for_fixed_player(self):
         c = self.client
@@ -889,7 +1021,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(c.completions("@", "Ott")[0]["name"], "otto")
         self.assertFalse(c.completions("~", "iris__otto"))
         self.assertLessEqual(len(c.completions(":", "")), 6)
-        c.raw = {str(i): dict(HELLO, id=str(i), create_at=i + 1) for i in range(60)}
+        c.raw = {str(i): dict(HELLO, id=str(i), create_at=i + 1) for i in range(100)}
         c._render()
         with patch.object(c, "req") as fetch:
             c.atEnd = True

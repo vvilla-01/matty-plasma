@@ -271,7 +271,7 @@ C.Popup {
                     objectName: "channelAdminEdit"
                     readonly property Item tvUp: back
                     readonly property Item tvDown: save
-                    readonly property bool remoteEntry: sheet.tv && client.settings.tvKeypad!=="Off"
+                    readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
                     Component.onCompleted: remotePad.remoteEditor(editor,remoteEntry)
                     onRemoteEntryChanged: remotePad.remoteEditor(editor,remoteEntry)
                     textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
@@ -310,7 +310,7 @@ C.Popup {
                 objectName: "channelAdminQuery"
                 readonly property Item tvUp: back
                 readonly property Item tvDown: list.count ? list : back
-                readonly property bool remoteEntry: sheet.tv && client.settings.tvKeypad!=="Off"
+                readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
                 Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
                 onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
                 Layout.fillWidth: true; Layout.minimumWidth: 0

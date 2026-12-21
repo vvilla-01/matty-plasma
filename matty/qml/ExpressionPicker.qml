@@ -257,7 +257,7 @@ Popup {
                 font.weight: Font.DemiBold
             }
             TvHint {
-                visible: client.settings.tvKeypad!=="Off" && !query.activeFocus && picker.width>655*picker.u
+                visible: ui.remoteDigits && !query.activeFocus && picker.width>655*picker.u
                 button: "2–9"; action: qsTr("Search")
             }
             TvHint { button: qsTr("Back"); action: qsTr("Close") }
@@ -334,7 +334,7 @@ Popup {
             TextField {
                 id: query
                 objectName: "expressionQuery"
-                readonly property bool remoteEntry: picker.tv && client.settings.tvKeypad!=="Off"
+                readonly property bool remoteEntry: picker.tv && ui.remoteDigits
                 Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
                 onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
                 onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
@@ -592,7 +592,7 @@ Popup {
                 color: ui.muted
                 text: qsTr("%1 of %2").arg(grid.currentIndex+1).arg(grid.count)
             }
-            TvHint { visible: picker.tv && grid.activeFocus && picker.width>675*picker.u; button: qsTr("Menu"); action: qsTr("Categories") }
+            TvHint { visible: picker.tv && grid.activeFocus && picker.width>675*picker.u; button: ui.menuKey; action: qsTr("Categories") }
             TvHint { visible: picker.tv && grid.activeFocus && grid.count>grid.pageRows*grid.columns; button: "CH ±"; action: qsTr("Page") }
             TvHint { visible: picker.tv; button: qsTr("OK"); action: rail.activeFocus ? qsTr("Open") : picker.postId ? qsTr("React") :
                      picker.gifMode && picker.sendImmediately ? qsTr("Send") : picker.emojiOnly ? qsTr("Choose") : qsTr("Insert") }

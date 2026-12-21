@@ -277,7 +277,7 @@ C.Dialog {
             C.TextField {
                 id: query
                 objectName: "finderQuery"
-                readonly property bool remoteEntry: finder.tv && client.settings.tvKeypad!=="Off"
+                readonly property bool remoteEntry: finder.tv && ui.remoteDigits
                 Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
                 onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
                 onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()

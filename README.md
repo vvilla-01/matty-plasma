@@ -54,23 +54,31 @@ When the TV home first opens, **Open conversation** has focus. Press **OK** to r
 
 **Back** from Settings restores focus to the previous screen. The **Quick reactions** editor opens above Settings. Session recovery, voice sign-in and the prompts for external links, signing out and removing a server use TV controls.
 
+Open **Settings → Controller**. Move Left or Right to preview a layout and press OK to apply it. **Auto** uses HP MCE on Bigscreen and Keyboard on desktop. Choosing the **TV remote** or **Keyboard** profile suspends the MCE number pad without changing your saved T9 mode. In the **Keyboard** profile, enable **Vim shortcuts** for a second set of controls.
+
+- **Keyboard** uses F6 for channel tools, Ctrl+K for channels and Ctrl+F for search. The regular keyboard shortcuts remain available with Vim shortcuts enabled.
+- **Vim shortcuts** work while reading messages. Press **j** or **k** to move down or up, **h** for channels, **i** or **l** to write, **/** to search, **gg** for the first loaded message and **Shift+G** for the latest. Press **Esc** in the composer to return to the messages. Text fields keep normal typing.
+- **TV remote** needs only directions, OK and Back. From the message list, tap **Right** to write or hold **Right** for half a second to reach the channel tools.
+- **HP MCE 438584-001** uses the [HP RC6 layout](https://h10032.www1.hp.com/ctg/Manual/c02626116.pdf#page=13) and [Linux RC6 MCE bindings](https://github.com/torvalds/linux/blob/master/drivers/media/rc/keymaps/rc-rc6-mce.c). Plasma can reserve the ⓘ and Start buttons. Matty listens for keys in its focused window and never changes the system keymap. Menu and Info still work where [Bigscreen](https://plasma-bigscreen.org/docs/inputs/) passes them through.
+
 | Remote | What it does |
 |---|---|
 | Arrow keys on TV home | Move between the top controls, current conversation, shortcuts and other channels |
 | Up and Down | Browse messages, rooms, menus and settings |
-| Menu | Reach channel tools in chat, organize a conversation in the guide or choose a server from expanded video |
+| DVD Menu | Focus channel tools in chat, organize a conversation in the guide, or show and hide gallery controls |
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
-| Info or Menu in chat | Focus **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
+| DVD Menu or hold Right on a post | Focus **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
 | OK on a post | View a picture or play an uploaded video full screen without controls. Otherwise open a single link, choose between multiple links or show message actions |
 | Hold OK on a post | Show the message actions, including on media and link posts |
 | Double-press OK on a post | Toggle the reaction chosen under **Settings → Chat → Double OK reaction** |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
+| Recorded TV and Live TV | Search messages or jump to the newest post respectively |
 | Guide and CH +/− | Open the channel list or move between visible text conversations |
 | Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
-| Info in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
+| DVD Menu in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
 ### Activity and TV navigation
 
@@ -90,7 +98,7 @@ In chat up to three words of the draft help rank matches. “Where are you” su
 
 On Bigscreen, start typing from the timeline or focus the message box. Press **4 3 5 5 6** for “hello”, **0** for a space and **9 6 7 5 3** for “world”. One press represents each letter. The highlighted guess is already in your draft. Press **\*** to cycle through alternatives. For example, **4 6 6 3** offers “good” and then “home”. **Clear** removes a digit. **OK** or **Right** accepts the word without sending. **1** cycles punctuation. To send, select the Send button or use Enter when enabled.
 
-Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Chat → Bigscreen number pad** to set the default, including **Off** for a physical keyboard. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
+Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Controller → MCE number pad** to set the default. Choose **Keyboard** for literal digits. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
 
 After “talk to you ”, press **\*** for “later”. If a suggestion is missing, type two digits to narrow the list. After “good luck ”, try **8 6 → \*** for “tomorrow” or **8 6 → \* → \*** for “today”.
 
@@ -98,7 +106,7 @@ T9 spelling is available for chat, thread replies, category names, message and m
 
 In chat, pressing OK in an empty message stays in the editor. To open the D-pad keyboard, finish the current word, press **Right** at the end of the draft to highlight the keyboard icon, then press **OK**. **Menu** also opens it if Plasma passes that key to the app. The keyboard and suggestions leave the message visible. While the Bigscreen number pad is enabled, Matty suppresses Plasma’s automatic keyboard for this editor. Turn the number pad **Off** to restore normal input method behavior.
 
-In a thread, the new reply count falls as you read. Edits, deletions and system messages do not add to the count. In the attachment gallery, use Left and Right on photos, Info to switch to an unobstructed view, and OK on a photo indicator to jump directly to it. Video controls hide during playback.
+In a thread, the new reply count falls as you read. Edits, deletions and system messages do not add to the count. In the attachment gallery, use Left and Right on photos, DVD Menu to switch to an unobstructed view, and OK on a photo indicator to jump directly to it. Video controls hide during playback.
 
 The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
 
@@ -118,6 +126,10 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 **YouTube on TV.** Press **OK** on a YouTube post or click its preview to send a supported video, playlist or channel directly to the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube). To use the browser instead, switch off **Settings → Voice and video → Open YouTube links directly in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority. Browser and disposable qube links still follow the confirmation preference in **Privacy and Qubes OS**.
 
+**Spotify.** Press OK on a supported Spotify post or click a card to open the [Spotify Flatpak](https://flathub.org/apps/com.spotify.Client). Choose **Settings → Voice and video → Open Spotify links directly in Spotify** to change this. An absent app falls back to the usual browser flow. The disposable-qube setting takes priority. Short links requiring a network redirect follow the regular link settings.
+
+**Card appearance.** When **Settings → Chat → Show link preview cards** is on, a shared YouTube or Spotify link gets a native preview. Matty uses metadata attached to the post. It can obtain cover art from the Mattermost server or its enabled image proxy. An illustration stands in when artwork is missing. To share Spotify’s size and color selections, copy the [Spotify embed code](https://developer.spotify.com/business/documentation/embeds/tutorials/creating-an-embed) and paste the complete snippet as its own message. Matty reads supported compact heights, dark theme and preferred width within the available space. It displays any supplied starting time. Opening the desktop app sends the resource ID and type only. A plain link cannot convey choices omitted by Spotify. Matty never runs pasted HTML. Other clients can see the original text.
+
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
@@ -132,7 +144,7 @@ The tray menu lets you mute the microphone, leave a call, mute playback or stop 
 
 **React** opens six quick choices and the names of people who reacted. Press Down to browse the names and OK to view a profile. The plus button opens the full emoji picker. Unpinned positions use the double-click favorite and recent emoji. Recent emoji stay in the current login.
 
-**Settings → Chat → Quick reactions** lets you pin any of the six positions. On TV, press **Menu** on a reaction or **Up → Edit**. Use **Left/Right** to select a position and **OK** to choose an emoji. **Up** switches the scope and **Down → Unpin** restores the shared choice or automatic suggestion. **This account** supports server emoji and saves these choices locally until cleared or forgotten. **All servers** uses built-in emoji and works offline. Only the shared choices are included in exported [Qubes defaults](docs/qubes.md).
+**Settings → Chat → Quick reactions** lets you pin any of the six positions. On TV, press **DVD Menu** on a reaction or **Up → Edit**. Use **Left/Right** to select a position and **OK** to choose an emoji. **Up** switches the scope and **Down → Unpin** restores the shared choice or automatic suggestion. **This account** supports server emoji and saves these choices locally until cleared or forgotten. **All servers** uses built-in emoji and works offline. Only the shared choices are included in exported [Qubes defaults](docs/qubes.md).
 
 **Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory by default. [Encrypted outbox](docs/cache.md#offline-outbox) can keep them across restarts. Posts queued while offline are sent on reconnect within the same run. After a restart or an uncertain result, review and retry manually.
 
@@ -144,7 +156,7 @@ Chat previews hide photo, GIF, video and audio filenames. Captions and document 
 
 ### Organize conversations
 
-On desktop choose **Edit categories** beside the team name. On Bigscreen open **Channels** and press **Menu** on a category heading to edit it, or on a conversation to move it. Choose **New category** in the category list to create one for the current team. **All categories** also shows empty categories.
+On desktop choose **Edit categories** beside the team name. On Bigscreen open **Channels** and press **DVD Menu** on a category heading to edit it, or on a conversation to move it. Choose **New category** in the category list to create one for the current team. **All categories** also shows empty categories.
 
 - Rename or delete a custom category, move categories up or down, and choose a sort order. Deleting a category keeps its conversations.
 - Use **Move a conversation here** to add a channel, direct message or group message. Administrator-managed categories are read-only.
@@ -152,7 +164,7 @@ On desktop choose **Edit categories** beside the team name. On Bigscreen open **
 
 ### Channel details and administration
 
-Open **Channel details** from the chat header. On TV press **Info** or **Menu** from the messages, move right to **Channel info** and press **OK**. **Search here** restricts results to the current conversation. **Links** lists links in the purpose and header. Move up from **Mute channel** to read a long description.
+Open **Channel details** from the chat header. On TV press **DVD Menu** or hold **Right** on a post, move right to **Channel info** and press **OK**. **Search here** restricts results to the current conversation. **Links** lists links in the purpose and header. Move up from **Mute channel** to read a long description.
 
 Choose **Manage** in a public or private channel. Matty checks your current roles and offers the actions they allow. The server makes the final decision.
 
@@ -166,6 +178,8 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 
 Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
 
+Matty loads the latest 100 posts in a conversation. During an uninterrupted session, up to six recently visited conversations can reuse [bounded in-memory pages](docs/cache.md) during refresh. Encrypted history remains optional. Matty preserves your reading position as late previews change size and honors JPEG rotation and mirroring in the viewer.
+
 Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings. The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
@@ -174,7 +188,7 @@ GIFs play automatically. Once the image loads, Matty hides the redundant address
 
 Open the smiley button, press **Yellow** on the remote or press **Ctrl+E**. When available, server emoji open first for chat, reactions and status. Select several server emoji in a row when writing a message. Servers without custom emoji open **All emoji**. For your favorite, choose **Settings → Chat → Double-click reaction** (**Double OK reaction** on TV). A server emoji applies only to your current account. If it is renamed, the shortcut follows the same emoji. If the emoji is unavailable, Matty asks you to choose another before sending a reaction. Choosing a built-in emoji clears the current account’s override and updates the shared default.
 
-On TV, focus starts on the first tile. **OK** selects it. **Menu** or **Left** at the start of a row opens the categories. Use **Up/Down**, then **Right** or **OK**. **CH +/−** pages the grid. **2–9** starts a T9 search with the remote number pad enabled. You can also press **Blue** or move up from the top row to search. **Back** closes the picker. For built-in emoji, use the tone button above the categories. On desktop, search in the small server popup appears for collections with more than twelve entries.
+On TV, focus starts on the first tile. **OK** selects it. **DVD Menu** or **Left** at the start of a row opens the categories. Use **Up/Down**, then **Right** or **OK**. **CH +/−** pages the grid. **2–9** starts a T9 search with the remote number pad enabled. You can also press **Blue** or move up from the top row to search. **Back** closes the picker. For built-in emoji, use the tone button above the categories. On desktop, search in the small server popup appears for collections with more than twelve entries.
 
 On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete, move right and press **OK** again. Back cancels. An edit, a different conversation or a server switch invalidates the prompt.
 
@@ -224,7 +238,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.24.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.24.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.25.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.25.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

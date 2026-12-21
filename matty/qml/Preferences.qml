@@ -16,8 +16,9 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube]},
-        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions,keypadMode]}
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
+        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
+        {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]}
     ]
     function selectSection(index, dir) {
         revealMotion.stop()
@@ -51,7 +52,7 @@ C.Dialog {
             const y = item.mapToItem(options, 0, 0).y
             const margin = 12 * ui.scale
             const bound = Math.max(0, options.implicitHeight - viewport.availableHeight)
-            const last = item===useVacuumTube ? tubeHint : item
+            const last = item===useVacuumTube ? tubeHint : item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -110,8 +111,8 @@ C.Dialog {
         AdaptiveButton {
             id: closeAction
             objectName: "prefsClose"
-            tvDown: navigation.itemAt(prefs.section)
-            tvLeft: navigation.itemAt(prefs.section)
+            tvDown: navigation.count ? navigation.itemAt(prefs.section) : null
+            tvLeft: tvDown
             visible: prefs.tv
             Layout.topMargin: prefs.padding
             Layout.rightMargin: prefs.padding
@@ -127,7 +128,7 @@ C.Dialog {
     onAboutToShow: {
         restoreItem=ui.activeFocusItem
         channel=client.channelId
-        if (!tv) client.checkVacuumTube()
+        if (!tv) { client.checkVacuumTube(); client.checkSpotify() }
     }
     onOpened: {
         section = 0
@@ -297,7 +298,7 @@ C.Dialog {
                 Layout.fillHeight: true
                 Layout.preferredWidth: Math.min(290*ui.scale,ui.width*.32)
                 Layout.minimumWidth: 0
-                spacing: 7*ui.scale
+                spacing: 4*ui.scale
                 Repeater {
                     id: navigation
                     model: prefs.tv ? prefs.categories : []
@@ -312,7 +313,7 @@ C.Dialog {
                         Accessible.name: modelData.title
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.min(54*ui.scale,ui.height*.1)
+                        Layout.preferredHeight: Math.min(44*ui.scale,ui.height*.083)
                         leftPadding: 13*ui.scale
                         rightPadding: 10*ui.scale
                         onClicked: prefs.selectSection(index,1)
@@ -353,12 +354,13 @@ C.Dialog {
                 }
                 Item { Layout.fillHeight: true }
                 Hint {
-                    visible: ui.height > 475*ui.scale
-                    text: prefs.section===0 ? qsTr("Left and Right change a choice. Press OK to toggle a setting.")
+                    visible: ui.height > 530*ui.scale
+                    text: prefs.section===6 ? qsTr("Left and Right preview a layout. Press OK to use it.")
+                         : prefs.section===0 ? qsTr("Left and Right change a choice. Press OK to toggle a setting.")
                                             : qsTr("Press OK to toggle a setting. Left returns to the sections.")
                 }
                 C.Label {
-                    visible: ui.height > 515*ui.scale
+                    visible: ui.height > 600*ui.scale
                     color: ui.muted
                     font.pixelSize: Math.round(14*ui.scale)
                     text: qsTr("Back closes settings") + "    ·    " + Qt.application.version
@@ -537,6 +539,26 @@ C.Dialog {
                               client.vacuumTubeStatus==="missing" ? qsTr("For TV playback, install VacuumTube from Flathub in Discover. Until then, YouTube opens in your browser.") :
                               qsTr("Checking for VacuumTube…")
                     }
+                    Option {
+                        id: useSpotify
+                        key: "useSpotify"
+                        visible: !prefs.tv || prefs.section===4
+                        enabled: !client.settings.disposableLinks
+                        text: qsTr("Open Spotify links directly in Spotify")
+                        Accessible.description: spotifyHint.text
+                        onVisibleChanged: if (visible && prefs.tv) client.checkSpotify()
+                    }
+                    Hint {
+                        id: spotifyHint
+                        objectName: "spotifyHint"
+                        visible: !prefs.tv || prefs.section===4
+                        onHeightChanged: if (useSpotify.activeFocus) Qt.callLater(prefs.reveal)
+                        text: client.settings.disposableLinks ? qsTr("Spotify links open in a disposable qube.") :
+                              client.template || client.isDemo ? qsTr("Install the Spotify Flatpak in the viewing environment to open music and podcasts.") :
+                              client.spotifyStatus==="installed" ? qsTr("Spotify is installed. Turn this off to use your browser.") :
+                              client.spotifyStatus==="missing" ? qsTr("Install Spotify from Flathub in Discover. Until then, Spotify links open in your browser.") :
+                              qsTr("Checking for Spotify…")
+                    }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
                     Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
                     Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
@@ -581,14 +603,32 @@ C.Dialog {
                         onClicked: reactionDefaults.edit(quickReactions,0)
                     }
                     Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your favorite and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
-                    RowLayout {
-                        visible: !prefs.tv || prefs.section===5
+                    Section { visible: !prefs.tv || prefs.section===6; text: prefs.categories[6].title }
+                    ControllerPanel {
+                        id: controllers
+                        visible: !prefs.tv || prefs.section===6
                         Layout.fillWidth: true
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Bigscreen number pad") }
-                        Choice { id: keypadMode; key: "tvKeypad"; model: ["Predictive","Multi-tap","Digits","Off"] }
+                        Layout.minimumWidth: 0
+                        onToSections: prefs.selectSection(6,0)
+                        onToOptions: {
+                            if (keypadMode.enabled && controllers.hp) keypadMode.forceActiveFocus(Qt.TabFocusReason)
+                            else if (vimKeys.enabled && controllers.keyboard) vimKeys.forceActiveFocus(Qt.TabFocusReason)
+                        }
                     }
-                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("HP MCE remote • Press # for T9, abc, ABC or 123. Press * for another word, 0 for space and 1 for punctuation. English predictions work offline. Select Off for a physical keyboard.") }
-                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Guide opens channels. CH +/− moves between chats. Red opens Home, Green writes, Yellow opens emoji and Blue searches.") }
+                    Option {
+                        id: vimKeys
+                        enabled: ui.controller==="Keyboard"
+                        visible: (!prefs.tv || prefs.section===6) && enabled && controllers.keyboard
+                        key: "vimKeys"
+                        text: qsTr("Vim shortcuts alongside standard keys")
+                        Accessible.description: qsTr("In messages use H J K L to navigate, I to write, slash to search, g twice for the first loaded post and Shift+G for the latest.")
+                    }
+                    RowLayout {
+                        visible: (!prefs.tv || prefs.section===6) && controllers.hp && ui.controller==="HP MCE"
+                        Layout.fillWidth: true
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("MCE number pad") }
+                        Choice { id: keypadMode; enabled: ui.controller==="HP MCE"; key: "tvKeypad"; model: ["Predictive","Multi-tap","Digits","Off"] }
+                    }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
                     C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
                 }

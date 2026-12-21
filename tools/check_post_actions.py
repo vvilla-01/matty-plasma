@@ -26,7 +26,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_media import png
 
-from matty import vacuumtube
+from matty import spotify, vacuumtube
 from matty.__main__ import _window
 from matty.config import Config
 
@@ -128,7 +128,7 @@ def check(win, client, video):
     with (
         patch.object(client, "_demo", False),
         patch.dict(client._settings, confirmLinks=True, disposableLinks=False, useVacuumTube=True),
-        patch.object(vacuumtube, "_request", broker),
+        patch.object(vacuumtube.player, "_request", broker),
         patch("matty.client.QDesktopServices.openUrl") as browser,
     ):
         ok()
@@ -158,6 +158,28 @@ def check(win, client, video):
         browser.assert_not_called()
     print("PASS both OK and mouse click send a YouTube preview’s hidden destination to VacuumTube")
     timeline.forceActiveFocus(Qt.TabFocusReason)
+
+    calls.clear()
+    track = "4uLU6hMCjMI75M1A2tKUQC"
+    share = f"https://open.spotify.com/track/{track}"
+    snippet = f'<iframe src="https://open.spotify.com/embed/track/{track}?theme=0" width="420" height="152"></iframe>'
+    card = post(snippet, embeds=[dict(type="opengraph", url=share, data=dict(title="A sample track"))])
+    assert not card["parts"] and card["links"] == [share]
+    assert (
+        card["linkCard"]["compact"] and card["linkCard"]["dark"] and card["linkCard"]["embedWidth"] == 420
+    )
+    with (
+        patch.object(client, "_demo", False),
+        patch.dict(client._settings, confirmLinks=True, disposableLinks=False, useSpotify=True),
+        patch.object(spotify.player, "_request", broker),
+        patch("matty.client.QDesktopServices.openUrl") as browser,
+    ):
+        ok()
+        wait(lambda: len(calls) >= 2)
+        QTest.qWait(120)
+        assert calls == [("SpotifyAvailable", []), ("SpotifyLaunch", ["spotify:track:" + track])], calls
+        browser.assert_not_called()
+    print("PASS one OK routes a compact dark embed to Spotify without sharing markup")
 
     def request(method, path, callback, *args, **kwargs):
         if path == "/api/v4/files/movie/preview":

@@ -47,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.24.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.25.0")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -119,7 +119,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.24.0")
+    app.setApplicationVersion("0.25.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -255,6 +255,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     controls = CallControls(client, routing, inactive=demo or probe is not None)
     routing.changed.connect(client._schedule_trim)
     engine = QQmlApplicationEngine()
+    engine.addImageProvider("matty-preview", media.previewProvider())
     for name, obj in dict(
         client=client,
         share=share,
@@ -336,8 +337,48 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
 
     class Remote(QObject):
         post_down = False
+        right_down = False
+
+        def __init__(self):
+            super().__init__()
+            self.right_hold = QTimer(self, singleShot=True, interval=520)
+            self.right_hold.timeout.connect(self.tools)
+
+        def tools(self):
+            if self.right_down and timeline.hasActiveFocus() and win.isActive():
+                win.tvKey("info", False)
+
+        def timeline_right(self, pressed, event):
+            # Only defer Right on the message list. T9 acceptance, cursor
+            # movement, gallery seek and ordinary focus moves stay immediate.
+            if event.isAutoRepeat():
+                return self.right_down
+            if pressed:
+                self.right_down = bool(
+                    timeline is not None
+                    and timeline.hasActiveFocus()
+                    and event.modifiers() == Qt.NoModifier
+                    and win.property("controller") != "Keyboard"
+                )
+                if self.right_down:
+                    self.right_hold.start()
+                return self.right_down
+            if not self.right_down:
+                return False
+            self.right_down = False
+            if self.right_hold.isActive():
+                self.right_hold.stop()
+                if timeline.hasActiveFocus() and win.isActive():
+                    win.tvKey("write", False)
+            return True
 
         def eventFilter(self, target, event):
+            if self.right_down and (
+                event.type() == QEvent.WindowDeactivate
+                or (event.type() == QEvent.KeyPress and event.key() != Qt.Key_Right)
+            ):
+                self.right_hold.stop()
+                self.right_down = False
             if (
                 target is win
                 and mumble.holdMode
@@ -354,6 +395,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             ):
                 return False
             pressed = event.type() == QEvent.KeyPress
+            if event.key() == Qt.Key_Right and self.timeline_right(pressed, event):
+                return True
             # Keep both edges of XF86OK before the keypad maps it to a
             # press-only Return. A hold can move focus into a menu before
             # key-up. Never let those repeats activate the first action.

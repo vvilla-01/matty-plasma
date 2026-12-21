@@ -7,6 +7,8 @@
   ],
   "settings": {
     "mode": "Auto",
+    "controller": "Auto",
+    "vimKeys": false,
     "tvKeypad": "Predictive",
     "theme": "System",
     "notifications": true,
@@ -17,6 +19,7 @@
     "lockControls": false,
     "normalizeMedia": true,
     "embedTwitch": false,
+    "useSpotify": true,
     "autoConnect": false,
     "remoteGifs": false,
     "showTyping": true,

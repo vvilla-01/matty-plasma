@@ -5,6 +5,7 @@ import json
 import os
 import re
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlencode
@@ -24,9 +25,10 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QImageReader
+from PySide6.QtGui import QImage, QImageReader
 from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+from PySide6.QtQuick import QQuickImageProvider
 
 from .banner import GifPreview
 from .formatting import _web, beside_gifs, markdown
@@ -62,10 +64,19 @@ def anonymous_request(url):
 
 
 MIB = 1024 * 1024
+COVER_LIMIT = MIB
+COVER_URL = re.compile(
+    r"https://(?:i\.scdn\.co/image/[a-fA-F0-9]{40}|"
+    r"i\.ytimg\.com/vi/[a-zA-Z0-9_-]{11}/(?:mqdefault|hqdefault|sddefault|maxresdefault|default)\.jpg)"
+)
 VIDEO_LIMIT = 128 * MIB
 STILL_LIMIT = 2 * MIB
 INDEX_LIMIT = MIB // 2
 IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
+PREVIEW_BUDGET = 32 * MIB
+# Python joins this worker before Qt unloads its image format plugins at
+# process exit. The first submitted preview starts the thread.
+_preview_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-preview")
 
 
 def filename(name):
@@ -192,6 +203,119 @@ def bound_reply(reply, limit):
     reply.readyRead.connect(check)
 
 
+def _decode_preview(src):
+    # Give Qt a native reader. A Python QBuffer can call back into Python
+    # while an image plugin holds a lock shared with the GUI thread.
+    header, _, payload = src.partition(",")
+    kind = header.removeprefix("data:image/").removesuffix(";base64")
+    data = base64.b64decode(payload)
+    with os.fdopen(os.memfd_create("matty-preview"), "wb", buffering=0) as handle:
+        if handle.write(data) != len(data):
+            return QImage()
+        reader = QImageReader(f"/proc/self/fd/{handle.fileno()}", kind.encode("ascii"))
+        reader.setAutoTransform(True)
+        original = reader.size()
+        if max(original.width(), original.height()) > 1080:
+            reader.setScaledSize(original.scaled(1080, 1080, Qt.KeepAspectRatio))
+        return reader.read()
+
+
+class PreviewProvider(QQuickImageProvider):
+    """Keep scaled preview pixels private to this engine, outside Qt's global cache."""
+
+    done = Signal(str, str, QImage)
+    ready = Signal(str, str)
+    missing = Signal(str)
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.ImageType.Image)
+        self.serial = 0
+        self.tokens = {}
+        self.sources = OrderedDict()
+        self.aspects = {}
+        self.pixels = OrderedDict()
+        self.used = 0
+        self.loading = None
+        self.done.connect(self._publish, Qt.QueuedConnection)
+
+    def register(self, key, src):
+        # A new URL for every replacement, even across sign-outs and servers
+        # with identical file IDs. Share the existing bounded base64 string.
+        if key not in self.tokens:
+            self.serial += 1
+            self.tokens[key] = str(self.serial)
+        token = self.tokens[key]
+        if token in self.pixels:
+            self.pixels.move_to_end(token)
+            return "image://matty-preview/" + token
+        if self.loading != token:
+            self.sources[key] = src
+            self.sources.move_to_end(key)
+            self._next()
+        return ""
+
+    def drop(self, key):
+        token = self.tokens.pop(key, None)
+        self.sources.pop(key, None)
+        self.aspects.pop(token, None)
+        image = self.pixels.pop(token, None)
+        if image is not None:
+            self.used -= image.sizeInBytes()
+
+    def clear(self):
+        self.tokens.clear()
+        self.sources.clear()
+        self.aspects.clear()
+        self.pixels.clear()
+        self.used = 0
+
+    def aspect(self, key):
+        return self.aspects.get(self.tokens.get(key))
+
+    def decoded(self, key):
+        return self.tokens.get(key) in self.pixels
+
+    def _next(self):
+        # Favor newly visible tiles. Decode only one at a time and publish
+        # on the GUI thread. Qt can cancel a loader while recycling an item,
+        # so never call into Python from Qt's own pixmap reader thread.
+        if self.loading or not self.sources:
+            return
+        key, src = self.sources.popitem()
+        token = self.loading = self.tokens[key]
+
+        def run():
+            try:
+                image = _decode_preview(src)
+            except (MemoryError, ValueError, OSError):
+                image = QImage()
+            try:
+                self.done.emit(key, token, image)
+            except RuntimeError:
+                pass  # The owning engine has already shut down.
+
+        _preview_worker.submit(run)
+
+    @Slot(str, str, QImage)
+    def _publish(self, key, token, image):
+        self.loading = None
+        if self.tokens.get(key) == token:
+            if image.isNull():
+                self.missing.emit(key)
+            else:
+                self.aspects[token] = image.width() / image.height()
+                self.pixels[token] = image
+                self.used += image.sizeInBytes()
+                while self.used > PREVIEW_BUDGET:
+                    self.used -= self.pixels.popitem(last=False)[1].sizeInBytes()
+                self.ready.emit(key, "image://matty-preview/" + token)
+        self._next()
+
+    def requestImage(self, token, size, requested):
+        image = self.pixels.get(token)
+        return QImage(image) if image is not None else QImage()
+
+
 class Media(QObject):
     ready = Signal(str, str)
     imageFailed = Signal(str, str)
@@ -206,6 +330,7 @@ class Media(QObject):
         super().__init__()
         self.client = client
         self.cache = {}
+        self.previews = None
         self._recent = (OrderedDict(), OrderedDict())
         self._usage = [0, 0]
         self.writer = QThreadPool(self)
@@ -218,6 +343,8 @@ class Media(QObject):
         self.animations = OrderedDict()
         self.external = set()
         self.external_epoch = 0
+        self.cover_replies = set()
+        self.cover_epoch = 0
         if hasattr(client, "prefs"):
             client.prefs.connect(self._preferences_changed)
         self.http = QNetworkAccessManager(self)
@@ -261,9 +388,12 @@ class Media(QObject):
         self.session += 1
         self.generation += 1
         self._cancel_external()
+        self._cancel_covers()
         for movie in self.animations.values():
             movie.clear()
         self.animations.clear()
+        if self.previews:
+            self.previews.clear()
         self.cache.clear()
         for index in self._recent:
             index.clear()
@@ -303,6 +433,7 @@ class Media(QObject):
                 path += "/preview"
             w, h = f.get("width"), f.get("height")
             has_dimensions = all(type(n) is int and 0 < n <= 100000 for n in (w, h))
+            known = self.previews.aspect(path) if self.previews else None
             size = f.get("size")
             result.append(
                 dict(
@@ -311,8 +442,8 @@ class Media(QObject):
                     video=video,
                     gif=mime == "image/gif",
                     preview=path,
-                    hasDimensions=has_dimensions,
-                    aspect=w / h if has_dimensions else 16 / 9,
+                    hasDimensions=bool(known) or has_dimensions,
+                    aspect=known or (w / h if has_dimensions else 16 / 9),
                     size=size if type(size) is int and 0 < size < 2**53 else 0,
                     miniature=miniature(f.get("mini_preview")),
                 )
@@ -358,6 +489,68 @@ class Media(QObject):
                 reply.abort()
         self.external.clear()
 
+    def _covers_enabled(self):
+        client = self.client
+        api = client.api
+        return (
+            client.settings.get("linkPreviews")
+            and not client.settings.get("disposableLinks")
+            and getattr(client, "imageProxyEnabled", False)
+            and getattr(client, "online", False)
+            and not (api.offline or api.demo)
+            and api.my_id
+            and bool(api.token)
+        )
+
+    @Slot(str, result=str)
+    def coverKey(self, url):
+        """Only fixed, query-free artwork paths can reach the Mattermost image proxy."""
+        if isinstance(url, str) and COVER_URL.fullmatch(url) and self._covers_enabled():
+            return "cover:" + url
+        return ""
+
+    def _cancel_covers(self):
+        self.cover_epoch += 1
+        self.pending = {key for key in self.pending if not key.startswith("cover:")}
+        for reply in list(self.cover_replies):
+            if reply.isRunning():
+                reply.abort()
+        self.cover_replies.clear()
+
+    def _load_cover(self, key):
+        url = key.removeprefix("cover:")
+        epoch = self.cover_epoch
+        self.pending.add(key)
+
+        def got(data, error, status=0, headers=None):
+            if epoch != self.cover_epoch:
+                return
+            self.pending.discard(key)
+            if (
+                error
+                or status != 200
+                or self.coverKey(url) != key
+                or not isinstance(data, bytes)
+                or len(data) > COVER_LIMIT
+                or not data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
+                or (data.startswith(b"\x89PNG") and b"acTL" in data.partition(b"IDAT")[0])
+            ):
+                return
+            src = image_source(data, pixels=2_097_152)
+            if not src.startswith(("data:image/jpeg;", "data:image/png;")):
+                return
+            if "no-store" not in (headers or {}).get("cache-control", "").lower():
+                self._remember(key, src)
+            self.ready.emit(key, src)
+
+        # Use the signed-in server's manual-redirect transport, never the
+        # anonymous GIF network manager or the encrypted attachment store.
+        reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        if reply is not None:
+            self.cover_replies.add(reply)
+            reply.finished.connect(lambda: self.cover_replies.discard(reply))
+            bound_reply(reply, COVER_LIMIT)
+
     @Slot(QObject)
     def watchPlayback(self, player):
         self._player = player
@@ -379,6 +572,11 @@ class Media(QObject):
     def _preferences_changed(self):
         if self._normalizer:
             self._normalizer.set_enabled(self.client.settings.get("normalizeMedia", True))
+        if not self._covers_enabled():
+            self._cancel_covers()
+            for key in list(self.cache):
+                if key.startswith("cover:"):
+                    self._drop(key)
         if not self.client.settings.get("remoteGifs"):
             self.generation += 1
             self._cancel_external()
@@ -408,6 +606,26 @@ class Media(QObject):
             reply.finished.connect(lambda: self.external.discard(reply))
         return reply
 
+    def previewProvider(self):
+        self.previews = PreviewProvider()
+        self.previews.ready.connect(self.ready)
+        self.previews.missing.connect(self.previewMissing)
+        return self.previews
+
+    @Slot(str, result=bool)
+    def decodedPreview(self, key):
+        return bool(self.previews and self.previews.decoded(key))
+
+    @Slot(str, result=bool)
+    def animatedWebp(self, key):
+        # Inspect the VP8X animation flag without decoding the entire file.
+        src = self.cache.get(key, "")
+        prefix = "data:image/webp;base64,"
+        if not src.startswith(prefix):
+            return False
+        header = base64.b64decode(src[len(prefix) : len(prefix) + 28])
+        return len(header) == 21 and header[12:16] == b"VP8X" and bool(header[20] & 2)
+
     def _cached_source(self, key):
         for index in self._recent:
             if key in index:
@@ -422,10 +640,19 @@ class Media(QObject):
                 self.animations[key] = GifPreview()
             self.animations.move_to_end(key)
             return self.animations[key].show(src)
+        if (
+            self.previews
+            and key.startswith("files/")
+            and key.endswith(("/preview", "/thumbnail", "/still"))
+            and not self.animatedWebp(key)
+        ):
+            return self.previews.register(key, src)
         return src
 
     def _drop(self, key):
         self.cache.pop(key, None)
+        if self.previews:
+            self.previews.drop(key)
         for group, index in enumerate(self._recent):
             self._usage[group] -= index.pop(key, 0)
         movie = self.animations.pop(key, None)
@@ -437,7 +664,7 @@ class Media(QObject):
         # poster. Maintain independent byte and entry limits in constant time.
         if key in self.cache:
             self._drop(key)
-        small = key.startswith(("users/", "emoji/", "teams/")) or key.endswith(
+        small = key.startswith(("users/", "emoji/", "teams/", "cover:")) or key.endswith(
             ("/preview", "/thumbnail", "/still")
         )
         group = int(small and len(src) <= MIB)
@@ -488,11 +715,15 @@ class Media(QObject):
         if target and target == self._target(key):
             history, channel = target
             history.put_media(channel, key, data, self._enqueue)
-        self.ready.emit(key, self._remember(key, src))
+        if url := self._remember(key, src):
+            self.ready.emit(key, url)
 
     @Slot(str, result=str)
     def image(self, key):
         if not key or self.client.api.demo or not self.client.api.my_id:
+            return ""
+        cover = key.startswith("cover:")
+        if cover and self.coverKey(key.removeprefix("cover:")) != key:
             return ""
         external = key.startswith(("public:", "proxy:"))
         if external and self.gifKey(key.split(":", 1)[1]) != key:
@@ -500,6 +731,9 @@ class Media(QObject):
         if key in self.cache:
             return self._cached_source(key)
         if key in self.pending:
+            return ""
+        if cover:
+            self._load_cover(key)
             return ""
         target = self._target(key)
         if target:

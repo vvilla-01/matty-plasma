@@ -221,7 +221,7 @@ C.Popup {
         C.TextField {
             id: name
             objectName: "categoryName"
-            readonly property bool remoteEntry: sheet.tv && client.settings.tvKeypad!=="Off"
+            readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
             Component.onCompleted: remotePad.remoteEditor(name,remoteEntry)
             onRemoteEntryChanged: remotePad.remoteEditor(name,remoteEntry)
             visible: sheet.naming

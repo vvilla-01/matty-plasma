@@ -13,11 +13,24 @@ YOUTUBE = "https://youtu.be/" + YID
 WATCH = "https://www.youtube.com/watch?v=" + YID
 SID = "4PTG3Z6ehGkBFwjybzWkR8"
 TRACK = "https://open.spotify.com/track/" + SID
+EMBED = TRACK.replace("/track/", "/embed/track/")
+FRAME = (
+    '<iframe data-testid="embed-iframe" style="border-radius:12px" '
+    f'src="{EMBED}?utm_source=generator&amp;theme=0&amp;t=42" '
+    'width="420" height="152" frameBorder="0" allowfullscreen="" '
+    'allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" '
+    'loading="lazy"></iframe>'
+)
 
 
 def embed(address, **props):
     data = {"title": "Title", "description": "A test", **props}
     return {"type": "opengraph", "url": address, "data": data}
+
+
+def render(message, *embeds, enabled=True):
+    post = {"id": "p", "message": message, "metadata": {"embeds": list(embeds)}}
+    return decorate(post, {}, set(), link_previews=enabled)
 
 
 class LinkCards(unittest.TestCase):
@@ -140,10 +153,117 @@ class LinkCards(unittest.TestCase):
         with_card = decorate(post, {}, set())
         self.assertEqual(with_card["message"], YOUTUBE)
         self.assertEqual(with_card["parts"], [])
-        plain = decorate({"id": "p", "message": YOUTUBE}, {}, set(), with_card["body"])
+        plain = decorate({"id": "p", "message": YOUTUBE}, {}, set(), with_card["body"], link_previews=False)
         self.assertIn(YOUTUBE, plain["parts"][0]["html"])
         self.assertFalse(plain["linkCard"])
         self.assertEqual(
             decorate({"id": "x", "message": ":Wave:"}, {}, set(), custom={"Wave": "a1"})["custom"],
             [{"name": "Wave", "id": "a1"}],
         )
+
+    def test_bare_media_without_server_title_has_native_card_and_one_safe_action(self):
+        for raw, url, title in (
+            (YOUTUBE + "?si=secret&t=90", WATCH + "&t=90s", "YouTube video"),
+            ("<" + TRACK + "?si=tracking>", TRACK, "Spotify track"),
+            (EMBED, TRACK, "Spotify track"),
+        ):
+            post = render(raw)
+            card = post["linkCard"]
+            self.assertEqual((card["title"], card["description"]), (title, ""))
+            self.assertTrue(card["fallback"])
+            self.assertNotIn("coverUrl", card)
+            self.assertEqual((post["message"], post["parts"], post["links"]), (raw, [], [url]))
+        for msg in ("see " + YOUTUBE, TRACK + " #music", TRACK + " " + YOUTUBE, f"[listen]({TRACK})"):
+            self.assertFalse(render(msg)["linkCard"])
+        self.assertIn("matty:#music", render(TRACK + " #music")["links"])
+        self.assertEqual(render(YOUTUBE, embed(TRACK))["links"], [WATCH])
+
+    def test_standalone_embed_is_inert_and_uses_original_spotify_attributes(self):
+        for metadata in ([], [embed(TRACK, url=TRACK)]):
+            post = render(FRAME, *metadata)
+            self.assertEqual((post["message"], post["parts"], post["links"]), (FRAME, [], [TRACK]))
+            self.assertNotIn("<iframe", post["body"])
+            card = post["linkCard"]
+            self.assertEqual((card["compact"], card["dark"], card["embedWidth"]), (True, True, 420))
+            self.assertEqual(card["startSeconds"], 42)
+            self.assertEqual(card["fallback"], not metadata)
+        full = FRAME.replace('height="152"', "height='352'").replace('width="420"', 'width="100%"')
+        card = render(full.replace("theme=0", "theme=1"))["linkCard"]
+        self.assertEqual((card["compact"], card["dark"], card["embedWidth"]), (False, False, 0))
+        card = render(FRAME.replace("152", "80").replace("420", "624px"))["linkCard"]
+        self.assertEqual((card["compact"], card["embedWidth"]), (True, 624))
+        self.assertFalse(render(FRAME, embed(TRACK), enabled=False)["linkCard"])
+        self.assertFalse(render(EMBED, enabled=False)["linkCard"])
+
+    def test_embed_link_and_metadata_preferences_preserve_time_only_as_data(self):
+        raw = EMBED + "?theme=0&width=390px&height=152&t=37"
+        for card in (
+            render(raw, embed(TRACK))["linkCard"],
+            render("Listen to this\n" + raw, embed(TRACK))["linkCard"],
+            link_card([embed(raw, url=TRACK)]),
+            link_card([embed(TRACK, url=raw)]),
+        ):
+            self.assertEqual((card["compact"], card["dark"], card["embedWidth"]), (True, True, 390))
+            self.assertEqual((card["url"], card["startSeconds"]), (TRACK, 37))
+        episode = TRACK.replace("track", "episode")
+        for stamp, expected in (
+            ("1", 1),
+            ("86400", 86400),
+            ("0", 0),
+            ("86401", 0),
+            ("-1", 0),
+            ("2&t=3", 0),
+        ):
+            post = render(episode + "?t=" + stamp)
+            self.assertEqual(post["linkCard"]["startSeconds"], expected)
+            self.assertEqual(post["links"], [episode])
+
+    def test_only_exact_standalone_spotify_iframes_are_replaced(self):
+        for raw in (
+            "    " + FRAME,
+            "`" + FRAME + "`",
+            "```html\n" + FRAME + "\n```",
+            FRAME + "<script>alert(1)</script>",
+            FRAME + FRAME,
+            "example " + FRAME,
+            FRAME.replace("iframe ", 'iframe onload="bad()" '),
+            FRAME.replace("border-radius:12px", "background-image:url(https://example.org)"),
+            FRAME.replace("iframe ", 'iframe srcdoc="bad" '),
+            FRAME.replace("iframe ", f'iframe src="{TRACK}" '),
+            FRAME.replace(EMBED, TRACK),
+            FRAME.replace(EMBED, WATCH),
+            FRAME.replace("https://", "http://"),
+            FRAME.replace("open.spotify.com", "open.spotify.com.example.org"),
+            FRAME.replace("open.spotify.com", "name@open.spotify.com"),
+            FRAME.replace("open.spotify.com", "open.spotify.com:8443"),
+            FRAME.replace("/embed/", "/embed//"),
+            FRAME.replace(SID, SID[:-1]),
+            FRAME.replace("loading=", "x" * 8192 + "loading="),
+        ):
+            self.assertFalse(render(raw, embed(TRACK))["linkCard"], raw[:60])
+        for raw in (TRACK, YOUTUBE):
+            self.assertFalse(render(f"`{raw}`", embed(raw))["linkCard"])
+            self.assertFalse(render(f"```\n{raw}\n```", embed(raw))["linkCard"])
+
+    def test_cover_candidates_are_only_exact_provider_paths_from_server_metadata(self):
+        spotify = "https://i.scdn.co/image/" + "a1" * 20
+        youtube = f"https://i.ytimg.com/vi/{YID}/hqdefault.jpg"
+        for link, image in ((TRACK, spotify), (YOUTUBE, youtube)):
+            for key in ("url", "secure_url"):
+                card = render(link, embed(link, images=[{key: image}]))["linkCard"]
+                self.assertEqual(card["coverUrl"], image)
+        for link, invalid in (
+            (TRACK, spotify + "?redirect=yes"),
+            (TRACK, spotify + "#x"),
+            (TRACK, spotify[:-1]),
+            (TRACK, spotify.replace("https://", "http://")),
+            (TRACK, youtube),
+            (YOUTUBE, spotify),
+            (YOUTUBE, youtube + "?param=1"),
+            (YOUTUBE, youtube.replace(YID, "aaaaaaaaaaa")),
+            (YOUTUBE, youtube.replace("hqdefault", "other")),
+            (YOUTUBE, youtube.replace(".com/", ".com.example/")),
+            (YOUTUBE, youtube + "\n"),
+        ):
+            card = render(link, embed(link, images=[{"url": invalid}]))["linkCard"]
+            self.assertNotIn("coverUrl", card)

@@ -271,18 +271,101 @@ def _line(value, limit):
     return " ".join(re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", value[:limit]).split())
 
 
-def link_card(embeds):
-    """Only use preview data delivered with this post. Keep ordinary web previews as a fallback."""
+def _cover(images, provider, url):
+    """Return one candidate for the authenticated Mattermost proxy. Never fetch here."""
+    if provider == "Spotify":
+        pattern = r"https://i\.scdn\.co/image/[a-fA-F0-9]{40}"
+    else:
+        video = re.search(r"/(?:watch\?v=|shorts/)([A-Za-z0-9_-]{11})(?:&|$)", url)
+        if not video:
+            return ""
+        pattern = (
+            r"https://i\.ytimg\.com/vi/"
+            + re.escape(video[1])
+            + r"/(?:mqdefault|hqdefault|sddefault|maxresdefault|default)\.jpg"
+        )
+    for image in images[:4] if isinstance(images, list) else []:
+        if isinstance(image, dict):
+            for key in ("secure_url", "url"):
+                value = image.get(key)
+                if isinstance(value, str) and len(value) < 128 and re.fullmatch(pattern, value):
+                    return value
+    return ""
+
+
+def _spotify_layout(card, options):
+    """Read only fixed presentation hints. The action URL never carries these parameters."""
+    options = {
+        key: str(options[key])
+        for key in ("theme", "height", "width", "t")
+        if isinstance(options.get(key), (int, str))
+    }
+    if "theme" in options:
+        card["dark"] = options["theme"] == "0"
+    if "height" in options:
+        card["compact"] = options["height"].removesuffix("px") in ("80", "152")
+    if "width" in options:
+        width = options["width"].removesuffix("px")
+        card["embedWidth"] = int(width) if re.fullmatch("[1-9][0-9]{0,3}", width) else 0
+    if "t" in options:
+        start = _start_at(options["t"])
+        card["startSeconds"] = start if 1 <= start <= 86400 else 0
+
+
+def _spotify_query(card, source):
+    options = parse_qs(source.query, keep_blank_values=True)
+    _spotify_layout(card, {k: v[0] for k, v in options.items() if len(v) == 1})
+
+
+def _media_card(media, parts, og=None, title="", description=""):
+    provider, kind, url = media
+    og = og or {}
+    card = dict(
+        title=title,
+        description=description,
+        url=url,
+        domain=urlsplit(url).hostname,
+        provider=provider,
+        kind=kind,
+        artwork=_artwork(og.get("images")),
+        fallback=not title,
+    )
+    if not title:
+        label = url.split("/")[-2] if provider == "Spotify" else kind.lower()
+        card["title"] = f"{provider} {label}"
+    if cover := _cover(og.get("images"), provider, url):
+        card["coverUrl"] = cover
+    if provider == "Spotify":
+        card.update(compact=False, dark=False, embedWidth=0, startSeconds=0)
+        _spotify_layout(card, og)
+        # A server can strip the original embed's query when canonicalizing
+        # a link. Prefer the actual post's options over server defaults.
+        for source in (_web(og.get("url")), *parts):
+            if source and source.query and _media_link(source) == media:
+                _spotify_query(card, source)
+    return card
+
+
+def link_card(embeds, source=None):
+    """Prefer server text for a matching media link. Never synthesize track or video metadata."""
+    original = _media_link(source)
     fallback = {}
     for embed in embeds if isinstance(embeds, list) else []:
         if not isinstance(embed, dict) or embed.get("type") not in (None, "", "opengraph"):
             continue
         og = embed.get("data")
         parts = _web(embed.get("url"))
-        if not parts or not isinstance(og, dict) or not (title := _line(og.get("title"), 300)):
+        if not parts or not isinstance(og, dict):
+            continue
+        title = _line(og.get("title"), 300)
+        if not title and not original:
             continue
         description = _line(og.get("description"), 512)
         media = _media_link(parts)
+        if original:
+            if not media or media[2].partition("&t=")[0] != original[2].partition("&t=")[0]:
+                continue
+            media = original
         if not media:
             if not fallback:
                 fallback = dict(
@@ -295,7 +378,7 @@ def link_card(embeds):
                     artwork=[],
                 )
             continue
-        provider, kind, url = media
+        provider = media[0]
         if og.get("url"):
             target = _web(og["url"])
             if not target or target.hostname.rstrip(".") not in (
@@ -316,23 +399,89 @@ def link_card(embeds):
                 description,
                 flags=re.I,
             )[0]
-        return dict(
-            title=title,
-            description=description,
-            url=url,
-            domain=urlsplit(url).hostname,
-            provider=provider,
-            kind=kind,
-            artwork=_artwork(og.get("images")),
-        )
-    return fallback
+        return _media_card(media, (parts, source), og, title, description)
+    return _media_card(original, (source,)) if original else fallback
+
+
+# Parse only the attributes emitted by Spotify's Copy embed code
+# action. No HTML document, script, style or iframe is ever loaded.
+_FRAME_ATTRIBUTE = re.compile(r"""\s+([a-zA-Z-]+)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([0-9]+%?)))?""")
+_FRAME_FIELDS = {
+    "src",
+    "width",
+    "height",
+    "style",
+    "data-testid",
+    "allow",
+    "loading",
+    "frameborder",
+    "allowfullscreen",
+    "title",
+    "referrerpolicy",
+}
+
+
+def _spotify_frame(text):
+    if len(text) > 8192 or not (match := re.fullmatch(r"<iframe([^<>]*)>\s*</iframe\s*>", text, re.I)):
+        return None
+    raw = match[1].rstrip()
+    attrs = {}
+    pos = 0
+    while pos < len(raw):
+        attr = _FRAME_ATTRIBUTE.match(raw, pos)
+        if not attr:
+            return None
+        name = attr[1].lower()
+        if name not in _FRAME_FIELDS or name in attrs:
+            return None
+        if name != "allowfullscreen" and attr.lastindex == 1:
+            return None
+        value = html.unescape(attr[2] or attr[3] or attr[4] or "")
+        if any(c in value for c in ("<", ">", "\0")):
+            return None
+        if name == "style" and not re.fullmatch(
+            r"\s*border-radius\s*:\s*[0-9]{1,3}px\s*;?\s*", value, re.I
+        ):
+            return None
+        attrs[name] = value
+        pos = attr.end()
+    source = _web(attrs.get("src"))
+    media = _media_link(source)
+    if (
+        not media
+        or source.scheme != "https"
+        or source.netloc.lower() != "open.spotify.com"
+        or source.path != "/embed" + urlsplit(media[2]).path
+    ):
+        return None
+    return source, attrs
+
+
+def _preview(message, embeds):
+    text = message.strip()
+    if text.startswith(("`", "~~~")) or message.lstrip("\r\n").startswith(("    ", "\t")):
+        return {}, message
+    if "<iframe" in text.lower():
+        parsed = _spotify_frame(text)
+        if not parsed:
+            return {}, message
+        source, attrs = parsed
+        card = link_card(embeds, source)
+        _spotify_layout(card, attrs)
+        return card, ""
+    address = text[1:-1] if text.startswith("<") and text.endswith(">") else text
+    source = _web(address) if address.lower().startswith(("https://", "http://", "www.")) else None
+    card = link_card(embeds, source)
+    if source and card.get("provider") and _media_link(source):
+        return card, ""
+    return card, beside_card(message, card)
 
 
 _BLOCK = re.compile(r"^(?:\t| {4}| {0,3}(?:[#>]|[-+*]\s|[0-9]+[.)]\s|[-=*~`_]{3,}))")
 
 
 def beside_card(message, card):
-    """Hide a matching bare address only at a plain text edge or on its own line."""
+    """Hide a matching edge or standalone address and retain its Spotify options."""
     if not card.get("provider"):
         return message
     lines = message.split("\n")
@@ -373,9 +522,12 @@ def beside_card(message, card):
                 addr = addr[1:-1]
             if addr.endswith((".", ",", "!", "?", ":", ";", ")", "]", "*", "`")):
                 continue
-            media = _media_link(_web(addr))
+            source = _web(addr)
+            media = _media_link(source)
             if not media or media[2] != card["url"]:
                 continue
+            if media[0] == "Spotify" and source.query:
+                _spotify_query(card, source)
             if len(words) == 1:
                 right = 0
             elif first:
@@ -529,7 +681,6 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
     p["files"] = meta.get("files") or [{"id": x, "name": "Attachment"} for x in p.get("file_ids") or []]
     p["attachments"] = [v for v in props.get("attachments") or [] if isinstance(v, dict)]
     p["saved"] = p["id"] in saved
-    p["linkCard"] = link_card(meta.get("embeds")) if link_previews else {}
     if (
         not p["message"]
         and not p["files"]
@@ -539,7 +690,9 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
         p["message"] = p["type"].replace("_", " ")
         p["body"] = markdown(p["message"])
     # The client caches body by the original text. Two identical messages can have different embeds.
-    shown = beside_card(p["message"], p["linkCard"])
+    p["linkCard"], shown = (
+        _preview(p["message"], meta.get("embeds")) if link_previews else ({}, p["message"])
+    )
     shown_body = p["body"] if shown == p["message"] else markdown(shown, custom) if shown else ""
     p["parts"] = rich_parts(shown, shown_body, custom)
     p["inlineGifs"] = []

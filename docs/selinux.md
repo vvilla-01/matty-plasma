@@ -19,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.24.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.24.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.25.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.25.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -35,7 +35,7 @@ On Qubes, install both packages in the template. Use the template's normal packa
 
 The KDE Sonnet Hunspell plugin [enumerates Flatpak locale runtimes](https://github.com/KDE/sonnet/blob/master/src/plugins/hunspell/hunspellclient.cpp). On a system with KDE Flatpaks this caused a directory read denial for `org.kde.Platform.Locale` of type `var_lib_t`. Version 0.22 disables automatic Sonnet checks on Matty's multiline editors. T9 remains available. No permission to list `var_lib_t` was added.
 
-The optional VacuumTube handoff uses a short-lived session D-Bus service. The user session starts a root-owned Python script as the logged-in user outside Matty's domain. It checks the sender UID and, with SELinux enabled, the sender's `matty_plasma_t` label. Its only operations check the local Flatpak installation and hand a validated YouTube video or playlist URL to `rocks.shy.VacuumTube`. The app does not import Matty credentials into the service or pass along tracking parameters. Opening YouTube shares the selected video or playlist with VacuumTube and YouTube. When disposable links are enabled, Matty sends the web link to the disposable qube instead.
+The optional media handoff uses the existing short-lived VacuumTube session D-Bus service. The user session starts a root-owned Python script as the logged-in user outside Matty's domain. It checks sender UID and, with SELinux enabled, the sender's `matty_plasma_t` label. The service only checks for the two fixed Flatpak IDs or opens validated media in them. It passes a canonical YouTube URL to `rocks.shy.VacuumTube` or a validated Spotify resource type and ID to `com.spotify.Client`. Matty credentials, pasted markup and tracking parameters are excluded. The selected resource is shared with the chosen app and provider. Disposable links bypass both integrations. Template editing never probes or launches a player.
 
 | Object | Purpose |
 |---|---|
@@ -104,7 +104,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.24.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.25.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

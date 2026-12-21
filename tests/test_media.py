@@ -3,6 +3,7 @@
 import base64
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -13,7 +14,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import Property, QBuffer, QEvent, QIODevice, QObject, Qt, QUrl, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtNetwork import QHostAddress, QTcpServer
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtTest import QTest
@@ -40,6 +41,19 @@ def png():
     buffer.open(QIODevice.WriteOnly)
     assert image.save(buffer, "PNG")
     return bytes(buffer.data())
+
+
+def oriented_jpeg(orientation, width=160):
+    image = QImage(width, width // 2, QImage.Format_RGB32)
+    image.fill(Qt.red)
+    with QPainter(image) as painter:
+        painter.fillRect(width // 2, 0, width // 2, width // 2, Qt.blue)
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    assert image.save(buffer, "JPEG", 92)
+    raw = bytes(buffer.data())
+    exif = b"Exif\0\0" + struct.pack("<2sHIHHHIHHI", b"II", 42, 8, 1, 0x112, 3, 1, orientation, 0, 0)
+    return raw[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + raw[2:]
 
 
 class Client(QObject):
@@ -124,6 +138,87 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(m.image("files/x"))
         self.client.sessionEnded.emit()
         self.assertFalse(m.cache)
+
+    def test_chat_preview_reuse_eviction_and_session_isolation(self):
+        engine = QQmlApplicationEngine()
+        provider = self.media.previewProvider()
+        engine.addImageProvider("matty-preview", provider)
+        engine.rootContext().setContextProperty("client", self.client)
+        engine.rootContext().setContextProperty("media", self.media)
+        engine.loadData(
+            b"""
+            import QtQuick
+            Item {
+                id: ui
+                property real scale: 1
+                property color accent: "blue"
+                property color panel: "black"
+                property color fg: "white"
+                property color subtle: "gray"
+                property var files: []
+                property var kept
+                function save() { kept = strip.itemAt(0) }
+                function reused() { return kept === strip.itemAt(0) }
+                function aspect() { return strip.itemAt(0)?.aspect ?? 0 }
+                GalleryStrip { id: strip; width: 360; files: ui.files; inView: true }
+            }
+            """,
+            QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "matty/qml/PreviewTest.qml")),
+        )
+        self.assertTrue(engine.rootObjects())
+        root = engine.rootObjects()[0]
+
+        def display(name):
+            root.setProperty(
+                "files",
+                self.media.galleryFiles(
+                    [dict(id=name, name=name, mime_type="image/jpeg", width=3000, height=1500)]
+                ),
+            )
+
+        def preview(name):
+            return f"files/{name}/preview"
+
+        def load(name):
+            display(name)
+            path, respond, _ = self.client.pending[-1]
+            self.assertEqual(path, "/" + preview(name))
+            respond(oriented_jpeg(6, 3000), "", 200, {})
+            self.until(lambda: root.aspect() == 0.5 and self.media.decodedPreview(preview(name)))
+
+        try:
+            with patch("matty.media.PREVIEW_BUDGET", 3 * 1024**2):
+                load("one")
+                token = provider.tokens[preview("one")]
+                self.assertEqual(provider.pixels[token].size().toTuple(), (540, 1080))
+                self.assertGreater(provider.used, 0)
+                root.save()
+                display("one")
+                self.assertTrue(root.reused())
+                # Simulate Qt pooling and later recreating this group of images.
+                for _ in range(12):
+                    root.setProperty("files", [])
+                    display("one")
+                    self.assertEqual(root.aspect(), 0.5)
+                self.assertEqual(len(self.client.pending), 1)
+                load("two")
+                self.assertNotIn(token, provider.pixels)
+                self.assertLessEqual(provider.used, 3 * 1024**2)
+                display("one")
+                # Correct shape is available before the background decode.
+                self.assertEqual(root.aspect(), 0.5)
+                self.until(lambda: self.media.decodedPreview(preview("one")))
+                self.assertEqual(len(self.client.pending), 2)
+                self.client.sessionEnded.emit()
+                self.assertFalse(provider.sources or provider.pixels or provider.aspects or provider.used)
+                self.assertTrue(provider.requestImage(token, None, None).isNull())
+                root.setProperty("files", [])
+                load("one")
+                self.assertNotEqual(token, provider.tokens[preview("one")])
+                self.assertEqual(len(self.client.pending), 3)
+        finally:
+            engine.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_hot_thumbnails_survive_large_attachments_and_evict_in_usage_order(self):
         sample = png()

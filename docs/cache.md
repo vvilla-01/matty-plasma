@@ -4,7 +4,9 @@ On Plasma Desktop or Bigscreen, open **Settings → Sessions and storage**. Enab
 
 ## Returning to a conversation
 
-When encrypted history is off, an online session can reuse the most recent page and its formatted message text while a fresh page loads. Matty holds up to six conversations in RAM, up to 60 messages per conversation and 4 MiB of serialized data in total. Pages older than 90 seconds are ineligible. Only a successful refresh can make a page eligible again.
+Matty requests the latest 100 posts in each opened conversation. Scrolling up loads older pages without rebuilding the formatting and media cards of unchanged posts. With encrypted history enabled, older saved pages can also appear immediately. Short snapshots from older releases stay visible during the first full refresh.
+
+When encrypted history is off, an online session can reuse the latest 100 eligible posts and their formatted message text while a fresh page loads. Unsent drafts, deleted posts and temporary notices do not count toward the 100. Matty holds up to six conversations in RAM with limits of 4 MiB per page and 8 MiB total. The least recently used page is evicted first. Pages stay eligible throughout the connected team session, including rapid switches while refreshes are pending.
 
 Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. A server response denying access clears the displayed page. This feature adds no disk storage, background fetches or TemplateVM requests.
 
@@ -26,6 +28,8 @@ The display-name index omits email addresses, roles, status messages and presenc
 ## What stays in memory
 
 Matty reserves a separate 16 MiB budget for small avatars, custom emoji, team icons and attachment previews. Full photos, GIFs and larger images share another 40 MiB. Each group holds at most 1,024 entries and evicts the least recently used first. Switching workspaces or ending a session clears these images. This works even when disk storage is off.
+
+Matty also keeps up to 32 MiB of decoded attachment thumbnails in the current session. A background reader applies the photo's orientation and limits the longest edge to 1,080 pixels. Revisiting a thumbnail reuses those pixels immediately. If Matty evicts the pixels but still has the compressed preview, it remembers the displayed proportions and can decode the thumbnail again without moving the surrounding messages. The full-screen viewer applies the original photo's orientation separately.
 
 For videos without a usable server preview, Matty requests up to 2 MiB from the beginning. An MP4 with its index at the end can use one more range of up to 512 KiB. If the server ignores ranges or Matty cannot decode a frame, playing the video can supply the missing thumbnail. The encrypted picture cache stores only the resulting JPEG when permitted. Full video playback uses a separate temporary memory file.
 

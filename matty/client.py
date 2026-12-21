@@ -12,7 +12,7 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import conversations as conv
-from . import reactions, vacuumtube
+from . import reactions, spotify, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
@@ -25,11 +25,11 @@ from .outbox import Outbox
 from .outgoing import sanitize
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
 from .plugin import looks_like_token
-from .preload import PAGE, LoadAhead, merge_changes, watermark
+from .preload import LoadAhead, merge_changes, watermark
 from .reading import ReadingPosition, counts_for, system_notice
 from .recent import RecentPages
 from .sample import sample
-from .storage import History
+from .storage import PAGE, History
 from .timeline import TimelineModel
 from .upload_previews import UploadPreviews
 
@@ -55,6 +55,7 @@ class Client(QObject):
     changed = Signal()
     prefs = Signal()
     vacuumTubeChanged = Signal()
+    spotifyChanged = Signal()
     userData = Signal()
     navigation = Signal()
     timeline = Signal()
@@ -306,7 +307,7 @@ class Client(QObject):
         self.config, self.api, self.plugin, self.voice, self.extras = config, api, plugin, voice, extras
         self.mode = mode
         self._template = config.template
-        self._tube_status = ""
+        self._player_status = {vacuumtube: "", spotify: ""}
         self._error = config.warning
         self.window = None
         self.sso = None
@@ -523,6 +524,8 @@ class Client(QObject):
         self._html = {}
         self._recent_pages = RecentPages()
         self._fresh_page = False
+        self._page_request = None
+        self._has_previous = False
         self._custom = {}
         self._reached_start = False
         self._viewed = ""
@@ -597,6 +600,7 @@ class Client(QObject):
                 self.config.account_favorites.pop(account_key, None)
         if key == "disposableLinks" and not value:
             self.checkVacuumTube()
+            self.checkSpotify()
         if key == "remember" and value:
             self.config.settings["autoConnect"] = True
         if key == "mode":
@@ -1581,6 +1585,7 @@ class Client(QObject):
         self._channelInfo, self._channelBusy = {}, False
         self._destination = destination
         self.raw = {}
+        self._html = {}
         self._loading = False
         self._search = object()
         self._searchError = ""
@@ -1934,6 +1939,7 @@ class Client(QObject):
         self._channel, self._channelInfo = {}, {}
         self._channelBusy = self._loading = False
         self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
+        self._html = {}
         self._reading = ReadingPosition()
         self.timeline.emit()
         self.roster.emit()
@@ -2025,13 +2031,7 @@ class Client(QObject):
         # No additional persistence or requests. A previously authorized
         # page is only a placeholder until the normal full refresh returns.
         warm = self._signedIn and self._online and not (self.history or self._demo or self.api.offline)
-        if (
-            warm
-            and self._fresh_page
-            and self._channelId
-            and not self._rootId
-            and (cid != self._channelId or root)
-        ):
+        if warm and self._fresh_page and self._channelId and not self._rootId:
             self._recent_pages.remember(self._channelId, self._posts, self.raw)
         self._fresh_page = False
         self._gen += 1
@@ -2056,7 +2056,9 @@ class Client(QObject):
         self._typing = ""
         self._posts = []
         self.raw = {}
+        self._html = {}
         self._reached_start = False
+        self._has_previous = False
         self._viewed = ""
         self.atEnd = True
         if different:
@@ -2093,7 +2095,7 @@ class Client(QObject):
                 self._render()
                 self._fetchUsers(missing, refresh=True)
             elif warm and not root and any(row["id"] == cid for row in self._channels):
-                recent = self._recent_pages.take(cid)
+                recent = self._recent_pages.get(cid)
                 if recent:
                     self.raw, self._html = recent
                     self._render()
@@ -2183,8 +2185,8 @@ class Client(QObject):
 
     @Slot()
     def nearStart(self):
-        # Only fetch for a user scroll through a full page, never during initial positioning.
-        if len(self._posts) >= PAGE and not self._reached_start and not self.atEnd:
+        # A deletion or collapsed reply can shorten a previously full page.
+        if (self._has_previous or len(self._posts) >= PAGE) and not self._reached_start and not self.atEnd:
             self.older()
 
     @Slot()
@@ -2207,6 +2209,9 @@ class Client(QObject):
         cid, root = self._channelId, self._rootId
         if not cid:
             return
+        # A reconnect can start another refresh of the same conversation.
+        # An earlier reply must not replace the newer page or clear its busy state.
+        request = self._page_request = object()
         history = self.history
         current = history and history.watch(cid)
         since = self._cursor if history and self.raw and not before and not root else 0
@@ -2214,7 +2219,7 @@ class Client(QObject):
             self._catchup.stop()
 
         def got(data, error, status=0, *_):
-            if gen != self._gen:
+            if gen != self._gen or request is not self._page_request:
                 return
             self._loading = False
             self.changed.emit()
@@ -2272,15 +2277,25 @@ class Client(QObject):
             for post in posts:
                 self.outbox.acknowledge(post)
             if before:
+                # Overlapping rows retain their current socket data. Only
+                # decorate new rows and replies whose parent just appeared.
+                changed = fresh.keys() - self.raw.keys()
                 self.raw = {**fresh, **self.raw}
             else:
+                changed = {pid for pid, row in fresh.items() if self.raw.get(pid) != row}
+                changed.update(self.raw.keys() - fresh.keys())
                 self._reached_start = False
+                self._has_previous = bool(data.get("prev_post_id")) or len(posts) >= PAGE
                 self.raw = fresh
-                self._fresh_page = not root and not history and not self._demo
+                if not root:
+                    self._recent_pages.drop(cid)
+                self._fresh_page = not (root or history or self._demo) and (
+                    self._online or not self._synced
+                )
                 self._retry_step = 0
                 if history and not root:
                     self._cursor = max(since, watermark(records.values()))
-            self._render()
+            self._render(changed=changed)
             if self._focus_post and not before:
                 focus, self._focus_post = self._focus_post, ""
                 if focus in self.raw:
@@ -2325,11 +2340,11 @@ class Client(QObject):
             )
             self.req("GET", path, got)
 
-    def _render(self, arrival="", *, changed=()):
-        # Single-post socket events have a known dependency set. Reuse the
-        # expensive Markdown, card and media work for all other rows. A full
-        # render still runs for a page, roster, emoji, flag or settings change.
-        prior = {r["id"]: r for r in self._posts if not r.get("localOnly")} if changed else {}
+    def _render(self, arrival="", *, changed=None):
+        # Page merges and socket events have a known dependency set. Reuse
+        # Markdown, card and media work for unchanged rows. A full render
+        # still runs for a roster, emoji, flag or settings change.
+        prior = {r["id"]: r for r in self._posts if not r.get("localOnly")} if changed is not None else {}
         previews = self._settings["linkPreviews"]
         items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
         if self._settings["collapsed"] and not self._rootId:
@@ -2768,6 +2783,9 @@ class Client(QObject):
             self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
             return
         pid = p["id"]
+        # Pending page refreshes and open threads can leave a recent page
+        # in memory. An event supersedes it even if the user switches away.
+        self._recent_pages.drop(self._channelId)
         self._timeline_revision += 1
         new = pid not in self.raw
         if self.history and (p.get("delete_at") or p.get("edit_at") or not new):
@@ -3609,24 +3627,28 @@ class Client(QObject):
             if match:
                 self.showPanel.emit(*match.groups())
                 return
-        if self._tube_target(text):
+        if player := self._link_player(text):
             # Defer the first prompt until it can name the actual destination.
             # Closing the workspace or clicking a newer link cancels the old one.
             lookup = self._link_lookup = object()
 
             def resolved():
-                self._tube_checked()
+                self._player_checked(player)
                 if self._link_lookup is lookup:
                     self._link_lookup = None
                     # The fixed player accepts only canonical YouTube destinations.
                     # Browser and disposable-qube requests keep their confirmation.
-                    if direct_player and self.usesVacuumTube(text):
+                    if (
+                        direct_player
+                        and self._player_status[player] == "installed"
+                        and self._link_player(text) is player
+                    ):
                         self.launch(text)
                     else:
                         self._external_link(text)
 
-            vacuumtube.available(resolved)
-            if self._link_lookup is lookup and not vacuumtube.checking():
+            player.available(resolved)
+            if self._link_lookup is lookup and not player.checking():
                 resolved()
             return
         self._external_link(text)
@@ -3639,36 +3661,54 @@ class Client(QObject):
 
     @Property(str, notify=vacuumTubeChanged)
     def vacuumTubeStatus(self):
-        return self._tube_status
+        return self._player_status[vacuumtube]
 
-    def _tube_checked(self):
-        status = "installed" if vacuumtube.available() else "missing"
-        if self._tube_status != status:
-            self._tube_status = status
-            self.vacuumTubeChanged.emit()
+    @Property(str, notify=spotifyChanged)
+    def spotifyStatus(self):
+        return self._player_status[spotify]
+
+    def _player_checked(self, player):
+        status = "installed" if player.available() else "missing"
+        if self._player_status[player] != status:
+            self._player_status[player] = status
+            signal = self.spotifyChanged if player is spotify else self.vacuumTubeChanged
+            signal.emit()
+
+    def _local_players(self):
+        return not (self._template or self._demo or self._settings["disposableLinks"])
 
     @Slot()
     def checkVacuumTube(self):
-        if not (self._template or self._demo or self._settings["disposableLinks"]):
-            vacuumtube.available(self._tube_checked, refresh=True)
+        if self._local_players():
+            vacuumtube.available(lambda: self._player_checked(vacuumtube), refresh=True)
 
-    def _tube_target(self, text):
-        return (
-            not self._template
-            and not self._demo
-            and not self._settings["disposableLinks"]
-            and self._settings["useVacuumTube"]
-            and vacuumtube.destination(QUrl(text, QUrl.ParsingMode.StrictMode))
-        )
+    @Slot()
+    def checkSpotify(self):
+        if self._local_players():
+            spotify.available(lambda: self._player_checked(spotify), refresh=True)
+
+    def _link_player(self, text):
+        if self._local_players():
+            url = QUrl(text, QUrl.ParsingMode.StrictMode)
+            if self._settings["useSpotify"] and spotify.destination(url):
+                return spotify
+            if self._settings["useVacuumTube"] and vacuumtube.destination(url):
+                return vacuumtube
+        return None
 
     @Slot(str, result=bool)
     def usesVacuumTube(self, text):
-        return self._tube_status == "installed" and bool(self._tube_target(text))
+        return self.vacuumTubeStatus == "installed" and self._link_player(text) is vacuumtube
 
-    def _tube_result(self, ok):
+    @Slot(str, result=bool)
+    def usesSpotify(self, text):
+        return self.spotifyStatus == "installed" and self._link_player(text) is spotify
+
+    def _player_result(self, player, ok):
         if not ok:
-            self._tube_checked()
-            self.feedback.emit("VacuumTube could not open this link. Check Voice and video in Settings.")
+            self._player_checked(player)
+            name = "Spotify" if player is spotify else "VacuumTube"
+            self.feedback.emit(f"{name} could not open this link. Check Voice and video in Settings.")
 
     @Slot(str)
     def launch(self, text):
@@ -3690,9 +3730,9 @@ class Client(QObject):
                 )
             except OSError:
                 self.feedback.emit("Cannot launch qvm-open-in-dvm. Link kept closed.")
-        elif self.usesVacuumTube(text):
-            if not vacuumtube.launch(url, self._tube_result):
-                self._tube_result(False)
+        elif (player := self._link_player(text)) and self._player_status[player] == "installed":
+            if not player.launch(url, lambda ok: self._player_result(player, ok)):
+                self._player_result(player, False)
         elif not QDesktopServices.openUrl(url):
             self.feedback.emit("No web browser found.")
 

@@ -2,6 +2,12 @@
 
 Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.24.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes in 0.25
+
+- The latest 100 messages can appear from the session cache while a channel refreshes. The timeline anchors the selected post as images and older history arrive. Static pictures honor EXIF orientation.
+- **Settings → Controller** shows the HP MCE 438584-001, a basic TV remote and a keyboard. DVD Menu or a long Right press reaches channel tools without relying on Plasma’s Info key. Keyboard users can add Vim shortcuts.
+- YouTube and Spotify cards use native controls and bounded artwork. Spotify links can open directly in the Spotify Flatpak. Copied Spotify embed markup can carry compact sizing and dark-theme preferences.
+
 ## Changes in 0.24
 
 - Press **Info** or **Menu** in Bigscreen chat for the labelled channel tools. Direct and group messages live under **Messages** on Home.

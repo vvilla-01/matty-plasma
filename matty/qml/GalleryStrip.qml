@@ -31,7 +31,10 @@ Column {
                 Math.max(0, Math.min(300*ui.scale, available / combined)) : 0
 
             Repeater {
-                model: strip.files.slice(2*pair.index, 2*pair.index + 2)
+                // A reaction, avatar update or history refresh can replace
+                // the row object while all its attachment IDs stay the same.
+                // Keep both delegates and their textures in that case.
+                model: Math.min(2, Math.max(0, strip.files.length - 2*pair.index))
                 onItemAdded: (slot, tile) => {
                     if (slot === 0) pair.leftTile = tile
                     else pair.rightTile = tile
@@ -42,14 +45,13 @@ Column {
                 }
                 GalleryTile {
                     required property int index
-                    required property var modelData
-                    file: modelData
+                    file: strip.files[2*pair.index + index] || ({})
                     inView: strip.inView
                     height: Math.max(1, pair.frameHeight)
                     width: Math.max(1, pair.frameHeight*aspect)
                     onGifReadyChanged: strip.gifStateChanged()
                     onOpenRequested: strip.openRequested(2*pair.index + index)
-                    onSaveRequested: strip.saveRequested(modelData)
+                    onSaveRequested: strip.saveRequested(file)
                 }
             }
         }
