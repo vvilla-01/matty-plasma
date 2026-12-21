@@ -1,15 +1,17 @@
-"""Transient previews of the sanitized upload bytes. No file paths or URLs are opened."""
+"""Manage draft preparation, requests and transient previews of the final upload bytes."""
 
 import base64
 import weakref
 from dataclasses import dataclass
+from threading import Event
 
-from PySide6.QtCore import QBuffer, QIODevice, QObject, QSize, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QSize, Qt, QThreadPool, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage, QImageReader, QPainter
 from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 
 from .media import STILL_LIMIT, video_format
 from .paste import MAX_BYTES, MAX_FILES
+from .upload_preparation import prepare_upload
 
 TILE = QSize(192, 192)
 
@@ -63,15 +65,22 @@ class _Upload:
     reply: object = None
     kind: str = ""
     data: bytes = b""
+    cancelled: Event | None = None
+    owner: tuple = ()
 
 
 class UploadPreviews(QObject):
     """Track requests independently of the visible draft. Decode one silent movie at a time."""
 
+    prepared = Signal(str, object, str)
+
     def __init__(self, client):
         super().__init__(client)
         self.client = weakref.proxy(client)
         self.jobs = {}
+        self.worker = QThreadPool(self)
+        self.worker.setMaxThreadCount(1)
+        self.prepared.connect(self._prepared, Qt.QueuedConnection)
         self.current = ""
         self.player = self.sink = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
@@ -79,12 +88,57 @@ class UploadPreviews(QObject):
         self.start = QTimer(self, singleShot=True, interval=0)
         self.start.timeout.connect(self._next_frame)
         client.sessionEnded.connect(self.clear)
+        client.accountEnded.connect(self._account_ended)
         client.channelLost.connect(self._channel_lost)
         client.posted.connect(self._prune)
 
+    def _owner(self):
+        client = self.client
+        return client.api.epoch, client._site, client._myId
+
+    def prepare(self, items, item, source):
+        key, name = item["pending"], item["name"]
+        stop = Event()
+        self.jobs[key] = _Upload(self.client.channelId, items, item, cancelled=stop, owner=self._owner())
+
+        def work():
+            if stop.is_set():
+                return
+            result, error = None, ""
+            try:
+                result = prepare_upload(name, source, stop)
+            except ValueError as exc:
+                error = str(exc)
+            except Exception:
+                # Do not expose paths or codec diagnostics in notifications.
+                error = "Could not prepare this file. Check the original and try again."
+            if not stop.is_set():
+                self.prepared.emit(key, result, error)
+
+        self.worker.start(work)
+
+    @Slot(str, object, str)
+    def _prepared(self, key, result, error):
+        job = self.jobs.get(key)
+        if not job or job.cancelled is None:
+            return
+        if self._owner() != job.owner or job.item not in job.items:
+            self.cancel(key)
+            self.client.changed.emit()
+            return
+        if not result or len(result[2]) > MAX_BYTES:
+            self.cancel(key)
+            self.client.feedback.emit(error or "This attachment cannot fit in 64 MiB.")
+            self.client.changed.emit()
+            return
+        job.cancelled = None
+        self.client._post_upload(job.channel, job.items, job.item, *result)
+
     def add(self, items, item, mime, data):
         key = item["pending"]
-        job = self.jobs[key] = _Upload(self.client.channelId, items, item)
+        job = self.jobs.get(key)
+        if job is None:
+            job = self.jobs[key] = _Upload(self.client.channelId, items, item)
         if mime.startswith("image/"):
             item["preview"] = picture(data)
         elif mime.startswith("video/"):
@@ -129,6 +183,10 @@ class UploadPreviews(QObject):
         job = self.jobs.pop(key, None)
         if job is None:
             return
+        if job.cancelled is not None:
+            job.cancelled.set()
+            if job.item in job.items:
+                job.items.remove(job.item)
         job.data = b""
         reply, job.reply = job.reply, None
         if reply is not None and reply.isRunning():
@@ -139,7 +197,17 @@ class UploadPreviews(QObject):
     def clear(self):
         for key in list(self.jobs):
             self.cancel(key)
+        self.worker.clear()
         self.start.stop()
+
+    def shutdown(self):
+        self.clear()
+        self.worker.waitForDone(2000)
+
+    def _account_ended(self, serial):
+        owner = self.client._active
+        if owner and owner.serial == serial:
+            self.clear()
 
     def _channel_lost(self, serial, channel):
         owner = self.client._active

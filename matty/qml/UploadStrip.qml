@@ -60,7 +60,8 @@ ListView {
         readonly property var entry: client.attachments[index] || ({})
         readonly property string label: (entry.name || "").replace(/</g, "‹").replace(/>/g, "›")
         readonly property bool pending: !entry.id
-        readonly property string status: !pending ? qsTr("Ready") :
+        readonly property string status: entry.preparing ? qsTr("Preparing…") :
+            !pending ? (entry.saved ? qsTr("%1% smaller").arg(entry.saved) : qsTr("Ready")) :
             entry.progress >= 0 ? qsTr("%1%").arg(entry.progress) : qsTr("Uploading…")
         readonly property string detail: [strip.sizeText(entry.size), status].filter(Boolean).join("  ·  ")
         width: Math.min(strip.width, (strip.tv ? 268 : 222) * strip.u)
@@ -142,7 +143,8 @@ ListView {
                     Layout.preferredHeight: 5 * strip.u
                     indeterminate: visible && !(tile.entry.progress >= 0)
                     value: Math.max(0, tile.entry.progress || 0) / 100
-                    Accessible.name: qsTr("Uploading %1").arg(tile.entry.name || "")
+                    Accessible.name: tile.entry.preparing ? qsTr("Preparing %1").arg(tile.entry.name || "")
+                                                         : qsTr("Uploading %1").arg(tile.entry.name || "")
                 }
             }
             ActionIcon {

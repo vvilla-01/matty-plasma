@@ -12,7 +12,7 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
 from .desktop import APP_ID
 from .extras import sensitive_command
-from .paste import INVALID, LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, Attachment, local_path, snapshot
+from .paste import INVALID, LIMIT_MESSAGE, MAX_FILES, Attachment, input_limit, local_path, snapshot
 
 SERVICE = APP_ID + ".Share"
 OBJECT = "/Share"
@@ -78,7 +78,7 @@ def offered_content(payload):
             not isinstance(stamp, list)
             or len(stamp) != 5
             or not all(type(v) is int for v in stamp)
-            or not 0 <= stamp[2] <= MAX_BYTES
+            or not 0 <= stamp[2] <= input_limit(path)
         ):
             raise ValueError(INVALID)
         files.append(Attachment(path.name, path, tuple(stamp)))
@@ -297,7 +297,7 @@ class Share(QObject):
             for item in files:
                 if context != client._paste_context() or not client._can_upload():
                     break
-                client._upload_bytes(item.name, item.read())
+                client._upload_bytes(item.name, item.source())
                 uploaded = True
         except (OSError, ValueError) as exc:
             client.feedback.emit(str(exc))

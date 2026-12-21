@@ -228,10 +228,14 @@ def _probe(win, client):
     if not client.bigscreen:
         # The isolated registry forces a first-use scanner pass. No peer,
         # socket or microphone is created by the factory checks.
+        import wave
+        from threading import Event
+
         from PySide6.QtGui import QImage
 
         from .outgoing import sanitize
         from .paste import encode_png
+        from .recording_compression import compress_recording, memory_file
         from .voice_peer import load_gst
 
         source = QImage(24, 24, QImage.Format_RGB32)
@@ -239,6 +243,14 @@ def _probe(win, client):
         image = sanitize("sample.png", encode_png(source))[2]
         _require(QImage.fromData(image).size() == source.size(), "Photo cleaning failed.")
 
+        # Exercise the actual confined ffprobe/ffmpeg path without a capture device.
+        with memory_file() as recording:
+            with wave.open(recording, "wb") as track:
+                track.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
+                track.writeframes(bytes(6 * 48000 * 4))
+            result = compress_recording("silent.wav", recording, Event())
+            _require(result and result[2].startswith(b"OggS"), "Local upload compression failed.")
+        print("PASS local recording compression", flush=True)
         load_gst()
         print("PASS software video conversion and GStreamer discovery", flush=True)
     if client.bigscreen:

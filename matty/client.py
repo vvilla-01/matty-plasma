@@ -23,7 +23,16 @@ from .formatting import BROADCASTS, decorate, display
 from .network import valid_token
 from .outbox import Outbox
 from .outgoing import sanitize
-from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
+from .paste import (
+    LIMIT_MESSAGE,
+    MAX_BYTES,
+    MAX_FILES,
+    WORKER_THRESHOLD,
+    Attachment,
+    prepare,
+    snapshot,
+    upload_name,
+)
 from .plugin import looks_like_token
 from .preload import LoadAhead, merge_changes, watermark
 from .reading import ReadingPosition, counts_for, system_notice
@@ -1448,7 +1457,7 @@ class Client(QObject):
         self.window = None
         self.blockSignals(True)
         self._ahead.reset()
-        self._upload_previews.clear()
+        self._upload_previews.shutdown()
         self._names_timer.stop()
         self._catchup.stop()
         self.disconnectServer()
@@ -3754,6 +3763,7 @@ class Client(QObject):
     def _can_upload(self):
         return (
             self._signedIn
+            and self._active not in self._closing
             and not (self._demo or self._template or self.api.demo or self.api.offline)
             and bool(self._channelId)
         )
@@ -3802,7 +3812,7 @@ class Client(QObject):
             if context != self._paste_context():
                 return
             try:
-                self._upload_bytes(item.name, item.read())
+                self._upload_bytes(item.name, item.source())
             except (ValueError, OSError) as exc:
                 self.feedback.emit(str(exc))
 
@@ -3815,32 +3825,46 @@ class Client(QObject):
         try:
             if len(self._attachments) >= MAX_FILES:
                 raise ValueError(LIMIT_MESSAGE)
-            self._upload_bytes(upload_name(path.name), read_file(path))
+            selected = Attachment(upload_name(path.name), path, snapshot(path))
+            self._upload_bytes(selected.name, selected.source())
         except (ValueError, OSError) as exc:
             self.feedback.emit(str(exc))
 
     def _upload_bytes(self, name, file):
         items = self._attachments
-        if len(items) >= MAX_FILES or len(file) > MAX_BYTES:
+        disk = isinstance(file, Attachment)
+        size = file.expected[2] if disk else len(file)
+        if len(items) >= MAX_FILES or (not disk and size > MAX_BYTES):
             raise ValueError(LIMIT_MESSAGE)
+        item = {"name": name, "pending": secrets.token_hex(16), "size": size, "progress": -1}
+        if disk or size >= WORKER_THRESHOLD:
+            item["preparing"] = True
+            items.append(item)
+            self._upload_previews.prepare(items, item, file)
+            self.changed.emit()
+            return
         name, mime, file = sanitize(name, file)
         if len(file) > MAX_BYTES:
             raise ValueError(LIMIT_MESSAGE)
-        boundary = secrets.token_hex(16)
+        items.append(item)
+        Client._post_upload(self, self._channelId, items, item, name, mime, file)
+
+    def _post_upload(self, channel, items, item, name, mime, file):
+        boundary = item["pending"]
+        if item["size"] and len(file) * 8 <= item["size"] * 7:
+            item["saved"] = min(99, round(100 * (1 - len(file) / item["size"])))
+        item.update(name=name, size=len(file), preparing=False)
         body = (
             (
-                f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{self._channelId}\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{channel}\r\n'
                 f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n'
             ).encode()
             + file
             + f"\r\n--{boundary}--\r\n".encode()
         )
-        item = {"name": name, "pending": boundary, "size": len(file), "progress": -1}
-        items.append(item)
         previews = getattr(self, "_upload_previews", None)
         if previews:
             previews.add(items, item, mime, file)
-        self.changed.emit()
 
         def done(data, err, *_):
             if item not in items or (previews and boundary not in previews.jobs):
@@ -3867,6 +3891,7 @@ class Client(QObject):
         )
         if previews:
             previews.track(boundary, reply)
+        self.changed.emit()
 
     @Slot(int)
     def removeUpload(self, index):

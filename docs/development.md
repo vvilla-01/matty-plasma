@@ -10,7 +10,7 @@ Use the distribution's Qt bindings so Kirigami, KDE controls and Plasma Bigscree
 sudo dnf install python3-pyside6 python3-gobject python3-cryptography python3-protobuf \
   qt6-qtdeclarative qt6-qtsvg qt6-qtwebsockets qt6-qtmultimedia qt6-qtwebengine \
   kf6-kirigami kf6-syntax-highlighting kf6-qqc2-desktop-style kf6-knotifications breeze-icon-theme \
-  libsecret openssl opus gstreamer1-plugins-base gstreamer1-plugins-good \
+  libsecret openssl opus /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
   gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-libs libnice-gstreamer1
 ./matty-plasma --demo
 ```
@@ -42,7 +42,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 - `composer.py` preserves emoji shortcodes in Qt text documents. `formatting.py` renders message parts, code and link cards. `paste.py`, `media.py` and `banner.py` handle clipboard review, the attachment gallery and profile banners.
 - `audio_routes.py` reconciles Qt audio outputs with the local Pulse default and active ports. Test a rapid A/B/A switch with an explicit third output, a stale Qt default and a same-sink jack change. Check the actual receiving sink and microphone state as well as the picker label.
 - `connectivity.py` coalesces Qt network changes and checks existing WebSockets. Exercise a handoff with the call owner in a different workspace, both sockets open, a playing clip and an outstanding retry. Verify that sign-out or a new identity cancels recovery.
-- `upload_previews.py` consumes sanitized in-memory bytes. Check that removing an item aborts its pending request and that a video frame arriving after navigation can only affect the original attachment. `profile_awards.py` maps server records to [packaged artwork](../matty/awards/README.md).
+- `upload_previews.py` queues one preparation at a time. `upload_preparation.py` checks the selected file identity before and after the read. `recording_compression.py` probes and transcodes supported recordings through seekable file descriptors. `image_compression.py` takes only sanitized images. A completed preparation belongs to the original draft and account. Check that removing an item aborts its pending request and that a video frame arriving after navigation can only affect the original attachment. `profile_awards.py` maps server records to [packaged artwork](../matty/awards/README.md).
 - `background.py` follows the active call and player across account changes. Test hiding, minimizing, locking, restoring and unmuting during the live timer. Clip downloads belong to the originating plugin object and must survive an account switch but end on logout.
 - `routing.py` binds plugin channel IDs to the current account and its saved voice endpoint. `mumble.py` implements direct voice. `voice.py` and `voice_peer.py` implement the separate optional plugin bridge. Only the latter uses a WebRTC audio worker.
 - `matty/Mumble_pb2.py` was generated with Fedora's protoc 33.5 from the accompanying Mumble 1.4.287 definitions. Regenerate with `protoc -I matty --python_out=matty matty/Mumble.proto`. Keep the BSD license. Emoji provenance is in `matty/emoji-NOTICE.txt`. The app icon, voice sounds, local contract fixtures and public signing certificates are from the two Unlicense Matty repositories. Their public keys verify the server plugin manifest, and do not sign this client.

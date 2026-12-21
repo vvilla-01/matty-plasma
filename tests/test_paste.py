@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -125,6 +126,87 @@ class PasteTests(unittest.TestCase):
         self.assertNotIn("names", c.previewPaste())
         self.assertIn("64 MiB", self.errors[-1])
         c.req.assert_not_called()
+
+    def finish_preparation(self):
+        self.assertTrue(self.client._upload_previews.worker.waitForDone(4000))
+        self.app.processEvents()
+
+    def test_large_recording_stays_with_original_thread_and_never_sends_raw_bytes(self):
+        c = self.client
+        path = self.folder / "screen.avi"
+        with path.open("wb") as stream:
+            stream.write(b"RIFF....AVI private-recording")
+            stream.truncate(MAX_BYTES + 1)
+        self.mime.setUrls([QUrl.fromLocalFile(str(path))])
+        draft = c._attachments
+        prepared = ("screen.webm", "video/webm", b"compressed")
+        with patch("matty.upload_preparation.compress_recording", return_value=prepared) as encode:
+            self.assertEqual(c.previewPaste()["names"], ["screen.avi"])
+            encode.assert_not_called()
+            c.confirmPaste()
+            self.assertTrue(draft[0]["preparing"])
+            c.req.assert_not_called()
+            c._channelId, c._rootId, c._attachments = "elsewhere", "", []
+            self.finish_preparation()
+            encode.assert_called_once()
+        self.assertFalse(c.attachments or self.errors)
+        c.req.assert_called_once()
+        _, _, done, body = c.req.call_args.args
+        self.assertIn(b'name="channel_id"\r\n\r\ntown\r\n', body)
+        self.assertIn(b'filename="screen.webm"\r\nContent-Type: video/webm\r\n\r\ncompressed', body)
+        self.assertNotIn(b"private-recording", body)
+        done({"file_infos": [{"id": "result"}]}, "", 201, {})
+        self.assertEqual(draft[0]["id"], "result")
+        self.assertGreater(draft[0]["saved"], 90)
+
+    def test_failed_compression_and_file_changes_drop_pending_item(self):
+        c = self.client
+        path = self.folder / "screen.avi"
+        path.write_bytes(b"RIFF....AVI " + bytes(1024 * 1024))
+
+        def mutate(*args):
+            path.write_bytes(b"changed")
+            return "screen.webm", "video/webm", b"partial"
+
+        for action in (ValueError("Could not compress"), mutate):
+            with patch("matty.upload_preparation.compress_recording", side_effect=action):
+                c.upload(QUrl.fromLocalFile(str(path)))
+                self.finish_preparation()
+                self.assertFalse(c.attachments or c._upload_previews.jobs)
+                c.req.assert_not_called()
+        self.assertIn("Could not compress", self.errors[0])
+        self.assertIn("changed", self.errors[1])
+
+    def test_discard_restart_and_account_logout_suppress_queued_results(self):
+        c = self.client
+        c._active = SimpleNamespace(serial="current")
+        for action in ("remove", "session", "signout", "replace"):
+            c._upload_bytes("test.txt", bytes(200000))
+            self.assertTrue(c._upload_previews.worker.waitForDone(4000))
+            c.accountEnded.emit("another")
+            self.assertEqual(len(c.attachments), 1)
+            if action == "remove":
+                c.removeUpload(0)
+            elif action == "session":
+                c.sessionEnded.emit()
+            elif action == "signout":
+                c.accountEnded.emit("current")
+            else:
+                c.api.epoch += 1
+            self.app.processEvents()
+            self.assertFalse(c.attachments or c._upload_previews.jobs)
+            c.req.assert_not_called()
+        c._active = None
+
+    def test_false_video_extension_does_not_raise_final_limit(self):
+        path = self.folder / "screen.webm"
+        with path.open("wb") as stream:
+            stream.truncate(MAX_BYTES + 1)
+        self.client.upload(QUrl.fromLocalFile(str(path)))
+        self.finish_preparation()
+        self.assertFalse(self.client.attachments)
+        self.assertIn("64 MiB", self.errors[-1])
+        self.client.req.assert_not_called()
 
     def test_destination_changes_and_unavailable_sessions(self):
         c = self.client

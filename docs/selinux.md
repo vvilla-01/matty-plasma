@@ -19,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.27.2-1.fc45.noarch.rpm ./matty-plasma-selinux-0.27.2-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.28.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.28.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -57,6 +57,8 @@ The Fedora launcher selects software video codecs in Qt Multimedia and blocks VA
 The policy permits mapping the user font cache and reading udev device records. It uses Fedora's desktop logging and NetworkManager D-Bus interfaces. The network monitor can query connectivity. Both WebRTC paths disable TCP ICE before collecting candidates. The linked policy test rejects permission to accept or listen for TCP connections, access unconfined System V shared memory or semaphores, write udev runtime files, or open the DMA device.
 
 Each signed-in server has a separate live socket within the same application domain. The RPM launcher sets the client's XDG data home to its private cache subtree so KDE notification setup can probe a writable location under Matty's own label. Existing user settings and wallet entries retain their locations.
+
+The upload worker runs the packaged FFmpeg and ffprobe binaries in the existing Matty domain. Each process receives the selected input descriptor, an anonymous in-memory output and a minimal environment. Recording inputs use an explicit demuxer and the FFmpeg `fd` protocol alone. No additional policy permissions are required. The installed self-test encodes synthetic silence without accessing recording devices or a server.
 
 The client uses desktop D-Bus for wallet, tray and notifications, inherited buffers for KWin and PipeWire, and the system TLS trust store. Ordinary home files can be read for uploads. Generic KDE configuration can be read for themes. These permissions apply to SELinux types, not just files explicitly selected in a picker. The desktop bus also serves other applications. Treat the policy as a restriction on a trusted desktop client. It cannot isolate data from other unconfined processes of the user.
 
@@ -106,7 +108,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.27.2-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.28.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

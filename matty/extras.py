@@ -14,6 +14,7 @@ from .config import read_regular
 from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
 from .formatting import markdown
+from .image_compression import compress_image
 from .outgoing import sanitize
 
 
@@ -637,7 +638,7 @@ class Extras(Admin):
             data = read_regular(path, 10 * 1024 * 1024)
             if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
                 raise ValueError
-            _, mime, data = sanitize(path.name, data)
+            _, mime, data = compress_image(*sanitize(path.name, data))
             if len(data) > 10 * 1024 * 1024:
                 raise ValueError
         except (OSError, ValueError):

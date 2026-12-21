@@ -13,8 +13,15 @@ from PySide6.QtGui import QImage, QImageReader, QPixmap
 
 MAX_FILES = 10
 MAX_BYTES = 64 * 1024 * 1024
-LIMIT_MESSAGE = "Select up to 10 files, each at most 64 MiB."
+WORKER_THRESHOLD = 128 * 1024
+RECORDINGS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".wav", ".flac", ".ogg", ".ogv"}
+LIMIT_MESSAGE = "Select up to 10 files. Each must fit in 64 MiB after compression."
 INVALID = "Choose local files only. Links and private application folders cannot be shared."
+
+
+def input_limit(path):
+    # This only admits a recording for inspection. Its bytes must match a supported container.
+    return 1024**3 if path.suffix.lower() in RECORDINGS else MAX_BYTES
 
 
 def upload_name(name):
@@ -71,33 +78,47 @@ def snapshot(path):
         info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
         if info.st_nlink != 1:
             raise ValueError(INVALID)
-        return identity(info)
+        return identity(info, input_limit(path))
 
 
-def identity(info):
+def identity(info, limit=MAX_BYTES):
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("Select local files only. Folders cannot be uploaded.")
-    if info.st_size > MAX_BYTES:
+    if info.st_size > limit:
         raise ValueError(LIMIT_MESSAGE)
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def read_file(path, expected=None):
+@contextmanager
+def checked_file(path, expected=None, limit=MAX_BYTES):
     """Check the actual descriptor before reading. Replaced files need a new preview."""
     with _parent(path) as directory:
-        selected = identity(os.stat(path.name, dir_fd=directory, follow_symlinks=False))
+        selected = identity(os.stat(path.name, dir_fd=directory, follow_symlinks=False), limit)
         flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY
         fd = os.open(path.name, flags, dir_fd=directory)
-    with os.fdopen(fd, "rb") as src:
-        before = identity(os.fstat(src.fileno()))
+    with os.fdopen(fd, "rb", buffering=0) as src:
+        before = identity(os.fstat(src.fileno()), limit)
         if before != selected or (expected is not None and before != expected):
             raise ValueError("A file changed after pasting. Paste it again to review it.")
-        data = src.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise ValueError(LIMIT_MESSAGE)
-        if len(data) != before[2] or identity(os.fstat(src.fileno())) != before:
+        yield src
+        if identity(os.fstat(src.fileno()), limit) != before:
             raise ValueError("A file changed while reading it. Paste it again to review it.")
-        return data
+
+
+def read_snapshot(src):
+    size = os.fstat(src.fileno()).st_size
+    if size > MAX_BYTES:
+        raise ValueError(LIMIT_MESSAGE)
+    src.seek(0)
+    data = src.read(size)
+    if len(data) != size:
+        raise ValueError("Could not read the entire file. Choose it again.")
+    return data
+
+
+def read_file(path, expected=None):
+    with checked_file(path, expected) as src:
+        return read_snapshot(src)
 
 
 @dataclass(frozen=True)
@@ -106,6 +127,12 @@ class Attachment:
     path: Path | None = None
     expected: tuple | None = None
     data: bytes = b""
+
+    def source(self):
+        # Queue large selections by identity. Do not retain a whole batch in memory.
+        if self.path is not None and self.expected and self.expected[2] >= WORKER_THRESHOLD:
+            return self
+        return self.read()
 
     def read(self):
         return read_file(self.path, self.expected) if self.path is not None else self.data

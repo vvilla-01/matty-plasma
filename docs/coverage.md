@@ -2,6 +2,10 @@
 
 Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.24.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes in 0.28
+
+- Automatic local compression covers the file picker, drag and drop, clipboard attachments and Dolphin. Cancel from the upload tile during preparation or transfer. The app checks recording duration, stream types and size before sending an encoded file.
+
 ## Changes in 0.25
 
 - The latest 100 messages can appear from the session cache while a channel refreshes. The timeline anchors the selected post as images and older history arrive. Static pictures honor EXIF orientation.

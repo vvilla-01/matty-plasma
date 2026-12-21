@@ -1,0 +1,246 @@
+"""Synthetic, in-memory screen recordings and voice clips. No devices or network."""
+
+import json
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
+
+from matty.recording_compression import compress_recording
+
+FFMPEG = "/usr/bin/ffmpeg"
+FFPROBE = "/usr/bin/ffprobe"
+MIB = 1024 * 1024
+
+
+def memory_file():
+    return os.fdopen(os.memfd_create("matty-recording-test"), "w+b")
+
+
+def fixture(source, *encoding):
+    with memory_file() as dest:
+        subprocess.run(
+            [
+                FFMPEG,
+                "-v",
+                "error",
+                "-nostdin",
+                "-filter_threads",
+                "1",
+                "-f",
+                "lavfi",
+                "-i",
+                source,
+                *encoding,
+                "-threads",
+                "1",
+                "fd:",
+            ],
+            env={"LANG": "C"},
+            stdin=subprocess.DEVNULL,
+            stdout=dest,
+            check=True,
+            timeout=30,
+        )
+        dest.seek(0)
+        return dest.read()
+
+
+def compress(name, data, cancelled=None):
+    with memory_file() as src:
+        src.write(data)
+        src.seek(0)
+        result = compress_recording(name, src, cancelled or Event())
+        src.seek(0)
+        if src.read() != data:
+            raise AssertionError("The original recording was modified")
+        return result
+
+
+class RecordingSafetyTests(unittest.TestCase):
+    def test_playlists_and_mislabeled_files_never_start_a_codec(self):
+        samples = (
+            ("screen.webm", b"#EXTM3U\n#EXTINF:4,\nsegment.ts\n"),
+            ("recording.mp4", b"ffconcat version 1.0\nfile 'other.mov'\n"),
+            ("memo.wav", b"RIFF....WEBP"),
+            ("stream.mkv", b"<MPD><Period/></MPD>"),
+        )
+        with patch("subprocess.Popen", side_effect=AssertionError("Unsupported recording reached FFmpeg")):
+            for name, prefix in samples:
+                with self.subTest(name=name):
+                    self.assertIsNone(compress(name, prefix + bytes(MIB)))
+
+
+@unittest.skipUnless(
+    Path(FFMPEG).is_file() and Path(FFPROBE).is_file(), "Optional FFmpeg and ffprobe are unavailable"
+)
+class RecordingCompressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.screen = fixture(
+            "testsrc2=s=640x360:r=20:d=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:sample_rate=48000:duration=3",
+            "-metadata",
+            "title=private-room",
+            "-metadata:s:a:0",
+            "title=private-audio",
+            "-c:v",
+            "ffv1",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "matroska",
+        )
+        cls.wav = fixture(
+            "sine=frequency=330:sample_rate=48000:duration=7", "-ac", "2", "-c:a", "pcm_s16le", "-f", "wav"
+        )
+
+    def assert_recording(self, result, source, name, mime, codecs, seconds):
+        self.assertGreater(len(source), MIB)
+        self.assertIsNotNone(result)
+        actual_name, actual_mime, data = result
+        self.assertEqual((actual_name, actual_mime), (name, mime))
+        self.assertIsInstance(data, bytes)
+        self.assertLessEqual(len(data) * 8, len(source) * 7)
+        with memory_file() as output:
+            output.write(data)
+            output.seek(0)
+            probe = subprocess.run(
+                [
+                    FFPROBE,
+                    "-v",
+                    "error",
+                    "-protocol_whitelist",
+                    "fd",
+                    "-show_entries",
+                    "packet=stream_index,pts_time,duration_time:stream=codec_name,index",
+                    "-of",
+                    "json",
+                    "-i",
+                    "fd:",
+                ],
+                env={"LANG": "C"},
+                stdin=output,
+                stdout=subprocess.PIPE,
+                check=True,
+                timeout=30,
+            )
+        info = json.loads(probe.stdout)
+        self.assertCountEqual([s["codec_name"] for s in info["streams"]], codecs)
+        # A capped encoder can return success with a playable but truncated
+        # file. Inspect the final packet of every track, not just the header.
+        for stream in info["streams"]:
+            end = max(
+                float(p["pts_time"]) + float(p.get("duration_time", 0))
+                for p in info["packets"]
+                if p["stream_index"] == stream["index"]
+            )
+            self.assertAlmostEqual(end, seconds, delta=0.1, msg=stream["codec_name"])
+        return data
+
+    def test_screen_keeps_sound_and_drops_personal_metadata(self):
+        result = compress("desk.mkv", self.screen)
+        output = self.assert_recording(result, self.screen, "desk.webm", "video/webm", ["vp9", "opus"], 3)
+        for secret in (b"private-room", b"private-audio"):
+            self.assertIn(secret, self.screen)
+            self.assertNotIn(secret, output)
+        self.assertLess(len(output), MIB)
+        with patch("subprocess.Popen", side_effect=AssertionError("Small output was recompressed")):
+            self.assertIsNone(compress("desk.webm", output))
+
+    def test_lossless_audio_to_ogg_opus(self):
+        flac = fixture(
+            "anoisesrc=seed=49:sample_rate=48000:d=9", "-sample_fmt", "s32", "-c:a", "flac", "-f", "flac"
+        )
+        for name, data, seconds in (("memo.wav", self.wav, 7), ("memo.flac", flac, 9)):
+            with self.subTest(name=name):
+                result = compress(name, data)
+                self.assert_recording(result, data, "memo.ogg", "audio/ogg", ["opus"], seconds)
+
+    def test_portrait_60fps_silent_screen(self):
+        raw = fixture("testsrc2=s=160x240:r=60:d=1", "-c:v", "rawvideo", "-f", "avi")
+        result = compress("phone.avi", raw)
+        self.assert_recording(result, raw, "phone.webm", "video/webm", ["vp9"], 1)
+        probe = subprocess.run(
+            [
+                FFPROBE,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=width,height,avg_frame_rate",
+                "-of",
+                "json",
+                "pipe:0",
+            ],
+            input=result[2],
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(
+            json.loads(probe.stdout)["streams"], [{"width": 160, "height": 240, "avg_frame_rate": "30/1"}]
+        )
+
+    def test_oversize_conversion_is_never_sent_truncated(self):
+        with patch("matty.recording_compression.MAX_BYTES", 32768):
+            with self.assertRaisesRegex(ValueError, "64 MiB"):
+                compress("large.mkv", self.screen)
+
+    def test_low_bitrate_video_and_alpha_pass_through(self):
+        for attrs in ({"pix_fmt": "rgba"}, {"tags": {"ALPHA_MODE": "1"}}, {"codec_name": "vp9"}):
+            video = {
+                "codec_type": "video",
+                "codec_name": "rawvideo",
+                "width": 640,
+                "height": 360,
+                "disposition": {},
+                **attrs,
+            }
+            with (
+                patch("matty.recording_compression._probe", return_value=([video], 90)),
+                patch("matty.recording_compression._encode") as encoder,
+            ):
+                self.assertIsNone(compress("sample.mkv", self.screen))
+                encoder.assert_not_called()
+
+    def test_large_opus_is_not_compressed_again(self):
+        opus = fixture(
+            "sine=frequency=110:sample_rate=48000:duration=34",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "256k",
+            "-vbr",
+            "off",
+            "-f",
+            "ogg",
+        )
+        self.assertGreater(len(opus), MIB)
+        self.assertIsNone(compress("already.ogg", opus))
+
+    def test_encoder_failure_cannot_silently_send_original(self):
+        launch = subprocess.Popen
+        attempted = []
+
+        def fail_encoder(command, **options):
+            if command[0] == FFMPEG:
+                attempted.append(True)
+                raise OSError("Synthetic encoder failure")
+            return launch(command, **options)
+
+        with patch("subprocess.Popen", side_effect=fail_encoder):
+            with self.assertRaises(ValueError):
+                compress("memo.wav", self.wav)
+        self.assertTrue(attempted)
+
+    def test_cancel_before_start(self):
+        cancelled = Event()
+        cancelled.set()
+        with patch("subprocess.Popen", side_effect=AssertionError("Cancelled work started a codec")):
+            with self.assertRaises(ValueError):
+                compress("desk.mkv", self.screen, cancelled)
