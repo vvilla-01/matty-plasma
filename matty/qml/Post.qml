@@ -29,6 +29,18 @@ Item {
     signal reactionRequested()
     signal saveRequested(var file)
     readonly property var galleryFiles: post.files?.length ? media.galleryFiles(post.files) : []
+    function viewerFiles() {
+        if (galleryFiles.some(file=>!file.video)) return galleryFiles
+        // Reuse only already decoded inline GIFs and their approved cache
+        // keys. Opening the viewer must never fetch an arbitrary chat URL.
+        const files=[]
+        for (let i=0; i<inlineImages.count; ++i) {
+            const image=inlineImages.itemAt(i)
+            if (image?.decoded)
+                files.push({inlineKey:image.key, preview:image.key, name:qsTr("GIF"), gif:true})
+        }
+        return files
+    }
     // Buffered delegates can already have decoded frames. Only track the
     // viewport for animated content, and pause when pooled or minimized.
     property bool pooled: false
@@ -62,7 +74,7 @@ Item {
     HoverHandler { id: hover }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menuRequested(more) }
     TapHandler {
-        onDoubleTapped: if (!row.post.localOnly && client.settings.doubleTapReaction) client.react(row.post.id, client.settings.doubleTapReaction)
+        onDoubleTapped: if (!row.post.localOnly) client.quickReact(row.post.id)
         onLongPressed: if (!linkPreview.item?.pressed) row.menuRequested(more)
     }
     Rectangle {

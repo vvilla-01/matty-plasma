@@ -61,7 +61,10 @@ When the TV home first opens, **Open conversation** has focus. Press **OK** to r
 | Menu | Reach channel tools in chat, organize a conversation in the guide or choose a server from expanded video |
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
-| OK or Select | Open the focused item or a message’s actions. In chat, accept a pending word and keep the draft visible |
+| OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
+| OK on a post | Open the first picture full screen with controls hidden. Other posts open the actions menu |
+| Hold OK on a post | Show the message actions, including on picture posts |
+| Double-press OK on a post | Toggle the reaction chosen under **Settings → Chat → Double OK reaction** |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
 | Guide and CH +/− | Open the channel list or move between visible text conversations |
@@ -112,11 +115,11 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 **YouTube on TV.** Matty prefers the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube) for supported videos and playlists. To use the browser instead, switch off **Settings → Voice and video → Open YouTube videos in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority.
 
-Click a hashtag to search for it. To inspect destinations with a remote, select a message, press **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
+Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
 
-**Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback.
+**Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
 
 On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
@@ -166,7 +169,7 @@ The Threads list can show unread conversations only. Reply counts, participant p
 
 GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
-Open the smiley button, press **Yellow** on the remote or press **Ctrl+E**. When available, server emoji open first for chat, reactions and status. Select several server emoji in a row when writing a message. Servers without custom emoji open **All emoji**. The favorite reaction setting uses built-in emoji.
+Open the smiley button, press **Yellow** on the remote or press **Ctrl+E**. When available, server emoji open first for chat, reactions and status. Select several server emoji in a row when writing a message. Servers without custom emoji open **All emoji**. For your favorite, choose **Settings → Chat → Double-click reaction** (**Double OK reaction** on TV). A server emoji applies only to your current account. If it is renamed, the shortcut follows the same emoji. If the emoji is unavailable, Matty asks you to choose another before sending a reaction. Choosing a built-in emoji clears the current account’s override and updates the shared default.
 
 On TV, focus starts on the first tile. **OK** selects it. **Menu** or **Left** at the start of a row opens the categories. Use **Up/Down**, then **Right** or **OK**. **CH +/−** pages the grid. **2–9** starts a T9 search with the remote number pad enabled. You can also press **Blue** or move up from the top row to search. **Back** closes the picker. For built-in emoji, use the tone button above the categories. On desktop, search in the small server popup appears for collections with more than twelve entries.
 
@@ -218,7 +221,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.22.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.22.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.23.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.23.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

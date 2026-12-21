@@ -7,6 +7,7 @@ import org.kde.kirigami as Kirigami
 Popup {
     id: picker
     signal insert(string text)
+    signal pickedEmoji(string name, string serverId)
     signal quickClosed()
     property string postId: ""
     property bool emojiOnly: false
@@ -209,7 +210,10 @@ Popup {
             if (!postId && !builtInOnly && rememberChoice) client.noteEmoji(item.name)
             close()
             if (pid) client.react(pid, result.name)
-            else insert(":" + result.name + ": ")
+            else {
+                pickedEmoji(result.name, item.id || "")
+                insert(":" + result.name + ": ")
+            }
         }
     }
 

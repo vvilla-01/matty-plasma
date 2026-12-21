@@ -95,7 +95,7 @@ class Site(Mattermost):
         if path == BASE + "/access":
             return 200, dict(name=self.name, access="linked", contract=4, configured=True, version="4.7.0")
         if path == BASE + "/streams":
-            return 200, {"configured": True, "streams": []}
+            return 200, {"configured": True, "streams": [{"handle": "local", "title": self.name}]}
         if path == BASE + "/release":
             return 404, {}
         if path == BASE + "/accounts":
@@ -253,6 +253,7 @@ def run(*_):
             assert window.activeFocusItem().objectName() == "playbackSurface"
             p.seek(p.duration - 350)
             wait(lambda: p.ended)
+            assert window.findChild(QObject, "clipEndPrompt").property("text") == "Replay"
             QTest.keyClick(window, Qt.Key_Select)
             wait(lambda: not p.ended and 0 < p.position < 3000)
             assert p.media.position() - p.position == 2300
@@ -261,8 +262,43 @@ def run(*_):
             assert p.replayId == "same" and not owner.player.replayId
             assert p.media is p.buffer is p.sink is None
             print("PASS uncluttered clip, trim offset, replay, Back, server isolation and cleanup")
+            # Start a live session without a WebRTC peer, then switch away
+            # while full screen. Same handles on both servers are intentional.
+            p._open("Beta live", handle="local")
+            wait(lambda: qml("playback.expanded"))
+            sink = p.sink
             client.activateServer(a.url)
             ready(a)
+            assert p.active and p.sink is sink and client.playbackSite == b.url
+            assert qml("playback.visible && !playback.expanded && !ui.activityOrigin")
+            qml("ui.showPlugin()")
+            client.plugin.selectSection(0)
+            wait(lambda: window.activeFocusItem().objectName() == "pluginTab0")
+            QTest.keyClick(window, Qt.Key_J, Qt.ControlModifier)
+            wait(lambda: window.activeFocusItem().objectName() == "playbackResize")
+            QTest.keyClick(window, Qt.Key_Down)
+            assert window.activeFocusItem().objectName() == "pluginTab0"
+            QTest.keyClick(window, Qt.Key_J, Qt.ControlModifier)
+            QTest.keyClick(window, Qt.Key_Select)
+            wait(lambda: qml("playback.expanded"))
+            if tv:
+                QTest.keyClick(window, Qt.Key_Menu)
+                wait(lambda: qml("sidebar.menuOpen && !playback.expanded"))
+                QTest.keyClick(window, Qt.Key_Escape)
+                wait(lambda: not qml("sidebar.menuOpen"))
+                assert window.activeFocusItem().objectName() == "pluginTab0"
+                QTest.keyClick(window, Qt.Key_J, Qt.ControlModifier)
+                QTest.keyClick(window, Qt.Key_Select)
+                wait(lambda: qml("playback.expanded"))
+            p.stop()
+            wait(lambda: not qml("playback.expanded || playback.visible || ui.popupFocused"))
+            assert window.activeFocusItem().objectName() == "pluginTab0"
+            QTest.keyClick(window, Qt.Key_Right)
+            assert window.activeFocusItem().objectName() == "pluginTab1"
+            qml("ui.back()")
+            qml("ui.showNav=false")
+            wait(lambda: qml("chat.visible"))
+            print("PASS live docking on server switch and focus after background owner stops")
             qml(
                 'chat.viewer.present([{id:"movie",name:"Clip",size:0,video:true},{id:"other",name:"Private"}],0,"hello")'
             )
@@ -318,8 +354,11 @@ def run(*_):
             )
             client.activateServer(b.url)
             ready(b)
+            qml("ui.focusActivity()")
+            assert window.activeFocusItem().objectName() == "attachmentExpand"
             client.signOutServer(a.url)
             wait(lambda: media.fd is None and not qml("chat.viewer.movie"))
+            assert not qml("ui.focusInActivity") and window.activeFocusItem().isVisible()
             assert client.site == b.url and client.online
             for server in (a, b):
                 assert len(server.sockets) == 1 and not server.errors, server.errors

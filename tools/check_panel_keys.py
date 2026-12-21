@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -28,7 +29,9 @@ def run(*_):
     def check(name):
         item = window.activeFocusItem()
         actual = item.objectName() if item else None
-        assert actual == name, f"Expected focus on {name!r}, got {item!r}"
+        assert actual == name and item.isVisible() and item.isEnabled(), (
+            f"Expected focus on visible, enabled {name!r}, got {item!r}"
+        )
 
     def press(key, name=None):
         if key == "OK":
@@ -41,6 +44,58 @@ def run(*_):
         if name:
             check(name)
 
+    def compact_player():
+        QTest.keyClick(window, Qt.Key_J, Qt.ControlModifier)
+        QTest.qWait(70)
+        check("playbackResize")
+
+    def live_navigation():
+        context = QQmlEngine.contextForObject(window)
+        plugin = context.contextProperty("plugin")
+        mumble = context.contextProperty("mumble")
+        player = plugin.player
+        # Use the normal player lifecycle without a WebRTC peer or a voice socket.
+        player._open("Live", handle=plugin.streams[1]["handle"])
+        QTest.qWait(100)
+        check("playbackSurface")
+        sink = player.sink
+        # A streams refresh destroys the tile that held focus before full screen.
+        plugin._update(dict(plugin._snapshot, streams=list(reversed(plugin.streams))))
+        QTest.qWait(100)
+        press(Qt.Key_Back, "pluginCard0")
+        compact_player()
+        plugin._update(dict(plugin._snapshot, streams=list(reversed(plugin.streams))))
+        QTest.qWait(100)
+        press(Qt.Key_Down, "pluginCard1")
+        compact_player()
+        press("OK", "playbackSurface")
+        press(Qt.Key_Escape, "pluginCard1")
+        compact_player()
+        press(Qt.Key_Back, "pluginCard1")
+        # Also enter with the remote alone, then descend through each bar.
+        press(Qt.Key_Left, "pluginTab0")
+        press(Qt.Key_Up, "pluginBack")
+        press(Qt.Key_Up, "playbackResize")
+        mumble._resuming = True
+        mumble.changed.emit()
+        press(Qt.Key_Up, "callChannels")
+        press(Qt.Key_Down, "playbackResize")
+        press(Qt.Key_Down, "pluginBack")
+        press(Qt.Key_Down, "pluginTab0")
+        press(Qt.Key_Down, "pluginCard1")
+        compact_player()
+        press(Qt.Key_Up, "callChannels")
+        mumble.leave()
+        QTest.qWait(70)
+        check("pluginCard1")
+        assert player.active and player.sink is sink
+        compact_player()
+        plugin._update(dict(plugin._snapshot, streams=[]))
+        QTest.qWait(100)
+        assert not player.active
+        check("pluginTab0")
+        print("PASS — live refresh, Back, full screen, mini-player, voice and stream ending")
+
     def test():
         try:
             window.requestActivate()
@@ -51,7 +106,7 @@ def run(*_):
             press(Qt.Key_Down, "pluginCard0")
             press(Qt.Key_Down, "pluginCard1")
             press(Qt.Key_Right, "pluginCard1")
-            press(Qt.Key_Left, "pluginTab0")
+            live_navigation()
             press(Qt.Key_Right, "pluginTab1")
             press(Qt.Key_Down, "pluginOrder")
             press("OK", "pluginOrder")

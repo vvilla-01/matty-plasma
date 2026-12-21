@@ -55,9 +55,9 @@ FocusScope {
             file.open()
         }
     }
-    function restoreClip(key) {
-        if (!visible || section!==1) return
-        const index=cards.model.findIndex(x=>x.id===key)
+    function restoreActivityFocus(key=cards.selectedKey) {
+        if (!visible) return
+        const index = cards.visible && key ? cards.indexForKey(key) : -1
         if (index<0) { firstFocus(); return }
         cards.currentIndex=index
         cards.focusCard()
@@ -87,6 +87,7 @@ FocusScope {
     Connections {
         target: client
         function onSessionEnded() {
+            cards.selectedKey=""
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
             file.close()
@@ -161,6 +162,7 @@ FocusScope {
             spacing: 7 * root.u
             Tool {
                 id: close
+                objectName: "pluginBack"
                 icon.name: "go-previous"
                 text: root.tv ? qsTr("Back") : ""
                 hint: root.tv ? text : qsTr("Back to conversation")
@@ -401,10 +403,13 @@ FocusScope {
             }
             property string selectedKey: ""
             onModelChanged: if (activeFocus && selectedKey) Qt.callLater(restoreSelection)
+            function indexForKey(key) {
+                return model.findIndex(x => (x.id || x.handle || "") === key)
+            }
             function restoreSelection() {
                 if (!activeFocus) return
                 if (!count) { root.firstFocus(); return }
-                const index = model.findIndex(x => (x.id || x.handle || "") === selectedKey)
+                const index = indexForKey(selectedKey)
                 if (index >= 0) currentIndex = index
                 focusCard()
             }
@@ -471,8 +476,6 @@ FocusScope {
                     client.twitch.login === modelData.twitchLogin
                 readonly property bool embedded: watching && plugin.twitchEmbed && client.settings.embedTwitch &&
                     !client.settings.disposableLinks && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")
-                readonly property string twitchAction: here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")) :
-                                                      embedded ? qsTr("Watch here") : qsTr("Open Twitch")
                 readonly property bool highlighted: !!plugin.selectedId && modelData.id === plugin.selectedId
                 readonly property bool focused: ListView.isCurrentItem && cards.activeFocus
                 readonly property string imageData: {
@@ -482,6 +485,7 @@ FocusScope {
                 }
                 function activate() {
                     if (stream) {
+                        cards.selectedKey = modelData.id || modelData.handle || ""
                         if (watching) client.twitch.watch(modelData.twitchLogin || "")
                         else plugin.watch(modelData.handle)
                     } else if (clipItem) plugin.playClip(modelData.id)
@@ -700,7 +704,7 @@ FocusScope {
                                 visible: tile.embedded
                                 icon.name: "internet-web-browser"
                                 text: root.narrow ? "" : qsTr("Open on Twitch")
-                                hint: qsTr("Watch in browser")
+                                hint: qsTr("Open in browser")
                                 onClicked: {
                                     if (tile.here) client.twitch.stop()
                                     client.openLink("https://www.twitch.tv/" + modelData.twitchLogin)
@@ -750,8 +754,9 @@ FocusScope {
                         }
                     }
                     Caption {
-                        visible: tile.stream && tile.poster && !root.compact && !root.narrow && tile.focused && tile.activeFocus
-                        text: tile.watching ? tile.twitchAction : qsTr("Watch")
+                        visible: tile.stream && tile.poster && tile.watching && (tile.here || !tile.embedded) &&
+                                 !root.compact && !root.narrow && tile.focused && tile.activeFocus
+                        text: tile.here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")) : qsTr("Open Twitch")
                         color: ui.accent
                         font.weight: Font.DemiBold
                         Layout.rightMargin: 12*root.u

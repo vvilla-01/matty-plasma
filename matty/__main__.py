@@ -47,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.22.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.23.0")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -119,7 +119,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.22.0")
+    app.setApplicationVersion("0.23.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -218,7 +218,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .composer import EmojiEditor
     from .connectivity import Connectivity
     from .extras import Extras
-    from .keypad import Keypad
+    from .keypad import Keypad, translated
     from .lock_controls import CallControls
     from .media import Media
     from .mumble import Mumble
@@ -332,7 +332,11 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     client.prefs.connect(sync)
     client.accountChanged.connect(sync)
 
+    timeline = win.findChild(QObject, "timeline")
+
     class Remote(QObject):
+        post_down = False
+
         def eventFilter(self, target, event):
             if (
                 target is win
@@ -343,7 +347,38 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
                 if not event.isAutoRepeat():
                     mumble.hold(event.type() == QEvent.Type.KeyPress and win.isActive())
                 return True
-            if not client.bigscreen or target is not win or event.type() != QEvent.Type.KeyPress:
+            if (
+                not client.bigscreen
+                or target is not win
+                or event.type() not in (QEvent.KeyPress, QEvent.KeyRelease)
+            ):
+                return False
+            pressed = event.type() == QEvent.KeyPress
+            # Keep both edges of XF86OK before the keypad maps it to a
+            # press-only Return. A hold can move focus into a menu before
+            # key-up. Never let those repeats activate the first action.
+            if translated(event) in (Qt.Key_Select, Qt.Key_Return, Qt.Key_Enter):
+                if self.post_down and (event.isAutoRepeat() or not pressed):
+                    if not event.isAutoRepeat():
+                        self.post_down = False
+                        timeline.postOk(False)
+                    return True
+                if pressed and not event.isAutoRepeat():
+                    self.post_down = False
+                if (
+                    pressed
+                    and timeline is not None
+                    and timeline.property("okTarget")
+                    and not (
+                        event.modifiers()
+                        & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)
+                    )
+                ):
+                    if not event.isAutoRepeat():
+                        self.post_down = True
+                        timeline.postOk(True)
+                    return True
+            if not pressed:
                 return False
             if keypad.filter(win, event):
                 return True

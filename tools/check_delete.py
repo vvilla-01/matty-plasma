@@ -62,7 +62,7 @@ def run(*_):
     def ask():
         if tv:
             qml("chat.focusMessages()")
-            press(Qt.Key_Select, 250)
+            press(Qt.Key_Select, 550)
             for _ in range(18):
                 if focus() == "deleteMessageAction":
                     break

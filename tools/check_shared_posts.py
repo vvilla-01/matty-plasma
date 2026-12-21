@@ -11,7 +11,7 @@ from pathlib import Path
 
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -65,8 +65,9 @@ def run(*_):
 
     def press(*keys):
         for key in keys:
+            post = key == Qt.Key_Select and window.findChild(QObject, "timeline").hasActiveFocus()
             QTest.keyClick(window, key)
-            QTest.qWait(240)
+            QTest.qWait(550 if post else 240)
 
     def check(code):
         expression = QQmlExpression(context, window, code)

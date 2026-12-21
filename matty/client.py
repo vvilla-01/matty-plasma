@@ -59,6 +59,7 @@ class Client(QObject):
     timeline = Signal()
     roster = Signal()
     emojiChanged = Signal()
+    favoriteChanged = Signal()
     resultsChanged = Signal()
     finderFinished = Signal(str)
     feedback = Signal(str)
@@ -180,6 +181,50 @@ class Client(QObject):
         if name and any(name == entry["name"] for entry in self._emoji):
             self._recent_emoji[:] = [name, *(n for n in self._recent_emoji if n != name)][:24]
 
+    def _reaction_account(self):
+        if self._signedIn and self._myId and self._site and not self._template:
+            return reactions.account_key(self._site, self._myId)
+        return ""
+
+    @Property(MAP, notify=favoriteChanged)
+    def favoriteReaction(self):
+        # A server can rename an emoji or reuse its name for another image.
+        # Only the saved ID in this account can resolve the user's choice.
+        ident = (
+            self._demo_favorite
+            if self._demo
+            else self.config.account_favorites.get(self._reaction_account())
+        )
+        if ident:
+            name = next((name for name, value in self._custom.items() if value == ident), "")
+            return dict(name=name, image=ident if name else "", symbol="", missing=not name)
+        name = self._settings["doubleTapReaction"]
+        return dict(name=name, image="", symbol=EMOJI.get(name, ""), missing=False)
+
+    @Slot(str, str)
+    def chooseFavorite(self, name, ident):
+        if not ident:
+            self.setting("doubleTapReaction", name)
+            return
+        key = self._reaction_account()
+        if not key or self._custom.get(name) != ident or not re.fullmatch("[a-zA-Z0-9]{1,128}", ident):
+            return
+        if self._demo:
+            self._demo_favorite = ident
+        else:
+            self.config.account_favorites[key] = ident
+        self._save()
+
+    @Slot(str)
+    def quickReact(self, pid):
+        if not self._signedIn or pid not in self.raw:
+            return
+        choice = self.favoriteReaction
+        if choice["missing"]:
+            self.feedback.emit("Favorite server emoji unavailable. Choose a reaction in Settings → Chat.")
+        elif choice["name"]:
+            self.react(pid, choice["name"])
+
     @Slot(result=LIST)
     def quickReactions(self):
         return self.reactionDefaults(True)
@@ -188,13 +233,14 @@ class Client(QObject):
     def reactionDefaults(self, scoped):
         defaults = self._settings["quickReactions"]
         pins = []
-        if scoped and self._signedIn:
-            key = reactions.account_key(self._site, self._myId)
+        favorite = self._settings["doubleTapReaction"]
+        if scoped and (key := self._reaction_account()):
             pins = self._demo_pins if self._demo else self.config.account_reactions.get(key, [])
+            favorite = self.favoriteReaction["name"] or favorite
         return reactions.choices(
             defaults if scoped else [],
             pins if scoped else defaults,
-            self._settings["doubleTapReaction"],
+            favorite,
             self._recent_emoji if scoped else [],
             self._custom if scoped else {},
         )
@@ -208,9 +254,9 @@ class Client(QObject):
                 updated = reactions.update_pins(self._settings["quickReactions"], index, name)
                 self.setting("quickReactions", updated)
             return
-        if not self._signedIn or not self._myId or not self._site or self._template:
+        key = self._reaction_account()
+        if not key:
             return
-        key = reactions.account_key(self._site, self._myId)
         current = self._demo_pins if self._demo else self.config.account_reactions.get(key, [])
         if name in self._custom:
             name = "@" + self._custom[name]
@@ -271,6 +317,9 @@ class Client(QObject):
         self._trim = QTimer(self, singleShot=True, interval=0)
         self._trim.timeout.connect(self._trim_panels)
         self.navigation.connect(self._panel_context)
+        self.prefs.connect(self.favoriteChanged)
+        self.userData.connect(self.favoriteChanged)
+        self.emojiChanged.connect(self.favoriteChanged)
         self._return_site = self._startup = ""
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
@@ -433,6 +482,7 @@ class Client(QObject):
         self.outbox = Outbox()
         self._recent_emoji = []
         self._demo_pins = []
+        self._demo_favorite = ""
         self.history = None
         self._cursor = 0
         self._retry_step = 0
@@ -534,6 +584,11 @@ class Client(QObject):
                 for pid in list(account.alerts):
                     account.dismiss(pid)
         self.config.settings[key] = value
+        if key == "doubleTapReaction":
+            if self._demo:
+                self._demo_favorite = ""
+            elif account_key := self._reaction_account():
+                self.config.account_favorites.pop(account_key, None)
         if key == "disposableLinks" and not value:
             self.checkVacuumTube()
         if key == "remember" and value:
@@ -626,9 +681,10 @@ class Client(QObject):
         if url in self._accounts:
             self._drop_account(self._accounts[url])
         prefix = reactions.site_key(url)
-        for key in list(self.config.account_reactions):
-            if key.startswith(prefix):
-                del self.config.account_reactions[key]
+        for choices in (self.config.account_reactions, self.config.account_favorites):
+            for key in list(choices):
+                if key.startswith(prefix):
+                    del choices[key]
         self.forget(url)
 
     @Slot(str)

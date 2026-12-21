@@ -14,6 +14,7 @@ Item {
     signal switchRequested()
     signal upRequested()
     signal downRequested()
+    signal rememberFocusRequested()
     signal backRequested()
     signal clipClosed(string key)
     signal saveRequested(string key)
@@ -27,21 +28,18 @@ Item {
                                   plugin.access==="linked" && !plugin.demoMode
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
-    property var previousFocus: null
 
     visible: player.active && (expanded || player.live)
     implicitHeight: expanded ? 0 : Math.round(78 * u)
 
-    function minimize() {
-        if (!player.live) return
-        // The workspace can disappear while this view still owns the same
-        // live sink. Never return focus to a control belonging to its old chat.
-        previousFocus=null
-        if (expanded) screen.close()
+    function minimize(restore=true) {
+        if (!player.live || !expanded) return
+        screen.restoreFocus=restore
+        screen.close()
     }
     function workspaceChanged() {
-        previousFocus=null
-        if (player.live) minimize()
+        // A server switch establishes its own focus in the new workspace.
+        if (player.live) minimize(false)
         else if (expanded) surface.forceActiveFocus(Qt.OtherFocusReason)
     }
     function dismiss() {
@@ -65,17 +63,9 @@ Item {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
     }
-    function focusControls(remember=true) {
+    function focusControls() {
         if (expanded && !player.live) { surface.forceActiveFocus(Qt.OtherFocusReason); return }
-        if (!remember) previousFocus=null
-        else if (!stage.activeFocus) previousFocus = ui.activeFocusItem
         resizeButton.forceActiveFocus(Qt.TabFocusReason)
-    }
-    function returnFocus() {
-        const item = previousFocus
-        previousFocus = null
-        if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
-        else root.backRequested()
     }
     function expand() {
         if (!player.active) return
@@ -84,7 +74,8 @@ Item {
             surface.forceActiveFocus(Qt.OtherFocusReason)
             return
         }
-        if (!stage.activeFocus) previousFocus = ui.activeFocusItem
+        rememberFocusRequested()
+        screen.restoreFocus=true
         screen.before = ui.visibility
         if (screen.before !== Window.FullScreen) ui.showFullScreen()
         chrome=true
@@ -119,7 +110,6 @@ Item {
         case Qt.Key_Escape:
             if (expanded && !player.live) dismiss()
             else if (expanded) screen.close()
-            else if (previousFocus) returnFocus()
             else backRequested()
             break
         case Qt.Key_M:
@@ -148,7 +138,10 @@ Item {
     Shortcut {
         sequence: "Ctrl+J"
         enabled: root.visible && !root.expanded && !root.attachmentActive
-        onActivated: root.focusControls()
+        onActivated: {
+            root.rememberFocusRequested()
+            root.focusControls()
+        }
     }
     // Let the remote control the compact player without leaving the conversation.
     readonly property bool mediaKeys: visible && !expanded && !stage.activeFocus && !attachmentActive
@@ -172,8 +165,6 @@ Item {
         function onChanged() {
             if (!root.player.active) {
                 if (root.expanded) screen.close()
-                else if (stage.activeFocus) root.returnFocus()
-                root.previousFocus = null
             } else if (root.player.ended || root.player.paused || root.player.error) {
                 if (root.player.ended && stage.activeFocus) surface.forceActiveFocus(Qt.OtherFocusReason)
                 root.reveal()
@@ -184,6 +175,7 @@ Item {
     QQC.Popup {
         id: screen
         property int before: Window.Windowed
+        property bool restoreFocus: true
         parent: QQC.Overlay.overlay
         width: parent ? parent.width : 0
         height: parent ? parent.height : 0
@@ -199,7 +191,8 @@ Item {
                 if (before === Window.Maximized) ui.showMaximized()
                 else if (before === Window.Windowed) ui.showNormal()
             }
-            if (root.previousFocus) root.returnFocus()
+            // The original live tile may have been destroyed by a refresh.
+            if (restoreFocus) root.backRequested()
             root.chrome=true
         }
     }
@@ -331,7 +324,7 @@ Item {
                 objectName: "clipEndPrompt"
                 anchors.centerIn: parent
                 visible: root.expanded && root.player.ended
-                text: client.bigscreen ? qsTr("OK   Replay") : qsTr("Replay")
+                text: qsTr("Replay")
                 padding: 18 * root.u
                 font.pixelSize: 24 * root.u
                 font.weight: Font.DemiBold

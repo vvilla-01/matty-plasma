@@ -304,9 +304,9 @@ Item {
                     id: watchButton
                     objectName: "watchProfile"
                     visible: !!hub.stream && !client.isDemo && (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
-                    text: !hub.twitch ? qsTr("Watch live") :
+                    text: !hub.twitch ? qsTr("Open live stream") :
                           client.twitch.site === client.site && client.twitch.login === hub.stream.twitchLogin
-                            ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Watch Twitch")
+                            ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Open Twitch")
                     icon.name: "media-playback-start"
                     onClicked: {
                         const stream = hub.stream

@@ -100,13 +100,14 @@ C.Popup {
         reveal()
     }
 
-    function present(list, index, post="") {
+    function present(list, index, post="", immersive=false) {
         if (!list.length || index<0 || index>=list.length) return
         docked=false
         ownerSite=workspace
         postId=post
-        chrome=true
+        chrome=!immersive
         if (!visible) priorVisibility=ui.visibility
+        if (immersive && ui.visibility!==Window.FullScreen) ui.showFullScreen()
         files=list.slice()
         open()
         show(index)
@@ -117,7 +118,7 @@ C.Popup {
         position=index
         surface.forceActiveFocus()
         if (movie) media.play(current.id, current.size || 0, postId)
-        else photo.path="files/"+current.id
+        else photo.path=current.inlineKey || "files/"+current.id
     }
     function release() {
         position=-1
@@ -193,7 +194,7 @@ C.Popup {
         else if ([Qt.Key_Info,Qt.Key_I,Qt.Key_Menu].includes(key)) {
             if (!event.isAutoRepeat) toggleChrome()
         }
-        else if (key===Qt.Key_S && event.modifiers & Qt.ControlModifier && ownWorkspace) saveRequested(current)
+        else if (key===Qt.Key_S && event.modifiers & Qt.ControlModifier && ownWorkspace && current.id) saveRequested(current)
         else if (key===Qt.Key_Plus || key===Qt.Key_Equal) magnify(zoom*1.5)
         else if (key===Qt.Key_Minus) magnify(zoom/1.5)
         else if (key===Qt.Key_0) magnify(1)
@@ -420,7 +421,7 @@ C.Popup {
                     color: "white"
                     elide: Text.ElideMiddle
                 }
-                Control { id: save; visible: gallery.ownWorkspace; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
+                Control { id: save; visible: gallery.ownWorkspace && !!gallery.current.id; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
                 Control {
                     id: minimizeButton
                     objectName: "minimizeAttachment"

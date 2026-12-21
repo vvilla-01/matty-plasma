@@ -43,6 +43,8 @@ Use **Settings → Chat → Quick reactions** to pin up to six built-in emoji of
 
 In the app qube, **This account** can override individual positions with built-in or custom server emoji. **Unpin** restores the shared choice or automatic suggestion. The app saves these account preferences in the local settings file even when session storage is disabled. It associates them with a particular server and user, using the emoji ID for custom choices. Removing the server clears those pins. Only **All servers** choices are included in exported defaults.
 
+The double-click or double-OK shortcut also accepts a server emoji in the app qube. This choice is stored by account and emoji ID in the personal settings file. Removing the server clears it. Template exports retain only the built-in `doubleTapReaction` default. Choosing a built-in emoji updates this default and clears the active account’s server emoji choice.
+
 ## Optional integrations in an app qube
 
 - [Encrypted outbox](cache.md#offline-outbox) needs both the wallet and encrypted history. The public preference `keepOutbox` defaults to false. Posts waiting for the first connection can be sent when it returns. Recovered posts always need review.

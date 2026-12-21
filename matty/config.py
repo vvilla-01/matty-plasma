@@ -100,7 +100,7 @@ def fingerprint(text):
 def validate(data, *, private=False):
     allowed = {"servers", "default", "settings", "version"}
     if private:
-        allowed.add("accountReactions")
+        allowed.update(("accountReactions", "accountFavorites"))
     if not isinstance(data, dict) or set(data) - allowed or data.get("version", 1) != 1:
         raise ValueError("Unknown configuration format.")
     if not isinstance(data.get("servers", []), list) or not isinstance(data.get("settings", {}), dict):
@@ -152,6 +152,16 @@ def validate(data, *, private=False):
         ):
             raise ValueError("Invalid account reaction defaults.")
         clean["accountReactions"] = overrides
+        favorites = data.get("accountFavorites", {})
+        if not isinstance(favorites, dict) or any(
+            not isinstance(key, str)
+            or not re.fullmatch("[0-9a-f]{128}", key)
+            or not isinstance(ident, str)
+            or not re.fullmatch("[a-zA-Z0-9]{1,128}", ident)
+            for key, ident in favorites.items()
+        ):
+            raise ValueError("Invalid account favorite reactions.")
+        clean["accountFavorites"] = favorites
     return clean
 
 
@@ -282,6 +292,7 @@ class Config:
         self.warning = ""
         self.settings = dict(DEFAULTS, quickReactions=[], startMinimized=False)
         self.account_reactions = {}
+        self.account_favorites = {}
         self.servers = []
         self.default = ""
         paths = [Path("/etc/xdg/matty-plasma/defaults.json")]
@@ -351,6 +362,8 @@ class Config:
         self.settings.update(data["settings"])
         if "accountReactions" in data:
             self.account_reactions = data["accountReactions"]
+        if "accountFavorites" in data:
+            self.account_favorites = data["accountFavorites"]
         self.default = data["default"]
         self.servers = data["servers"]
 
@@ -362,6 +375,8 @@ class Config:
         data = {"version": 1, "servers": self.servers, "default": self.default, "settings": settings}
         if personal and self.account_reactions:
             data["accountReactions"] = self.account_reactions
+        if personal and self.account_favorites:
+            data["accountFavorites"] = self.account_favorites
         data = validate(data, private=personal)
         if destination or not self.template:
             atomic(

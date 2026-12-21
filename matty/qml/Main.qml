@@ -27,23 +27,37 @@ C.ApplicationWindow {
     readonly property bool hasActivity: inCall || hasPlayback
     readonly property string attachmentSite: chat.viewer.movie ? chat.viewer.ownerSite : ""
     property Item activityOrigin: null
-    readonly property bool focusInActivity: {
+    readonly property Item focusedBar: {
         for (let item = activeFocusItem; item; item = item.parent)
-            if (item===callBar || item===playback || item===attachmentPlayback) return true
-        return false
+            if (item===callBar || item===playback || item===attachmentPlayback) return item
+        return null
+    }
+    readonly property bool focusInActivity: !!focusedBar
+    // A disconnected call or a stopped stream can leave focus on a hidden
+    // button. Only move it when that bar actually owned the remote.
+    Connections {
+        target: ui.focusedBar
+        function onVisibleChanged() {
+            if (target && !target.visible && !chat.viewer.visible && !playback.expanded)
+                ui.returnFromActivity()
+        }
+    }
+    function rememberActivityOrigin() {
+        if (!focusInActivity && !popupFocused)
+            activityOrigin=activeFocusItem===contentItem ? null : activeFocusItem
     }
     function focusActivity() {
         if (!hasActivity) return
-        activityOrigin=activeFocusItem
+        rememberActivityOrigin()
         if (attachmentPlayback.visible) attachmentPlayback.focusControls()
         else aboveAttachment()
     }
     function aboveAttachment() {
-        if (playback.visible) playback.focusControls(false)
+        if (playback.visible) playback.focusControls()
         else if (inCall) callBar.enter()
     }
     function belowCall() {
-        if (playback.visible) playback.focusControls(false)
+        if (playback.visible) playback.focusControls()
         else belowPlayback()
     }
     function belowPlayback() {
@@ -53,12 +67,13 @@ C.ApplicationWindow {
     function returnFromActivity() {
         const origin=activityOrigin
         activityOrigin=null
-        playback.previousFocus=null
-        if (origin && origin.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
+        if (origin && origin.visible && origin.enabled && origin.Window.window===ui)
+            origin.forceActiveFocus(Qt.TabFocusReason)
         else if (!client.signedIn) setup.initialFocus()
         else if (home.visible) home.enter()
+        else if (pluginPanel.visible) pluginPanel.restoreActivityFocus()
         else if (chat.visible) chat.focusMessages()
-        else sidebar.focusActive()
+        else if (sidebar.visible) sidebar.focusActive()
     }
     component CallButton: C.ToolButton {
         id: action
@@ -469,11 +484,12 @@ C.ApplicationWindow {
             onShareRequested: info=>pluginPanel.requestShare("clip",info)
             onSaveRequested: key=>pluginPanel.saveVideo(key)
             onClipClosed: key=>{
-                if (pluginPanel.visible) pluginPanel.restoreClip(key)
+                if (pluginPanel.visible && pluginPanel.section===1) pluginPanel.restoreActivityFocus(key)
                 else if (chat.visible && ui.tv) chat.focusMessages()
             }
             onReturnRequested: client.returnToPlayback()
             onSwitchRequested: sidebar.switchServer()
+            onRememberFocusRequested: ui.rememberActivityOrigin()
             onUpRequested: if (ui.inCall) callBar.enter()
             onDownRequested: ui.belowPlayback()
             onBackRequested: ui.returnFromActivity()
@@ -554,8 +570,10 @@ C.ApplicationWindow {
         Connections {
             target: client
             function onChanged() {
+                // A late exit animation would move focus from Open conversation
+                // back to the hidden server button on the setup screen.
                 if (client.restoring && !restore.visible) restore.open()
-                else if (!client.restoring && restore.visible) restore.close()
+                else if (!client.restoring && restore.visible) ui.dismissForSwitch(restore)
             }
         }
         contentItem: ColumnLayout {

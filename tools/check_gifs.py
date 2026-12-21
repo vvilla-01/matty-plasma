@@ -141,6 +141,20 @@ def run(*_):
                 row.setProperty("pooled", False)
             QTest.qWait(40)
             assert any(not i.property("paused") for i in active)
+            if client.bigscreen:
+                timeline = win.findChild(QObject, "timeline")
+                timeline.setProperty("currentIndex", 2)
+                timeline.forceActiveFocus()
+                QTest.keyClick(win, Qt.Key_Select)
+                QTest.qWait(500)
+                gallery = win.findChild(QObject, "attachmentGallery")
+                assert gallery.property("visible") and gallery.property("loaded")
+                assert not gallery.property("chrome") and gallery.property("postId") == "2"
+                assert len([x for x in calls if "url=" in x]) == 1
+                QTest.keyClick(win, Qt.Key_Back)
+                QTest.qWait(200)
+                assert not gallery.property("visible") and timeline.hasActiveFocus()
+                print("PASS — OK opens a decoded inline GIF without overlays or another request")
             client.config.settings["autoplayGifs"] = False
             client._preferences()
             QTest.qWait(250)

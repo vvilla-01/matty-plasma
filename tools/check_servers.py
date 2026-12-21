@@ -74,9 +74,10 @@ def run(*_):
     def keys(*values):
         for key in values:
             if key == "OK":
-                QCoreApplication.postEvent(
-                    window, QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
-                )
+                for edge in (QEvent.KeyPress, QEvent.KeyRelease):
+                    QCoreApplication.postEvent(
+                        window, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
+                    )
             else:
                 QTest.keyClick(window, key)
             QTest.qWait(300 if key in ("OK", Qt.Key_Close, Qt.Key_Select) else 70)

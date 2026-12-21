@@ -10,16 +10,21 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window, main
 from matty.config import Config, validate
 from matty.formatting import decorate
 from matty.share import Share
+
+if __package__:
+    from . import test_session as fixture
+else:
+    import test_session as fixture
 
 
 class Workspace(unittest.TestCase):
@@ -105,6 +110,42 @@ class Workspace(unittest.TestCase):
             else:
                 QTest.keyClick(self.win, getattr(Qt, "Key_" + key))
             QTest.qWait(80 if key != "OK" else 330)
+
+    def test_remote_ok_after_wallet_restore(self):
+        server = fixture.Mattermost()
+        self.addCleanup(server.close)
+        for uid in ("otto", "iris"):
+            server.overrides["GET", f"/users/{uid}/image"] = (404, {})
+        server.overrides["POST", "/channels/members/me/view"] = (200, {})
+        wallet = self.enterContext(patch("matty.client.Wallet"))
+        wallet.return_value.get.return_value = dict(uid="iris", token=server.token, key="b" * 64)
+        cfg = Config()
+        cfg.servers = [dict(name="Team", url=server.url)]
+        cfg.default = server.url
+        cfg.settings.update(
+            remember=True, autoConnect=True, notifications=False, cache=False, keepOutbox=False
+        )
+        cfg.save()
+        cfg.last_login(server.url)
+
+        def probe(win, client):
+            self.win = win
+            win.requestActivate()
+            # Exercise the KDE popup exit race even with an animation-free CI style.
+            self.qml("""restore.exit = Qt.createQmlObject(
+                'import QtQuick; Transition { PauseAnimation { duration: 400 } }', restore)""")
+            client.api.offline = False  # Only the loopback fixture is configured.
+            opened = QSignalSpy(client.openChat)
+            QTimer.singleShot(0, client.restore)
+            self.assertTrue(opened.wait(4000), client.error)
+            self.assertFalse(self.qml("restore.visible"))
+            QTest.qWait(450)
+            self.focus("homeResume")
+            self.press("OK")
+            self.assertTrue(self.qml("chat.onTimeline && !home.visible && !ui.popupFocused"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+        self.assertFalse(server.errors, server.errors)
 
     def test_inbox_and_explicit_search(self):
         def probe(win, client):

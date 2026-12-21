@@ -197,7 +197,7 @@ class ServerEmojiTests(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
-    def test_reaction_defaults_to_custom_but_preference_stays_builtin(self):
+    def test_tv_custom_reaction_and_server_favorite(self):
         def probe(win, client):
             client.demo()
             client._got_emoji([dict(name="otter", id="marker")], "")
@@ -230,9 +230,29 @@ class ServerEmojiTests(unittest.TestCase):
             QTest.keyClick(win, Qt.Key_Select)
             favorite = win.findChild(QObject, "favoritePicker")
             self.wait_picker(favorite, True)
-            self.assertEqual(favorite.property("section"), 0)
-            self.assertFalse(favorite.property("serverAvailable"))
+            self.assertEqual(favorite.property("section"), 2)
+            self.assertTrue(favorite.property("serverAvailable"))
             self.assertTrue(favorite.findChild(QObject, "expressionGrid").hasActiveFocus())
-            favorite.close()
+            QTest.keyClick(win, Qt.Key_Select)
+            self.wait_picker(favorite, False)
+            self.assertTrue(button.hasActiveFocus())
+            self.assertIn(":otter:", button.property("text"))
+            self.assertEqual(client.favoriteReaction["image"], "marker")
+            self.assertEqual(client.quickReactions()[0]["name"], "otter")
+            self.assertEqual(client.recentEmoji(), [])
+            self.assertFalse(client.config.account_favorites)
+            self.assertEqual(client.settings["doubleTapReaction"], "heart")
+            QTest.keyClick(win, Qt.Key_Back)
+            self.wait_picker(settings, False)
+            QTest.qWait(240)
+            timeline = win.findChild(QObject, "timeline")
+            timeline.setProperty("currentIndex", timeline.property("count") - 1)
+            timeline.forceActiveFocus(Qt.TabFocusReason)
+            self.assertEqual(timeline.property("okTarget"), post_id)
+            with patch.object(client, "react") as react:
+                QTest.keyClick(win, Qt.Key_Select)
+                QTest.qWait(40)
+                QTest.keyClick(win, Qt.Key_Select)
+                react.assert_called_once_with(post_id, "otter")
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)

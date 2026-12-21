@@ -50,6 +50,16 @@ def run(*_):
             focused("settingsButton")
             key(Qt.Key_Select, 350)
             focused("choice_mode")
+            key(Qt.Key_Up, 260)
+            focused("settingsPage0")
+            rail = window.activeFocusItem()
+            origin = rail.mapToScene(QPointF())
+            for direction, page in ((Qt.Key_Down, 1), (Qt.Key_Up, 0)):
+                key(direction, 22)
+                focused(f"settingsPage{page}")
+                assert rail.mapToScene(QPointF()) == origin, "Settings navigation moved"
+            key(Qt.Key_Right, 180)
+            focused("choice_mode")
             key(Qt.Key_Down)
             focused("choice_theme")
             before = client.settings["theme"]

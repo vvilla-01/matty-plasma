@@ -21,6 +21,11 @@ C.Dialog {
     ]
     function selectSection(index, dir) {
         revealMotion.stop()
+        if (tv && section!==index && K.Units.shortDuration>0 && K.Units.longDuration>0) {
+            sectionMotion.stop()
+            sectionMotion.from=(index>section ? 1 : -1)*Math.round(10*ui.scale)
+            sectionMotion.start()
+        }
         section = index
         viewport.contentItem.contentY = 0
         if (!dir) {
@@ -142,9 +147,19 @@ C.Dialog {
         objectName: "favoritePicker"
         z: prefs.z+1
         emojiOnly: true
-        builtInOnly: true
-        onInsert: value=>client.setting("doubleTapReaction", value.trim().replace(/:/g,""))
-        onClosed: if (prefs.visible) favorite.forceActiveFocus(Qt.TabFocusReason)
+        builtInOnly: !client.signedIn
+        rememberChoice: false
+        property string account: ""
+        property string site: ""
+        readonly property bool sameAccount: account===client.myId && site===client.site
+        exit: Transition {}
+        function pickForAccount() {
+            account=client.myId
+            site=client.site
+            pick()
+        }
+        onPickedEmoji: (name, serverId)=>{ if (sameAccount) client.chooseFavorite(name,serverId) }
+        onClosed: if (prefs.visible && sameAccount) favorite.forceActiveFocus(Qt.TabFocusReason)
     }
     component Hint: C.Label {
         Layout.fillWidth: true
@@ -164,6 +179,7 @@ C.Dialog {
     }
     component SettingAction: C.Button {
         id: button
+        property real trailingWidth: 0
         readonly property bool handlesDpad: prefs.tv
         readonly property bool nativeKeys: prefs.tv
         Layout.fillWidth: true
@@ -189,7 +205,7 @@ C.Dialog {
             border.color: button.activeFocus ? ui.fg : ui.line
             C.Label {
                 anchors { left: parent.left; leftMargin: 14*ui.scale; verticalCenter: parent.verticalCenter }
-                width: parent.width - 28*ui.scale
+                width: parent.width - 28*ui.scale - button.trailingWidth
                 elide: Text.ElideRight
                 text: button.text
                 color: button.activeFocus ? prefs.onAccent : ui.fg
@@ -274,8 +290,6 @@ C.Dialog {
             color: ui.bg
         }
         RowLayout {
-            id: settingsPages
-            transform: ViewMotion { page: settingsPages; scene: String(prefs.section) }
             anchors.fill: parent
             spacing: prefs.tv ? 30*ui.scale : 0
             ColumnLayout {
@@ -364,6 +378,15 @@ C.Dialog {
                 C.ScrollBar.vertical.policy: prefs.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
                 ColumnLayout {
                     id: options
+                    transform: Translate { id: sectionOffset }
+                    NumberAnimation {
+                        id: sectionMotion
+                        target: sectionOffset
+                        property: "y"
+                        to: 0
+                        duration: Math.min(140,K.Units.shortDuration)
+                        easing.type: Easing.OutCubic
+                    }
                     width: viewport.availableWidth - Math.max(prefs.tv ? 0 : 16, viewport.effectiveScrollBarWidth)
                     spacing: Math.round((prefs.tv ? 8 : 5) * ui.scale)
                     Section { visible: !prefs.tv || prefs.section===0; text: prefs.categories[0].title }
@@ -525,8 +548,30 @@ C.Dialog {
                         id: favorite
                         objectName: "chooseReaction"
                         visible: !prefs.tv || prefs.section===5
-                        text: qsTr("Double-click reaction") + "    " + (extras.emojiVariant(client.settings.doubleTapReaction,"").symbol || qsTr("None"))
-                        onClicked: favoritePicker.pick()
+                        readonly property var choice: prefs.visible && visible ? client.favoriteReaction : ({})
+                        readonly property string label: choice.missing ? qsTr("Server emoji unavailable") :
+                            choice.image ? ":"+choice.name+":" : choice.symbol || qsTr("None")
+                        trailingWidth: choice.image ? 42*ui.scale : 0
+                        text: (prefs.tv ? qsTr("Double OK reaction") : qsTr("Double-click reaction")) + "    " + label
+                        onClicked: favoritePicker.pickForAccount()
+                        Binding {
+                            when: !prefs.tv && !!favorite.choice.image
+                            target: favorite
+                            property: "rightPadding"
+                            value: favorite.trailingWidth
+                        }
+                        Picture {
+                            objectName: "favoriteImage"
+                            anchors { right: parent.right; rightMargin: 12*ui.scale; verticalCenter: parent.verticalCenter }
+                            width: (prefs.tv ? 28 : 23)*ui.scale
+                            height: width
+                            visible: !!favorite.choice.image
+                            path: visible && prefs.visible ? "emoji/"+favorite.choice.image+"/image" : ""
+                        }
+                    }
+                    Hint {
+                        visible: client.signedIn && (!prefs.tv || prefs.section===5)
+                        text: qsTr("Server emoji stay on this account. Choosing a built-in emoji clears this account’s override and sets the shared default.")
                     }
                     SettingAction {
                         id: quickReactions
@@ -535,7 +580,7 @@ C.Dialog {
                         text: qsTr("Quick reactions")
                         onClicked: reactionDefaults.edit(quickReactions,0)
                     }
-                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your double-click reaction and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
+                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your favorite and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
                     RowLayout {
                         visible: !prefs.tv || prefs.section===5
                         Layout.fillWidth: true

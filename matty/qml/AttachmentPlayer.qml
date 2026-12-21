@@ -15,14 +15,8 @@ Rectangle {
     Component.onCompleted: viewer.previewHost=preview
 
     function focusControls() { enlarge.forceActiveFocus(Qt.TabFocusReason) }
-    function stop() {
-        const focused=buttons.children.some(c=>c.activeFocus)
-        viewer.reset()
-        if (focused) ui.returnFromActivity()
-    }
-
     Shortcut { sequence: "Ctrl+J"; enabled: bar.visible; onActivated: ui.focusActivity() }
-    Shortcut { sequence: "Media Stop"; enabled: bar.visible; onActivated: bar.stop() }
+    Shortcut { sequence: "Media Stop"; enabled: bar.visible; onActivated: bar.viewer.reset() }
     Shortcut { sequence: "Media Pause"; enabled: bar.visible; onActivated: bar.movie.pause() }
     Shortcut { sequence: "Media Play"; enabled: bar.visible && bar.viewer.loaded; onActivated: bar.movie.play() }
     Shortcut { sequence: "Toggle Media Play/Pause"; enabled: bar.visible; onActivated: bar.viewer.toggle() }
@@ -43,7 +37,6 @@ Rectangle {
         }
     }
     RowLayout {
-        id: buttons
         anchors.fill: parent
         anchors.margins: 7*bar.u
         spacing: 5*bar.u
@@ -101,7 +94,7 @@ Rectangle {
             objectName: "attachmentStop"
             glyph: "window-close"
             tip: qsTr("Stop and close")
-            onClicked: bar.stop()
+            onClicked: bar.viewer.reset()
         }
     }
 }

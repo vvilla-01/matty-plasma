@@ -253,6 +253,7 @@ FocusScope {
         // Stop only when the view is about to throw its delegates away.
         target: client.timelineModel
         function onModelAboutToBeReset() {
+            messages.cancelOk()
             if (motion.running && !chat.followingEnd) chat.rememberAnchor(motion.keyed)
             motion.stop()
         }
@@ -313,6 +314,7 @@ FocusScope {
         }
         function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
         function onSessionEnded() {
+            messages.cancelOk()
             motion.stop()
             layoutPass.stop()
             chat.editing=chat.editReason=""
@@ -410,6 +412,48 @@ FocusScope {
                 objectName: "timeline"
                 anchors.fill: parent
                 property bool nativeKeys: true
+                // Only act on a completed gesture for the same, still focused
+                // post. Delegates can be pooled and reused during the wait.
+                readonly property string okTarget: activeFocus && visible && chat.tv && ui.active
+                        && (ui.activeFocusItem===messages || ui.activeFocusItem===currentItem)
+                    ? currentItem?.modelData?.id || "" : ""
+                property bool secondTap: false
+                onOkTargetChanged: cancelOk()
+                function cancelOk() {
+                    tapDelay.stop()
+                    holdDelay.stop()
+                    secondTap=false
+                }
+                function postOk(pressed: bool) {
+                    if (!okTarget) return
+                    if (pressed) {
+                        secondTap=tapDelay.running
+                        tapDelay.stop()
+                        holdDelay.restart()
+                    } else if (holdDelay.running) {
+                        holdDelay.stop()
+                        if (!secondTap) tapDelay.start()
+                        else if (!currentItem.modelData.localOnly) client.quickReact(okTarget)
+                    }
+                }
+                Timer {
+                    id: holdDelay
+                    interval: 520
+                    onTriggered: if (messages.okTarget) chat.menu(messages.currentItem.modelData,messages.currentItem)
+                }
+                Timer {
+                    id: tapDelay
+                    interval: 300
+                    onTriggered: {
+                        if (!messages.okTarget) return
+                        const item=messages.currentItem
+                        const pictures=item.viewerFiles()
+                        const first=pictures.findIndex(file=>!file.video)
+                        if (first>=0 && !item.modelData.localOnly)
+                            galleryView.present(pictures,first,messages.okTarget,true)
+                        else chat.menu(item.modelData,item)
+                    }
+                }
                 model: client.timelineModel
                 clip: true
                 // Incubate a few rows ahead of the remote, off the critical
@@ -648,11 +692,15 @@ FocusScope {
                 Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
                 spacing: 17*chat.u
                 readonly property bool typing: compose.activeFocus && client.settings.tvKeypad!=="Off"
+                readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
+                                                   messages.currentItem?.readyGifs.length)
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
-                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : qsTr("Actions") }
+                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.picture ? qsTr("View") : qsTr("Actions") }
+                TvHint { button: qsTr("Hold OK"); action: qsTr("Actions"); visible: !parent.typing && parent.picture && chat.width>750*chat.u }
+                TvHint { button: qsTr("OK ×2"); action: qsTr("React"); visible: !parent.typing && chat.width>700*chat.u }
                 TvHint { button: parent.typing ? (remoteTyping.mode || "#") : "→"; action: parent.typing ? qsTr("Mode") : qsTr("Write") }
-                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>710*chat.u }
-                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>820*chat.u }
+                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>(parent.picture ? 1040 : 870)*chat.u }
+                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>(parent.picture ? 1200 : 1040)*chat.u }
                 Item { Layout.fillWidth: true }
                 TvHint { button: qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
             }

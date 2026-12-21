@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -50,6 +50,14 @@ class ReactionPins(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate({"accountReactions": {key: pins}}, private=True)
 
+    def test_favorite_server_ids_are_private_and_validated(self):
+        key = account_key("server", "user")
+        with self.assertRaises(ValueError):
+            validate({"accountFavorites": {key: "emoji1"}})
+        for bad in ([], {"bad": "marker"}, {key: True}, {key: "../foo"}, {key: "x" * 129}, {key: ""}):
+            with self.assertRaises(ValueError):
+                validate({"accountFavorites": bad}, private=True)
+
 
 class AccountPins(unittest.TestCase):
     @classmethod
@@ -62,6 +70,50 @@ class AccountPins(unittest.TestCase):
     make_client = servers.MultiServer.make_client
     until = servers.MultiServer.until
     ready = servers.MultiServer.ready
+
+    def test_server_favorite_by_id_follows_rename_and_never_uses_another_account(self):
+        servers.MultiServer.connect_both(self)
+        c = self.client
+        c._got_emoji([dict(name="serverwilma", id="custom1")], "")
+        c.chooseFavorite("serverwilma", "custom1")
+        c.chooseFavorite("other", "custom1")
+        c.chooseFavorite("serverwilma", "replacement")
+        key = account_key(c.site, c.myId)
+        saved = Config()
+        self.assertEqual(saved.account_favorites, {key: "custom1"})
+        self.assertEqual(saved.settings["doubleTapReaction"], "heart")
+        self.assertEqual(c.favoriteReaction["name"], "serverwilma")
+        self.assertEqual(c.quickReactions()[0]["image"], "custom1")
+        self.assertEqual(c.reactionDefaults(False)[0]["name"], "heart")
+        self.assertEqual(c.recentEmoji(), [])
+        exported = self.temp / "defaults.json"
+        saved.save(exported)
+        for marker in ("accountFavorites", "serverwilma", "custom1", key):
+            self.assertNotIn(marker, exported.read_text())
+        self.assertFalse(Config(exported, True).account_favorites)
+        c.activateServer(self.server.url)
+        self.ready(self.server)
+        c._got_emoji([dict(name="unrelated", id="custom1")], "")
+        self.assertEqual(c.favoriteReaction["name"], "heart")
+        c.activateServer(self.other.url)
+        self.ready(self.other)
+        c._got_emoji([dict(name="serverwilma", id="replacement")], "")
+        self.assertTrue(c.favoriteReaction["missing"])
+        self.assertEqual(c.quickReactions()[0]["name"], "heart")
+        pid = c.posts[-1]["id"]
+        with patch.object(c, "react") as react:
+            c.quickReact(pid)
+            react.assert_not_called()
+            c._got_emoji([dict(name="renamed", id="custom1")], "")
+            c.quickReact(pid)
+            react.assert_called_once_with(pid, "renamed")
+        c.chooseFavorite("rocket", "")
+        self.assertFalse(Config().account_favorites)
+        self.assertEqual(c.favoriteReaction["name"], "rocket")
+        c.chooseFavorite("renamed", "custom1")
+        with patch("matty.client.Wallet"):
+            c.removeServer(self.other.url)
+        self.assertFalse(Config().account_favorites)
 
     def test_scoped_pins_export_restore_and_custom_replacement(self):
         servers.MultiServer.connect_both(self)
@@ -120,6 +172,53 @@ class ReactionEditor(unittest.TestCase):
                 return
             QTest.qWait(25)
         self.fail(f"{popup.objectName()} did not finish its transition")
+
+    def test_desktop_favorite_can_switch_from_server_to_builtin(self):
+        def probe(win, client):
+            win.showNormal()
+            win.resize(1280, 720)
+            win.requestActivate()
+            client.demo()
+            client._got_emoji([dict(name="ticketbadge", id="badge")], "")
+            QTest.qWait(170)
+            settings, _ = QQmlExpression(QQmlEngine.contextForObject(win), win, "preferences").evaluate()
+            settings.open()
+            self.wait(settings)
+            button = win.findChild(QObject, "chooseReaction")
+            picker = win.findChild(QObject, "favoritePicker")
+            button.click()
+            self.wait(picker)
+            self.assertEqual(picker.property("section"), 2)
+            picker.choose(0)
+            self.wait(picker, False)
+            self.assertEqual(client.favoriteReaction["image"], "badge")
+            self.assertIn(":ticketbadge:", button.property("text"))
+            self.assertFalse(client.recentEmoji())
+            settings.close()
+            self.wait(settings, False)
+            view = win.findChild(QObject, "timeline")
+            view.positionViewAtEnd()
+            QTest.qWait(240)
+            row, _ = QQmlExpression(
+                QQmlEngine.contextForObject(win), view, "this.itemAtIndex(this.count-1)"
+            ).evaluate()
+            point = row.mapToScene(QPointF(8, 12)).toPoint()
+            with patch.object(client, "react") as react:
+                QTest.mouseDClick(win, Qt.LeftButton, Qt.NoModifier, point)
+                react.assert_called_once_with(client.posts[-1]["id"], "ticketbadge")
+            settings.open()
+            self.wait(settings)
+            button.click()
+            self.wait(picker)
+            picker.selectSection(0)
+            picker.findChild(QObject, "expressionQuery").setProperty("text", "rocket")
+            QTest.qWait(150)
+            picker.choose(0)
+            self.wait(picker, False)
+            self.assertEqual(client.favoriteReaction["name"], "rocket")
+            self.assertFalse(client.favoriteReaction["image"])
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
 
     def test_tv_custom_edit_pick_reaction_and_unpin_from_settings(self):
         def probe(win, client):

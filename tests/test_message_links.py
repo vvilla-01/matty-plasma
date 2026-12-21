@@ -114,8 +114,9 @@ class MessageLinks(unittest.TestCase):
 
             def press(*keys):
                 for key in keys:
+                    post = key == Qt.Key_Select and win.findChild(QObject, "timeline").hasActiveFocus()
                     QTest.keyClick(win, key)
-                    QTest.qWait(260 if key in (Qt.Key_Select, Qt.Key_Escape) else 60)
+                    QTest.qWait(550 if post else 260 if key in (Qt.Key_Select, Qt.Key_Escape) else 60)
 
             press(Qt.Key_Select)
             key = client.posts[-1]["id"]
