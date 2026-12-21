@@ -48,9 +48,9 @@ def arguments():
 
 
 def main():
-    disable_dumping()
     args = arguments()
     if args.push:
+        disable_dumping()
         from .push import receive
 
         return receive()
@@ -59,6 +59,7 @@ def main():
 
         return run(_application, _window)
     if args.validate_config:
+        disable_dumping()
         try:
             cfg = read(args.validate_config)
             print(f"Valid configuration with {len(cfg['servers'])} server(s).")
@@ -103,7 +104,28 @@ def _application():
         QQuickStyle.setStyle(
             "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
         )
+    protect_session(app)
     return app
+
+
+def protect_session(app):
+    # Qt queues its desktop portal registration. Allow a bounded round trip
+    # before PR_SET_DUMPABLE changes /proc ownership, always before wallet use.
+    if app.platformName() in ("wayland", "xcb") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+
+        app.processEvents()
+        bus = QDBusConnection.sessionBus()
+        if bus.isConnected():
+            ping = QDBusMessage.createMethodCall(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.DBus.Peer",
+                "Ping",
+            )
+            bus.call(ping, QDBus.CallMode.BlockWithGui, 500)
+            app.processEvents()
+    disable_dumping()
 
 
 def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None):

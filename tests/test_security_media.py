@@ -5,8 +5,9 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from matty.__main__ import protect_session
 from matty.voice import audio_environment
 from matty.whep import playback_answer
 
@@ -16,6 +17,24 @@ CANDIDATE = b"a=candidate:1 1 UDP 1 10.1.2.3 5000 typ host\r\n"
 
 
 class MediaBoundaries(unittest.TestCase):
+    def test_portal_registration_precedes_protection_even_on_timeout(self):
+        app = Mock()
+        app.platformName.return_value = "wayland"
+        events = []
+        with (
+            patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/mock"),
+            patch("PySide6.QtDBus.QDBusConnection") as dbus,
+            patch("matty.__main__.disable_dumping", side_effect=lambda: events.append("protect")),
+        ):
+            bus = dbus.sessionBus.return_value
+            bus.call.side_effect = lambda *args: events.append("ping")
+            protect_session(app)
+            self.assertEqual(events, ["ping", "protect"])
+            self.assertEqual(bus.call.call_args.args[-1], 500)
+            bus.isConnected.return_value = False
+            protect_session(app)
+            self.assertEqual(events, ["ping", "protect", "protect"])
+
     def test_only_selected_environment_reaches_audio_peer(self):
         with patch.dict(
             os.environ,
