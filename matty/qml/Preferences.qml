@@ -15,7 +15,7 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,lockControls,lockMic,embedTwitch]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,keypadMode]}
     ]
     function selectSection(index, dir) {
@@ -420,6 +420,8 @@ C.Dialog {
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Option { id: normalizeMedia; visible: !prefs.tv || prefs.section===4; key: "normalizeMedia"; text: qsTr("Normalize media volume") }
+                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Soften loud passages in chat videos, clips and live streams. Calls and browser players keep their own volume.") }
                     Option {
                         id: lockControls
                         visible: !prefs.tv || prefs.section===4

@@ -192,9 +192,12 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(pad.width-2*ui.tvSafe, 790*pad.u)
         height: 94*pad.u
-        y: pad.field && !pad.inKeyboard && pad.field.mapToItem(pad,0,0).y>pad.height/2 ?
-            Math.max(12*pad.u,pad.field.mapToItem(pad,0,0).y-height-18*pad.u) :
-            pad.height-height-18*pad.u
+        y: {
+            if (pad.field?.objectName==="composer")
+                return pad.inKeyboard ? 12*pad.u : pad.height-pad.field.draftSpace-height-12*pad.u
+            const top=pad.field && !pad.inKeyboard ? pad.field.mapToItem(pad,0,0).y : 0
+            return top>pad.height/2 ? Math.max(12*pad.u,top-height-18*pad.u) : pad.height-height-18*pad.u
+        }
         radius: 13*pad.u
         color: ui.panel
         border.color: ui.accent

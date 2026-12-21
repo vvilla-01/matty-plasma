@@ -161,6 +161,58 @@ class RemoteInput(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
+    def test_remote_chat_keeps_draft_clear_of_keyboards(self):
+        def probe(win, c):
+            field, _ = self.chat(win, c)
+            keyboard = win.findChild(QObject, "tvKeyboard")
+            choices = win.findChild(QObject, "keypadSuggestions")
+            field.forceActiveFocus()
+            # Custom HP mapping (Enter), Qt Select and raw XF86OK.
+            for key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select, (360, 0x10081160)):
+                press(win, key)
+                self.assertTrue(field.hasActiveFocus())
+                self.assertFalse(keyboard.property("visible"))
+                self.assertFalse(self.app.inputMethod().queryFocusObject(Qt.ImEnabled, None))
+            sequence(win, "43556")
+            self.assertTrue(choices.isVisible())
+            self.assertLess(choices.y() + choices.height(), win.height() - field.property("draftSpace"))
+            press(win, Qt.Key_Return)
+            self.assertEqual(c.currentDraft(), "hello")
+            self.assertFalse(keyboard.property("visible"))
+            # The custom mapping may have no Menu key available.
+            press(win, Qt.Key_Right)
+            self.assertEqual(win.activeFocusItem().objectName(), "chat-keyboard")
+            press(win, Qt.Key_Return)
+            QTest.qWait(190)
+            self.assertEqual(win.activeFocusItem().objectName(), "tvKeyboardKeys")
+            press(win, Qt.Key_Return)
+            sequence(win, "096753")
+            self.assertEqual(c.currentDraft(), "helloq world")
+            for w, h in ((960, 540), (1280, 720), (1920, 1080)):
+                win.resize(w, h)
+                QTest.qWait(120)
+                self.assertTrue(choices.isVisible())
+                self.assertLess(choices.y() + choices.height(), keyboard.property("y"))
+                bottom = keyboard.property("y") + keyboard.property("height")
+                cursor = field.mapToScene(field.property("cursorRectangle").center())
+                self.assertLess(bottom, cursor.y())
+                self.assertLess(cursor.y(), win.height())
+            press(win, Qt.Key_Escape)
+            QTest.qWait(190)
+            self.assertTrue(field.hasActiveFocus())
+            self.assertEqual(c.currentDraft(), "helloq world")
+            # Qt toggles input-method support itself when a send temporarily
+            # makes a TextArea read-only. Remote entry must stay in effect.
+            for busy in (True, False):
+                c._sending = busy
+                c.changed.emit()
+                self.assertEqual(field.property("readOnly"), busy)
+                self.assertFalse(self.app.inputMethod().queryFocusObject(Qt.ImEnabled, None))
+            c.setting("tvKeypad", "Off")
+            self.assertTrue(self.app.inputMethod().queryFocusObject(Qt.ImEnabled, None))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_multi_tap_timeout_and_editor_safety(self):
         def probe(win, c):
             field, pad = self.chat(win, c)
@@ -226,6 +278,8 @@ class RemoteInput(unittest.TestCase):
         def probe(win, c):
             field, pad = self.chat(win, c)
             field.forceActiveFocus()
+            self.assertTrue(self.app.inputMethod().queryFocusObject(Qt.ImEnabled, None))
+            self.assertFalse(win.findChild(QObject, "chat-keyboard").isVisible())
             sequence(win, "43556#*")
             self.assertEqual(c.currentDraft(), "43556#*")
             self.assertFalse(pad.property("shown"))

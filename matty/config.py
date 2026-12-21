@@ -24,6 +24,7 @@ DEFAULTS = {
     "disposableLinks": QUBES,
     "allowWebRTC": not QUBES,
     "voiceSounds": True,
+    "normalizeMedia": True,
     "lockControls": not QUBES,
     "cache": False,
     "preload": False,

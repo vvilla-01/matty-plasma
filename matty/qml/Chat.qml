@@ -39,7 +39,7 @@ FocusScope {
         if (!tv) return
         const header=[backButton,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
-        const buttons=(inHeader ? header : [attachButton,compose,emotes,sendButton]).filter(b=>b.visible && b.enabled)
+        const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
         const index=buttons.indexOf(button)
         const key=event.key
         if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) button.click()
@@ -458,6 +458,7 @@ FocusScope {
             }
         }
         ColumnLayout {
+            id: footer
             Layout.fillWidth: true; Layout.margins: chat.tv ? 0 : 12*chat.u; Layout.topMargin: 12*chat.u; spacing: 4
             visible: !!client.channelId
             C.Label { text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
@@ -482,11 +483,13 @@ FocusScope {
                 }
             }
             Rectangle {
+                id: editorBox
                 Layout.fillWidth: true
                 implicitHeight: inputRow.implicitHeight + 12
                 radius: 11*chat.u; color: ui.panel
-                border.color: compose.activeFocus ? ui.accent : ui.line
-                border.width: chat.tv && compose.activeFocus ? Math.ceil(2*chat.u) : 1
+                readonly property bool composing: compose.activeFocus || ui.tvEditing(compose)
+                border.color: composing ? ui.accent : ui.line
+                border.width: chat.tv && composing ? Math.ceil(2*chat.u) : 1
                 RowLayout {
                     id: inputRow
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 7 }
@@ -502,6 +505,8 @@ FocusScope {
                             id: compose
                             implicitWidth: 1
                             objectName: "composer"
+                            readonly property bool remoteEntry: chat.tv && client.settings.tvKeypad!=="Off"
+                            readonly property real draftSpace: chat.height-footer.parent.y-footer.y-editorBox.y
                             readonly property var tvUp: uploads.count ? uploads : messages
                             readonly property var tvDown: sendButton.enabled ? sendButton : emotes
                             wrapMode: TextEdit.Wrap; font.pixelSize: (chat.tv ? 17 : 15)*chat.u
@@ -511,7 +516,13 @@ FocusScope {
                             readOnly: client.composerBusy
                             placeholderTextColor: ui.muted
                             placeholderText: client.rootId ? qsTr("Reply to thread") : qsTr("Message %1").arg(client.channel.display_name || "")
-                            Component.onCompleted: emojiEditor.attach(textDocument,Math.round(20*chat.u))
+                            Component.onCompleted: {
+                                emojiEditor.attach(textDocument,Math.round(20*chat.u))
+                                remotePad.remoteEditor(compose,remoteEntry)
+                            }
+                            onRemoteEntryChanged: remotePad.remoteEditor(compose,remoteEntry)
+                            onReadOnlyChanged: remotePad.remoteEditor(compose,remoteEntry)
+                            onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
                             onTextChanged: {
                                 emojiEditor.schedule()
                                 if ((activeFocus || ui.tvEditing(compose)) && !chat.editing) {
@@ -526,7 +537,7 @@ FocusScope {
                                     attachButton.forceActiveFocus(Qt.TabFocusReason)
                                     event.accepted=true
                                 } else if (chat.tv && !event.modifiers && event.key===Qt.Key_Right && cursorPosition===length) {
-                                    emotes.forceActiveFocus(Qt.TabFocusReason)
+                                    keysButton.forceActiveFocus(Qt.TabFocusReason)
                                     event.accepted=true
                                 } else if (event.matches(StandardKey.Paste) && !readOnly && !chat.editing) {
                                     const result=client.previewPaste()
@@ -549,6 +560,15 @@ FocusScope {
                                 }
                             }
                         }
+                    }
+                    ChatButton {
+                        id: keysButton
+                        objectName: "chat-keyboard"
+                        visible: chat.tv
+                        enabled: !compose.readOnly
+                        glyph: "input-keyboard"
+                        tip: qsTr("Open keyboard")
+                        onClicked: keyboard.typeIn(compose)
                     }
                     ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs (Ctrl+E)"); onClicked: expressions.forMessage(emotes) }
                     ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }

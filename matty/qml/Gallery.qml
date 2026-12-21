@@ -294,6 +294,7 @@ C.Popup {
             }
             MediaPlayer {
                 id: player
+                Component.onCompleted: media.watchPlayback(player)
                 videoOutput: display
                 audioOutput: AudioOutput { id: sound }
                 onPlaybackStateChanged: {
@@ -325,7 +326,14 @@ C.Popup {
             }
             HoverHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onPointChanged: if (hovered && gallery.movie && !drag.active) gallery.reveal()
+                // Qt can re-send a stationary hover during remote paging.
+                property point lastHover: Qt.point(-1,-1)
+                onPointChanged: {
+                    const p=point.scenePosition
+                    const moved=lastHover.x>=0 && (p.x!==lastHover.x || p.y!==lastHover.y)
+                    lastHover=p
+                    if (moved && hovered && gallery.movie && gallery.loaded && !drag.active) gallery.reveal()
+                }
             }
             DragHandler {
                 id: drag

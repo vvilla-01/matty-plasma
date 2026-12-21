@@ -71,6 +71,7 @@ def _template(win, client):
     win.findChild(QObject, "mainActionButton").click()
     client.setting("allowWebRTC", False)
     client.setting("sendTyping", False)
+    client.setting("normalizeMedia", False)
     client.setting("tvKeypad", "Predictive")
     client.setting("doubleTapReaction", "rocket")
     client.setting("disposableLinks", True)
@@ -84,7 +85,10 @@ def _template(win, client):
         and cfg.servers[0].get("mumble") == "voice.example.invalid:64738"
         and cfg.settings["disposableLinks"]
         and cfg.settings["doubleTapReaction"] == "rocket"
-        and not any(cfg.settings[k] for k in ("allowWebRTC", "remember", "autoConnect", "sendTyping")),
+        and not any(
+            cfg.settings[k]
+            for k in ("allowWebRTC", "remember", "autoConnect", "sendTyping", "normalizeMedia")
+        ),
         "Offline template export or import failed.",
     )
     cfg.save()
@@ -104,6 +108,7 @@ def _template(win, client):
 def _remote(win):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
     from PySide6.QtGui import QKeyEvent
+    from PySide6.QtQuick import QQuickItem
     from PySide6.QtTest import QTest
 
     _require(win.property("tvLanding"), "TV home did not load.")
@@ -133,6 +138,14 @@ def _remote(win):
     QTest.keyClick(win, Qt.Key_Right)
     QTest.keyClick(win, Qt.Key_A, Qt.ControlModifier)
     QTest.keyClick(win, Qt.Key_Backspace)
+    QTest.keyClick(win, Qt.Key_Return)
+    QTest.keyClick(win, Qt.Key_Select)
+    _require(
+        composer.hasActiveFocus()
+        and not composer.flags() & QQuickItem.Flag.ItemAcceptsInputMethod
+        and not win.findChild(QObject, "tvKeyboard").property("visible"),
+        "OK unexpectedly opened a keyboard in the TV composer.",
+    )
     QTest.keyClick(win, Qt.Key_Escape)
     QTest.qWait(120)
     _require(not composer.property("text") and timeline.hasActiveFocus(), "TV keypad lost focus.")

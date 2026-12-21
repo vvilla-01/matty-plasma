@@ -51,7 +51,7 @@ After the first connection, **Open conversation** resumes the current channel. *
 | Menu | Open channel tools in a chat or choose a server from expanded video |
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
-| OK or Select | Open the focused item or a message’s actions. In an editable field, Select or Media Center OK opens the on-screen keyboard |
+| OK or Select | Open the focused item or a message’s actions. In chat, accept a pending word and keep the draft visible |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
 | Guide and CH +/− | Open the channel list or move between visible text conversations |
@@ -64,7 +64,9 @@ On Bigscreen, start typing from the timeline or focus the message box. Press **4
 
 Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Chat → Bigscreen number pad** to set the default, including **Off** for a physical keyboard. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
 
-Prediction is available for chat, thread replies, search and emoji search. Other text fields start in multi-tap or digits. Sensitive fields, two-factor codes and certificate fingerprints use literal digits. Matty listens only in its TV window. It does not remap system keys or open input devices. Plasma may reserve Home and Menu. A receiver that maps OK to Enter can open the keyboard on an empty field or send a finished draft with Enter enabled. Select or Menu in a field opens the D-pad keyboard.
+Prediction is available for chat, thread replies, search and emoji search. Other text fields start in multi-tap or digits. Sensitive fields, two-factor codes and certificate fingerprints use literal digits. Matty listens only in its TV window. It does not remap system keys or open input devices.
+
+In chat, pressing OK in an empty message stays in the editor. To open the D-pad keyboard, finish the current word, press **Right** at the end of the draft to highlight the keyboard icon, then press **OK**. **Menu** also opens it if Plasma passes that key to the app. The keyboard and suggestions leave the message visible. While the Bigscreen number pad is enabled, Matty suppresses Plasma’s automatic keyboard for this editor. Turn the number pad **Off** to restore normal input method behavior.
 
 In a thread, the new reply count falls as you read. Edits, deletions and system messages do not add to the count. In the attachment gallery, use Left and Right on photos, Info to switch to an unobstructed view, and OK on a photo indicator to jump directly to it. Video controls hide during playback.
 
@@ -120,6 +122,8 @@ From Dolphin choose **Share with Matty…** for up to ten local files. Select a 
 
 Photos and videos from one post open in a shared gallery. The Matty player keeps a live stream or clip open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
+**Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
+
 The [encrypted cache](docs/cache.md) can retain up to 400 recent posts in each of 200 conversations, within 96 MiB. If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
 
 ## Controls
@@ -152,7 +156,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.14.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.14.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.15.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.15.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

@@ -15,6 +15,7 @@
     "cache": false,
     "keepOutbox": false,
     "lockControls": false,
+    "normalizeMedia": true,
     "embedTwitch": false,
     "autoConnect": false,
     "remoteGifs": false,

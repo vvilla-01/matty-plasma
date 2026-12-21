@@ -250,12 +250,19 @@ Rectangle {
                                     border.color: ui.accent; border.width: teamItem.visualFocus ? 3 : 0
                                 }
                                 contentItem: C.Label {
+                                    visible: teamImage.status!==Image.Ready
                                     color: teamItem.chosen ? "white" : ui.fg; font.bold: true; font.pixelSize: 18*nav.u
                                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: teamItem.modelData.display_name.slice(0,2).toUpperCase()
                                 }
-                                Picture { anchors.fill: parent; anchors.margins: 5; path: teamItem.modelData.last_team_icon_update ? "teams/"+teamItem.modelData.id+"/image" : "" }
+                                Picture {
+                                    id: teamImage
+                                    anchors.fill: parent
+                                    anchors.margins: 5*nav.u
+                                    path: teamItem.modelData.last_team_icon_update ?
+                                          "teams/"+teamItem.modelData.id+"/image?_="+teamItem.modelData.last_team_icon_update : ""
+                                }
                                 Rectangle {
                                     visible: teamItem.chosen ? client.unreadChannels : !!teamItem.modelData.unread
                                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }

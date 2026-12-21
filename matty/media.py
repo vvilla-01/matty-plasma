@@ -28,6 +28,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 
 from .banner import GifPreview
 from .formatting import _web, beside_gifs, markdown
+from .normalization import QtNormalizer
 from .storage import IMAGE_LIMIT
 
 
@@ -164,6 +165,7 @@ class Media(QObject):
         self.still_key = ""
         self.still_target = None
         self.decoder = self.sink = None
+        self._normalizer = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
         self.timeout.timeout.connect(self._finish_still)
         client.sessionEnded.connect(self._switch)
@@ -287,7 +289,25 @@ class Media(QObject):
                 reply.abort()
         self.external.clear()
 
+    @Slot(QObject)
+    def watchPlayback(self, player):
+        self._normalizer = QtNormalizer(
+            player, getattr(self.client, "settings", {}).get("normalizeMedia", True)
+        )
+        player.destroyed.connect(self._forget_player)
+
+    @Slot()
+    def _forget_player(self):
+        self._normalizer = None
+
+    def detachPlayback(self):
+        if self._normalizer:
+            self._normalizer.set_enabled(False)
+            self._forget_player()
+
     def _preferences_changed(self):
+        if self._normalizer:
+            self._normalizer.set_enabled(self.client.settings.get("normalizeMedia", True))
         if not self.client.settings.get("remoteGifs"):
             self.generation += 1
             self._cancel_external()

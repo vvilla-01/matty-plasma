@@ -14,6 +14,7 @@ os.environ.update(
     QT_QUICK_BACKEND="software",
     QT_FORCE_STDERR_LOGGING="1",
     DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
+    PULSE_SERVER="unix:/nonexistent",
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -49,6 +50,14 @@ def sample(path):
             "lavfi",
             "-i",
             "testsrc2=size=160x90:rate=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=450:sample_rate=48000",
+            "-af",
+            "volume=5",
+            "-c:a",
+            "libopus",
             "-t",
             "25",
             "-c:v",
@@ -171,6 +180,14 @@ def run(*_):
             assert qml("playback.player === client.playback && !playback.expanded")
             assert client.playbackSite == a.url and player.title == "Alpha clip"
             assert player.output.isMuted() and not client.playback.protectOutput()
+            assert client.settings["normalizeMedia"]
+            wait(lambda: 0 < player.output.volume() < 0.75)
+            client.setting("normalizeMedia", False)
+            assert player.output.volume() == 1 and player.output.isMuted()
+            assert player.media.audioBufferOutput() is None
+            client.setting("normalizeMedia", True)
+            wait(lambda: 0 < player.output.volume() < 0.75)
+            assert player.output.isMuted()
             player.toggleMute()
             assert not player.output.isMuted()
             sink, decoder, serial = player.sink, player.media, player.serial
@@ -232,6 +249,12 @@ def run(*_):
                 "chat.viewer.files.length===1 && !chat.viewer.ownWorkspace && attachmentPlayback.visible"
             )
             assert qml("chat.viewer.audio.muted && !chat.viewer.protectOutput()")
+            wait(lambda: qml("chat.viewer.audio.volume < 0.75"))
+            client.setting("normalizeMedia", False)
+            assert qml("chat.viewer.audio.muted && chat.viewer.audio.volume === 1")
+            client.setting("normalizeMedia", True)
+            wait(lambda: qml("chat.viewer.audio.volume < 0.75 && chat.viewer.audio.muted"))
+            print("PASS normalized background clip and gallery audio across sites, toggle and mute")
             qml("attachmentPlayback.focusControls()")
             QTest.keyClick(window, Qt.Key_Left)
             assert window.activeFocusItem().objectName() == "attachmentMute"

@@ -189,6 +189,7 @@ class Account(QObject):
             self.voice.changed.connect(self.client._schedule_trim)
         self.api.allow_webrtc = self.client.settings["allowWebRTC"]
         self.voice.sounds = self.client.settings["voiceSounds"]
+        self.plugin.player.set_normalization(self.client.settings["normalizeMedia"])
 
     def _notice(self, text):
         if self.active:

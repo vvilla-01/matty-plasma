@@ -42,7 +42,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.14.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.15.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -104,7 +104,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.14.0")
+    app.setApplicationVersion("0.15.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -260,10 +260,13 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             if keypad.filter(win, event):
                 return True
             key = event.key()
-            # The custom HP keymap sends regular Enter for OK. With an empty
-            # editor, offer the D-pad keyboard instead of submitting a blank field.
+            # OK can arrive as either Select or Enter. In chat the keyboard
+            # is an explicit action, separate from accepting a word or sending.
             item = win.activeFocusItem()
             enter = key in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() == Qt.NoModifier
+            if item and item.objectName() == "composer":
+                if key == Qt.Key_Select or (enter and not item.property("length")):
+                    return True
             if (
                 item
                 and item.property("cursorPosition") is not None
@@ -339,6 +342,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         push.close()
         share.close()
         win.removeEventFilter(remote)
+        media.detachPlayback()
         client.disconnectServer()
         client.panelChanged.disconnect(bind_panel)
         tray.deleteLater()

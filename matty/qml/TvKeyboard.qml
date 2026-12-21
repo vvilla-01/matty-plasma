@@ -11,11 +11,15 @@ C.Popup {
     objectName: "tvKeyboard"
     parent: C.Overlay.overlay
     x: Math.round((parent.width-width)/2)
-    y: Math.round((parent.height-height)/2)
+    y: chatField ? Math.round(ui.height-draftGap-height) : Math.round((parent.height-height)/2)
     width: Math.min(ui.width-2*ui.tvSafe,842*u)
-    height: Math.min(ui.height-2*ui.tvSafe,467*u)
-    readonly property real u: Math.min(ui.scale,ui.height/452)
-    padding: 18*u
+    // Keep chat's real, scrolling editor visible below the keys. The top
+    // strip remains available for number-pad choices even on a small TV.
+    height: chatField ? Math.min(350*u,ui.height-draftGap-120*ui.scale) : Math.min(ui.height-2*ui.tvSafe,467*u)
+    readonly property real u: Math.min(ui.scale,ui.height/(chatField ? 570 : 452))
+    readonly property bool chatField: !!field && field.objectName==="composer"
+    readonly property real draftGap: chatField ? field.draftSpace+12*u : 0
+    padding: (chatField ? 12 : 18)*u
     property var field: null
     property bool upper: false
     onVisibleChanged: if (visible && !client.bigscreen) close()
@@ -39,7 +43,13 @@ C.Popup {
         || !!(field.inputMethodHints & (Qt.ImhSensitiveData | Qt.ImhHiddenText)) || field.objectName==="loginMfa")
     focus: true
     modal: true
-    C.Overlay.modal: Rectangle { color: Qt.alpha(ui.bg,.88) }
+    C.Overlay.modal: Item {
+        Rectangle {
+            width: parent.width
+            height: parent.height-pad.draftGap
+            color: Qt.alpha(ui.bg,.88)
+        }
+    }
     closePolicy: C.Popup.CloseOnEscape
     background: Rectangle { radius: 16*pad.u; color: ui.panel; border.color: ui.line }
     function typeIn(target) {
@@ -94,6 +104,7 @@ C.Popup {
         ignoreUnknownSignals: true
         function onVisibleChanged() { if (!pad.field || !pad.field.visible) pad.close() }
         function onEnabledChanged() { if (!pad.field || !pad.field.enabled) pad.close() }
+        function onReadOnlyChanged() { if (!pad.field || pad.field.readOnly) pad.close() }
     }
     contentItem: FocusScope {
         id: surface
@@ -133,10 +144,11 @@ C.Popup {
             }
             C.Label {
                 objectName: "keyboardPreview"
+                visible: !pad.chatField
                 Layout.fillWidth: true
                 font.pixelSize: 24*pad.u
                 textFormat: Text.PlainText
-                text: !pad.field ? "" : pad.secret ? "•".repeat(Math.min(pad.field.length,40)) :
+                text: !pad.field || pad.chatField ? "" : pad.secret ? "•".repeat(Math.min(pad.field.length,40)) :
                     pad.field.text.slice(0,pad.field.cursorPosition)+"│"+pad.field.text.slice(pad.field.cursorPosition)
                 color: ui.fg
                 maximumLineCount: 1

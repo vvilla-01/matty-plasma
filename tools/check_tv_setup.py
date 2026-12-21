@@ -66,6 +66,7 @@ def run(*_):
             key(Qt.Key_Select)
             assert client.settings["voiceSounds"] != before
             for name in (
+                "normalizeMedia",
                 "lockControls",
                 *([] if client.settings["disposableLinks"] else ["embedTwitch"]),
                 "compactMessages",

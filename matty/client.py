@@ -431,11 +431,13 @@ class Client(QObject):
         self._bigscreen = bigscreen_mode(mode)
         self.api.allow_webrtc = self._settings["allowWebRTC"]
         self._idle_voice.sounds = self._settings["voiceSounds"]
+        self._idle_plugin.player.set_normalization(self._settings["normalizeMedia"])
         # Importing defaults or disabling WebRTC must also affect parked accounts.
         for account in self._accounts.values():
             account.api.allow_webrtc = self.api.allow_webrtc
             if account.voice:
                 account.voice.sounds = self._settings["voiceSounds"]
+                account.plugin.player.set_normalization(self._settings["normalizeMedia"])
                 if not self.api.allow_webrtc and account.voice.active:
                     account.voice.leave()
                 if not self.api.allow_webrtc and account.plugin.player.live:

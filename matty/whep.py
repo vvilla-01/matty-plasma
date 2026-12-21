@@ -11,6 +11,8 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
 from PySide6.QtQml import QmlElement
 from PySide6.QtQuick import QQuickPaintedItem
 
+from .normalization import PlaybackGain, QtNormalizer
+
 QML_IMPORT_NAME = "Matty.Playback"
 QML_IMPORT_MAJOR_VERSION = 1
 
@@ -152,6 +154,9 @@ class Player(QObject):
         self.handle = self._clip_path = self._title = self._error = ""
         self._active = self._ready = self._muted = self._paused = False
         self._audio_lock = Lock()
+        self._normalize = True
+        self._meter = self._normalizer = None
+        self._gain = PlaybackGain()
         self._backgrounded = self._video_warm = False
         self._video_gate = None
         self._idle = QTimer(self, singleShot=True, interval=5 * 60 * 1000)
@@ -239,6 +244,18 @@ class Player(QObject):
         self._update_idle()
         self.changed.emit()
 
+    def set_normalization(self, enabled):
+        if self._normalize == enabled:
+            return
+        with self._audio_lock:
+            self._normalize = enabled
+            self._gain = PlaybackGain()
+            if self._meter is not None:
+                self._meter.set_property("post-messages", enabled)
+                self.audio.set_property("volume", 1.0)
+        if self._normalizer:
+            self._normalizer.set_enabled(enabled)
+
     @Slot(result=bool)
     def protectOutput(self):
         """Also latch mute while the clip downloads or the live peer negotiates."""
@@ -301,6 +318,10 @@ class Player(QObject):
         if pipe:
             pipe.set_state(self.Gst.State.NULL)
         self.pc = self.ice = self.audio = self.video = None
+        if self._normalizer:
+            self._normalizer.set_enabled(False)
+        self._meter = self._normalizer = None
+        self._gain = PlaybackGain()
         self._video_gate = None
         self._video_warm = False
         if self.media:
@@ -342,6 +363,7 @@ class Player(QObject):
             self.output = QAudioOutput(media)
             self.output.setMuted(self._muted)
             media.setAudioOutput(self.output)
+            self._normalizer = QtNormalizer(media, self._normalize)
             media.setVideoSink(self.sink)
             self.buffer = QBuffer(media)
             self.buffer.setData(data)
@@ -454,7 +476,8 @@ class Player(QObject):
             kind = caps.get_structure(0).get_string("media") if caps else ""
             gate = ""
             if kind == "audio":
-                tail = "audioconvert ! audioresample ! volume name=vol ! autoaudiosink"
+                meter = "level name=meter interval=80000000 ! " if Gst.ElementFactory.find("level") else ""
+                tail = f"audioconvert ! audioresample ! {meter}volume name=vol ! autoaudiosink"
             elif kind == "video":
                 if Gst.ElementFactory.find("valve"):
                     gate = "valve name=picture drop-mode=forward-sticky-events ! "
@@ -477,6 +500,9 @@ class Player(QObject):
                 with self._audio_lock:
                     self.audio = branch.get_by_name("vol")
                     self.audio.set_property("mute", self._muted)
+                    self._meter = branch.get_by_name("meter")
+                    if self._meter is not None:
+                        self._meter.set_property("post-messages", self._normalize)
             else:
                 self._video_gate = branch.get_by_name("picture")
                 self.video = branch.get_by_name("screen")
@@ -495,9 +521,24 @@ class Player(QObject):
             self.stop()
             return
         Gst = self.Gst
-        if self.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR | Gst.MessageType.EOS):
-            self._failure(self.serial, "The stream ended or a media decoder is unavailable.")
-            return
+        bus = self.pipe.get_bus()
+        for _ in range(24):
+            message = bus.pop_filtered(
+                Gst.MessageType.ERROR | Gst.MessageType.EOS | Gst.MessageType.ELEMENT
+            )
+            if not message:
+                break
+            if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
+                self._failure(self.serial, "The stream ended or a media decoder is unavailable.")
+                return
+            if self._normalize and self._meter is not None and message.src == self._meter:
+                level = message.get_structure()
+                if level and level.has_name("level"):
+                    channels = level.get_value("rms")
+                    if channels:
+                        rms = 10 ** (min(0.0, max(channels)) / 20)
+                        gain = self._gain.update(rms, level.get_value("duration") / Gst.SECOND)
+                        self.audio.set_property("volume", gain)
         if self.pc.get_property("connection-state").value_nick in ("failed", "closed"):
             self._failure(self.serial, "WebRTC could not reach Broadcast Box.")
             return

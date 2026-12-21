@@ -4,7 +4,8 @@ from bisect import bisect_left
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
-from PySide6.QtGui import QInputMethodEvent, QKeyEvent
+from PySide6.QtGui import QGuiApplication, QInputMethodEvent, QKeyEvent
+from PySide6.QtQuick import QQuickItem
 
 # Qt may leave the RC-6 special buttons unmapped. Scan codes below are XKB
 # keycodes (Linux input-event codes plus eight), not infrared scan codes.
@@ -75,6 +76,19 @@ class Keypad(QObject):
     def __init__(self):
         super().__init__()
         self._index = None
+
+    @Slot(QQuickItem, bool)
+    def remoteEditor(self, field, remote):
+        # Advertise ImEnabled=false to the platform while the TV remote edits
+        # the composer. Explicit commits below still use the real Qt editor.
+        enabled = not remote and not field.property("readOnly")
+        flag = QQuickItem.Flag.ItemAcceptsInputMethod
+        if bool(field.flags() & flag) != enabled:
+            field.setFlag(flag, enabled)
+            if field.hasActiveFocus():
+                QGuiApplication.inputMethod().update(Qt.ImEnabled)
+        if remote and field.hasActiveFocus():
+            QGuiApplication.inputMethod().hide()
 
     @Slot(str, result="QStringList")
     def words(self, digits):

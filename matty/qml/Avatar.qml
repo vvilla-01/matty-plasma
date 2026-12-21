@@ -23,6 +23,7 @@ Item {
         color: Qt.alpha(ui.personColor(face.user?.id),.18)
         C.Label {
             anchors.centerIn: parent
+            visible: image.status!==Image.Ready
             color: ui.personColor(face.user?.id)
             font.pixelSize: face.size * .37
             font.weight: Font.DemiBold
@@ -34,7 +35,8 @@ Item {
             path: face.user?.id && !client.isDemo ? "users/"+face.user.id+"/image?_="+(face.user.last_picture_update||0) : ""
             anchors.fill: parent
             fillMode: Image.PreserveAspectCrop
-            layer.enabled: status===Image.Ready
+            // The software renderer cannot draw the shader mask. Keep the photo visible.
+            layer.enabled: status===Image.Ready && GraphicsInfo.api!==GraphicsInfo.Software
             layer.effect: MultiEffect { maskEnabled: true; maskSource: mask }
         }
         Rectangle { id: mask; anchors.fill: parent; radius: width/2; layer.enabled: true; visible: false }
