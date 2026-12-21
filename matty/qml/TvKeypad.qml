@@ -26,7 +26,7 @@ Item {
                                    Qt.ImhDigitsOnly | Qt.ImhFormattedNumbersOnly | Qt.ImhDialableCharactersOnly)) ||
         ["loginMfa","voicePin"].includes(field.objectName))
     readonly property bool allowWords: !!field && !literal &&
-        ["composer","finderQuery","expressionQuery"].includes(field.objectName)
+        ["composer","finderQuery","expressionQuery","channelAdminQuery","categoryName"].includes(field.objectName)
     readonly property var modes: allowWords ? ["T9","abc","ABC","123"] : ["abc","ABC","123"]
     readonly property var taps: [" ", ".,?!'@:/-#1", "abc2", "def3", "ghi4", "jkl5",
                                  "mno6", "pqrs7", "tuv8", "wxyz9"]

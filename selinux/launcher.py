@@ -10,6 +10,37 @@ import selinux
 enabled = selinux.is_selinux_enabled()
 if enabled < 0 or (enabled and selinux.getcon()[1].split(":")[2] != "matty_plasma_t"):
     sys.exit("Matty could not enter its SELinux domain. Check matty-plasma-selinux and the launcher label.")
+if enabled and selinux.security_getenforce() != 1:
+    sys.exit("Matty requires enforcing mode when SELinux is enabled.")
+
+# Use packaged Qt, QML and multimedia code. Do not inherit debug capture
+# destinations, plugin search overrides or a scanner from the login shell.
+os.environ["PATH"] = "/usr/bin:/bin"
+for key in (
+    "SSLKEYLOGFILE",
+    "QML_IMPORT_PATH",
+    "QML2_IMPORT_PATH",
+    "QML_DISK_CACHE_PATH",
+    "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
+    "QT_DEBUG_PLUGINS",
+    "QTWEBENGINE_REMOTE_DEBUGGING",
+    "QTWEBENGINE_DISABLE_SANDBOX",
+    "QTWEBENGINE_CHROMIUM_FLAGS",
+    "GST_DEBUG",
+    "GST_DEBUG_FILE",
+    "GST_DEBUG_DUMP_DOT_DIR",
+    "GST_TRACERS",
+    "GST_PLUGIN_SCANNER",
+    "GST_PLUGIN_SCANNER_1_0",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_PATH_1_0",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+    "GST_PLUGIN_LOADING_WHITELIST",
+):
+    os.environ.pop(key, None)
+os.environ["GST_PLUGIN_SYSTEM_PATH_1_0"] = "/usr/lib64/gstreamer-1.0"
 
 # The system app and Breeze icons are installed under /usr. Avoid probing or
 # trying to update the separate Flatpak export caches in a Plasma session.

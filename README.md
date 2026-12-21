@@ -38,17 +38,27 @@ For alerts after quitting, configure [UnifiedPush](docs/push.md) per server unde
 
 On Fedora, the desktop wallet saves session tokens after successful sign-in. **Settings → Sessions and storage → Reconnect to signed-in servers on startup** restores these connections and selects the last workspace. Temporary failures retry independently. Saving a server address alone never starts a login. Passwords and two-factor codes are never replayed. The built-in Qubes defaults leave wallet storage, automatic sign-in and notification previews off.
 
+### Start minimized at login
+
+In the Fedora RPM, open **Settings → Sessions and storage**. Enable **Save sessions in the desktop wallet**, **Reconnect to signed-in servers on startup** and **Start minimized and reconnect at desktop login**. Sign in once on each server you want to restore. At your next graphical login, Matty starts minimized and reconnects those sessions. The wallet may ask you to unlock it. Choose Matty in the launcher to bring it back.
+
+This option is off by default and requires a saved session. Disabling wallet storage or reconnect also turns it off. It stays local to the user and is excluded from template exports. In Qubes, configure it separately in the networked app qube.
+
 ## Desktop and living room
 
 **Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens a full-screen TV home with a conversation shortcut, channel guide, messages, live video, clips and voice. The streaming tiles appear when the Matty Plugin is available. The TV home uses a dark palette by default and respects an explicit light, dim or OLED theme. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
 
-After the first connection, **Open conversation** resumes the current channel. **More conversations** prioritizes mentions and unread channels. The TV home leaves messages unread while you browse. During a call or playback, move up from **Servers** to reach the activity controls. The microphone stays with the original call. Notifications open their destination directly.
+When the TV home first opens, **Open conversation** has focus. Press **OK** to resume the current channel. **More conversations** prioritizes mentions and unread channels. The TV home leaves messages unread while you browse. During a call or playback, move up from **Servers** to reach the activity controls. The microphone stays with the original call. Notifications open their destination directly.
+
+**Messages** opens the direct and group inbox with focus on a conversation, or on **New message** if the list is empty. Browse with Up and Down and press **OK** to open a chat. Choose **Search** when you want to type. **Back** from search or recipient selection returns to the inbox.
+
+**Back** from Settings restores focus to the previous screen. The **Quick reactions** editor opens above Settings. Session recovery, voice sign-in and the prompts for external links, signing out and removing a server use TV controls.
 
 | Remote | What it does |
 |---|---|
 | Arrow keys on TV home | Move between the top controls, current conversation, shortcuts and other channels |
 | Up and Down | Browse messages, rooms, menus and settings |
-| Menu | Open channel tools in a chat or choose a server from expanded video |
+| Menu | Reach channel tools in chat, organize a conversation in the guide or choose a server from expanded video |
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item or a message’s actions. In chat, accept a pending word and keep the draft visible |
@@ -76,7 +86,9 @@ On Bigscreen, start typing from the timeline or focus the message box. Press **4
 
 Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Chat → Bigscreen number pad** to set the default, including **Off** for a physical keyboard. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
 
-Prediction is available for chat, thread replies, search and emoji search. Other text fields start in multi-tap or digits. Sensitive fields, two-factor codes and certificate fingerprints use literal digits. Matty listens only in its TV window. It does not remap system keys or open input devices.
+After “talk to you ”, press **\*** for “later”. If a suggestion is missing, type two digits to narrow the list. After “good luck ”, try **8 6 → \*** for “tomorrow” or **8 6 → \* → \*** for “today”.
+
+T9 spelling is available for chat, thread replies, category names, message and member searches, and emoji search. Next-word suggestions appear in chat. Other text fields start in multi-tap or digits. Sensitive fields, two-factor codes and certificate fingerprints use literal digits. Matty listens only in its TV window. It does not remap system keys or open input devices.
 
 In chat, pressing OK in an empty message stays in the editor. To open the D-pad keyboard, finish the current word, press **Right** at the end of the draft to highlight the keyboard icon, then press **OK**. **Menu** also opens it if Plasma passes that key to the app. The keyboard and suggestions leave the message visible. While the Bigscreen number pad is enabled, Matty suppresses Plasma’s automatic keyboard for this editor. Turn the number pad **Off** to restore normal input method behavior.
 
@@ -120,15 +132,31 @@ Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a pl
 
 Before uploading supported photos and videos, Matty removes common embedded location and camera metadata from an in-memory copy. Originals stay unchanged. JPEG, PNG, GIF, WebP and MP4-family containers have dedicated handlers. Some other camera images convert to PNG. An unreadable recognized format may be rejected. Check filenames, visible or audible content and timed data tracks yourself. Documents, WebM and unrelated formats pass through unchanged.
 
-The sidebar follows the server's channel categories. Fold a category to keep the current chat, mentions and unmuted unread channels in view. The envelope in the team rail opens direct and group conversations. Open channel details for the member count, full topic, channel search, mute and leave actions. On TV, press Menu from the message list or move up to the header, then move right to the information button.
+Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
 
-In channel details, **Search here** restricts the results to this conversation, including individual and group messages. **Links** lists links from the purpose and header for opening or copying. Press Up from Mute to read a long description, then scroll with Up and Down.
+### Organize conversations
+
+On desktop choose **Edit categories** beside the team name. On Bigscreen open **Channels** and press **Menu** on a category heading to edit it, or on a conversation to move it. Choose **New category** in the category list to create one for the current team. **All categories** also shows empty categories.
+
+- Rename or delete a custom category, move categories up or down, and choose a sort order. Deleting a category keeps its conversations.
+- Use **Move a conversation here** to add a channel, direct message or group message. Administrator-managed categories are read-only.
+- Press **OK** on a heading to fold it for this session. Use **Collapse by default** or **Expand by default** in category settings to save the preference on the server.
+
+### Channel details and administration
+
+Open **Channel details** from the chat header. On TV press **Menu** from the messages, move right to the information button and press **OK**. **Search here** restricts results to the current conversation. **Links** lists links in the purpose and header. Move up from **Mute channel** to read a long description.
+
+Choose **Manage** in a public or private channel. Matty checks your current roles and offers the actions they allow. The server makes the final decision.
+
+- Change the display name, purpose or header independently. **Channel URL** changes the last part of the link. Review it carefully because existing links and mentions may stop working.
+- Use **Add people** to find team members or **Manage members** to remove someone or grant or revoke a channel admin role.
+- **Make public** can expose earlier messages and files to other team members. **Make private** keeps existing members. **Archive channel** closes the channel for everyone and clears local history and drafts. These prompts, URL changes and membership changes start on **Cancel**. On TV press **Right** and **OK** to confirm.
 
 In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
 
-Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
+### Reading messages
 
-Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. The header briefly indicates **↑ Older** or **↓ Newer**. On narrow windows the arrow alone shows direction. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
+Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
@@ -164,7 +192,7 @@ The [encrypted cache](docs/cache.md) can retain up to 400 recent posts in each o
 | Search messages | Ctrl+F |
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
-| Player controls | Ctrl+J to focus, F to expand, Back to shrink, M to mute |
+| Player controls | Ctrl+J focuses the compact player. F expands a live stream. Back shrinks live streams or stops a clip. M toggles mute |
 | Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
 | Paste a screenshot or files | Ctrl+V in the composer |
 | Settings | Ctrl+, |
@@ -186,10 +214,10 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.20.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.20.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.21.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.21.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
 **Upgrading a per-user install** — Quit Matty including the tray, then run `./tools/install_confined.sh` from the source directory with both RPMs beside that directory. It installs both packages, refreshes the labels of existing Matty settings, checks the installed files and runs a confined smoke test and an audit review. The previous stock launcher delegates to the system RPM after migration. See [policy scope and verification](docs/selinux.md) for the manual steps and Qubes guidance.
 
-The dedicated domains apply to the RPM launchers. Source and per-user installations are development builds without that automatic transition. For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.
+The dedicated domains apply to the RPM launchers. With SELinux enabled, Matty requires enforcing mode and the expected domain. Systems with SELinux disabled lack this protection. Source and per-user installations are development builds without that automatic transition. For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](docs/development.md) for the packages and tests. The installer does not change your firewall or enable network services.

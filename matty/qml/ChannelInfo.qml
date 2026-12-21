@@ -65,6 +65,7 @@ C.Dialog {
         if (tv) mute.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: {
+        if (management.item) management.item.close()
         confirm.close()
         destinations.close()
         sections=({})
@@ -111,10 +112,26 @@ C.Dialog {
                 }
             }
             Control {
+                id: manage
+                objectName: "channelManage"
+                Layout.fillWidth: false
+                visible: ["O","P"].includes(details.channel.type)
+                text: qsTr("Manage"); icon.name: "configure"
+                KeyNavigation.up: leave.visible ? leave : links.visible ? links : members
+                KeyNavigation.down: description.canScroll ? description : mute
+                KeyNavigation.right: dismiss
+                onClicked: {
+                    if (client.channelBusy || details.channelId!==client.channelId) return
+                    management.active=true
+                    management.item?.inspect(details.channelId)
+                }
+            }
+            Control {
                 id: dismiss
                 objectName: "channelClose"
                 Layout.fillWidth: false
                 text: qsTr("Close"); icon.name: "window-close"
+                KeyNavigation.left: manage.visible ? manage : null
                 KeyNavigation.up: leave.visible ? leave : links.visible ? links : members
                 KeyNavigation.down: description.canScroll ? description : mute
                 onClicked: details.close()
@@ -199,7 +216,7 @@ C.Dialog {
                 icon.name: details.channel.muted ? "notifications" : "notifications-disabled"
                 text: client.channelBusy ? qsTr("Updating…") :
                       details.channel.muted ? qsTr("Unmute channel") : qsTr("Mute channel")
-                KeyNavigation.up: description.canScroll ? description : dismiss
+                KeyNavigation.up: description.canScroll ? description : manage.visible ? manage : dismiss
                 KeyNavigation.down: search
                 KeyNavigation.right: pins
                 onClicked: if (!client.channelBusy) client.muteChannel(!details.channel.muted)
@@ -267,11 +284,22 @@ C.Dialog {
     }
     MessageLinks {
         id: destinations
+        z: details.z+1
         forChannel: true
         onChannelChosen: target=>details.follow(target)
     }
+    Loader {
+        id: management
+        active: false
+        sourceComponent: ChannelAdmin {
+            z: details.z+1
+            onClosed: if (details.visible && manage.visible && details.channelId===client.channelId)
+                          manage.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
     C.Dialog {
         id: confirm
+        z: details.z+1
         objectName: "confirmLeave"
         parent: C.Overlay.overlay
         anchors.centerIn: parent

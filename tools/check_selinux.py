@@ -15,6 +15,7 @@ except ImportError:
     raise SystemExit("Missing python3-libselinux. Use Fedora's /usr/bin/python3.") from None
 
 APP = "ceo.villa.MattyPlasma"
+AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
 NAME = "matty-plasma"
 SSO = Path("/usr/libexec/matty-plasma-sso")
 FLAGS = os.O_PATH | os.O_NOFOLLOW
@@ -142,6 +143,7 @@ class Check:
         self.path(self.prefix / "bin" / NAME, owner, "launcher")
         if self.prefix == Path("/usr"):
             self.path(SSO, owner, "sso")
+            self.path(AUTOSTART, owner)
         self.path(self.tree, owner, tree=True)
         for missing in sorted(self.required):
             self.fail(missing, "missing required application file")
@@ -174,11 +176,13 @@ class Check:
         """Look up deployed paths without accessing the installed files or staging directory."""
         self.required.add(Path("/usr/bin") / NAME)
         self.required.add(SSO)
+        self.required.add(AUTOSTART)
         for line in sys.stdin:
             mode, name = line.rstrip("\n").split("\t", 1)
             mode, path = int(mode), Path(name)
             if (
-                Path("/usr") not in path.parents
+                (Path("/usr") not in path.parents and path != AUTOSTART)
+                or (path == AUTOSTART and not stat.S_ISREG(mode))
                 or ".." in path.parts
                 or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode))
                 or mode & 0o6022

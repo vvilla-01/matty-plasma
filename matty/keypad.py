@@ -1,14 +1,15 @@
 """Translate keys delivered to the Bigscreen window. No device or global input access."""
 
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QInputMethodEvent, QKeyEvent
 from PySide6.QtQuick import QQuickItem
 
-from .keypad_words import KEYS, SHORT_FORMS
+from .keypad_words import KEYS, SHORT_FORMS, TOPICS
 
 # Qt may leave the RC-6 special buttons unmapped. Scan codes below are XKB
 # keycodes (Linux input-event codes plus eight), not infrared scan codes.
@@ -311,53 +312,127 @@ _CHAT = {
     "be.there.in": "a about ten",
 }
 
-# Sparse contexts include uncommon devices and dates. Supply plausible
-# continuations without moving a specific phrase such as "see you later".
-_FOLLOW_UPS = {
-    word: choices.split()
-    for words, choices in (
-        ("monday tuesday wednesday thursday friday saturday sunday", "at night morning"),
-        ("tomorrow yesterday today", "at morning afternoon"),
-        ("morning afternoon evening night midnight lunch dinner", "at tomorrow then"),
-        ("seconds minutes hours days weeks months years", "ago later left"),
-        ("meeting class practice training", "at starts tomorrow"),
-        ("home here there outside office town station", "at now soon"),
-        (
-            "headset mic microphone webcam camera audio video bluetooth keyboard keypad remote controller "
-            "laptop tv phone screen pc computer volume wifi connection",
-            "is works fine",
-        ),
-        (
-            "stream clip song film show movie book game post photo message picture file gif replay app server "
-            "channel chat room link feed profile password emoji plugin",
-            "is from was",
-        ),
-        ("text call ping tell email notify dm invite ask remind", "me you them"),
-        ("hi hey hello yo", "there how everyone"),
-        ("yes yeah yup yep ok okay sure alright", "i will thanks"),
-        ("going coming leaving arriving heading driving walking moving", "to home back"),
-        (
-            "typing writing playing watching working looking getting feeling talking waiting checking reading "
-            "trying doing listening streaming running thinking uploading downloading editing studying sending "
-            "joining saying eating asking hearing",
-            "the with it",
-        ),
-        ("speak talk meet hang", "with to later"),
-        ("everyone anyone everybody anybody someone somebody", "is was wants"),
-        (
-            "happy good sad sleepy tired late hungry bored sick pretty awesome excited angry surprised sorry "
-            "scared busy ready fine",
-            "to about for",
-        ),
-        ("why where what when how who", "do are is"),
-        (
-            "play watch share get open send check try join read use see update change download install copy "
-            "find hear finish fix buy do need like have start cancel stop mute restart",
-            "the a it",
-        ),
-    )
-    for word in words.split()
+# The next-word strip can offer a conversational continuation without
+# changing the spelling ranking after the user enters the full digits.
+_CONTINUATIONS = {
+    **_CHAT,
+    "talk.to.you": "later soon tomorrow",
+    "see.you.in": "the a chat",
+    "see.you.at": "the home work",
+    "see.you.on": "friday mumble monday",
+    "be.back.in": "a ten five",
+    "back.in.the": "chat morning game",
+    "i'll.be.back": "in soon later",
+    "give.me.a": "minute second call",
+    "give.me": "a the your",
+    "me.a": "minute call message",
+    "i'm.on": "my the mumble",
+    "i.am.on": "my the mumble",
+    "my.way": "home to back",
+    "on.my.way": "home to back",
+    "what's.going": "on to",
+    "what's.the": "plan name best",
+    "how.about": "you tomorrow tonight",
+    "what.about.the": "meeting game server",
+    "do.you.know": "if how when",
+    "do.you.think": "we i you",
+    "i.was": "just going wondering",
+    "i.was.just": "about wondering checking",
+    "i.was.going": "to home out",
+    "would.you": "like mind be",
+    "would.you.like": "to a some",
+    "you.like.to": "join play watch",
+    "did.you.want": "to me a",
+    "are.you.coming": "to over tonight",
+    "will.you.be": "there home able",
+    "i.should.be": "able there back",
+    "let.me.check": "the if with",
+    "i.can.join": "in now later",
+    "can.i.join": "you the now",
+    "can.you.join": "us the now",
+    "can.you.hear": "me us anything",
+    "are.you.on": "mumble your the",
+    "anyone.on": "mumble voice tonight",
+    "anyone.in": "voice the mumble",
+    "who.is": "online playing coming",
+    "is.there.a": "way problem meeting",
+    "want.to.join": "us the me",
+    "join.the.voice": "channel chat room",
+    "in.the.voice": "channel chat room",
+    "join.the.call": "now later again",
+    "on.the.call": "now with today",
+    "in.the.chat": "now earlier today",
+    "change.the": "channel settings volume",
+    "the.channel": "is name settings",
+    "the.new": "channel version update",
+    "the.server.is": "down back online",
+    "the.game": "is tonight again",
+    "start.the": "game stream call",
+    "save.the": "clip file changes",
+    "share.this": "clip link with",
+    "watch.the.stream": "tonight now later",
+    "where.is.the": "link meeting channel",
+    "push.to": "talk the",
+    "to.talk": "to about later",
+    "test.the": "mic audio connection",
+    "the.mic": "is working again",
+    "my.mic.is": "muted working on",
+    "your.mic.is": "muted working on",
+    "mic.is": "muted working on",
+    "video.is": "working lagging frozen",
+    "the.video.is": "working lagging frozen",
+    "the.audio.is": "working back delayed",
+    "the.stream.is": "live starting lagging",
+    "the.call": "is started ended",
+    "the.call.is": "starting over muted",
+    "is.your.mic": "working muted on",
+    "is.your": "mic phone connection",
+    "who.can": "join help play",
+    "where.do.we": "meet go start",
+    "can.you.play": "tonight now tomorrow",
+    "what.time.can": "you we i",
+    "send.me.the": "link clip file",
+    "turn.on": "the your my",
+    "turn.off": "the your my",
+    "screen.share": "is working now",
+    "share.my": "screen link location",
+    "share.your": "screen link location",
+    "can.you.check": "the if your",
+    "can.you.please": "send check help",
+    "still.not": "working sure ready",
+    "not.working": "for now again",
+    "try.to": "get find join",
+    "try.again": "later now tomorrow",
+    "it.keeps": "crashing disconnecting freezing",
+    "my.internet": "is connection went",
+    "the.internet": "is connection went",
+    "the.update": "is fixed works",
+    "no.sound": "from on after",
+    "i.can.see": "you the it",
+    "thanks.for.the": "help update invite",
+    "thanks.for.your": "help time message",
+    "happy.new": "year",
+    "have.a.nice": "day weekend evening",
+    "have.a.good": "day night weekend",
+    "have.a.great": "day weekend time",
+    "get.some": "sleep food rest",
+    "what.time.will": "you we it",
+    "i.am.free": "now tomorrow tonight",
+    "i'm.free": "now tomorrow tonight",
+    "see.you.later": "tonight today then",
 }
+
+_WORD = re.compile("[a-z]+(?:'[a-z]+)?")
+
+
+@lru_cache(maxsize=256)
+def _weights(payload):
+    # This cache sees only published count lists from the packaged index.
+    # No lookup keys, typed words, preceding text or digits reach it.
+    pairs = (x.partition(":") for x in payload.split())
+    counts = [(word, int(value)) for word, _, value in pairs if value.isdigit()]
+    total = 8 + sum(count for _, count in counts)
+    return total, tuple((w, n / total) for w, n in counts)
 
 
 def translated(event):
@@ -395,6 +470,32 @@ class Keypad(QObject):
         if remote and field.hasActiveFocus():
             QGuiApplication.inputMethod().hide()
 
+    _BLOCK = 2048
+
+    def _spellings(self, digits):
+        # Keep the 3 MiB sorted file as one string. A sparse index of the
+        # first complete key after each 2 KiB boundary replaces 162k strings
+        # and a long splitlines() pause on the first press.
+        if self._index is None:
+            try:
+                self._index = "\n" + Path(__file__).with_name("keypad-en.txt").read_text("ascii")
+            except (OSError, UnicodeError):
+                self._index = ""
+            self._blocks = []
+            for offset in range(0, len(self._index), self._BLOCK):
+                start = self._index.find("\n", offset) + 1
+                if not start or start == len(self._index):
+                    break
+                self._blocks.append(self._index[start : self._index.find(" ", start)])
+        # A row can start just before a boundary and finish in the next block.
+        limit = bisect_right(self._blocks, digits) * self._BLOCK
+        start = self._index.find("\n" + digits + " ", max(0, limit - self._BLOCK), limit + len(digits) + 2)
+        if start == -1:
+            return []
+        start += len(digits) + 2
+        end = self._index.find("\n", start)
+        return self._index[start : end if end != -1 else None].split()
+
     def _row(self, key):
         prefix = key + " "
         start = bisect_left(self._context, prefix)
@@ -402,11 +503,10 @@ class Keypad(QObject):
             return self._context[start].split()[1:]
         return []
 
-    def _suggestions(self, preceding, *, next_word=False):
+    def _prior(self, preceding):
         context = preceding[-63:].lower().replace("’", "'").split()[-3:]
-        if not context or any(not re.fullmatch("[a-z]+(?:'[a-z]+)?", w) for w in context):
+        if not context or any(not _WORD.fullmatch(w) for w in context):
             return []
-        context = [SHORT_FORMS.get(w, w) for w in context]
         if self._context is None:
             try:
                 self._context = (
@@ -414,73 +514,69 @@ class Keypad(QObject):
                 )
             except (OSError, UnicodeError):
                 self._context = []
-        if next_word:
-            return self._continuations(context)
-        # Exact spellings keep the established ordering for the typed digits.
-        context = context[-2:]
-        options = []
-        for i in range(len(context)):
-            key = ".".join(context[i:])
-            options.extend(_CHAT.get(key, "").split())
-            options.extend(self._row(key))
-        return list(dict.fromkeys(options))
+            # Keep the aggregates encoded until needed, including on the
+            # first word when only a handful of the rows can contribute.
+            self._counts = {}
+            for line in self._context:
+                if line.startswith(("+", "!", "^", "@")):
+                    key, _, payload = line.partition(" ")
+                    self._counts[key] = payload
+        return [SHORT_FORMS.get(w, w) for w in context]
 
     def _continuations(self, context):
-        # Blend evidence instead of letting a rare pair fill the entire strip.
-        # Weights and smoothing were selected on the validation partition.
-        if len(context) == 3:
-            specific = _CHAT.get(".".join(context))
-            if specific:
-                return specific.split()
-            context = context[-2:]
+        # Each key type contributes aggregate evidence. An opening phrase
+        # can differ from one in mid-sentence. Use the topic across related
+        # devices, weekdays or other words with little direct evidence.
         phrase = ".".join(context)
-        keys = [(phrase, 1.0)]
-        if len(context) == 2:
-            keys.extend([(context[-1], 0.35), ("^" + context[0], 0.04)])
+        if len(context) == 3 and phrase in _CONTINUATIONS:
+            return _CONTINUATIONS[phrase].split()
+        pair = ".".join(context[-2:])
+        last = context[-1]
+        keys = [("+" + pair, 1.0)]
+        if len(context) < 3:
+            keys.append(("!" + phrase, 0.45))
+        if len(context) > 1:
+            keys.extend([("+" + last, 0.35), ("^" + context[-2], 0.025)])
+        topic, hints = TOPICS.get(last, (None, ()))
+        if topic:
+            keys.append((topic, 0.025))
+
         scores = {}
         for key, weight in keys:
-            chat = self._row(key if key.startswith("^") else "+" + key)
-            counts = {}
-            for entry in chat:
-                word, _, value = entry.partition(":")
-                if value.isdigit():
-                    counts[word] = int(value)
-            total = 5 + sum(counts.values())
-            for word, count in counts.items():
-                scores[word] = scores.get(word, 0) + weight * count / total
-            # A skip row contains word:count pairs, never plain spellings.
-            if key.startswith("^"):
-                continue
-            for index, word in enumerate(self._row(key)[:5], 1):
-                scores[word] = scores.get(word, 0) + weight * 0.32 / (total**0.5 * index)
-            for index, word in enumerate(_CHAT.get(key, "").split(), 1):
-                scores[word] = scores.get(word, 0) + weight * 0.05 / index
+            total, counts = _weights(self._counts.get(key, ""))
+            for word, value in counts:
+                scores[word] = scores.get(word, 0) + weight * value
+            if key[0] == "+":
+                for index, word in enumerate(self._row(key[1:])[:5], 1):
+                    scores[word] = scores.get(word, 0) + weight * 0.30 / (total**0.5 * index)
+                for index, word in enumerate(_CONTINUATIONS.get(key[1:], "").split(), 1):
+                    scores[word] = scores.get(word, 0) + weight * 0.05 / index
 
-        last = context[-1]
-        for index, word in enumerate(_FOLLOW_UPS.get(last, ()), 1):
+        for index, word in enumerate(hints, 1):
             scores[word] = scores.get(word, 0) + 0.006 / index
-        # Prefer words that save several presses when their scores are close.
+        # Only use generic fillers when they outweigh weak evidence.
+        if len(last) > 1:
+            fallback = ("i", "you", "and")
+            if len(context) > 1 and context[-2] in {"my", "your", "our", "the", "a", "an", "this", "that"}:
+                fallback = ("is", "and", "for")
+            for index, word in enumerate(fallback, 1):
+                if word != last:
+                    scores[word] = scores.get(word, 0) + 0.003 / index
+        # Discount echoes and prefer words that save several presses.
+        if last in scores:
+            scores[last] *= 0.1
         for word in scores:
             if len(word.replace("'", "")) >= 4:
                 scores[word] *= 1.25
 
-        # Always lead with curated Matty phrases such as "can you hear".
-        preferred = _CHAT.get(phrase, "").split()
-        lead = preferred if len(context) == 2 else preferred[:1]
-        ranked = dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True))
-        # Fill sparse strips with common conversational starters/connectors.
-        if len(last) > 1 and len(ranked) < 3:
-            fallback = ("i", "you", "and")
-            if len(context) == 2 and context[0] in {"my", "your", "our", "the", "a", "an", "this", "that"}:
-                fallback = ("is", "and", "for")
-            for word in fallback:
-                if word != last:
-                    ranked.setdefault(word)
-        return list(ranked)
+        preferred = _CONTINUATIONS.get(pair, "").split()
+        lead = preferred if len(context) > 1 else preferred[:1]
+        return list(dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True)))
 
     @Slot(str, result="QStringList")
     def nextWords(self, preceding):
-        return self._suggestions(preceding, next_word=True)[:3]
+        context = self._prior(preceding)
+        return self._continuations(context)[:3] if context else []
 
     @Slot(str, result="QStringList")
     @Slot(str, str, result="QStringList")
@@ -488,46 +584,44 @@ class Keypad(QObject):
         """Rank locally. Never retain queries, drafts or the preceding word."""
         if not 1 <= len(digits) <= 20 or any(d not in "23456789" for d in digits):
             return []
-        if self._index is None:
-            try:
-                self._index = Path(__file__).with_name("keypad-en.txt").read_text("ascii").splitlines()
-            except (OSError, UnicodeError):
-                self._index = []
-        start = bisect_left(self._index, digits)
-        if start < len(self._index):
-            row = self._index[start]
-            if row.startswith(digits + " "):
-                matches = row.split()[1:]
-                if preceding:
-                    prior = preceding.lower().split()[-1] if preceding.strip() else ""
-                    options = self._suggestions(preceding)
+        matches = self._spellings(digits)
+        context = self._prior(preceding) if preceding and matches else []
+        if not context:
+            return matches + [digits]
 
-                    # Longer completions never displace a complete match.
-                    def score(word):
-                        if len(word.replace("'", "")) != len(digits):
-                            return 100
-                        if prior in _PHRASES.get(word, ()):
-                            return -1
-                        return options.index(word) if word in options else 100
+        # Exact spellings keep the established ordering for the typed digits.
+        options = []
+        for i in range(min(2, len(context)), 0, -1):
+            key = ".".join(context[-i:])
+            options.extend(_CHAT.get(key, "").split())
+            options.extend(self._row(key))
 
-                    matches.sort(key=score)
-                    # Preserve every exact spelling ahead of longer completions.
-                    # Even two digits can narrow an expected word to one press.
-                    if len(digits) >= 2:
-                        # The strip may contain a useful match across a name,
-                        # such as "call Taylor later". Keep it available while typing.
-                        completions = dict.fromkeys([*self.nextWords(preceding), *options[:12]])
-                        more = [
-                            word
-                            for word in completions
-                            if len(word.replace("'", "")) >= len(digits) + 2
-                            and word.translate(KEYS).startswith(digits)
-                        ]
-                        if more:
-                            exact = [word for word in matches if len(word.replace("'", "")) == len(digits)]
-                            matches = list(dict.fromkeys([*exact, *more[:2], *matches]))
-                return matches + [digits]
-        return [digits]
+        prior = preceding.lower().split()[-1]
+
+        def score(word):
+            if len(word.replace("'", "")) != len(digits):
+                return 100
+            if prior in _PHRASES.get(word, ()):
+                return -1
+            return options.index(word) if word in options else 100
+
+        matches.sort(key=score)
+        if len(digits) >= 2:
+            # First try the visible strip, then contextual alternatives.
+            # Only fall back to common chat completions for an unmatched
+            # pair of digits, outside of a specific conversation prompt.
+            possible = dict.fromkeys([*self._continuations(context), *options[:20]])
+            more = [
+                word
+                for word in possible
+                if len(word.replace("'", "")) >= len(digits) + 2 and word.translate(KEYS).startswith(digits)
+            ]
+            if not more and len(digits) == 2 and ".".join(context) not in _CONTINUATIONS:
+                more = self._row("#" + digits)
+            if more:
+                exact = [word for word in matches if len(word.replace("'", "")) == len(digits)]
+                matches = list(dict.fromkeys([*exact, *more[:2], *matches]))
+        return matches + [digits]
 
     @Slot(QObject, str, int)
     def replace(self, field, text, count):

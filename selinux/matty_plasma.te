@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.20.0)
+policy_module(matty_plasma, 0.21.0)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;
@@ -33,6 +33,7 @@ gen_require(`
     type user_home_dir_t, user_home_t, user_tmp_t;
     type session_dbusd_tmp_t, gconf_home_t;
     type tmpfs_t, udev_var_run_t, locale_t, root_t, systemd_resolved_var_run_t;
+    type cgroup_t, sysctl_net_t;
     class cap_userns { sys_admin sys_chroot sys_ptrace };
     class dbus send_msg;
     class user_namespace create;
@@ -76,7 +77,12 @@ files_map_etc_files(matty_plasma_gui)
 miscfiles_read_localization(matty_plasma_gui)
 miscfiles_read_fonts(matty_plasma_gui)
 miscfiles_read_generic_certs(matty_plasma_gui)
-auth_use_nsswitch(matty_plasma_gui)
+# Allow user lookup without the nsswitch_domain grant to user keyrings.
+auth_read_passwd_file(matty_plasma_gui)
+optional_policy(`
+    sssd_read_public_files(matty_plasma_gui)
+    sssd_stream_connect(matty_plasma_gui)
+')
 dev_read_urand(matty_plasma_gui)
 dev_rw_null(matty_plasma_gui)
 dev_rw_zero(matty_plasma_gui)
@@ -84,6 +90,11 @@ fs_getattr_xattr_fs(matty_plasma_gui)
 kernel_read_system_state(matty_plasma_gui)
 kernel_read_kernel_sysctls(matty_plasma_gui)
 kernel_read_device_sysctls(matty_plasma_gui)
+# The KDE login path performs a cgroup lookup. No enumeration or file access.
+allow matty_plasma_t cgroup_t:dir search;
+# Fedora hostname lookup checks /proc/sys/net/ipv6/conf/all/disable_ipv6.
+allow matty_plasma_gui sysctl_net_t:dir search;
+allow matty_plasma_gui sysctl_net_t:file { open read getattr };
 kernel_read_network_state(matty_plasma_gui)
 selinux_get_enforce_mode(matty_plasma_gui)
 userdom_use_inherited_user_terminals(matty_plasma_gui)

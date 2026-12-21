@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from matty.keypad_words import KEYS, SHORT_FORMS
+from matty.keypad_words import KEYS, SHORT_FORMS, TOPICS
 from tools.keypad_corpus import samples
 
 SOURCES = {
@@ -174,12 +174,21 @@ def conversation_counts(messages):
     for words in messages:
         observed = set()
         prior = []
-        for token in words:
+        for position, token in enumerate(words):
             word = SHORT_FORMS.get(token, token)
             if word not in EVERYDAY:
                 prior = []
                 continue
+            # Group frequent four-letter and longer words by their first two
+            # digits. They supply completions only when the context lacks one.
+            digits = word.translate(KEYS)
+            if len(digits) >= 4:
+                observed.add(("#" + digits[:2], word))
             if prior:
+                if prior[-1] in TOPICS:
+                    observed.add((TOPICS[prior[-1]][0], word))
+                if position == len(prior):
+                    observed.add(("!" + ".".join(prior), word))
                 observed.add((prior[-1], word))
                 if len(prior) == 2:
                     observed.add((".".join(prior), word))
@@ -221,11 +230,14 @@ def build_context(folder, vocabulary, conversations):
             key=lambda word: (-options[word], word),
         )
         if repeated:
-            label = key if key.startswith("^") else "+" + key
+            if key.startswith("#"):
+                lines.append(f"{key} {' '.join(repeated[:2])}\n")
+                continue
+            label = key if key.startswith(("^", "!", "@")) else "+" + key
             # Keep aggregate support for interpolation. Never include a singleton.
             ranked = (f"{word}:{options[word]}" for word in repeated[:10])
             lines.append(f"{label} {' '.join(ranked)}\n")
-        if key.startswith("^"):
+        if key.startswith(("^", "!", "@")):
             continue
         for word, n in options.items():
             if n >= 3 and word in vocabulary:

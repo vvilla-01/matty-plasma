@@ -77,6 +77,7 @@ class TransportTests(unittest.TestCase):
     def reply(self, body, status, headers=()):
         reply = self.api.http.sendCustomRequest.return_value
         reply.rawHeaderPairs.return_value = headers
+        reply.bytesAvailable.return_value = len(body)
         reply.attribute.return_value = status
         reply.error.return_value = QNetworkReply.NetworkError.NoError
         reply.property.return_value = False
@@ -227,3 +228,11 @@ class TransportTests(unittest.TestCase):
             info.resourceType.return_value = resource
             SignInRequests.interceptRequest(None, info)
             self.assertEqual(info.block.called, not allowed)
+
+
+class DiagnosticPrivacy(unittest.TestCase):
+    def test_escaped_credential_and_bidi_display_controls(self):
+        from matty.network import error_message
+
+        for value in ("invalid sample%2Fvalue", "code\u202echeck", "x" * 4100):
+            self.assertEqual(error_message({"message": value}, 400, None, ["sample/value"]), "HTTP 400")

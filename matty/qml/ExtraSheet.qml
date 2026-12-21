@@ -18,16 +18,16 @@ Dialog {
     parent: Overlay.overlay
     x: Math.round(((parent?.width || 0) - width) / 2)
     y: Math.round(((parent?.height || 0) - height) / 2)
-    width: Math.min(preferred * ui.scale, (parent?.width || 1000) - 30)
+    width: Math.min((client.bigscreen ? Math.max(600,preferred) : preferred) * ui.scale, (parent?.width || 1000) - 30)
     height: Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
-    font.pixelSize: Math.round(14 * ui.scale)
+    font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
     padding: 18 * ui.scale
     modal: true
     focus: true
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: {
         view.contentItem.contentY = 0
-        dismiss.forceActiveFocus(Qt.TabFocusReason)
+        dismiss.takeFocus()
     }
     background: Rectangle {
         color: ui.bg
@@ -38,7 +38,7 @@ Dialog {
         color: ui.fg
         text: sheet.title
         textFormat: Text.PlainText
-        font.pixelSize: Math.round(19 * ui.scale)
+        font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
         font.weight: Font.DemiBold
         elide: Text.ElideRight
         topPadding: sheet.padding
@@ -100,19 +100,24 @@ Dialog {
                 Layout.preferredWidth: 24
             }
             Item { Layout.fillWidth: true }
-            Button {
+            AdaptiveButton {
                 id: dismiss
-                text: sheet.primary ? qsTr("Cancel") : qsTr("Close")
+                Layout.fillWidth: client.bigscreen
+                title: sheet.primary ? qsTr("Cancel") : qsTr("Close")
+                tvRight: submit.visible && submit.enabled ? submit.item : null
                 enabled: !sheet.busy
-                onClicked: sheet.reject()
+                onTriggered: sheet.reject()
             }
-            Button {
+            AdaptiveButton {
+                id: submit
+                tvLeft: dismiss.item
+                Layout.fillWidth: client.bigscreen
                 Layout.maximumWidth: sheet.width * 0.6
                 visible: !!sheet.primary
                 enabled: !sheet.busy && sheet.canSubmit
-                highlighted: true
-                text: sheet.primary
-                onClicked: sheet.submitted()
+                primary: true
+                title: sheet.primary
+                onTriggered: sheet.submitted()
             }
         }
     }

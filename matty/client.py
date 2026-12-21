@@ -14,6 +14,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from . import conversations as conv
 from . import reactions
 from .accounts import Account, decoded, duplicate
+from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
@@ -123,6 +124,7 @@ class Client(QObject):
     channels = prop("channels", LIST, navigation)
     channelInfo = prop("channelInfo", MAP, navigation)
     channelBusy = prop("channelBusy", bool, navigation)
+    categoryEditor = Property(QObject, lambda self: self._categoryEditor, constant=True)
 
     @Property(LIST, notify=navigation)
     def sidebarRows(self):
@@ -284,6 +286,7 @@ class Client(QObject):
         from .twitch import Twitch
 
         self._timelineModel = TimelineModel(self)
+        self._categoryEditor = CategoryEditor(self)
         self._reset()
         self._twitch = Twitch(self)
         self._preferences()
@@ -441,6 +444,7 @@ class Client(QObject):
         self._rosters = {}
         self._last_channel = {}
         self._categories, self._folds = [], {}
+        self._categoryEditor.reset()
         self._channelInfo, self._channelBusy = {}, False
         self._team_fetch = self._member_fetch = 0
         self._count_revision = {}
@@ -506,13 +510,19 @@ class Client(QObject):
 
     @Slot(str, "QVariant")
     def setting(self, key, value):
+        private = key == "startMinimized"
+        if private and (
+            self._template or (value and not (self._settings["remember"] and self._settings["autoConnect"]))
+        ):
+            return
         try:
-            validate({"settings": {key: value}})
+            validate({"settings": {key: value}}, private=private)
         except ValueError:
             return
         if key in ("remember", "autoConnect") and not value and self._restoring:
             self.cancel()
         if key in ("remember", "autoConnect") and not value:
+            self.config.settings["startMinimized"] = False
             self._startup = ""
             for account in list(self._accounts.values()):
                 if not account.user:
@@ -644,6 +654,7 @@ class Client(QObject):
                     s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
                 )
                 self.config.load(data)
+                self.config.settings["startMinimized"] = False
                 if not self._template and not self._demo:
                     if not (self.config.settings["remember"] and self.config.settings["autoConnect"]):
                         self._startup = ""
@@ -1494,6 +1505,7 @@ class Client(QObject):
         self._gen += 1
         self._member_fetch += 1
         self._categories = []
+        self._categoryEditor.reset()
         self._channelInfo, self._channelBusy = {}, False
         self._destination = destination
         self.raw = {}
@@ -1544,6 +1556,7 @@ class Client(QObject):
                         "channel_ids": ["feedback"],
                     },
                 ]
+            self._categoryEditor.demo()
             self._open(self._last_channel.get(tid, self._channels[0]["id"]))
         else:
             self._channelsForTeam(tid, True)
@@ -1596,11 +1609,6 @@ class Client(QObject):
                     if self._unread_since:
                         self._render()
                 loaded_part("members")
-
-        def groups(data, error, *_):
-            if current() and not error:
-                self._categories = conv.categories(data)
-                self.navigation.emit()
 
         def channels(data, error, *_):
             if not current():
@@ -1656,7 +1664,7 @@ class Client(QObject):
 
         self.req("GET", f"/users/me/teams/{tid}/channels?include_deleted=false", channels)
         self.req("GET", f"/users/me/teams/{tid}/channels/members", memberCounts)
-        self.req("GET", f"/users/{self._myId}/teams/{tid}/channels/categories", groups)
+        self._categoryEditor.refresh()
 
     def _label_channels(self):
         for c in self._channels:
@@ -1906,26 +1914,30 @@ class Client(QObject):
                 self.navigation.emit()
                 self.feedback.emit(error)
                 return
-            self._forget_conversation(cid)
-            if self._last_channel.get(tid) == cid:
-                self._last_channel.pop(tid, None)
-            if self._demo:
-                self._demoChannels[tid] = [i for i in self._demoChannels[tid] if i != cid]
-            if tid != self._teamId and self._channelId != cid:
-                return
-            self._team_fetch += 1
-            self._channels = [c for c in self._channels if c["id"] != cid]
-            if self._channelId == cid:
-                if self._channels:
-                    self._open(self._channels[0]["id"])
-                else:
-                    self._select_team(self._teamId)
-            self.navigation.emit()
+            self._channel_removed(tid, cid)
 
         if self._demo:
             done({}, "")
         else:
             self.req("DELETE", f"/channels/{cid}/members/{self._myId}", done)
+
+    def _channel_removed(self, tid, cid):
+        """Forget the local conversation after leaving or archiving it."""
+        self._forget_conversation(cid)
+        if self._last_channel.get(tid) == cid:
+            self._last_channel.pop(tid, None)
+        if self._demo:
+            self._demoChannels[tid] = [i for i in self._demoChannels[tid] if i != cid]
+        if tid != self._teamId and self._channelId != cid:
+            return
+        self._team_fetch += 1
+        self._channels = [c for c in self._channels if c["id"] != cid]
+        if self._channelId == cid:
+            if self._channels:
+                self._open(self._channels[0]["id"])
+            else:
+                self._select_team(self._teamId)
+        self.navigation.emit()
 
     @Slot(str)
     def selectChannel(self, cid):
@@ -2220,7 +2232,12 @@ class Client(QObject):
             )
             self.req("GET", path, got)
 
-    def _render(self, arrival=""):
+    def _render(self, arrival="", *, changed=()):
+        # Single-post socket events have a known dependency set. Reuse the
+        # expensive Markdown, card and media work for all other rows. A full
+        # render still runs for a page, roster, emoji, flag or settings change.
+        prior = {r["id"]: r for r in self._posts if not r.get("localOnly")} if changed else {}
+        previews = self._settings["linkPreviews"]
         items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
         if self._settings["collapsed"] and not self._rootId:
             items = [p for p in items if not p.get("root_id")]
@@ -2229,31 +2246,42 @@ class Client(QObject):
         divider = False
         for p in items:
             text = p.get("message") or ""
-            row = decorate(
-                p,
-                self.users,
-                self.flagged,
-                self._html.get(text),
-                self._custom,
-                link_previews=self._settings["linkPreviews"],
-            )
-            row["localOnly"] = False
-            if row.get("clip") or row.get("plan"):
-                row["shareOwner"] = self.plugin.shareOwner
-            rendered[text] = row["body"]
-            root = p.get("root_id")
-            if root and not self._rootId and conv.valid_id(root):
-                parent = self.raw.get(root)
-                row["replyTo"] = ""
-                if parent and not parent.get("delete_at") and parent.get("channel_id") == self._channelId:
-                    author = display(self.users.get(parent.get("user_id"), {}))
-                    excerpt = " ".join((parent.get("message") or "")[:200].split())
-                    row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
-            if row.get("reply_count") and not self._rootId:
-                row["faces"] = []
-                for person in (p.get("participants") or [])[:4]:
-                    if isinstance(person, dict) and conv.valid_id(person.get("id")):
-                        row["faces"].append(self.users.get(person["id"], person))
+            cached = prior.get(p["id"])
+            if cached is not None and p["id"] not in changed and p.get("root_id") not in changed:
+                # A shallow copy keeps the previous Qt model snapshot intact
+                # while the divider and author grouping are recomputed below.
+                row = cached.copy()
+            else:
+                row = decorate(
+                    p,
+                    self.users,
+                    self.flagged,
+                    self._html.get(text),
+                    self._custom,
+                    link_previews=previews,
+                )
+                row["localOnly"] = False
+                if row.get("clip") or row.get("plan"):
+                    row["shareOwner"] = self.plugin.shareOwner
+                root = p.get("root_id")
+                if root and not self._rootId and conv.valid_id(root):
+                    parent = self.raw.get(root)
+                    row["replyTo"] = ""
+                    if (
+                        parent
+                        and not parent.get("delete_at")
+                        and parent.get("channel_id") == self._channelId
+                    ):
+                        author = display(self.users.get(parent.get("user_id"), {}))
+                        excerpt = " ".join((parent.get("message") or "")[:200].split())
+                        row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
+                if row.get("reply_count") and not self._rootId:
+                    row["faces"] = []
+                    for person in (p.get("participants") or [])[:4]:
+                        if isinstance(person, dict) and conv.valid_id(person.get("id")):
+                            row["faces"].append(self.users.get(person["id"], person))
+            if text:
+                rendered[text] = row["body"]
             row["newDivider"] = bool(
                 self._unread_since
                 and p.get("create_at", 0) > self._unread_since
@@ -2387,8 +2415,10 @@ class Client(QObject):
             reaction = decoded(data.get("reaction"))
             self._reaction(reaction, event == "reaction_added")
         elif event == "status_change" and data.get("user_id") in self.users:
-            self.users[data["user_id"]]["status"] = data.get("status")
-            self._people()
+            person = self.users[data["user_id"]]
+            if person.get("status") != data.get("status"):
+                person["status"] = data.get("status")
+                self._people()
         elif (
             event == "typing"
             and self._settings["showTyping"]
@@ -2399,11 +2429,14 @@ class Client(QObject):
             self.changed.emit()
             self.typingTimer.start()
         elif event in (
-            "channel_updated",
             "sidebar_category_created",
             "sidebar_category_deleted",
             "sidebar_category_updated",
             "sidebar_category_order_updated",
+        ):
+            self._categoryEditor.refresh()
+        elif event in (
+            "channel_updated",
             "channel_member_updated",
             "channel_created",
             "channel_deleted",
@@ -2670,7 +2703,10 @@ class Client(QObject):
         # A pending send already triggered its jump when it was queued.
         pending = p.get("pending_post_id")
         replacement = pending and any(row["id"] == pending and row.get("localOnly") for row in self._posts)
-        self._render(pid if new else "")
+        changed = {pid}
+        if new and p.get("root_id"):
+            changed.add(p["root_id"])
+        self._render(pid if new else "", changed=changed)
         if self._rootId and self.history:
             self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
@@ -2975,7 +3011,6 @@ class Client(QObject):
         if not p:
             return
         meta = p.get("metadata") or {}
-        p["metadata"] = meta
         entries = [
             v
             for v in meta.get("reactions") or []
@@ -2983,8 +3018,8 @@ class Client(QObject):
         ]
         if add:
             entries.append(r)
-        meta["reactions"] = entries
-        self._render()
+        p["metadata"] = dict(meta, reactions=entries)
+        self._render(changed={p["id"]})
 
     @Slot(str, str)
     def react(self, pid, name):
@@ -3646,3 +3681,11 @@ class Client(QObject):
                 self.feedback.emit(str(exc))
 
         self.req("GET", "/files/" + key, done, raw=True, media=True)
+
+    @Property(QObject, constant=True)
+    def channelAdmin(self):
+        if not hasattr(self, "_channel_admin"):
+            from .channel_admin import ChannelAdmin
+
+            self._channel_admin = ChannelAdmin(self)
+        return self._channel_admin

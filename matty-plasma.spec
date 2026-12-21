@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.20.0
+Version:        0.21.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
@@ -64,6 +64,7 @@ bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 %install
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
+install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 install -Dm0755 selinux/sso.py %{buildroot}%{_libexecdir}/matty-plasma-sso
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
@@ -92,6 +93,7 @@ fi
 
 %files
 %doc README.md docs
+%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_datadir}/matty-plasma

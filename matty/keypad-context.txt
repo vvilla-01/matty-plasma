@@ -1,3 +1,277 @@
+!ah ok:7 yes:3
+!ahh sorry:3
+!all the:5
+!all.the best:5
+!also remember:2
+!are you:20 we:2
+!are.we meeting:2
+!are.you free:2 sure:2
+!as in:3
+!at the:2
+!bus stop:2
+!but i:3 my:2
+!call me:8
+!call.me when:3
+!can you:14 i:13 help:3 can:2
+!can.help me:2
+!can.i confirm:2
+!can.you please:3 pick:2
+!come to:5
+!coming back:2
+!cos i:2
+!dear i:3 sir:2
+!dear.i go:2
+!depends on:2
+!did you:15
+!did.you receive:2
+!do you:22 not:2
+!do.you have:7 know:2 need:2 think:2 want:2
+!don't forget:3 know:3 want:3 worry:3 have:2 like:2 need:2 understand:2 you:2
+!dunno but:2 how:2
+!eh i:7 you:6 ok:3 don't:2 no:2
+!end of:2
+!enjoy your:2
+!even i:2
+!give me:2
+!go to:3 for:2 home:2
+!go.home safe:2
+!going to:2
+!good morning:9 night:3
+!got it:3
+!haha i:28 yeah:22 okay:20 no:18 you:13 i'm:9 nope:7 oh:7 ya:7 so:6
+!haha.because i:2
+!haha.i think:4 don't:3 just:3 thought:3 also:2 can:2 was:2
+!haha.it's alright:2
+!haha.next time:2
+!haha.no no:4 problem:2
+!haha.oh no:2
+!haha.so cute:2
+!haha.what the:2
+!haha.yeah i:4
+!haha.you must:2
+!happy birthday:12 new:3
+!happy.birthday to:2
+!happy.new year:3
+!have you:8 a:4
+!have.a nice:2
+!have.you finished:2
+!he is:3 said:2
+!hee ok:4
+!help me:7
+!hey you:15 i:8 hey:7 sorry:6 can:4 do:3 we:3 what's:3 any:2 did:2
+!hey.can you:2
+!hey.did you:2
+!hey.do you:3
+!hey.no problem:2
+!hi dear:3 dude:2 how:2 i:2 there:2
+!hi.how are:2
+!hmm i:5 can:2 dunno:2 not:2
+!hope you:5
+!hope.you are:2
+!how are:5 long:4 about:3 much:3 can:2 is:2 many:2 to:2
+!how.are you:5
+!how.can i:2
+!i don't:28 am:26 think:20 will:17 can't:14 just:11 know:11 have:9 got:8 dunno:7
+!i'll be:4
+!i'll.be late:2
+!i'm not:7 at:3 going:3 in:3 okay:3 sorry:3 back:2 fine:2 having:2 on:2
+!i'm.on my:2
+!i.am fine:3 in:3 not:3 at:2 on:2
+!i.call you:2
+!i.can't make:2
+!i.don't know:13 have:4 think:3 mind:2
+!i.have a:2 no:2
+!i.hope i:2
+!i.just got:3
+!i.know but:2
+!i.love you:6
+!i.miss you:4
+!i.need to:3 your:2
+!i.not sure:3
+!i.should be:2
+!i.think we:5 can:2
+!i.thought you:2
+!i.wanted to:2
+!i.went to:2
+!i.will be:8 call:2
+!if you:9 i:7 we:4 she:2 you're:2
+!in case:2
+!is it:7 the:3 this:3 there:2 your:2
+!it is:4 has:2 says:2 was:2
+!it's okay:4 ok:2
+!its a:2 like:2
+!just finished:2 got:2 now:2 woke:2
+!just.woke up:2
+!kk you:2
+!leave it:2
+!let me:4
+!like a:2
+!ll be:5 meet:4 cya:3 try:3 call:2 do:2 keep:2 message:2 pass:2 pay:2
+!ll.call you:2
+!ll.cya at:2
+!lol i:17 ok:6 you:6 its:5 what:5 why:5 yeah:5 yes:5 but:4 then:4
+!lol.good luck:2
+!lol.i don't:4 ate:2
+!lol.then you:2
+!lol.yeah i:2
+!long time:3
+!long.time no:3
+!looking for:2
+!love you:4
+!many thanks:2
+!me too:3
+!meet at:3
+!miss you:2
+!mum ask:2
+!my dad:3 dear:2 mum:2
+!my.dad is:2
+!never mind:4
+!no i:7 problem:6 no:5 need:4 idea:2 money:2 more:2 one:2 worries:2 yet:2
+!nope lol:3 but:2 dad:2 haha:2 i:2 not:2
+!not really:4 sure:4 yet:4 a:2
+!now at:2
+!nt yet:2
+!of course:8
+!of.course i:2
+!oh no:14 i:8 ya:8 oh:7 ok:7 my:5 okay:5 right:4 sorry:3 he:2
+!oh.i dunno:2 know:2
+!oh.no sorry:2
+!ohh okay:4 i:2 no:2 yeah:2
+!ok i:9 sure:4 then:4 ok:3 thanks:3 dear:2 set:2 what:2 you:2
+!ok.i coming:2
+!okay i:6 can:5 i'll:2 let's:2 see:2 sure:2
+!okay.see you:2
+!omg i'm:4 you:2
+!omg.i'm so:2 the:2
+!on the:4 train:3 bus:2
+!on.the way:2
+!ooo okay:4 haha:2
+!oops i:3
+!please don't:4 check:3 come:3 bring:2 call:2 go:2 send:2
+!please.go ahead:2
+!please.send me:2
+!reply to:2
+!same to:2
+!same.to you:2
+!see you:3
+!send me:2
+!shall i:2
+!she doesn't:2 said:2
+!should i:3 be:2
+!sms my:2
+!so how's:2 i:2 sad:2 what:2 you:2
+!sorry i:7 for:4 my:2
+!sorry.i just:2
+!sounds great:2
+!take your:2
+!take.your time:2
+!tell me:4
+!tell.me when:2
+!thank you:3
+!thanks for:4 a:2
+!thanks.a lot:2
+!thanks.for the:2
+!that depends:2 is:2
+!that's really:2 why:2
+!that's.why i:2
+!the life:2 one:2
+!then you:3 the:2
+!there are:3 is:2
+!think so:2
+!this is:3
+!today is:2
+!up to:2
+!wait for:2
+!wake up:2
+!want to:4 me:2
+!want.me to:2
+!want.to meet:3
+!we don't:3 will:3 at:2 have:2 just:2 must:2
+!what time:8 is:6 you:6 the:3 haha:2 i:2 would:2
+!what's up:4 the:2 your:2
+!what.time you:3
+!what.would be:2
+!what.you doing:3
+!when will:4 you:4 are:3 do:3 i:2 is:2
+!when.are you:3
+!when.do you:2
+!when.will you:4
+!where you:8 are:5 is:3
+!where.are you:5
+!who are:2 is:2
+!who.are you:2
+!why you:5 is:3 are:2
+!will you:3 be:2 come:2
+!will.you be:2
+!would you:2
+!ya i:7 sure:6 but:3 ya:3
+!yea i:4 but:2
+!yea.i know:2
+!yeah i:14 but:5 the:5 haha:4 just:3 around:2 sure:2
+!yeah.around there:2
+!yeah.i am:2 don't:2
+!yes yes:4 i:3 lol:2 you:2
+!yo yo:5 i'm:2 what:2
+!you got:7 still:5 want:5 all:4 know:4 are:3 can:3 free:3 going:3 mean:3
+!you.all confirm:2
+!you.want to:2
+!yup i:6 ok:2
+!yup.i know:2
+#22 about back
+#23 after before
+#24 check again
+#25 also already
+#26 come coming
+#27 bring around
+#28 busy cute
+#29 awesome away
+#32 early eating
+#33 dear feel
+#34 first didn't
+#35 else floor
+#36 don't doing
+#37 from free
+#38 dunno even
+#39 exam extra
+#42 haha have
+#43 help here
+#44 give girl
+#46 going good
+#47 great group
+#48 guess guys
+#52 later late
+#53 keep left
+#54 like life
+#56 know love
+#58 just lunch
+#62 make maybe
+#63 need meet
+#64 nice night
+#65 okay okie
+#66 more only
+#67 open order
+#68 much over
+#69 myself
+#72 said pass
+#73 really send
+#74 right should
+#75 please sleep
+#76 sorry some
+#77 probably problem
+#78 still sure
+#79 sweet
+#82 take talk
+#83 tell very
+#84 then time
+#86 tomorrow today
+#87 train true
+#88 tuition ttyl
+#89 type
+#92 want wanna
+#93 yeah well
+#94 will what
+#96 your work
+#97 wrong write
 +a lot:37 good:26 bit:19 little:16 great:15 nice:12 few:10 while:10 couple:8 not:7
 +a.better idea:2
 +a.bit late:2
@@ -1705,6 +1979,30 @@
 +yours is:2
 +yup i:7 ok:2
 +yup.i know:2
+@can be:133 you:98 i:65 go:44 help:24 do:22 make:21 get:20 have:19 see:16
+@can't have:57 know:56 think:31 be:28 want:27 get:22 go:19 worry:19 need:18 mind:17
+@everyone to:5 is:4 else:3 a:2 who:2
+@going to:77 back:22 for:21 home:14 down:10 out:10 over:9 in:5 soon:5 along:3
+@happy to:28 i:26 morning:24 night:24 for:22 birthday:17 luck:12 and:11 new:11 day:8
+@he is:39 was:33 will:18 said:16 to:16 on:13 has:12 didn't:9 just:9 be:8
+@headset to:4 and:3 is:3 number:3 with:3 for:2 time:2
+@hi you:17 i:13 sorry:8 hey:7 can:5 how:5 we:5 yo:5 dear:4 do:4
+@home in:12 is:12 now:11 safe:11 are:8 to:8 at:7 soon:7 tomorrow:7 for:6
+@i can:197 don't:187 have:148 think:140 will:123 want:116 go:115 got:102 just:93 know:89
+@me to:62 know:28 at:27 a:26 when:18 your:16 and:14 after:11 later:11 now:11
+@meeting at:10 for:5 tomorrow:4 you:4 us:3 and:2 is:2 later:2 my:2 on:2
+@monday after:3 and:3 is:3 morning:3 night:3 at:2 then:2 you:2
+@morning and:15 at:10 i:7 now:7 my:5 then:5 as:3 but:3 going:3 haha:3
+@my mum:30 phone:24 dad:23 house:23 way:23 email:22 friends:15 time:15 message:14 room:14
+@play you:232 to:206 a:119 the:87 it:70 your:48 me:44 my:41 that:39 i:26
+@seconds ago:3 to:3 and:2 late:2
+@speak you:28 at:21 to:19 up:14 me:8 about:6 on:5 for:4 in:4 out:4
+@stream you:21 me:10 in:8 with:6 and:5 for:5 is:4 on:4 the:4 then:4
+@text me:90 you:88 him:21 her:14 them:12 for:8 my:8 to:8 when:7 your:6
+@tomorrow i:13 at:11 then:9 got:6 is:6 if:5 and:4 morning:4 so:4 you:4
+@typing for:36 to:18 the:16 of:12 about:11 now:9 my:7 you:7 at:6 some:6
+@why you:154 i:68 are:67 is:52 time:47 to:35 do:31 the:29 did:22 about:21
+@yes i:77 sure:18 you:18 then:15 but:13 haha:12 i'll:11 ok:11 okay:11 can:10
 ^a of:25 day:19 to:16 for:11 in:6 time:6 and:5 with:5 late:4 one:4
 ^able make:5 get:2 go:2 start:2
 ^about tomorrow:3 and:2 girl:2 later:2 stuff:2

@@ -374,7 +374,7 @@ Rectangle {
                 visible: !review.step
                 label: client.rootId ? qsTr("Thread in") : qsTr("Chat")
                 value: review.roomName(client.channel)
-                enabled: client.channels.length>0
+                enabled: review.visible && client.channels.length>0
                 onClicked: review.startPicker("room")
             }
             ExtraText {

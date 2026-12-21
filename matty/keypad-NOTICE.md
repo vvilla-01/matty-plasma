@@ -8,6 +8,8 @@
 
 - Tao Chen and Min-Yen Kan (2013), [Creating a Live, Public Short Message Service Corpus: The NUS SMS Corpus](https://arxiv.org/abs/1112.2468). The [collection described by Chen](https://kite1988.github.io/) supplied statistics from the training partition of the [public English SMS archive](https://github.com/kite1988/nus-sms-corpus). Only aggregate counts and rankings of reviewed vocabulary are used. No message bodies or sender information are included.
 
+The 0.21 context index also groups repeated continuations by opening phrase, related vocabulary and two-digit prefix. Each requires support from two or more distinct training messages. Its vocabulary and data license are unchanged.
+
 ## Reproduce the indexes
 
 Use a development environment with Python and `msgpack`. Place these inputs together in a directory.

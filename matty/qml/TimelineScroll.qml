@@ -9,7 +9,6 @@ MouseArea {
     property int direction: 0
     property bool keyed: false
     readonly property bool running: travel.running
-    readonly property bool hintVisible: hideHint.running
     property Item anchor
     property int anchorIndex
     property real anchorY
@@ -20,12 +19,7 @@ MouseArea {
     function stop() {
         travel.stop()
         anchor=null
-        hideHint.stop()
         keyed=false
-    }
-    function cue(delta) {
-        direction=delta<0 ? -1 : 1
-        hideHint.restart()
     }
     function bounded(y) {
         // contentHeight and originY are estimates for mixed media and text.
@@ -44,7 +38,7 @@ MouseArea {
         keyed=fromKey
         const destination=bounded(y)
         const distance=destination-view.contentY
-        cue(delta)
+        direction=delta
         if (distance*delta>1 && K.Units.shortDuration>0) {
             // A wrapped delegate added above us can move every visible row by
             // a line or more during layout. Animate relative to a real post.
@@ -122,5 +116,4 @@ MouseArea {
         glide(Math.max(view.contentY-limit,Math.min(view.contentY+limit,start+delta)),Math.sign(delta),false)
         event.accepted=true
     }
-    Timer { id: hideHint; interval: 740 }
 }

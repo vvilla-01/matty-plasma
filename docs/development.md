@@ -99,6 +99,8 @@ Fedora 45 checks include unit and loopback tests and QML smoke scenarios. Additi
 
 The profile test switches account details, GIF banners, board rankings and window sizes. It fails on repeated Qt layout updates or binding errors. Additional checks on Fedora 45 used a separate KWin Wayland session for profiles and a temporary Secret Service wallet on an isolated D-Bus session to test login, restart and logout with a loopback server. See [SELinux verification](selinux.md) for domain, policy, file and audit checks.
 
+The category and channel administration tests use sample workspaces and loopback HTTP fixtures. The workspace tests cover XF86OK, returning from Messages and Settings, popup stacking, personal autostart preferences and incremental post rendering. Run them under the default Qt style and the installed Plasma style. For an installed login check, use a disposable session and test account. Launch `/usr/bin/matty-plasma --autostart` before and after opting in. Verify the first launch exits without connecting, the second restores the session minimized, and launching Matty normally raises the same window. Test both layouts and check the audit log.
+
 ## Build the local RPM
 
 The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. From the extracted source tree, with the source archive in the parent directory, run the following.

@@ -1,8 +1,10 @@
 # Matty confinement on Fedora 45
 
-Use **both RPMs** with Fedora's enforcing targeted policy and a normal desktop login in `unconfined_t`. Start `/usr/bin/matty-plasma` directly or use the installed Plasma launcher. The kernel transitions into `matty_plasma_t`. The app checks its domain before loading Matty. If SELinux is enabled and the transition failed, startup stops with an error. On a system with SELinux disabled the app can run without this protection.
+Use **both RPMs** with Fedora's enforcing targeted policy and a normal desktop login in `unconfined_t`. Start `/usr/bin/matty-plasma` directly or use the installed Plasma launcher. The kernel transitions into `matty_plasma_t`. With SELinux enabled, both packaged launchers stop if global enforcement is off or the expected domain is missing. The linked policy check also rejects permissive or unconfined Matty domains. With SELinux disabled the app can run without this protection.
 
-Clip downloads use the existing export rules. The TV action picks a fresh name in the user’s Downloads directory. The confined app reads the literal Downloads path from the original user settings and accepts paths inside the home directory. A missing, protected or relabeled destination can require a different name or directory. The app writes a temporary file with owner-only permissions and commits it after validating the response. The output picker uses the existing local Pulse connection and monitor. This version adds no SELinux permissions.
+The [XDG autostart](https://specifications.freedesktop.org/autostart/0.5/) entry uses the same launcher. Matty stores consent in its own settings and needs no write access to session startup files. The launcher clears plugin path overrides and debug capture variables such as `SSLKEYLOGFILE`. The client and browser use narrower user lookup permissions to avoid granting access to the login user's kernel key contents. The client can traverse cgroup directories during desktop startup. Fedora hostname resolution checks the IPv6 setting, so both domains can read files labeled `sysctl_net_t`. The policy checker rejects writes to those settings and file reads or directory listing under `cgroup_t`.
+
+Clip downloads use the existing export rules. The TV action picks a fresh name in the user’s Downloads directory. The confined app reads the literal Downloads path from the original user settings and accepts paths inside the home directory. A missing, protected or relabeled destination can require a different name or directory. The app writes a temporary file with owner-only permissions and commits it after validating the response. The output picker uses the existing local Pulse connection and monitor.
 
 ## Install or migrate
 
@@ -17,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.20.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.20.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.21.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.21.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -98,7 +100,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.20.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.21.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

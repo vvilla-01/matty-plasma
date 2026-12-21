@@ -13,14 +13,16 @@ Rectangle {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: account.visible || chooser.visible
+    readonly property bool menuOpen: account.visible || chooser.visible || !!editor.item?.visible
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#111723" : "white"
     readonly property var team: client.teams.find(t=>t.id===client.teamId) || ({})
     readonly property real u: ui.scale
-    readonly property var rooms: plugin.enabled ? voice.channels.filter(c=>c.number>=0) : []
+    readonly property var rooms: visible && plugin.enabled ? voice.channels.filter(c=>c.number>=0) : []
     readonly property var conversations: {
+        // A hidden TV guide needs no Python list conversion or delegate rebuild.
+        if (!visible) return []
         const channels=client.sidebarRows
-        const direct=channels.findIndex(c=>["D","G"].includes(c.type))
+        const direct=channels.findIndex(c=>c.kind==="direct_messages" || (!c.grouped && ["D","G"].includes(c.type)))
         const place=direct<0 ? channels.length : direct
         return channels.slice(0,place).concat(rooms.map(r=>({type:"V",room:r})), channels.slice(place))
     }
@@ -31,6 +33,26 @@ Rectangle {
     function closeMenus() {
         account.close()
         chooser.close()
+        editor.item?.close()
+    }
+    function organize(row) {
+        if (!client.teamId || !client.signedIn) return
+        editor.active=true
+        editor.item?.show(row)
+    }
+    Loader {
+        id: editor
+        active: false
+        sourceComponent: CategoryEditor {
+            onClosed: {
+                if (!nav.visible || !client.signedIn) return
+                if (nav.tv && ownerTeam===client.teamId) {
+                    const index=nav.conversations.findIndex(c=>channelList.rowKey(c)===origin)
+                    if (index>=0) nav.moveFocus(index)
+                    else nav.focusActive()
+                } else nav.focusItem(categoriesButton)
+            }
+        }
     }
     function choose(url) {
         chooser.close()
@@ -50,12 +72,19 @@ Rectangle {
         return [workspace,search,mentions,threads,saved,voiceButton,panel].filter(item=>item.visible)
     }
     function moveFocus(index) {
+        channelList.pendingRow=""
         if (index<0) {
             const list=shortcuts()
             focusItem(tv ? list[list.length-1] : search)
             return
         }
         if (index>=channelList.count) { focusItem(newMessage); return }
+        // The first TV layout can reach us before the guide has a viewport.
+        // Remember the row by ID until the layout can create a delegate.
+        if (tv && (!channelList.width || !channelList.height)) {
+            channelList.pendingRow=channelList.rowKey(nav.conversations[index])
+            return
+        }
         channelList.positionViewAtIndex(index,ListView.Contain)
         channelList.forceLayout()
         const item=channelList.itemAtIndex(index)
@@ -302,10 +331,19 @@ Rectangle {
                     }
                     C.Label { text: nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: (nav.tv ? 24 : 18)*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
-                C.Label {
-                    visible: browser.guide; text: qsTr("Select a conversation")
-                    color: ui.muted; font.pixelSize: Math.round(16*nav.u)
+                TvHint {
+                    visible: browser.guide && channelList.activeFocus && !channelList.focusedRow.startsWith("room-")
+                    button: qsTr("Menu")
+                    action: qsTr("Categories")
                     Layout.rightMargin: 16*nav.u
+                }
+                SideAction {
+                    id: categoriesButton
+                    objectName: "sidebarCategories"
+                    visible: !nav.tv
+                    glyph: "folder-new"
+                    tip: qsTr("Edit categories")
+                    onClicked: nav.organize(null)
                 }
                 SideAction { id: workspace; objectName: "workspaceMenu"; glyph: "application-menu"; tip: qsTr("Workspace menu"); onClicked: account.open() }
             }
@@ -341,6 +379,19 @@ Rectangle {
                     // Read receipts and voice events can rebuild the delegates while
                     // a remote user is choosing a channel. Keep the same button focused.
                     property string focusedRow: ""
+                    property string pendingRow: ""
+                    function focusWhenReady() {
+                        if (!pendingRow || !width || !height) return
+                        const key=pendingRow
+                        pendingRow=""
+                        if (!nav.visible || !nav.tv || ui.popupFocused || ui.focusInActivity) return
+                        const index=nav.conversations.findIndex(c=>rowKey(c)===key)
+                        if (index>=0) nav.moveFocus(index)
+                        else nav.focusActive()
+                    }
+                    onWidthChanged: if (pendingRow) Qt.callLater(focusWhenReady)
+                    onHeightChanged: if (pendingRow) Qt.callLater(focusWhenReady)
+                    onVisibleChanged: if (!visible) pendingRow=""
                     function rowKey(item) {
                         if (item.type==="H") return "category-"+item.category
                         if (item.type==="V") return "room-"+item.room.number
@@ -379,7 +430,7 @@ Rectangle {
                         RowLayout {
                             width: parent.width
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
-                                || (entry.dm && !["D","G"].includes(nav.conversations[entry.index-1]?.type))
+                                || (entry.dm && !entry.modelData.grouped && !["D","G"].includes(nav.conversations[entry.index-1]?.type))
                             C.Label {
                                 Layout.fillWidth: true; Layout.leftMargin: 9
                                 font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: 13*nav.u
@@ -409,7 +460,12 @@ Rectangle {
                             }
                             Keys.onReturnPressed: click()
                             Keys.onEnterPressed: click()
-                            Keys.onPressed: event=>{ if (event.key===Qt.Key_Select) { click(); event.accepted=true } }
+                            Keys.onPressed: event=>{
+                                if (event.key===Qt.Key_Menu && !entry.audio) nav.organize(entry.modelData)
+                                else if (event.key===Qt.Key_Select) click()
+                                else return
+                                event.accepted=true
+                            }
                             Keys.onUpPressed: nav.moveFocus(entry.index-1)
                             Keys.onDownPressed: nav.moveFocus(entry.index+1)
                             Keys.onRightPressed: { if (client.bigscreen) click() }
@@ -614,6 +670,7 @@ Rectangle {
         y: nav.tv ? (parent.height-height)/2 : 48*nav.u
         WorkspaceAction { text: qsTr("My profile"); icon.name: "user-identity"; onTriggered: ui.profile(client.me) }
         WorkspaceAction { text: qsTr("Browse channels"); onTriggered: ui.search("channels") }
+        WorkspaceAction { text: qsTr("Categories"); icon.name: "folder-new"; onTriggered: nav.organize(null) }
         WorkspaceAction { text: qsTr("People"); onTriggered: ui.search("people") }
         WorkspaceAction { text: qsTr("Server plugins"); onTriggered: extraUI.plugins() }
         WorkspaceAction { text: qsTr("Server admin"); visible: (client.me.roles||"").split(" ").includes("system_admin"); height: visible ? implicitHeight : 0; onTriggered: extraUI.admin() }

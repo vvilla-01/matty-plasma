@@ -18,6 +18,26 @@ For a shorter route to “testing”, press **83784** and then **\***. For “se
 
 After you use **\*** to pick an alternate spelling or try a next word, a digit from 2 through 9 can begin the following word immediately. **OK** or **Right** confirms the word and shows the next suggestions. Sending drops the last automatic space. Editing in the middle of a draft, searching, multi-tap, numeric mode and secret fields keep manual spacing.
 
+## Improvements in 0.21
+
+After “talk to you ” press **\*** for “later”. Try “push to ” for “talk”, “my mic is ” for “muted” or “the new ” for “channel”. If the next word you want is missing, type its first two digits. After “good luck ”, press **8 6 → \*** for “tomorrow” or **8 6 → \* → \*** for “today”. Press **OK** to accept and add a space.
+
+Matty now checks how conversations begin, groups related words such as days of the week and device names, and reduces suggestions that repeat the previous word. Two digits search more contextual alternatives. For sparse matches Matty can also offer common chat words with that prefix. All complete spellings still come first. Category names and the channel management search field accept T9 with the same dictionary as other searches. Next-word suggestions are confined to chat.
+
+| Held-out simulation | 0.20 | 0.21 |
+|---|---:|---:|
+| Correct next word first, before digits | 33,432 (8.81%) | 33,678 (8.87%) |
+| Correct next word among three, before digits | 57,540 (15.16%) | 58,090 (15.31%) |
+| Positions where suggestions appeared | 375,391 (98.92%) | 375,391 (98.92%) |
+| Correct among three when shown | 15.33% | 15.47% |
+| Four or more letters, correct among three before digits | 13,505 (7.10%) | 13,737 (7.22%) |
+| Four or more letters, correct among three after two digits | 22,830 (12.00%) | 55,776 (29.33%) |
+| Correct first spelling after entering all digits | 80.28% | 80.28% |
+
+Both versions used the same 37,606 held-out messages from the [NUS English SMS archive](https://github.com/kite1988/nus-sms-corpus). The simulation uses the three most recent reference words, or fewer at the start of a message. The two-digit test counts only the 190,180 non-initial words requiring at least four digits, including those with no suggestions. Among them, 43,682 words appeared in the first three after two digits despite being absent before typing. The comparable count in 0.20 was 10,953. The gain before typing was smaller at 550 more matches in 379,485 opportunities. These are matches in the picker. They do not measure typing speed or account for reading and cycling choices.
+
+The [generator](../tools/build_keypad.py) adds 219 opening contexts, 24 groups and 55 prefixes from the training partition only. Each choice must occur in at least two distinct normalized training messages. The vocabulary and original context rows are unchanged. The predictor uses a sparse lookup table for the 162,111 vocabulary rows and decodes the packaged word counts on demand. The small cache holds only published count lists and their scores. It receives no lookup phrases, typed digits or draft text. No additional downloads, user files or permissions are required.
+
 ## Improvements in 0.20
 
 The chat composer checks up to three words at the cursor. After “how are you ”, press **\*** for “doing”. The same button after “where are you ” gives “now”, and after “when are you ” it gives “free”. This works with “u” too. Press **8 6** then **\*** after “how are you ” to complete “today”. A line break or punctuation ends the previous phrase.
@@ -70,7 +90,7 @@ The same 37,606 held-out messages include 379,485 prediction opportunities, incl
 - **Context and ambiguity.** [Gong, Tarasewich and MacKenzie](https://www.yorku.ca/mack/Nordichi2008-p152.pdf) studied how contextual ordering affects the number of presses needed on ambiguous keypads. Matty uses a compact word-pair and three-word model with a few conversational preferences. It uses two preceding words when available, then one, then the default ranking. “Going” promotes “home” for 4663, while “sounds” favors “good”.
 - **Frequency and coverage.** [wordfreq](https://pypi.org/project/wordfreq/3.1.1/) brings modern usage and inflected forms. [Moby](https://www.gutenberg.org/ebooks/3201) preserves less common words. The combined index covers 77,333 vocabulary entries, plus partial spellings. Word forms compete by frequency and conversational priority. Early prototypes placed completions before many full matches and cost more button presses. The final index keeps full matches ahead of longer completions.
 - **Whole-word predictions.** The [Tatoeba CC0 export](https://tatoeba.org/en/downloads) supplied 41,516 English sentences. The general model keeps repeated continuations with at least three observations, with bounded lists and some local chat phrases. Version 0.16 had 10,150 indexed contexts. Version 0.17 combines these counts with repeated short conversational phrases for a total of 10,366 contexts. A [study of the attention cost of suggestions](https://research.google/pubs/a-costbenefit-study-of-text-entry-suggestion-interaction/) informed the decision to offer three next words briefly after a space. They never take focus or obscure the draft. [Traditional T9](https://ddimo.eu/tt9/manual/) also supports stepping backward through candidates, useful when overshooting with a remote.
-- **Offline operation.** Prediction uses two sorted read-only indexes, loaded on first use. Matty reads at most 43 characters before the current word in the chat editor to extract two words. Explicit alternate choices are held in a bounded map for the current editing session. Focus loss, channel change, account change and mode preference changes clear the map. No message history, contacts, private vocabulary file, global keyboard hooks, model downloads or network service are used. Passwords and one-time codes stay literal. Search uses the word list without chat context.
+- **Offline operation.** Prediction uses two sorted read-only indexes, loaded on first use. Matty reads at most 64 characters before the current word in the chat editor to extract up to three words. Explicit alternate choices are held in a bounded map for the current editing session. Focus loss, channel change, account change and mode preference changes clear the map. No message history, contacts, private vocabulary file, global keyboard hooks, model downloads or network service are used. Passwords and one-time codes stay literal. Search uses the word list without chat context.
 - **Alternatives.** A generic spelling corrector can change the typed number sequence. A speech model would add a large dependency and solves a different task. The [Android LatinIME English word list](https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/main/dictionaries/en_US_wordlist.combined.gz) was useful for comparison but lacked the conversational word pairs needed here. The data sources and reproduction instructions are in the [index notice](../matty/keypad-NOTICE.md).
 
 ## Improvements in 0.17

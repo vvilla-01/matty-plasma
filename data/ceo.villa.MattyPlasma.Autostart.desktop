@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Matty
+Comment=Restore saved Matty sessions when enabled in Settings
+Exec=/usr/bin/matty-plasma --autostart
+TryExec=/usr/bin/matty-plasma
+Icon=ceo.villa.MattyPlasma
+Terminal=false
+StartupNotify=false
+NoDisplay=true

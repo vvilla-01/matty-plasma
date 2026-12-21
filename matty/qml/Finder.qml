@@ -13,6 +13,30 @@ C.Dialog {
     property string conversation: ""
     readonly property bool scoped: mode==="channelSearch"
     readonly property bool tv: client.bigscreen
+    readonly property bool inbox: tv && mode==="direct"
+    property bool filtering: false
+    property bool fromInbox: false
+    function showFilter() {
+        filtering=true
+        query.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function toInbox() {
+        resetAction()
+        fromInbox=false
+        grouping=false
+        selected=[]
+        filtering=false
+        mode="direct"
+        query.clear()
+        searchDelay.stop()
+        client.search(mode,"")
+        focusResults()
+    }
+    function goBack() {
+        if (fromInbox) toInbox()
+        else if (inbox && filtering) toInbox()
+        else close()
+    }
     readonly property Item closeButton: tv ? dismiss.item : standardButton(C.Dialog.Close)
     readonly property color foreground: tv ? ui.fg : palette.windowText
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#09172a" : "white"
@@ -33,7 +57,8 @@ C.Dialog {
         if (results.count) {
             if (results.currentIndex<0) results.currentIndex=0
             results.forceActiveFocus(Qt.TabFocusReason)
-        } else closeButton.forceActiveFocus(Qt.TabFocusReason)
+        } else if (inbox) newMessage.forceActiveFocus(Qt.TabFocusReason)
+        else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
     function submit() {
         searchDelay.stop()
@@ -59,6 +84,8 @@ C.Dialog {
         resetAction()
         selected=[]
         grouping=false
+        fromInbox=false
+        filtering=false
     }
     Connections {
         target: client
@@ -90,41 +117,53 @@ C.Dialog {
         grouping=false
     }
     onOpened: if (tv) {
-        if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
+        if (inbox) focusResults()
+        else if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
         else if (activity) activeTab.forceActiveFocus(Qt.TabFocusReason)
         else focusResults()
     }
     function find(kind,initial="") {
         resetAction()
+        fromInbox=false
+        filtering=false
         team=client.teamId
         conversation=client.channelId
         mode = kind; grouping=false; selected=[]
         query.text=initial
-        open()
         searchDelay.stop()
         client.search(mode,initial)
-        if (query.visible) query.forceActiveFocus()
+        // Direct conversations are local. Populate before open(), which can
+        // emit opened synchronously on styles without a transition.
+        open()
+        if (query.visible && !inbox) query.forceActiveFocus()
     }
     title: scoped ? qsTr("Search in %1").arg(client.channel.display_name || qsTr("conversation")) :
             activity ? qsTr("Activity") : ({direct:qsTr("Direct messages"),people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages")})[mode]
     anchors.centerIn: parent; modal: true; focus: true
-    padding: 18*ui.scale
-    width: Math.min(ui.width-48,620*ui.scale); height: Math.min(ui.height-48,(tv ? 530 : 630)*ui.scale)
+    margins: tv ? 0 : 12
+    padding: tv ? Math.min(ui.tvSafe,24*ui.scale) : 18
+    width: tv ? ui.width : Math.min(ui.width-48,620)
+    height: tv ? ui.height : Math.min(ui.height-48,630)
+    readonly property bool backToMessages: tv && (fromInbox || (inbox && filtering))
+    closePolicy: backToMessages ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
     standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
-    // A closing popup must release its focus before a post opens in chat.
+    // Take the first D-pad input and release focus before a post opens in chat.
+    enter: Transition {}
     exit: Transition {}
     background: Rectangle {
         color: finder.tv ? ui.bg : finder.palette.window
-        radius: (finder.tv ? 16 : 8)*ui.scale
+        radius: finder.tv ? 0 : 8
         border.color: finder.tv ? ui.line : finder.palette.mid
     }
     header: RowLayout {
+        Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
+        Keys.onEscapePressed: event=>{ event.accepted=finder.backToMessages; if (event.accepted) finder.goBack() }
         C.Label {
             Layout.leftMargin: finder.padding; Layout.topMargin: finder.padding
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: finder.title; color: finder.foreground
+            text: finder.inbox ? qsTr("Messages") : finder.title; color: finder.foreground
             textFormat: Text.PlainText; elide: Text.ElideRight
-            font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 24 : 20)*ui.scale)
+            font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 29 : 20)*ui.scale)
         }
         C.Label {
             Layout.topMargin: finder.padding
@@ -141,15 +180,45 @@ C.Dialog {
             text: qsTr("%1 of %2").arg(results.currentIndex+1).arg(results.count)
             color: ui.muted
         }
+        PanelButton {
+            id: filterMessages
+            objectName: "filterMessages"
+            visible: finder.inbox
+            Layout.topMargin: finder.padding; Layout.rightMargin: 10*ui.scale
+            text: qsTr("Search"); icon.name: "search"
+            onClicked: finder.showFilter()
+            Keys.onLeftPressed: dismiss.takeFocus()
+            Keys.onRightPressed: newMessage.forceActiveFocus(Qt.TabFocusReason)
+            Keys.onDownPressed: finder.filtering ? query.forceActiveFocus(Qt.TabFocusReason) : finder.focusResults()
+            Keys.onPressed: event=>{ if (event.key===Qt.Key_Select) { click(); event.accepted=true } }
+        }
+        PanelButton {
+            id: newMessage
+            objectName: "newDirect"
+            visible: finder.inbox
+            Layout.topMargin: finder.padding; Layout.rightMargin: 10*ui.scale
+            text: qsTr("New message"); icon.name: "list-add"
+            onClicked: {
+                finder.find("people")
+                finder.fromInbox=true
+                groupButton.takeFocus()
+            }
+            Keys.onLeftPressed: filterMessages.forceActiveFocus(Qt.TabFocusReason)
+            Keys.onRightPressed: dismiss.takeFocus()
+            Keys.onDownPressed: finder.filtering ? query.forceActiveFocus(Qt.TabFocusReason) : finder.focusResults()
+            Keys.onPressed: event=>{ if (event.key===Qt.Key_Select) { click(); event.accepted=true } }
+        }
         AdaptiveButton {
             id: dismiss
             visible: finder.tv
             Layout.topMargin: finder.padding; Layout.rightMargin: finder.padding
-            title: qsTr("Close")
-            glyph: "dialog-close"
+            title: finder.inbox || finder.fromInbox ? qsTr("Back") : qsTr("Close")
+            glyph: finder.inbox || finder.fromInbox ? "go-previous" : "dialog-close"
+            tvLeft: finder.inbox ? newMessage : null
+            tvRight: finder.inbox ? filterMessages : null
             tvDown: finder.activity ? finder.activeTab : query.visible ? query : results
             tvUp: results.count ? results : tvDown
-            onTriggered: finder.close()
+            onTriggered: finder.goBack()
         }
     }
     Timer { id: searchDelay; interval: 300; onTriggered: client.search(finder.mode,query.text) }
@@ -189,6 +258,8 @@ C.Dialog {
         }
     }
     contentItem: ColumnLayout {
+        Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
+        Keys.onEscapePressed: event=>{ event.accepted=finder.backToMessages; if (event.accepted) finder.goBack() }
         spacing: 9*ui.scale
         RowLayout {
             Layout.fillWidth: true
@@ -199,17 +270,22 @@ C.Dialog {
             FeedTab { id: saved; feed: "saved"; text: qsTr("Saved"); icon.name: "bookmarks" }
         }
         RowLayout {
-            visible: finder.scoped || ["channels","teams","search","people","direct"].includes(finder.mode)
+            visible: finder.inbox ? finder.filtering : finder.scoped || ["channels","teams","search","people","direct"].includes(finder.mode)
             enabled: !finder.pending
             C.TextField {
                 id: query
                 objectName: "finderQuery"
+                readonly property bool remoteEntry: finder.tv && client.settings.tvKeypad!=="Off"
+                Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
+                onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
+                onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
                 readonly property Item tvDown: createButton.visible ? createButton.item : groupButton.visible ? groupButton.item :
                     results.count ? results : finder.closeButton
-                readonly property Item tvUp: finder.closeButton
+                readonly property Item tvUp: finder.inbox ? filterMessages : finder.closeButton
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font.pixelSize: Math.round(16*ui.scale)
+                Layout.minimumHeight: finder.tv ? 46*ui.scale : implicitHeight
                 placeholderText: finder.scoped ? qsTr("Keywords, from:user…") :
                     finder.mode==="search" ? qsTr("Keywords, from:user, in:channel…") :
                     finder.mode==="channels" ? qsTr("Find by name or purpose") : qsTr("Find by name")
@@ -323,6 +399,7 @@ C.Dialog {
                     if (currentItem) currentItem.click()
                 } else if (event.key===Qt.Key_Up || event.key===Qt.Key_Left) {
                     if (event.key===Qt.Key_Up && currentIndex>0) decrementCurrentIndex()
+                    else if (finder.inbox && !finder.filtering) filterMessages.forceActiveFocus(Qt.TabFocusReason)
                     else if (startGroup.visible && startGroup.enabled) startGroup.takeFocus()
                     else if (threadFilter.visible) threadFilter.forceActiveFocus(Qt.TabFocusReason)
                     else if (finder.activity) finder.activeTab.forceActiveFocus(Qt.TabFocusReason)
@@ -330,6 +407,7 @@ C.Dialog {
                     else finder.closeButton.forceActiveFocus(Qt.TabFocusReason)
                 } else if (event.key===Qt.Key_Down || event.key===Qt.Key_Right) {
                     if (event.key===Qt.Key_Down && currentIndex<count-1) incrementCurrentIndex()
+                    else if (finder.inbox) newMessage.forceActiveFocus(Qt.TabFocusReason)
                     else finder.closeButton.forceActiveFocus(Qt.TabFocusReason)
                 } else return
                 event.accepted=true
@@ -352,6 +430,7 @@ C.Dialog {
                 color: finder.tv ? ui.muted : finder.foreground
                 text: client.searchError || (finder.scoped && !query.text.trim() ? qsTr("Search this conversation") :
                       finder.mode==="search" && !query.text ? qsTr("Search across this team") :
+                      finder.inbox && !finder.filtering ? qsTr("Choose New message to start a conversation.") :
                       finder.mode==="mentions" ? qsTr("No mentions of @%1 in this team.").arg(client.me.username || "") :
                       finder.mode==="saved" ? qsTr("No saved messages yet.") :
                       finder.mode==="threads" ? qsTr("No followed threads yet.") :
@@ -362,6 +441,7 @@ C.Dialog {
                 objectName: "finderResult-"+modelData.id
                 required property var modelData
                 readonly property bool person: finder.mode==="people"
+                readonly property bool direct: finder.inbox && modelData.type==="D"
                 readonly property bool room: finder.mode==="channels"
                 readonly property bool picked: finder.grouping && finder.recipients.includes(modelData.id)
                 readonly property string membership: room ? (finder.rooms[modelData.id] ? qsTr("Joined") : qsTr("Join")) : ""
@@ -377,8 +457,8 @@ C.Dialog {
                     }
                 }
                 width: Math.max(0,results.width-(finder.tv ? 0 : scrollbar.width+2))
-                height: Math.ceil(Math.max((finder.tv ? 46 : 36)*ui.scale, details.implicitHeight+row.topPadding+row.bottomPadding))
-                leftPadding: (person ? 58 : 12)*ui.scale
+                height: Math.ceil(Math.max((finder.inbox ? 76 : finder.tv ? 56 : 36)*ui.scale, details.implicitHeight+row.topPadding+row.bottomPadding))
+                leftPadding: (finder.inbox ? 82 : person ? 58 : 12)*ui.scale
                 rightPadding: indicator.visible ? indicator.implicitWidth+24*ui.scale : 12*ui.scale
                 highlighted: finder.tv && results.activeFocus && ListView.isCurrentItem
                 Accessible.name: [row.author,row.channel,heading.text,subtitle.text,indicator.text].filter(Boolean).join(", ")
@@ -393,11 +473,23 @@ C.Dialog {
                     color: row.highlighted ? ui.accent : row.hovered ? ui.subtle : ui.panel
                     radius: 10*ui.scale
                 }
+                Rectangle {
+                    visible: finder.inbox
+                    anchors.centerIn: portrait
+                    width: portrait.width
+                    height: width
+                    radius: width/2
+                    color: ui.bg
+                }
                 Loader {
                     id: portrait
-                    active: row.person && finder.visible
-                    anchors { left: parent.left; leftMargin: 10*ui.scale; verticalCenter: parent.verticalCenter }
-                    sourceComponent: Avatar { user: row.modelData; status: row.presence; size: 36*ui.scale }
+                    active: (row.person || finder.inbox) && finder.visible
+                    anchors { left: parent.left; leftMargin: (finder.inbox ? 16 : 10)*ui.scale; verticalCenter: parent.verticalCenter }
+                    sourceComponent: Avatar {
+                        user: row.person ? row.modelData : row.modelData.person || {id:row.modelData.peer || "",username:row.modelData.display_name || ""}
+                        status: row.person ? row.presence : user.status || ""
+                        size: (finder.inbox ? 46 : 36)*ui.scale
+                    }
                 }
                 C.Label {
                     id: indicator
@@ -405,7 +497,9 @@ C.Dialog {
                     visible: !!text
                     color: finder.tv && !row.highlighted ? ui.accent : row.ink
                     font.weight: Font.DemiBold
-                    text: row.picked ? qsTr("✓ Selected") : row.membership
+                    text: finder.inbox ? (row.modelData.muted ? qsTr("Muted") : row.modelData.unread ? qsTr("Unread") : "›") :
+                          row.picked ? qsTr("✓ Selected") : row.membership
+                    font.pixelSize: Math.round((finder.tv ? 17 : 14)*ui.scale)
                 }
                 contentItem: ColumnLayout {
                     id: details
@@ -420,8 +514,8 @@ C.Dialog {
                     C.Label {
                         id: heading
                         Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText
-                        font.pixelSize: (finder.tv ? 17 : 15)*ui.scale
-                        font.weight: row.person || row.room ? Font.DemiBold : Font.Normal
+                        font.pixelSize: (finder.inbox ? 20 : finder.tv ? 17 : 15)*ui.scale
+                        font.weight: finder.inbox || row.person || row.room ? Font.DemiBold : Font.Normal
                         color: row.ink
                         text: row.person ? ui.fullname(row.modelData) : row.room ? row.modelData.display_name || row.modelData.name || "" :
                             row.modelData.message || row.modelData.display_name || row.modelData.username || qsTr("Attachment")
@@ -451,6 +545,7 @@ C.Dialog {
                         text: row.person ? ["@"+row.modelData.username, row.modelData.is_bot ? qsTr("Bot") : "",
                                             row.modelData.id===client.myId ? qsTr("You") : "",portrait.item?.presenceLabel].filter(Boolean).join("  ·  ")
                             : row.room ? [row.modelData.type==="P" ? qsTr("Private") : qsTr("Public"),row.modelData.purpose].filter(Boolean).join("  ·  ")
+                            : finder.inbox ? (row.direct ? [qsTr("Direct message"),portrait.item?.presenceLabel].filter(Boolean).join("  ·  ") : qsTr("Group message"))
                             : finder.mode==="direct" ? (row.modelData.muted ? qsTr("Muted") : row.modelData.unread ? qsTr("Unread") : "")
                             : timestamp ? Qt.formatDateTime(new Date(timestamp),"ddd d MMM, hh:mm") : row.modelData.purpose || ""
                     }
@@ -470,6 +565,17 @@ C.Dialog {
                     } else { finder.close(); client.result(finder.mode,modelData.id) }
                 }
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: finder.tv
+            spacing: 16*ui.scale
+            TvHint { button: "↑ ↓"; action: qsTr("Move") }
+            TvHint { button: qsTr("OK"); action: finder.inbox ? qsTr("Open") : qsTr("Select") }
+            Item { Layout.fillWidth: true }
+            TvHint { visible: finder.inbox; button: "←"; action: qsTr("Search") }
+            TvHint { visible: finder.inbox; button: "→"; action: qsTr("New message") }
+            TvHint { button: qsTr("Back"); action: finder.fromInbox || finder.filtering ? qsTr("Messages") : qsTr("Close") }
         }
     }
     C.Dialog {

@@ -133,8 +133,8 @@ def validate(data, *, private=False):
     clean["default"] = normalize(default) if default else next(iter(s["url"] for s in clean["servers"]), "")
     for key, v in data.get("settings", {}).items():
         if (
-            key not in DEFAULTS
-            or type(v) is not type(DEFAULTS[key])
+            (key not in DEFAULTS and not (private and key == "startMinimized"))
+            or type(v) is not type(DEFAULTS.get(key, False))
             or (key in CHOICES and v not in CHOICES[key])
             or (key == "doubleTapReaction" and v and v not in EMOJI)
             or (key == "quickReactions" and not valid_pins(v))
@@ -279,7 +279,7 @@ class Config:
         ) / "matty-plasma/settings.json"
         self.template = template
         self.warning = ""
-        self.settings = dict(DEFAULTS, quickReactions=[])
+        self.settings = dict(DEFAULTS, quickReactions=[], startMinimized=False)
         self.account_reactions = {}
         self.servers = []
         self.default = ""
@@ -297,6 +297,8 @@ class Config:
                 self.warning = f"Cannot load {file.name}. {e}"
         if self.warning:
             self.settings["autoConnect"] = False
+        if not (self.settings["remember"] and self.settings["autoConnect"]):
+            self.settings["startMinimized"] = False
 
     @property
     def resume_file(self):
@@ -352,10 +354,14 @@ class Config:
         self.servers = data["servers"]
 
     def save(self, destination=None):
-        data = {"version": 1, "servers": self.servers, "default": self.default, "settings": self.settings}
-        if destination is None and not self.template and self.account_reactions:
+        personal = destination is None and not self.template
+        settings = self.settings.copy()
+        if not personal or not settings["startMinimized"]:
+            settings.pop("startMinimized")
+        data = {"version": 1, "servers": self.servers, "default": self.default, "settings": settings}
+        if personal and self.account_reactions:
             data["accountReactions"] = self.account_reactions
-        data = validate(data, private="accountReactions" in data)
+        data = validate(data, private=personal)
         if destination or not self.template:
             atomic(
                 destination or self.path,

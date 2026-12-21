@@ -6,6 +6,7 @@ C.Dialog {
     id: prefs
     readonly property bool tv: client.bigscreen
     property Item restoreItem
+    property string channel: ""
     property int section: 0
     property int distributorIndex: 0
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
@@ -13,7 +14,7 @@ C.Dialog {
     readonly property var categories: [
         {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames,collapsed]},
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
-        {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
+        {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions,keypadMode]}
@@ -98,13 +99,24 @@ C.Dialog {
     }
     modal: true
     focus: true
-    onAboutToShow: restoreItem = ui.activeFocusItem
+    enter: Transition {}
+    exit: Transition {}
+    onAboutToShow: {
+        restoreItem=ui.activeFocusItem
+        channel=client.channelId
+    }
     onOpened: {
         section = 0
         viewport.contentItem.contentY = 0
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
-    onClosed: if (restoreItem?.visible && restoreItem.enabled) restoreItem.forceActiveFocus(Qt.TabFocusReason)
+    onClosed: {
+        const origin=restoreItem
+        restoreItem=null
+        channel=""
+        if (origin?.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
+        else if (tv) Qt.callLater(ui.restoreWorkspaceFocus)
+    }
     ExpressionPicker {
         id: favoritePicker
         objectName: "favoritePicker"
@@ -141,7 +153,9 @@ C.Dialog {
             if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
                 prefs.step(button, event.key===Qt.Key_Up ? -1 : 1)
             else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
-            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
+            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
+                if (!event.isAutoRepeat) click()
+            }
             else return
             event.accepted=true
         }
@@ -395,6 +409,18 @@ C.Dialog {
                     Section { visible: !prefs.tv || prefs.section===2; text: prefs.categories[2].title }
                     Option { id: remember; visible: !prefs.tv || prefs.section===2; key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
                     Option { id: autoConnect; visible: !prefs.tv || prefs.section===2; key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
+                    Option {
+                        id: startMinimized
+                        key: "startMinimized"
+                        visible: !client.template && (!prefs.tv || prefs.section===2)
+                        enabled: !client.template && client.settings.remember && client.settings.autoConnect
+                        text: qsTr("Start minimized and reconnect at desktop login")
+                    }
+                    Hint {
+                        visible: startMinimized.visible
+                        text: startMinimized.enabled ? qsTr("Uses saved sessions on this device. Open Matty from the launcher to bring it back.") :
+                              qsTr("Turn on wallet storage and reconnect to start Matty at login.")
+                    }
                     Option { id: cache; visible: !prefs.tv || prefs.section===2; key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
                     Option { id: preload; visible: !prefs.tv || prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 chats and 60 pictures ahead") }
                     Option { id: keepOutbox; visible: !prefs.tv || prefs.section===2; key: "keepOutbox"; enabled: client.settings.remember && client.settings.cache; text: qsTr("Keep an encrypted outbox and send queued posts on reconnect") }

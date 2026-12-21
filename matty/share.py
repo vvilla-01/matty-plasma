@@ -84,7 +84,11 @@ def offered_content(payload):
 
 
 class _Receiver(QObject):
-    """This is the only method exported to the bus. Upload stays private."""
+    """Only raise the window or offer content. Upload stays private."""
+
+    @Slot(result=bool)
+    def Activate(self):
+        return self.parent().activate()
 
     @Slot(str, result=bool)
     def Offer(self, payload):
@@ -99,10 +103,11 @@ class Share(QObject):
         super().__init__()
         self._bus = self._client = self._show = self._context = None
         self._receiver = _Receiver(self)
+        self._raise_pending = False
         self._files = []
         self._text = ""
 
-    def start(self, files=None, text=None):
+    def start(self, files=None, text=None, *, background=False, activate=True):
         try:
             if files and text is not None:
                 raise ValueError("Share either files or text.")
@@ -120,6 +125,13 @@ class Share(QObject):
                 self._bus = bus
             else:
                 bus.unregisterObject(OBJECT)
+                if background:
+                    return 0
+                if not payload and activate:
+                    call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Activate")
+                    reply = bus.call(call, QDBus.Block, 3000)
+                    if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
+                        return 0
                 if payload:
                     call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Offer")
                     call.setArguments([payload])
@@ -128,6 +140,8 @@ class Share(QObject):
                         return 0
                     print("Could not share. Check the existing Matty window.", file=sys.stderr)
                     return 1
+        if background and not self._bus:
+            return 0
         if payload and not self.offer(payload):
             return 1
         return None
@@ -142,6 +156,14 @@ class Share(QObject):
 
     def bind(self, client, show):
         self._client, self._show = client, show
+        if self._raise_pending:
+            self.activate()
+
+    def activate(self):
+        self._raise_pending = self._show is None
+        if self._show:
+            self._show()
+        return True
 
     def offer(self, payload):
         try:

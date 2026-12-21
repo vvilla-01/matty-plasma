@@ -9,6 +9,7 @@ C.Popup {
     // Keep remote text entry above the KDE dialog that owns the field.
     z: 1000
     objectName: "tvKeyboard"
+    exit: Transition {}
     parent: C.Overlay.overlay
     x: Math.round((parent.width-width)/2)
     y: chatField ? Math.round(ui.height-draftGap-height) : Math.round((parent.height-height)/2)

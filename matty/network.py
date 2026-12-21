@@ -2,7 +2,7 @@
 
 import json
 import re
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
@@ -36,7 +36,12 @@ def error_message(data, status, failure, credentials):
             err.OperationCanceledError: "Request cancelled.",
         }.get(failure, "Network request failed.")
     message = (data.get("message") or data.get("error")) if isinstance(data, dict) else None
-    if not isinstance(message, str) or not message or any(key and key in message for key in credentials):
+    if not isinstance(message, str) or not message or len(message) > 4096:
+        return f"HTTP {status}"
+    decoded = unquote(message)
+    if any(key and (key in message or key in decoded) for key in credentials):
+        return f"HTTP {status}"
+    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]", message):
         return f"HTTP {status}"
     return " ".join(message[:500].split()) or f"HTTP {status}"
 
@@ -127,7 +132,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.20.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.21.0 (Linux; KDE)")
         if token:
             req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
@@ -136,10 +141,18 @@ class Transport(QObject):
         # A clip URL may carry a short-lived download ticket or redirect grant.
         if url.hasQuery():
             for name, value in parse_qsl(url.query()):
-                if name in ("t", "d", "token", "ticket", "access_token"):
+                if name.lower() in ("t", "d", "token", "ticket", "access_token", "signature"):
                     credentials.append(value)
         if isinstance(body, dict):
-            for name in ("password", "new_password", "current_password", "token"):
+            for name in (
+                "password",
+                "new_password",
+                "current_password",
+                "token",
+                "mfa_code",
+                "access_token",
+                "secret",
+            ):
                 if isinstance(body.get(name), str):
                     credentials.append(body[name])
         if body is not None and not isinstance(body, bytes):
@@ -154,9 +167,12 @@ class Transport(QObject):
             ):
                 return fail("Invalid request header.")
             req.setRawHeader(key.encode(), val.encode())
+        # Bound Qt's own receive buffer in addition to the size guard. Allow
+        # one extra byte so a response right at the limit can still finish.
         reply = self.http.sendCustomRequest(req, method.encode(), body or b"")
         self.replies.add(reply)
         limit = (128 if raw else 16) * 1024 * 1024
+        reply.setReadBufferSize(limit + 1)
 
         def check():
             if reply.bytesAvailable() > limit:
@@ -196,7 +212,7 @@ class Transport(QObject):
                 err.ProxyNotFoundError,
                 err.ProxyTimeoutError,
             )
-            if reply.property("oversize"):
+            if reply.property("oversize") or reply.bytesAvailable() > limit:
                 return callback(None, "Response exceeds the size limit.", status, meta)
             buf = bytes(reply.readAll()) if reply.isOpen() else b""
             error = ""
@@ -265,6 +281,7 @@ class Transport(QObject):
         epoch, base, token = self.epoch, self.base, self.token
         target = QUrl(re.sub("^http", "ws", base) + "/api/v4/websocket")
         ws = self.socket = QWebSocket(parent=self)
+        ws.setMaxAllowedIncomingFrameSize(8 * 1024 * 1024)
         ws.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.seq = 0
         authenticated = False

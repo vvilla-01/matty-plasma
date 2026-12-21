@@ -10,7 +10,10 @@ import tempfile
 import selinux
 
 enabled = selinux.is_selinux_enabled()
-if enabled < 0 or (enabled and selinux.getcon()[1].split(":")[2] != "matty_plasma_sso_t"):
+if enabled < 0 or (
+    enabled
+    and (selinux.security_getenforce() != 1 or selinux.getcon()[1].split(":")[2] != "matty_plasma_sso_t")
+):
     sys.exit(1)
 if len(sys.argv) != 1 or not all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1)):
     sys.exit(1)

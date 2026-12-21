@@ -106,7 +106,14 @@ class PortWatcher(QObject):
 
     def process(self, args):
         job = QProcess(self)
-        env = QProcessEnvironment.systemEnvironment()
+        flags = QProcess.UnixProcessFlag
+        job.setUnixProcessParameters(flags.CloseFileDescriptors | flags.DisableCoreDumps)
+        env = QProcessEnvironment()
+        source = QProcessEnvironment.systemEnvironment()
+        for key in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "PULSE_COOKIE"):
+            if source.contains(key):
+                env.insert(key, source.value(key))
+        env.insert("PATH", "/usr/bin:/bin")
         env.insert("LC_ALL", "C")
         env.insert("PULSE_SERVER", "unix:" + str(self.socket))
         job.setProcessEnvironment(env)

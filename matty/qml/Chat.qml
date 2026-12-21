@@ -84,7 +84,7 @@ FocusScope {
         chat.editing = ""
         compose.text = client.currentDraft()
         compose.cursorPosition=compose.length
-        if (chat.visible) {
+        if (chat.visible && !ui.popupFocused && !preferences.visible && !reactionDefaults.visible) {
             if (client.bigscreen) focusMessages()
             else compose.forceActiveFocus()
         }
@@ -376,20 +376,6 @@ FocusScope {
                 implicitWidth: jumpButton.implicitWidth
                 implicitHeight: jumpButton.implicitHeight
             }
-            C.Label {
-                objectName: "scrollDirection"
-                readonly property bool compact: chat.width<600*chat.u
-                Layout.preferredWidth: (compact ? 36 : 94)*chat.u
-                horizontalAlignment: Text.AlignHCenter
-                opacity: motion.hintVisible ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Math.min(90,K.Units.shortDuration) } }
-                text: motion.direction<0 ? (compact ? "↑" : qsTr("↑ Older")) : (compact ? "↓" : qsTr("↓ Newer"))
-                font.pixelSize: Math.round((chat.tv ? 16 : 13)*chat.u)
-                font.weight: Font.DemiBold
-                color: ui.accent
-                topPadding: 5*chat.u; bottomPadding: topPadding
-                background: Rectangle { radius: height/2; color: ui.panel; border.color: ui.line }
-            }
             C.Button {
                 id: follow
                 readonly property bool nativeKeys: chat.tv
@@ -460,21 +446,14 @@ FocusScope {
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id)
                 }
-                property real previousY
-                onInteractingChanged: if (interacting) {
-                    motion.stop()
-                    previousY=contentY
-                }
+                onInteractingChanged: if (interacting) motion.stop()
                 onMovementEnded: {
                     forceLayout()
                     chat.keepPlace()
                 }
                 onContentYChanged: {
-                    if (interacting) {
-                        if (Math.abs(contentY-previousY)>1) motion.cue(contentY-previousY)
-                        previousY=contentY
-                        chat.keepPlace()
-                    } else if (motion.running) chat.keepPlace(motion.keyed)
+                    if (interacting) chat.keepPlace()
+                    else if (motion.running) chat.keepPlace(motion.keyed)
                 }
                 Keys.onSpacePressed: if (currentItem?.galleryFiles.length) galleryView.present(currentItem.galleryFiles, 0, currentItem.modelData.id)
                 Keys.onLeftPressed: chat.tv && !client.rootId ? ui.openChannels() : ui.back()

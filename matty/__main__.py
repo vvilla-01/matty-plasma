@@ -20,6 +20,9 @@ def arguments():
     group.add_argument("--bigscreen", action="store_true", help="Full-screen remote control layout")
     group.add_argument("--desktop", action="store_true", help="Desktop layout")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--autostart", action="store_true", help="Restore opted-in sessions minimized at login"
+    )
     mode.add_argument("--share-text", metavar="TEXT", help="Review shared text before adding to a draft")
     mode.add_argument("--push", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument(
@@ -42,8 +45,10 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.20.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.21.0")
     args = parser.parse_args()
+    if args.autostart and sys.argv[1:] != ["--autostart"]:
+        parser.error("Use --autostart by itself.")
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
     if (args.share or args.share_text is not None) and (args.validate_config or args.defaults):
@@ -55,6 +60,13 @@ def arguments():
 
 def main():
     args = arguments()
+    if args.autostart:
+        # Exit before initializing Qt, the wallet or a network stack unless
+        # this user opted in and has previously authenticated sessions.
+        config = Config()
+        if not config.settings["startMinimized"] or not config.resume_sites:
+            return 0
+        return _window(_application(), config, "", minimized=True)
     if args.push:
         disable_dumping()
         from .push import receive
@@ -104,7 +116,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.20.0")
+    app.setApplicationVersion("0.21.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -159,7 +171,7 @@ def _wait_for_portal(app):
     loop.exec(QEventLoop.ExcludeUserInputEvents)
 
 
-def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None):
+def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None, minimized=False):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
@@ -185,7 +197,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
 
     share = Share()
     if not (demo or probe is not None or cfg.template):
-        status = share.start(share_files, share_text)
+        status = share.start(share_files, share_text, background=minimized, activate=not mode)
         if status is not None:
             return status
     root = Path(__file__).resolve().parent
@@ -231,6 +243,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         context.setContextProperty("voice", client.voice)
 
     client.panelChanged.connect(bind_panel)
+    engine.setInitialProperties({"startMinimized": minimized})
     engine.load(QUrl.fromLocalFile(str(root / "qml/Main.qml")))
     if not engine.rootObjects():
         return 1
@@ -244,7 +257,16 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     menu = QMenu()
 
     def show(*_):
-        win.show()
+        # Wayland does not report minimization consistently. Release the
+        # initial binding explicitly and restore the correct presentation.
+        if win.property("startMinimized"):
+            win.setProperty("startMinimized", False)
+        if client.bigscreen:
+            win.showFullScreen()
+        elif win.visibility() == QQuickWindow.Visibility.Minimized or not win.isVisible():
+            win.showNormal()
+        else:
+            win.show()
         win.raise_()
         win.requestActivate()
 

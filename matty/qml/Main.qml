@@ -13,7 +13,8 @@ C.ApplicationWindow {
     height: Math.min(830, Screen.height * 0.92)
     minimumWidth: 560
     minimumHeight: 450
-    visibility: client.bigscreen ? Window.FullScreen : Window.Windowed
+    property bool startMinimized: false
+    visibility: startMinimized ? Window.Minimized : client.bigscreen ? Window.FullScreen : Window.Windowed
     property bool canHide: false
     readonly property var call: routing.call
     readonly property bool inCall: !!call?.active
@@ -126,7 +127,9 @@ C.ApplicationWindow {
         tvLanding=false
         showingPlugin=false
         showNav=!narrow
-        Qt.callLater(chat.focusMessages)
+        // The channel is already loaded. A deferred focus change can run
+        // after the next key and steal it from the composer.
+        chat.focusMessages()
     }
     function openChannels() {
         channelsFromHome=tvLanding
@@ -189,7 +192,18 @@ C.ApplicationWindow {
         directPane.returnTo=ui.activeFocusItem
         directPane.open()
     }
-    function settings() { preferences.open() }
+    function settings() {
+        if (!preferences.visible && !reactionDefaults.visible) preferences.open()
+    }
+    function restoreWorkspaceFocus() {
+        if (!tv || popupFocused || preferences.visible || finder.visible || keyboard.visible ||
+                sidebar.menuOpen || chat.menuOpen || playback.expanded) return
+        if (!client.signedIn) setup.initialFocus()
+        else if (home.visible) home.enter()
+        else if (sidebar.visible) sidebar.focusActive()
+        else if (pluginPanel.visible) pluginPanel.firstFocus()
+        else if (chat.visible) chat.focusMessages()
+    }
     function profile(user) { extraUI.profile(user) }
     function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
@@ -232,9 +246,12 @@ C.ApplicationWindow {
     }
     function tvEditing(field) { return keyboard.visible && keyboard.field===field }
     function tvKey(action: string, repeat: bool): bool { return remoteTyping.handle(action,repeat) }
-    onActiveChanged: if (active) client.markViewed()
+    onActiveChanged: if (active) {
+        if (startMinimized) startMinimized=false
+        client.markViewed()
+    }
     onNarrowChanged: showNav = !narrow || !client.channelId
-    Shortcut { sequence: "Ctrl+,"; onActivated: ui.settings() }
+    Shortcut { sequence: "Ctrl+,"; enabled: !ui.popupFocused; onActivated: ui.settings() }
     Shortcut { sequence: "Ctrl+K"; enabled: client.signedIn; onActivated: ui.search("channels") }
     Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
     Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
@@ -267,6 +284,12 @@ C.ApplicationWindow {
         function onSearchHashtag(tag) { ui.search("search",tag) }
         function onShowPanel(kind,key) { ui.showPlugin(kind,key) }
         function onOpenChat() {
+            // Changing the thread layout reloads the same channel in the
+            // background. Leave the TV home, guide and settings stack intact.
+            if (preferences.visible && preferences.channel && preferences.channel===client.channelId) {
+                Qt.callLater(chat.enter)
+                return
+            }
             ui.channelsFromHome=false
             ui.showingPlugin = false
             ui.showNav = !ui.narrow
@@ -299,10 +322,14 @@ C.ApplicationWindow {
             directPane.returnTo = null
             for (const popup of [preferences,directPane,voiceLogin,quitTv,restore,openLink])
                 ui.dismissForSwitch(popup)
-            linkLabel.text = ""
+            openLink.message = ""
             setup.reset()
         }
-        function onLinkRequest(url) { linkLabel.text = url; openLink.open() }
+        function onLinkRequest(url) {
+            if (openLink.visible) return
+            openLink.message=url
+            openLink.open()
+        }
     }
     TvQuit { id: quitTv }
     TvKeyboard { id: keyboard }
@@ -480,7 +507,8 @@ C.ApplicationWindow {
     }
     Extras { id: extraUI; anchors.fill: parent }
     Preferences { id: preferences }
-    ReactionDefaults { id: reactionDefaults }
+    // KDE's Dialog style gives Settings a higher z than an ordinary Popup.
+    ReactionDefaults { id: reactionDefaults; z: preferences.z+2 }
     DirectMumble { id: directPane }
     VoiceLogin { id: voiceLogin }
     C.Dialog {
@@ -490,7 +518,17 @@ C.ApplicationWindow {
         modal: true
         focus: true
         anchors.centerIn: parent
-        width: Math.min(ui.width-48,460*ui.scale)
+        width: Math.min(ui.width-48,(ui.tv ? 540 : 460)*ui.scale)
+        padding: (ui.tv ? 24 : 16)*ui.scale
+        font.pixelSize: (ui.tv ? 18 : 14)*ui.scale
+        background: Rectangle { radius: 16*ui.scale; color: ui.tv ? ui.panel : restore.palette.window; border.color: ui.line }
+        header: C.Label {
+            color: ui.tv ? ui.fg : restore.palette.windowText
+            text: restore.title
+            leftPadding: restore.padding; topPadding: restore.padding
+            font.pixelSize: (ui.tv ? 25 : 19)*ui.scale; font.weight: Font.DemiBold
+        }
+        onOpened: if (ui.tv) cancelRestore.takeFocus()
         closePolicy: C.Popup.CloseOnEscape
         onRejected: setup.back()
         Connections {
@@ -513,21 +551,35 @@ C.ApplicationWindow {
             C.BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: restore.visible && !client.retrying; visible: running }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
-                C.Button { text: qsTr("Cancel"); onClicked: setup.back() }
-                C.Button { highlighted: true; visible: client.retrying; text: qsTr("Retry now"); onClicked: client.retryNow() }
+                Layout.fillWidth: ui.tv
+                AdaptiveButton {
+                    id: cancelRestore
+                    Layout.fillWidth: ui.tv
+                    title: qsTr("Cancel")
+                    tvRight: retryRestore.visible ? retryRestore.item : null
+                    onTriggered: setup.back()
+                }
+                AdaptiveButton {
+                    id: retryRestore
+                    Layout.fillWidth: ui.tv
+                    primary: true
+                    visible: client.retrying
+                    title: qsTr("Retry now")
+                    tvLeft: cancelRestore.item
+                    onTriggered: { cancelRestore.takeFocus(); client.retryNow() }
+                }
             }
         }
     }
     Finder { id: finder }
-    C.Dialog {
+    ConfirmAction {
         id: openLink
+        objectName: "confirmLink"
         title: client.settings.disposableLinks ? qsTr("Open in a disposable qube?") : qsTr("Open in the browser?")
-        anchors.centerIn: parent
-        width: Math.min(480,ui.width-32)
-        modal: true
-        standardButtons: C.Dialog.Open | C.Dialog.Cancel
-        onAccepted: client.launch(linkLabel.text)
-        C.Label { id: linkLabel; width: parent.width; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
+        message: ""
+        action: qsTr("Open")
+        onAccepted: client.launch(message)
+        onClosed: message=""
     }
     C.Popup {
         id: alert

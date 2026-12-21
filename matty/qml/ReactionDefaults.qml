@@ -23,7 +23,8 @@ C.Popup {
     padding: Math.round((tv ? 24 : 18)*u)
     modal: true
     focus: true
-    z: 50
+    enter: Transition {}
+    exit: Transition {}
     C.Overlay.modal: Rectangle { color: "#99040b16" }
     background: Rectangle { radius: 19*editor.u; color: ui.bg; border.color: ui.line }
     function edit(button, index) {

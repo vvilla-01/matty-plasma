@@ -1,0 +1,204 @@
+"""Remote input, private login activation and incremental rendering regressions."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.__main__ import _window, main
+from matty.config import Config, validate
+from matty.formatting import decorate
+from matty.share import Share
+
+
+class Workspace(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp))
+
+    def test_autostart_requires_private_consent_and_previous_login(self):
+        cfg = Config()
+        site = "https://example.invalid"
+        cfg.load(validate({"servers": [{"name": "Team", "url": site}]}))
+        cfg.settings.update(remember=True, autoConnect=True, startMinimized=False)
+        cfg.save()
+        cfg.last_login(site)
+        self.enterContext(patch.object(sys, "argv", ["matty-plasma", "--autostart"]))
+        gui = self.enterContext(patch("matty.__main__._application"))
+        window = self.enterContext(patch("matty.__main__._window", return_value=0))
+        self.assertEqual(main(), 0)
+        gui.assert_not_called()
+        cfg.settings["startMinimized"] = True
+        cfg.save()
+        cfg.clear_login()
+        self.assertEqual(main(), 0)
+        gui.assert_not_called()
+        cfg.last_login(site)
+        self.assertEqual(main(), 0)
+        self.assertTrue(window.call_args.kwargs["minimized"])
+        self.assertEqual(window.call_args.args[1].resume_sites, [site])
+        export = Path.home() / "defaults.json"
+        cfg.save(export)
+        self.assertNotIn("startMinimized", json.loads(export.read_bytes())["settings"])
+        self.assertFalse(Config(export, True).settings["startMinimized"])
+        with self.assertRaises(ValueError):
+            validate({"settings": {"startMinimized": True}})
+        for key in ["remember", "autoConnect"]:
+            cfg.settings.update(remember=True, autoConnect=True)
+            cfg.settings[key] = False
+            cfg.save()
+            self.assertFalse(Config().settings["startMinimized"])
+            self.assertEqual(main(), 0)
+        gui.assert_called_once()
+
+    def test_activation_does_not_consume_a_share(self):
+        share = Share()
+        show = Mock()
+        self.assertTrue(share.activate())
+        share.bind(Mock(), show)
+        show.assert_called_once()
+        share.offer(json.dumps({"text": "Draft for review"}))
+        share.activate()
+        self.assertEqual(share.text, "Draft for review")
+        self.assertFalse(share.files)
+
+    def tv(self, win, client):
+        self.win = win
+        win.showNormal()
+        win.resize(1280, 720)
+        win.requestActivate()
+        client.demo()
+        QTest.qWait(260)
+        self.focus("homeResume")
+
+    def qml(self, code):
+        expr = QQmlExpression(QQmlEngine.contextForObject(self.win), self.win, code)
+        result = expr.evaluate()[0]
+        self.assertFalse(expr.hasError(), expr.error().toString())
+        return result
+
+    def focus(self, name):
+        self.assertEqual(self.qml("ui.activeFocusItem?.objectName"), name)
+        self.assertTrue(self.qml("ui.activeFocusItem.visible && ui.activeFocusItem.enabled"))
+
+    def press(self, *keys):
+        for key in keys:
+            if key == "OK":
+                QCoreApplication.postEvent(
+                    self.win, QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
+                )
+            else:
+                QTest.keyClick(self.win, getattr(Qt, "Key_" + key))
+            QTest.qWait(80 if key != "OK" else 330)
+
+    def test_inbox_and_explicit_search(self):
+        def probe(win, client):
+            self.tv(win, client)
+            self.press("Down", "Right", "OK")
+            self.assertTrue(self.qml("finder.inbox && !finder.filtering && !keyboard.visible"))
+            self.assertTrue(self.qml("activeFocusItem.objectName.startsWith('finderResult-')"))
+            self.assertTrue(self.qml("finder.width===ui.width && finder.height===ui.height"))
+            self.press("Left", "OK")
+            self.focus("finderQuery")
+            self.assertFalse(self.qml("keyboard.visible"))
+            self.press("Close")
+            self.assertTrue(self.qml("finder.inbox && !finder.filtering && finder.visible"))
+            self.press("Right", "OK")
+            self.focus("pickRecipientsButton")
+            self.assertFalse(self.qml("keyboard.visible"))
+            self.press("Back")
+            self.assertTrue(self.qml("finder.inbox && finder.visible"))
+            self.press("OK")
+            self.assertTrue(self.qml("chat.onTimeline && chat.visible && !finder.visible"))
+            self.assertEqual(client.channel["type"], "D")
+            self.assertFalse(self.qml("keyboard.visible"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_settings_z_order_reload_and_back(self):
+        def probe(win, client):
+            self.tv(win, client)
+            self.press("Up", "Right", "Right", "OK")
+            self.focus("choice_mode")
+            self.press(*(["Down"] * 5), "OK")
+            self.focus("option_collapsed")
+            self.assertTrue(self.qml("home.visible && preferences.opened && ui.popupFocused"))
+            self.press("Left", *(["Down"] * 5), "OK", *(["Down"] * 7))
+            self.focus("chooseQuickReactions")
+            self.press("OK")
+            self.focus("reactionSlot0")
+            self.assertTrue(self.qml("reactionDefaults.z > preferences.z && preferences.visible"))
+            self.press("Back")
+            self.focus("chooseQuickReactions")
+            self.press("Close")
+            self.focus("homeSettings")
+            self.press("Down", "OK", "Left", "Left", "Down", "Down", "Down", "OK")
+            self.assertTrue(self.qml("preferences.visible"))
+            client.setting("collapsed", True)
+            QTest.qWait(170)
+            self.press("Back")
+            self.focus("workspaceSettings")
+            self.press("Right")
+            self.focus("channel-lounge")
+            self.press("OK")
+            self.assertTrue(self.qml("chat.onTimeline && !ui.popupFocused"))
+            client.linkRequest.emit("https://example.invalid/path")
+            QTest.qWait(350)
+            self.focus("cancelconfirmLinkButton")
+            with patch.object(client, "launch") as launch:
+                self.press("OK")
+                launch.assert_not_called()
+                client.linkRequest.emit("https://example.invalid/path")
+                QTest.qWait(350)
+                self.press("Right", "OK")
+                launch.assert_called_once_with("https://example.invalid/path")
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_incoming_work_matches_a_full_render(self):
+        def probe(win, client):
+            self.tv(win, client)
+            client.setting("collapsed", False)
+            client.selectChannel("lounge")
+
+            def compare():
+                actual = client.posts
+                client._render()
+                self.assertEqual(client.posts, actual)
+
+            stamp = max(row["create_at"] for row in client.posts)
+            parent = dict(
+                id="root22", create_at=stamp + 1, message="First", user_id="finn", channel_id="lounge"
+            )
+            with patch("matty.client.decorate", wraps=decorate) as render:
+                client.updatePost(parent)
+                self.assertEqual(render.call_count, 1)
+            compare()
+            client.updatePost(
+                dict(parent, id="reply22", user_id="mara", root_id="root22", create_at=stamp + 2)
+            )
+            compare()
+            client.updatePost(dict(parent, message="Changed"))
+            compare()
+            client.react("reply22", "heart")
+            compare()
+            client.updatePost(dict(parent, delete_at=stamp + 3))
+            compare()
+            self.assertNotIn("reply22", client.raw)
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)

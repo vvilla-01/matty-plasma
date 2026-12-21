@@ -91,6 +91,8 @@ def verify(policy):
     require(APP, APP, "udp_socket", "create bind read write")
     require(APP, "user_fonts_cache_t", "file", "open read map")
     require(APP, "udev_var_run_t", "file", "open read")
+    require(APP, "cgroup_t", "dir", "search")
+    require(APP, "sysctl_net_t", "file", "open read")
     require(APP, "syslogd_var_run_t", "sock_file", "write")
     require(APP, "unreserved_port_t", "udp_socket", "name_bind")
     require(SSO, "matty_plasma_sso_tmp_t", "file", "create open read write unlink")
@@ -120,7 +122,7 @@ def verify(policy):
             "security_t",
         }
     )
-    secrets = {"ssh_home_t", "gpg_secret_t"}
+    secrets = {"ssh_home_t", "gpg_secret_t", "shadow_t"}
     shared = {"user_home_t", "config_home_t", "cache_home_t", "data_home_t"}
     private = {DATA, "matty_plasma_export_t"} | shared
     cross_tmp = {APP: {"matty_plasma_sso_tmp_t"}, SSO: {"matty_plasma_tmp_t", SHM}}
@@ -150,14 +152,28 @@ def verify(policy):
         if cls == "dbus" and (source != APP or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
         if cls == "tcp_socket":
-            forbidden.update({"listen", "accept"})
+            forbidden.update({"listen", "accept", "name_bind"})
+        if cls in {"key", "key_socket"} and target in unconfined:
+            forbidden.update({"read", "write", "setattr", "create"})
+        if target in {"cgroup_t", "sysctl_net_t"} and cls in {"file", "dir"}:
+            forbidden.update(mutate | {"add_name", "remove_name"})
+            if target == "cgroup_t":
+                forbidden.update({"open", "read", "map"})
+        if cls == "filesystem":
+            forbidden.update({"mount", "remount", "unmount", "relabelfrom", "relabelto"})
         if cls in {"rawip_socket", "packet_socket", "tun_socket"}:
             forbidden.update({"create", "bind", "connect", "listen", "accept", "write", "sendto"})
         if cls in {"bpf", "perf_event", "kernel_service"}:
             forbidden.update(permissions)
         if cls in {"shm", "sem"} and target in unconfined:
             forbidden.update(permissions)
-        if cls == "chr_file" and target == "dma_device_t":
+        if cls == "chr_file" and target in {
+            "dma_device_t",
+            "input_device_t",
+            "mouse_device_t",
+            "video_device_t",
+            "memory_device_t",
+        }:
             forbidden.update({"open", "read", "write", "map"})
         if cls == "file" and target == "udev_var_run_t":
             forbidden.update({"create", "write", "append", "unlink"})
@@ -167,7 +183,7 @@ def verify(policy):
             if (source, target) != (SSO, SSO):
                 forbidden.add("setcap")
             if target != source:
-                forbidden.add("ptrace")
+                forbidden.update({"ptrace", "setcurrent", "setexec"})
             else:
                 forbidden.update({"execmem", "execheap", "execstack"})
         if target in system and cls in {"file", "dir", "lnk_file"}:
@@ -183,7 +199,7 @@ def verify(policy):
                 forbidden.update({"execute_no_trans", "entrypoint"})
                 if (source, target) != (APP, SHM):
                     forbidden.update({"execmod", "execute"})
-            if target in secrets | shared:
+            if target in secrets | shared | {"etc_t"}:
                 forbidden.update(mutate)
             if target in secrets:
                 forbidden.update({"open", "read", "map"})

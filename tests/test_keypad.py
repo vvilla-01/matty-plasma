@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from matty.__main__ import _window
 from matty.config import Config, validate
 from matty.keypad import Keypad, translated
+from matty.keypad_words import KEYS, TOPICS
 from tools.build_keypad import conversation_counts
 from tools.keypad_corpus import PARTITIONS, samples
 
@@ -318,6 +319,68 @@ class RemoteInput(unittest.TestCase):
                 context = line.split()[0][1:] + " frobnicator"
                 for word in pad.nextWords(context):
                     self.assertRegex(word, "^[a-z]+(?:'[a-z]+)?$", context)
+
+    def test_sparse_index_at_boundaries_and_last_row(self):
+        source = "2 a\n22 ab\n222 abc\n2222 abba\n23 ad\n3 d\n9 y"
+        for size in (3, 5, 6, 8, 11, 12, 29, 128):
+            pad = Keypad()
+            pad._BLOCK = size
+            with patch.object(Path, "read_text", return_value=source):
+                for row in source.splitlines():
+                    key, token = row.split()
+                    self.assertEqual(pad.words(key), [token, key], (key, size))
+                self.assertEqual(pad.words("29"), ["29"])
+                self.assertEqual(pad.words("99"), ["99"])
+
+    def test_continuations_for_chat_voice_and_meetups(self):
+        pad = Keypad()
+        for context, expected in (
+            ("talk to you", "later"),
+            ("give me a", "minute"),
+            ("the server is", "down"),
+            ("my mic is", "muted"),
+            ("the new", "channel"),
+            ("whats going", "on"),
+            ("push to", "talk"),
+        ):
+            self.assertEqual(pad.nextWords(context)[0], expected)
+        self.assertIn("channel", pad.words("24", "the new"))
+        self.assertEqual(pad.words("86", "good luck")[:3], ["to", "tomorrow", "today"])
+        self.assertNotIn("tomorrow", pad.words("86", "good @friend"))
+        for line in pad._context:
+            if line.startswith("#"):
+                key, *words = line.split()
+                for word in words:
+                    self.assertTrue(word.translate(KEYS).startswith(key[1:]))
+                    self.assertGreaterEqual(len(word.translate(KEYS)), 4)
+
+    def test_aggregate_topics_prefixes_and_openings_respect_boundaries(self):
+        rows = conversation_counts(
+            [
+                ["go", "home", "safe", "go", "home", "again"],
+                ["|", "go", "home"],
+                ["phone", "works", "headset", "works"],
+                ["headset", "works"],
+                ["unknownword", "headset", "works"],
+            ]
+        )
+        self.assertEqual(rows["!go"], {"home": 1})
+        self.assertEqual(rows["!go.home"], {"safe": 1})
+        self.assertEqual(rows["!headset"], {"works": 1})
+        self.assertEqual(rows[TOPICS["phone"][0]], {"works": 3})
+        self.assertEqual(rows["#46"]["home"], 2)
+        self.assertFalse(any("unknownword" in counts for counts in rows.values()))
+
+    def test_remote_two_digit_completion_after_weak_context(self):
+        def probe(win, c):
+            field, _ = self.chat(win, c)
+            field.insert(0, "good luck ")
+            sequence(win, "86*")
+            self.assertEqual(c.currentDraft(), "good luck tomorrow")
+            press(win, Qt.Key_Select)
+            self.assertEqual(c.currentDraft(), "good luck tomorrow ")
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
     def test_remote_completes_different_questions_without_crossing_punctuation(self):
         def probe(win, c):

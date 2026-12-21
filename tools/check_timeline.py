@@ -97,8 +97,8 @@ def run(*_):
         client._render()
 
     def direction(arrow):
-        hint = window.findChild(QObject, "scrollDirection")
-        assert hint.property("opacity") > 0 and hint.property("text").startswith(arrow)
+        assert window.findChild(QObject, "scrollDirection") is None
+        assert qml("motion.direction", timeline) == (-1 if arrow == "↑" else 1)
 
     def tall_post():
         # Simulate a media preview expanding after its initial layout. Sample

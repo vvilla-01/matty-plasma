@@ -56,7 +56,7 @@ def main():
     totals = {1: 0, 3: 0}
     shared = {1: 0, 3: 0}
     count = opportunities = offered = first = hits = 0
-    longer = longer_hits = 0
+    longer = longer_hits = two_digits = prefix = 0
     for words in samples(args.zip, "validation" if args.development else "holdout"):
         count += 1
         for i, word in enumerate(words):
@@ -74,6 +74,9 @@ def main():
                 if len(digits) >= 4:
                     longer += 1
                     longer_hits += word in options
+                    completions = keypad.words(digits[:2], context)
+                    two_digits += word in completions[:3]
+                    prefix += word in completions[:3] and word not in options
             both = old is not None and new is not None
             for length, (before, dictionary, after) in groups.items():
                 if len(digits) >= length:
@@ -88,6 +91,7 @@ def main():
         f"{count:,} messages. Next-word first {first:,}. Top 3: {hits:,}/{opportunities:,}, strip offered {offered:,} times."
     )
     print(f"Four or more digits. Next-word top 3: {longer_hits:,}/{longer:,}.")
+    print(f"After two digits. Top 3: {two_digits:,}/{longer:,}. Additional matches: {prefix:,}.")
     for length, scores in groups.items():
         total, common = totals[length], shared[length]
         print(f"{length}+ letters, {total:,} tokens, {common:,} reachable by both")

@@ -8,5 +8,5 @@ Label {
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     color: ui.fg
-    font.pixelSize: Math.round(14 * ui.scale)
+    font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
 }

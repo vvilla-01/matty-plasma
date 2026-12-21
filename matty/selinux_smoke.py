@@ -161,7 +161,16 @@ def _remote(win):
     )
     QTest.keyClick(win, Qt.Key_Back)
     QTest.qWait(250)
-    for key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Select):
+    QTest.keyClick(win, Qt.Key_Left)
+    # The hidden guide defers delegate creation until its first layout.
+    # As for chat, a headless Wayland output can withhold the next frame.
+    _require(not win.grabWindow().isNull(), "The TV channel guide did not render.")
+    QTest.qWait(120)
+    _require(
+        win.activeFocusItem() and win.activeFocusItem().objectName() == "channel-lounge",
+        "The TV channel guide did not focus the active conversation.",
+    )
+    for key in (Qt.Key_Up, Qt.Key_Select):
         QTest.keyClick(win, key)
         QTest.qWait(100)
     _require(win.property("showingPlugin"), "D-pad and Select did not open the Matty panel.")

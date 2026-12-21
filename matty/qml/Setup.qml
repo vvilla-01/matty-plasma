@@ -80,7 +80,7 @@ Rectangle {
         client.login(selected,["password","token","gitlab","wallet"][kind.currentIndex],user.text,secret.text,mfa.text)
     }
     function initialFocus() {
-        if (!visible || confirming || client.retrying) return
+        if (!visible || confirming || client.retrying || ui.popupFocused || preferences.visible) return
         scroll.contentItem.contentY = 0
         if (edit) address.forceActiveFocus(Qt.TabFocusReason)
         else if (auth) (tv || kind.currentIndex !== 0 ? kind : user).forceActiveFocus(Qt.TabFocusReason)
@@ -556,34 +556,22 @@ Rectangle {
         defaultSuffix: "json"
         onAccepted: { client.configFile(selectedFile,fileMode===Native.FileDialog.SaveFile); setup.reset() }
     }
-    C.Dialog {
+    ConfirmAction {
         id: signOut
         objectName: "confirmServerSignOut"
-        anchors.centerIn: parent
-        width: Math.min(440*ui.scale,ui.width-44)
-        modal: true; focus: true
         title: qsTr("Sign out of this server?")
-        font.pixelSize: Math.round((setup.tv ? 17 : 14)*ui.scale)
-        standardButtons: C.Dialog.Cancel | C.Dialog.Ok
-        onOpened: {
-            standardButton(C.Dialog.Ok).text=qsTr("Sign out")
-            standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
-        }
+        action: qsTr("Sign out")
+        message: qsTr("Notifications from %1 will stop. Other servers stay connected.").arg(setup.selected)
         onAccepted: client.signOutServer(setup.selected)
         onClosed: Qt.callLater(setup.initialFocus)
-        C.Label {
-            width: Math.max(1, Math.min(440*ui.scale,ui.width-44)-signOut.leftPadding-signOut.rightPadding)
-            textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
-            text: qsTr("Notifications from %1 will stop. Other servers stay connected.").arg(setup.selected)
-        }
     }
-    C.Dialog {
+    ConfirmAction {
         id: remove
-        anchors.centerIn: parent; modal: true
-        implicitWidth: Math.min(410*ui.scale,ui.width-44)
+        objectName: "confirmRemoveServer"
         title: qsTr("Remove server?")
-        standardButtons: C.Dialog.Yes|C.Dialog.Cancel
+        action: qsTr("Remove")
+        message: setup.selected
         onAccepted: { client.removeServer(setup.selected); setup.reset() }
-        C.Label { textFormat: Text.PlainText; text: setup.selected; elide: Text.ElideMiddle; width: Math.max(1,remove.width-remove.leftPadding-remove.rightPadding) }
+        onClosed: Qt.callLater(setup.initialFocus)
     }
 }
