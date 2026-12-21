@@ -152,7 +152,16 @@ def _remote(win):
     QTest.qWait(120)
     _require(not composer.property("text") and timeline.hasActiveFocus(), "TV keypad lost focus.")
     print("PASS HP MCE number pad, offline prediction, star and Back")
-    for key in (Qt.Key_Select, Qt.Key_Down, Qt.Key_Select):
+    # Single OK defers the action until a second tap can be ruled out.
+    # Moving down before the menu opens cancels the gesture on purpose.
+    actions = win.findChild(QObject, "messageActions")
+    QTest.keyClick(win, Qt.Key_Select)
+    for _ in range(60):
+        if actions.property("opened"):
+            break
+        QTest.qWait(25)
+    _require(actions.property("opened"), "OK did not open the TV post actions.")
+    for key in (Qt.Key_Down, Qt.Key_Select):
         QTest.keyClick(win, key)
         QTest.qWait(250)
     _require(
