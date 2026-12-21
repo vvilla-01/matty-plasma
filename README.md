@@ -60,6 +60,12 @@ After the first connection, **Open conversation** resumes the current channel. *
 
 ### HP Media Center number pad
 
+**Testing** is **8 3 7 8 4 6 4**. Matty suggests “testing” first. Press **\*** once for “vesting” and **Left** to step back. You can also type **8 3 7 8 4** and press **\*** to complete “testing” early.
+
+After a word, press **0** for a space. In chat the strip can offer up to three next words. Press **\*** to insert the first one or press it again to cycle. Keep typing digits to ignore the suggestions. Try **7 3 3 → 0 → \* → 0 → \*** for “see you later”. **Clear** removes a selected next word in one press before acceptance.
+
+In chat the last two words of the draft help rank matches. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
+
 On Bigscreen, start typing from the timeline or focus the message box. Press **4 3 5 5 6** for “hello”, **0** for a space and **9 6 7 5 3** for “world”. One press represents each letter. The highlighted guess is already in your draft. Press **\*** to cycle through alternatives. For example, **4 6 6 3** offers “good” and then “home”. **Clear** removes a digit. **OK** or **Right** accepts the word without sending. **1** cycles punctuation. To send, select the Send button or use Enter when enabled.
 
 Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Chat → Bigscreen number pad** to set the default, including **Off** for a physical keyboard. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
@@ -85,6 +91,8 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 **Lock screen controls** use Plasma’s media row or remote media keys. Pause mutes your microphone. Press Next twice to leave. Unmuting while locked requires permission on the current call under **Settings → Voice and video**. See [lock screen controls and headphones](docs/voice.md#lock-screen-call-controls).
 
 ## Chat and media
+
+Click a hashtag to search for it. To inspect destinations with a remote, select a message, press **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
 On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
@@ -156,7 +164,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.15.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.15.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.16.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.16.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

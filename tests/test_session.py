@@ -240,6 +240,70 @@ class SessionTests(unittest.TestCase):
             self.client.login(self.server.url, "password", "iris", "for-test-only", "123456")
         self.until(lambda: self.client.online and self.client.posts and not self.client.api.replies)
 
+    def test_local_permalinks_use_own_authenticated_ids_and_focus_linked_reply(self):
+        self.login()
+        client = self.client
+        root, reply = "a" * 26, "b" * 26
+        original = dict(HELLO, id=root)
+        child = dict(HELLO, id=reply, root_id=root, create_at=1000010)
+        server = self.server
+        server.overrides["GET", "/posts/" + root] = (200, original)
+        server.overrides["GET", "/posts/" + reply] = (200, child)
+        server.overrides["GET", "/posts/" + root + "/thread"] = (
+            200,
+            {"posts": {root: original, reply: child}, "order": [reply, root]},
+        )
+        server.overrides["GET", "/users/iris/teams/dev/threads/" + root] = (200, {})
+        focused, external = [], []
+        client.focusPost.connect(focused.append)
+        client.linkRequest.connect(external.append)
+        for prefix, key in (("", root), (server.url, reply)):
+            client.openLink(prefix + "/dev/pl/" + key + "?source=chat#post")
+            self.until(lambda: focused and focused[-1] == key and not client.api.replies)
+            self.assertEqual((client.channelId, client.rootId), ("town", root))
+        self.assertEqual(focused, [root, reply])
+        client.openLink(server.url + "/dev/channels/town-square")
+        self.until(lambda: not client.api.replies)
+        self.assertEqual((client.channelId, client.rootId), ("town", ""))
+        self.assertFalse(external)
+
+    def test_permalinks_reject_foreign_sites_malformed_paths_and_stale_results(self):
+        self.login()
+        client, site = self.client, self.server.url
+        client.config.settings["confirmLinks"] = True
+        key = "a" * 26
+        path = "/dev/pl/" + key
+        external = []
+        client.linkRequest.connect(external.append)
+        with patch.object(client, "req") as request:
+            for url in (
+                "https://other.invalid" + path,
+                "//other.invalid" + path,
+                site + "2" + path,
+                site.replace("://", "://user@") + path,
+                site + path + "../bad",
+                site + path + "0",
+                site + path.replace("/pl/", "/pl/%2F"),
+                site.replace("/mattermost", "") + path,
+            ):
+                client.openLink(url)
+                self.assertEqual(external[-1], url)
+            request.assert_not_called()
+            client.openLink(path)
+            late = request.call_args.args[2]
+            self.assertEqual(request.call_args.args[:2], ("GET", "/posts/" + key))
+            client.openLink(path)
+            newer = request.call_args.args[2]
+            late(dict(HELLO, id=key), "")
+            self.assertFalse(client.rootId)
+            newer(dict(HELLO, id=key, channel_id="../not-an-id"), "")
+            self.assertFalse(client.rootId)
+            client.openLink(path)
+            late = request.call_args.args[2]
+            client.selectChannel("direct")
+            late(dict(HELLO, id=key), "")
+            self.assertEqual((client.channelId, client.rootId), ("direct", ""))
+
     def test_last_successful_server_wins_over_the_star_and_unsuccessful_logins(self):
         c = self.client
         c.setting("remember", True)

@@ -33,24 +33,31 @@ Item {
     property string mode: ""
     property string sequence: ""
     property var choices: []
+    property var nextChoices: []
+    readonly property bool offering: !pending && linger.running && nextChoices.length>0
+    readonly property var stripChoices: offering ? nextChoices : choices
     property int index: 0
     property int end: -1
     property bool editing: false
+    // Explicit choices last only while editing this field in this chat.
+    property var preferred: new Map()
     readonly property string current: choices[index] || ""
     readonly property bool predicting: mode==="T9" && sequence!=="" && sequence!=="1"
     readonly property bool pending: end>=0 && current.length>0
     readonly property bool shown: !!field && !literal && (pending || linger.running)
     Timer { id: cycle; interval: 1100; onTriggered: pad.finish() }
-    Timer { id: linger; interval: 2600 }
+    Timer { id: linger; interval: pad.nextChoices.length ? 5500 : 2600; onTriggered: pad.nextChoices=[] }
     function finish() {
         cycle.stop()
         end=-1
         sequence=""
         choices=[]
+        nextChoices=[]
         index=0
     }
     function reset() {
         finish()
+        preferred.clear()
         mode=""
         linger.stop()
     }
@@ -98,20 +105,42 @@ Item {
         choices=options
         index=selected
         end=field.cursorPosition
-        if (!predicting) cycle.restart()
+        if (!predicting && sequence) cycle.restart()
         linger.restart()
+    }
+    function accept() {
+        if (predicting && index>0 && current!==sequence &&
+                current.replace(/'/g,"").length===sequence.length) {
+            if (preferred.size>=32) preferred.delete(preferred.keys().next().value)
+            preferred.set(sequence,current)
+        }
+        finish()
+    }
+    function context() {
+        if (literal || !field || field.objectName!=="composer" || mode!=="T9") return ""
+        const start=field.selectionStart-(pending ? current.length : 0)
+        const left=field.getText(Math.max(0,start-43),start)
+        const prior=left.match(/(?:^|\s)((?:[A-Za-z'’]+[ \t]+)?[A-Za-z'’]+)[ \t]+$/)
+        return prior ? prior[1] : ""
+    }
+    function ranked(digits) {
+        const options=Array.from(remotePad.words(digits,context()))
+        const selected=options.indexOf(preferred.get(digits))
+        if (selected>0) options.unshift(options.splice(selected,1)[0])
+        return options
     }
     function tap(digit) {
         if (mode==="123" || digit==="0") {
-            finish()
-            put(mode==="123" ? digit : " ",0)
+            accept()
+            if (put(mode==="123" ? digit : " ",0) && mode==="T9" && field.cursorPosition===field.length)
+                nextChoices=remotePad.nextWords(context())
             linger.restart()
         } else if (mode==="T9" && digit!=="1") {
             if (!predicting || sequence.length>=20) finish()
             const next=sequence+digit
-            apply(next,remotePad.words(next))
+            apply(next,ranked(next))
         } else {
-            if (sequence!==digit) finish()
+            if (sequence!==digit) accept()
             const letters=taps[Number(digit)]
             const options=(mode==="ABC" ? letters.toUpperCase() : letters).split("")
             apply(digit,options,pending ? (index+1)%options.length : 0)
@@ -121,6 +150,10 @@ Item {
         const button=action.length===1
         if (button && preference!=="Off" && chat.onTimeline && chat.visible && !ui.popupFocused && !repeat) {
             if (!chat.remoteWrite()) return false
+        }
+        if (action==="left" && mode==="T9" && pending && index>0 && !inKeyboard) {
+            if (!repeat) apply(sequence,choices,index-1)
+            return true
         }
         if (field && (button || ["clear","delete","erase","right","accept"].includes(action))) {
             if (pending && (field.cursorPosition!==end || field.selectionStart!==end ||
@@ -144,17 +177,18 @@ Item {
                     linger.restart()
                 } else if (action==="*") {
                     if (pending) apply(sequence,choices,(index+1)%choices.length)
+                    else if (offering) apply("",nextChoices)
                     else { put("*",0); linger.restart() }
                 } else tap(action)
                 return true
             }
             if (action==="accept" || action==="right") {
-                if (pending) { finish(); linger.stop(); return true }
+                if (pending) { accept(); linger.stop(); return true }
                 if (repeat && action==="accept") return true
             } else if (pending) {
                 if (predicting && sequence.length>1) {
                     const shorter=sequence.slice(0,-1)
-                    apply(shorter,remotePad.words(shorter))
+                    apply(shorter,ranked(shorter))
                 } else {
                     const n=current.length
                     finish()
@@ -229,7 +263,7 @@ Item {
                     Row {
                         spacing: 11*pad.u
                         Repeater {
-                            model: pad.choices.length ? Math.min(7,pad.choices.length) : 1
+                            model: pad.stripChoices.length ? Math.min(7,pad.stripChoices.length) : 1
                             delegate: Rectangle {
                                 required property int index
                                 readonly property bool selected: index===0 && pad.pending
@@ -241,7 +275,7 @@ Item {
                                     id: candidate
                                     anchors.centerIn: parent
                                     textFormat: Text.PlainText
-                                    text: pad.choices.length ? pad.choices[(pad.index+parent.index)%pad.choices.length] :
+                                    text: pad.stripChoices.length ? pad.stripChoices[(pad.index+parent.index)%pad.stripChoices.length] :
                                           pad.mode==="T9" ? qsTr("One press per letter") :
                                           pad.mode==="123" ? qsTr("Enter numbers") : qsTr("Tap repeatedly for each letter")
                                     color: parent.selected ? (ui.accent.hslLightness>.55 ? "#09172a" : "white") : ui.fg
@@ -257,7 +291,8 @@ Item {
                 Layout.fillWidth: true
                 TvHint { button: "#"; action: qsTr("Mode") }
                 Item { Layout.fillWidth: true }
-                TvHint { button: "*"; action: pad.predicting ? qsTr("Next word") : qsTr("Next") }
+                TvHint { button: "*"; action: pad.offering ? qsTr("Choose word") :
+                                       pad.mode==="T9" && pad.pending ? qsTr("Next word") : qsTr("Next") }
                 Item { Layout.fillWidth: true }
                 TvHint { button: "1"; action: qsTr("Punctuation"); visible: pad.mode!=="123" }
                 Item { Layout.fillWidth: true }

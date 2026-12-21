@@ -178,6 +178,15 @@ def run(*_):
             same("thread reply while reading", anchor)
             client.thread("")
             latest("return from thread")
+            client._results = [dict(id="lounge122", channel_id="lounge", root_id=root)]
+            client.result("search", "lounge122")
+            QTest.qWait(350)
+            assert qml("chat.linkedPost") == "lounge122", snapshot()
+            assert qml("currentItem?.modelData.id", timeline) == "lounge122", snapshot()
+            assert snapshot()["top"] == "lounge122", snapshot()
+            assert not client.atEnd
+            client.thread("")
+            latest("linked reply and return to newest messages")
             if tv:
                 for _ in range(6):
                     QTest.keyClick(window, Qt.Key_Up)

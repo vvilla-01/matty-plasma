@@ -42,7 +42,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.15.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.16.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -104,7 +104,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.15.0")
+    app.setApplicationVersion("0.16.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -115,23 +115,48 @@ def _application():
 
 
 def protect_session(app):
-    # Qt queues its desktop portal registration. Allow a bounded round trip
-    # before PR_SET_DUMPABLE changes /proc ownership, always before wallet use.
-    if app.platformName() in ("wayland", "xcb") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+    # The portal checks /proc/<pid>/root. Finish startup registration before
+    # PR_SET_DUMPABLE changes its ownership, always before loading user data.
+    try:
+        if app.platformName() in ("wayland", "xcb") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            _wait_for_portal(app)
+    finally:
+        disable_dumping()
 
-        app.processEvents()
-        bus = QDBusConnection.sessionBus()
-        if bus.isConnected():
-            ping = QDBusMessage.createMethodCall(
-                "org.freedesktop.portal.Desktop",
-                "/org/freedesktop/portal/desktop",
-                "org.freedesktop.DBus.Peer",
-                "Ping",
-            )
-            bus.call(ping, QDBus.CallMode.BlockWithGui, 500)
-            app.processEvents()
-    disable_dumping()
+
+def _wait_for_portal(app):
+    from PySide6.QtCore import QEvent, QEventLoop, Qt, QTimer
+    from PySide6.QtDBus import QDBusPendingCallWatcher
+
+    # Qt 6.12 QDesktopUnixServices queues Registry.Register on qGuiApp and
+    # parents its watcher directly to that app. A separate Peer.Ping can
+    # reply first, and a second Register on the same connection is invalid.
+    app.sendPostedEvents(app, QEvent.Type.MetaCall)
+    pending = [
+        watcher
+        for watcher in app.findChildren(QDBusPendingCallWatcher, options=Qt.FindDirectChildrenOnly)
+        if not watcher.isFinished()
+    ]
+    if not pending:
+        return
+
+    # No Matty requests exist yet. Bound all startup watchers together, even
+    # if a session bus or portal disappears without completing a pending call.
+    loop = QEventLoop()
+    remaining = len(pending)
+
+    def finished():
+        nonlocal remaining
+        remaining -= 1
+        if not remaining:
+            loop.quit()
+
+    for watcher in pending:
+        watcher.finished.connect(finished)
+    timer = QTimer(singleShot=True, interval=500, timerType=Qt.PreciseTimer)
+    timer.timeout.connect(loop.quit)
+    timer.start()
+    loop.exec(QEventLoop.ExcludeUserInputEvents)
 
 
 def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None):

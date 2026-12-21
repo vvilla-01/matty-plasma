@@ -262,6 +262,7 @@ C.ApplicationWindow {
         function onTvKeyboard(field) { if (client.bigscreen) keyboard.typeIn(field) }
         function onFeedback(text) { ui.toast(text) }
         function onShowProfile(user) { ui.profile(user) }
+        function onSearchHashtag(tag) { ui.search("search",tag) }
         function onShowPanel(kind,key) { ui.showPlugin(kind,key) }
         function onOpenChat() {
             ui.channelsFromHome=false

@@ -9,6 +9,8 @@ FocusScope {
     property real u: ui.scale
     readonly property bool tv: client.bigscreen
     readonly property bool onTimeline: messages.activeFocus
+    property string linkedPost: ""
+    Timer { id: linkHighlight; interval: 3000; onTriggered: chat.linkedPost="" }
     function remoteWrite() {
         if (!compose.visible || !compose.enabled || compose.readOnly) return false
         compose.forceActiveFocus(Qt.TabFocusReason)
@@ -23,7 +25,7 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible
+    readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
@@ -238,12 +240,29 @@ FocusScope {
     Connections {
         target: client
         function onOpenChat() {
+            chat.linkedPost=""
+            linkHighlight.stop()
             reactions.close()
+            links.close()
             delivery.close()
             expressions.close()
             actions.close()
             remove.close()
             chat.jump()
+        }
+        function onFocusPost(id) {
+            chat.linkedPost=id
+            linkHighlight.restart()
+            if (client.posts[client.posts.length-1]?.id===id) {
+                chat.jump()
+                return
+            }
+            chat.followingEnd=false
+            chat.selectedPost=chat.anchorPost=id
+            chat.anchorOffset=0
+            client.visibleState(chat.visible,false)
+            chat.schedulePosition()
+            if (chat.tv) chat.focusMessages()
         }
         function onDraftRestored(message) {
             if (!chat.editing && !compose.text) {
@@ -278,6 +297,7 @@ FocusScope {
             upload.close()
             actions.close()
             reactions.close()
+            links.close()
             delivery.close()
             remove.close()
             expressions.close()
@@ -393,7 +413,8 @@ FocusScope {
                     onHeightChanged: if (index===messages.count-1 || modelData?.id===chat.anchorPost) chat.schedulePosition()
                     post: modelData
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(client.posts[index-1]?.create_at).toDateString()
-                    selected: messages.activeFocus && messages.currentIndex===index && client.bigscreen
+                    selected: chat.linkedPost===modelData?.id ||
+                              (messages.activeFocus && messages.currentIndex===index && client.bigscreen)
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
@@ -607,7 +628,7 @@ FocusScope {
             }
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                      !remove.visible && !expressions.visible && !reactions.visible) chat.focusMessages()
+                      !remove.visible && !expressions.visible && !reactions.visible && !links.visible) chat.focusMessages()
         SharedPostAction { id: sharedOpen; post: chat.target }
         SharedPostAction { post: chat.target; secondary: true }
         WorkspaceAction {
@@ -620,6 +641,15 @@ FocusScope {
         }
         WorkspaceAction { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
         WorkspaceAction { text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
+        WorkspaceAction {
+            objectName: "showMessageLinks"
+            text: qsTr("Links and hashtags")
+            icon.name: "insert-link"
+            visible: !!chat.target.links?.length
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: links.show(chat.target.id)
+        }
         WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.append("> "+chat.target.message.replace(/\n/g,"\n> ")+"\n") }
         WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
@@ -646,6 +676,10 @@ FocusScope {
         id: reactions
         onMore: postId=>expressions.pick(postId)
         onClosed: if (chat.tv && !expressions.visible && chat.visible) chat.focusMessages()
+    }
+    MessageLinks {
+        id: links
+        onClosed: if (chat.tv && chat.visible && !ui.popupFocused) chat.focusMessages()
     }
     C.Popup {
         id: delivery

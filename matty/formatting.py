@@ -1,13 +1,15 @@
 """Render untrusted Markdown with Qt's native parser, without remote resources."""
 
+import html
 import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QTextDocument
 
 from .clip_cards import SHARE_ID
-from .composer import TOKENS
+from .composer import POST_PATH, TAG_NAME, TOKENS, units
 from .emoji import EMOJI
 
 
@@ -30,7 +32,9 @@ def status_text(user):
 
 def markdown(text, custom=None):
     def inline(match):
-        if match["mention"]:
+        if match["post"]:
+            return f"[{match[0]}]({match[0]})"
+        if match["mention"] or match["tag"]:
             return f"[{match[0]}](matty:{match[0]})"
         name = match["name"]
         if not name:
@@ -54,6 +58,61 @@ def markdown(text, custom=None):
     body = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
     body = re.sub(r"margin-(top|bottom):[\d.]+px;", r"margin-\1:0px;", body)
     return body
+
+
+# Use Qt's Unicode properties for native emoji including flags, skin tones,
+# keycaps and joined sequences. Ordinary numbers and punctuation stay small.
+_EMOJI_LINE = QRegularExpression(
+    r"\A(?:\p{Regional_Indicator}{2}|[0-9#*]\x{FE0F}?\x{20E3}|"
+    r"\x{1F3F4}[\x{E0020}-\x{E007E}]+\x{E007F}|"
+    r"\p{Extended_Pictographic}\x{FE0F}?\p{Emoji_Modifier}?|\x{200D}(?=\p{Extended_Pictographic}))+\z"
+)
+
+
+def emoji_only(message, custom):
+    line = message.strip()
+    if not line or len(line) > 64 or units(line) > 64:
+        return False
+    # Replace recognized shortcodes with a single pictograph for classification
+    # only. Keep the actual post and its original shortcode spelling intact.
+    line = re.sub(
+        r":([a-zA-Z0-9_+-]+):",
+        lambda m: "🙂" if m[1] in EMOJI or m[1] in custom else m[0],
+        line,
+    )
+    return _EMOJI_LINE.match(line.replace(" ", "")).hasMatch()
+
+
+_MENTION = re.compile(r'<a href="matty:(@[\w.-]+)"><span [^>]+>\1</span></a>')
+_ANCHOR = re.compile(r'<a href="([^"]+)">')
+_INTERNAL = re.compile(
+    rf"{POST_PATH}|/[A-Za-z0-9_-]{{1,64}}/(?:channels/[\w-]+|messages/@[\w.-]+)"
+    r"|/plug/ceo\.villa\.(?:matty|villanet)/(?:clip|plan)/[\w-]+"
+)
+BROADCASTS = {"@all", "@channel", "@here"}
+
+
+def message_links(parts):
+    """Keep actual Markdown destinations available to keyboard and remote users."""
+    links = {}
+    mentions = set()
+    for part in parts:
+        body = part.get("html", "")
+        mentions.update(name.lower() for name in _MENTION.findall(body))
+        for match in _ANCHOR.finditer(body):
+            if len(links) >= 64:
+                break
+            url = html.unescape(match[1])
+            if url.startswith("matty:"):
+                name = url[6:]
+                if name.lower() in BROADCASTS or not re.fullmatch(
+                    rf"#{TAG_NAME}|[@~][\w.-]{{1,128}}", name
+                ):
+                    continue
+            elif not _INTERNAL.fullmatch(url) and not _web(url):
+                continue
+            links[url] = None
+    return list(links), sorted(mentions)
 
 
 FENCE = re.compile(
@@ -503,12 +562,7 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 for item in gifs:
                     if item not in p["inlineGifs"] and len(p["inlineGifs"]) < 8:
                         p["inlineGifs"].append(item)
-    names = re.findall(r":([a-zA-Z0-9_+-]+):", p["message"])
-    p["largeEmoji"] = bool(
-        0 < len(names) <= 4
-        and all(name in EMOJI or name in custom for name in names)
-        and not re.sub(r":[a-zA-Z0-9_+-]+:", "", p["message"]).strip()
-    )
+    p["largeEmoji"] = emoji_only(p["message"], custom)
     # A normal message, or the plugin's *_copy fallback, can carry arbitrary
     # props. Only the two canonical types replace their text with an active card.
     p["clip"] = p["plan"] = ""
@@ -524,6 +578,7 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 ms = str(props.get("villanet_clip_duration_ms") or "")
                 p["clipDuration"] = int(ms) if re.fullmatch("[0-9]{1,10}", ms) else 0
             break
+    p["links"], p["mentionNames"] = message_links(p["parts"])
     reactions = {}
     for r in meta.get("reactions") or []:
         name = r.get("emoji_name", "")

@@ -17,23 +17,89 @@ CANDIDATE = b"a=candidate:1 1 UDP 1 10.1.2.3 5000 typ host\r\n"
 
 
 class MediaBoundaries(unittest.TestCase):
-    def test_portal_registration_precedes_protection_even_on_timeout(self):
+    def test_portal_startup_watches_registration_before_protection(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+        from PySide6.QtDBus import QDBusPendingCallWatcher
+        from PySide6.QtWidgets import QApplication
+
+        class Pending(QObject):
+            finished = Signal(QObject)
+
+            def isFinished(self):
+                return False
+
+        self.qt = QApplication.instance() or QApplication([])
         app = Mock()
         app.platformName.return_value = "wayland"
         events = []
+        first, registry = Pending(), Pending()
+        complete = Mock()
+        complete.isFinished.return_value = True
+
+        def dispatch(target, kind):
+            self.assertIs(target, app)
+            self.assertEqual(kind, QEvent.Type.MetaCall)
+            events.append("queued")
+            app.findChildren.return_value = [complete, first, registry]
+            QTimer.singleShot(0, lambda: first.finished.emit(first))
+            QTimer.singleShot(15, registered)
+
+        def registered():
+            events.append("registered")
+            registry.finished.emit(registry)
+
+        app.sendPostedEvents.side_effect = dispatch
         with (
             patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/mock"),
             patch("PySide6.QtDBus.QDBusConnection") as dbus,
             patch("matty.__main__.disable_dumping", side_effect=lambda: events.append("protect")),
         ):
-            bus = dbus.sessionBus.return_value
-            bus.call.side_effect = lambda *args: events.append("ping")
             protect_session(app)
-            self.assertEqual(events, ["ping", "protect"])
-            self.assertEqual(bus.call.call_args.args[-1], 500)
-            bus.isConnected.return_value = False
+            self.assertEqual(events, ["queued", "registered", "protect"])
+            app.findChildren.assert_called_once_with(
+                QDBusPendingCallWatcher, options=Qt.FindDirectChildrenOnly
+            )
+            complete.finished.connect.assert_not_called()
+            dbus.sessionBus.assert_not_called()
+
+    def test_portal_is_optional_and_stalled_reply_does_not_prevent_protection(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+
+        self.qt = QApplication.instance() or QApplication([])
+        app = Mock()
+        app.platformName.return_value = "xcb"
+        with (
+            patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/mock"),
+            patch("matty.__main__.disable_dumping") as protect,
+            patch("PySide6.QtCore.QTimer", wraps=QTimer) as timer,
+        ):
+            app.findChildren.return_value = []
             protect_session(app)
-            self.assertEqual(events, ["ping", "protect", "protect"])
+            timer.assert_not_called()
+            stalled = Mock()
+            stalled.isFinished.return_value = False
+            app.findChildren.return_value = [stalled]
+            protect_session(app)
+            self.assertEqual(timer.call_args.kwargs["interval"], 500)
+            del os.environ["DBUS_SESSION_BUS_ADDRESS"]
+            protect_session(app)
+            self.assertEqual(app.sendPostedEvents.call_count, 2)
+            self.assertEqual(protect.call_count, 3)
+
+    def test_portal_startup_error_still_disables_dumping(self):
+        app = Mock()
+        app.platformName.return_value = "wayland"
+        app.sendPostedEvents.side_effect = RuntimeError("Qt error")
+        with (
+            patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/mock"),
+            patch("matty.__main__.disable_dumping") as protect,
+            self.assertRaises(RuntimeError),
+        ):
+            protect_session(app)
+        protect.assert_called_once_with()
 
     def test_only_selected_environment_reaches_audio_peer(self):
         with patch.dict(

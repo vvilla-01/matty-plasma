@@ -83,6 +83,100 @@ class RemoteInput(unittest.TestCase):
             event = QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, scan, symbol, 0)
             self.assertEqual(translated(event), key)
 
+    def test_inflected_words_completions_and_context(self):
+        pad = Keypad()
+        self.assertEqual(pad.words("8378464")[:2], ["testing", "vesting"])
+        self.assertEqual(pad.words("83784")[:2], ["testi", "testing"])
+        self.assertEqual(pad.words("837846")[0], "testin")
+        for word in (
+            "tried",
+            "typing",
+            "tested",
+            "tests",
+            "trying",
+            "working",
+            "chatting",
+            "messaging",
+            "streaming",
+            "playing",
+            "downloaded",
+            "headphones",
+            "joining",
+            "uploading",
+            "don't",
+            "can't",
+            "let's",
+            "you're",
+            "we'll",
+        ):
+            digits = word.translate(
+                str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999", "'")
+            )
+            self.assertIn(word, pad.words(digits), word)
+        self.assertEqual(pad.words("4663", "GOING")[0], "home")
+        self.assertEqual(pad.words("4663", "sounds")[0], "good")
+        self.assertEqual(pad.words("26", "i")[0], "am")
+        self.assertEqual(pad.words("87", "join")[0], "us")
+        self.assertEqual(pad.words("2665", "this")[0], "book")
+        self.assertEqual(pad.words("2665")[0], "cool")
+
+    def test_next_word_is_optional_and_clear_undoes_one_suggestion(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            sequence(win, "7330")
+            self.assertEqual(c.currentDraft(), "see ")
+            self.assertTrue(pad.property("offering"))
+            press(win, "*")
+            self.assertEqual(c.currentDraft(), "see you")
+            sequence(win, "0*")
+            self.assertEqual(c.currentDraft(), "see you later")
+            press(win, "*")
+            self.assertEqual(c.currentDraft(), "see you soon")
+            press(win, Qt.Key_Left)
+            self.assertEqual(c.currentDraft(), "see you later")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(c.currentDraft(), "see you ")
+            sequence(win, "8378464")
+            self.assertEqual(c.currentDraft(), "see you testing")
+            self.assertTrue(field.hasActiveFocus())
+            self.assertFalse(pad.property("offering"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_testing_on_remote_and_ephemeral_choice(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            for d in "8378464":
+                press(win, (520 + int(d), 0x10081200 + int(d)))
+            self.assertEqual(c.currentDraft(), "testing")
+            press(win, "*")
+            self.assertEqual(c.currentDraft(), "vesting")
+            sequence(win, "08378464")
+            self.assertEqual(c.currentDraft(), "vesting vesting")
+            press(win, (411, 0))
+            QTest.qWait(170)
+            sequence(win, "83784")
+            self.assertEqual(c.currentDraft(), "testi")
+            press(win, "*")
+            self.assertEqual(c.currentDraft(), "testing")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(c.currentDraft(), "test")
+            sequence(win, "464")
+            self.assertEqual(c.currentDraft(), "testing")
+            press(win, Qt.Key_Return)
+            self.assertFalse(pad.property("pending"))
+            field.selectAll()
+            sequence(win, "4646404663")
+            self.assertEqual(c.currentDraft(), "going home")
+            field.selectAll()
+            sequence(win, "3668")
+            self.assertEqual(c.currentDraft(), "don't")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(len(c.currentDraft()), 3)
+            self.assertTrue(field.hasActiveFocus())
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_offline_defaults_are_validated_and_exported(self):
         path = self.home / "offline.json"
         cfg = Config(template=True)

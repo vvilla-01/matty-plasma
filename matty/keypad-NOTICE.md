@@ -1,7 +1,17 @@
-# English number-pad vocabulary
+# English number-pad data
 
-The English index uses Grady Ward’s [Moby Word Lists](https://www.gutenberg.org/ebooks/3201), placed in the public domain by the author. The [source page](https://www.gutenberg.org/files/3201/3201-h/3201-h.htm) links to the common dictionary and the two frequency lists. The Fedora RPM records this component as `LicenseRef-Fedora-Public-Domain`.
+`keypad-en.txt` and `keypad-context.txt` are data adaptations distributed under [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The license covers these data indexes. The vocabulary was filtered, reordered and grouped by number, with additional conversational terms, contractions, partial spellings and completions. The context index contains ranked continuations from repeated word pairs and triples.
 
-The generator keeps lowercase ASCII entries of 3–20 letters, adds common conversational words and prefixes, and orders alternatives for the same number sequence. It keeps no server data, account information or user history.
+- [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) data, copyright 2022 Robyn Speer. See the [complete upstream attribution notice](wordfreq-NOTICE.md). Credits include the freely available SUBTLEX word lists by Marc Brysbaert and colleagues, OpenSubtitles via OPUS, Wikipedia, ParaCrawl, Google Books Ngrams and the University of Leeds.
+- Grady Ward’s [Moby Word Lists](https://www.gutenberg.org/ebooks/3201), placed in the public domain by the author. The [source page](https://www.gutenberg.org/files/3201/3201-h/3201-h.htm) links to the common dictionary and the two frequency lists.
+- [Tatoeba](https://tatoeba.org/en/downloads) contributors, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Only the English CC0 subset was used, from the December 19, 2026 export.
 
-To reproduce the index, place `common.txt`, `freq.txt` and `freq-int.txt` from that page together in a directory. From a source checkout run `python3 tools/build_keypad.py DIRECTORY`. The generator verifies each input against the SHA-256 digest in the script. Building the RPM and typing both use the checked-in index offline.
+## Reproduce the indexes
+
+Use a development environment with Python and `msgpack`. Place these inputs together in a directory.
+
+1. Extract `wordfreq/data/large_en.msgpack.gz` from the 3.1.1 wheel.
+2. Save `common.txt`, `freq.txt` and `freq-int.txt` from Moby.
+3. For context regeneration also save [eng_sentences_CC0.tsv.bz2](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2). This export changes weekly. Use the pinned snapshot to reproduce the context index. Review changes in the source, license and evaluation before updating its digest.
+
+Run `python3 tools/build_keypad.py DIRECTORY`. The generator verifies each input against the SHA-256 digest in the script. Omitting the context snapshot leaves the checked-in context index intact. Building the RPM and typing both use the checked-in indexes offline. The evaluation corpus is separate and is never bundled.

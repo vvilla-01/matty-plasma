@@ -6,17 +6,18 @@ import secrets
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import conversations as conv
 from .accounts import Account, decoded, duplicate
+from .composer import POST_PATH, TAG_NAME
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
-from .formatting import decorate, display
+from .formatting import BROADCASTS, decorate, display
 from .network import valid_token
 from .outbox import Outbox
 from .outgoing import sanitize
@@ -75,9 +76,11 @@ class Client(QObject):
     notify = Signal(str, str, str)
     notification = Signal(str, str, str, str, str, str, float)
     linkRequest = Signal(str)
+    searchHashtag = Signal(str)
     showProfile = Signal(dict)
     showPanel = Signal(str, str)
     openChat = Signal()
+    focusPost = Signal(str)
     sessionEnded = Signal()
     fileReady = Signal(str, str)
 
@@ -407,6 +410,8 @@ class Client(QObject):
         self._last_alert = {}
         self._recent_events = {}
         self._destination = self._landing = None
+        self._link_lookup = None
+        self._focus_post = ""
         self._demoPosts = {}
         self._gen = 0
         self._timeline_revision = 0
@@ -1127,6 +1132,18 @@ class Client(QObject):
         QGuiApplication.clipboard().setText(text)
         self.feedback.emit("Code copied.")
 
+    @Slot(str, str)
+    def copyDestination(self, post, target):
+        row = next((p for p in self._posts if p.get("id") == post), None)
+        if not self._signedIn or not row or target not in row.get("links", []):
+            return
+        if target.startswith("matty:"):
+            target = target[6:]
+        elif target.startswith("/") and not self._demo:
+            target = self._site.rstrip("/") + target
+        QGuiApplication.clipboard().setText(target)
+        self.feedback.emit("Copied to clipboard")
+
     def _plugin_restart(self):
         self.voice.reset()
         self.plugin.reset()
@@ -1551,10 +1568,10 @@ class Client(QObject):
             self._label_channels()
             self._fetchUsers(peers)
             if self._destination:
-                channel, root = self._destination
+                destination = self._destination
                 self._destination = None
-                if any(c["id"] == channel for c in self._channels):
-                    self._open(channel, root)
+                if any(c["id"] == destination[0] for c in self._channels):
+                    self._open(*destination)
                     loaded_part("channels")
                     return
                 self.feedback.emit("You no longer have access to that conversation.")
@@ -1838,7 +1855,7 @@ class Client(QObject):
     def thread(self, root):
         self._open(self._channelId, root)
 
-    def _open(self, cid, root=""):
+    def _open(self, cid, root="", focus=""):
         if not cid:
             return
         self._gen += 1
@@ -1854,6 +1871,7 @@ class Client(QObject):
         different = cid != self._channelId
         self._channelId = self.api.channel_id = cid
         self._rootId = root
+        self._focus_post = focus
         self._cursor = 0
         self._catchup.stop()
         self._retry_step = 0
@@ -2077,6 +2095,12 @@ class Client(QObject):
                 if history and not root:
                     self._cursor = max(since, watermark(records.values()))
             self._render()
+            if self._focus_post and not before:
+                focus, self._focus_post = self._focus_post, ""
+                if focus in self.raw:
+                    self.focusPost.emit(focus)
+                else:
+                    self.feedback.emit("The linked message isn't in the loaded part of this thread.")
             if not self._demo:
                 self._fetchUsers(
                     [p["user_id"] for p in posts]
@@ -3034,7 +3058,7 @@ class Client(QObject):
 
                 self.req("POST", f"/teams/{key}/members", joined, {"team_id": key, "user_id": self._myId})
         else:
-            self._open(row["channel_id"], row.get("root_id") or key)
+            self._open(row["channel_id"], row.get("root_id") or key, key)
 
     def _addChannel(self, data, error, *_):
         if error:
@@ -3086,18 +3110,75 @@ class Client(QObject):
     def mention(self, name):
         self.focusComposer.emit("@" + name + " ")
 
+    def _local_path(self, text):
+        """Resolve only this server's routes, including installations under a subpath."""
+        if not self._site or text.startswith("//") or re.search(r"[\x00-\x20\\\x7f]", text):
+            return ""
+        try:
+            link = urlsplit(text)
+            if text.startswith("/"):
+                return link.path
+            if not link.netloc or not link.scheme:
+                return ""
+            origin = normalize(f"{link.scheme}://{link.netloc}")
+            absolute = origin + link.path
+            return absolute[len(self._site) :] if absolute.startswith(self._site + "/") else ""
+        except ValueError:
+            return ""
+
+    def _permalink(self, team, pid):
+        # Never pass the linked URL to the authenticated transport. Only the
+        # validated ID is used, and a delayed response cannot move another chat.
+        account, generation = self._active, self._gen
+        lookup = self._link_lookup = object()
+
+        def received(post, error, *_):
+            if self._link_lookup is not lookup or self._active is not account or self._gen != generation:
+                return
+            self._link_lookup = None
+            if error or not isinstance(post, dict) or post.get("id") != pid or post.get("delete_at"):
+                self.feedback.emit(error or "This message is no longer available.")
+                return
+            cid, root = post.get("channel_id"), post.get("root_id") or pid
+            if not conv.valid_id(cid) or not conv.valid_id(root):
+                self.feedback.emit("Invalid message destination.")
+                return
+            if any(c["id"] == cid for c in self._channels):
+                self._open(cid, root, pid)
+                return
+            tid = next((t["id"] for t in self._teams if t.get("name") == team), "")
+            if tid and tid != self._teamId:
+                self._select_team(tid, (cid, root, pid))
+                return
+            self.feedback.emit("You don't have access to the linked conversation.")
+
+        self.req("GET", f"/posts/{pid}", received)
+
     @Slot(str)
     def openLink(self, text):
         if self._template:
             return
+        self._link_lookup = None
+        if text.startswith("matty:#"):
+            # A post can supply its own Markdown link. Only accept one tag,
+            # never an arbitrary search expression, URL or server identifier.
+            tag = unquote(text[7:])
+            if self._signedIn and re.fullmatch(TAG_NAME, tag):
+                self.searchHashtag.emit("#" + tag)
+            return
         if text.startswith("matty:@"):
-            found = next((u for u in self.users.values() if u.get("username") == text[7:]), None)
+            if text[6:].lower() in BROADCASTS:
+                return
+            name = text[7:].lower()
+            found = next(
+                (u for u in self.users.values() if (u.get("username") or "").lower() == name), None
+            )
             if found:
                 self.showProfile.emit(found)
             elif not self._demo:
                 self.req(
                     "GET",
-                    "/users/username/" + quote(text[7:], safe=""),
+                    "/users/username/" + quote(name, safe=""),
                     lambda d, e, *_: self.feedback.emit(e) if e else self.showProfile.emit(d),
                 )
             return
@@ -3106,10 +3187,24 @@ class Client(QObject):
             if found:
                 self._open(found["id"])
             return
-        if not self._demo and text.startswith(self._site + "/"):
-            match = re.fullmatch(
-                r"/plug/ceo\.villa\.(?:matty|villanet)/(clip|plan)/([\w-]+)", text[len(self._site) :]
-            )
+        if self._signedIn and not self._demo:
+            path = self._local_path(text)
+            if re.fullmatch(POST_PATH, path):
+                _, team, _, pid = path.split("/")
+                self._permalink(team, pid)
+                return
+            target = re.fullmatch(r"/([A-Za-z0-9_-]{1,64})/(channels/[\w-]+|messages/@[\w.-]+)", path)
+            if target:
+                kind, name = target[2].split("/")
+                if kind == "messages":
+                    self.openLink("matty:" + name)
+                    return
+                if any(t["id"] == self._teamId and t.get("name") == target[1] for t in self._teams):
+                    channel = next((c for c in self._channels if c.get("name") == name), None)
+                    if channel:
+                        self._open(channel["id"])
+                        return
+            match = re.fullmatch(r"/plug/ceo\.villa\.(?:matty|villanet)/(clip|plan)/([\w-]+)", path)
             if match:
                 self.showPanel.emit(*match.groups())
                 return

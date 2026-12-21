@@ -12,6 +12,19 @@ Item {
     readonly property bool tv: client.bigscreen
     readonly property bool compact: !!client.settings.compactMessages
     readonly property bool grouped: !first && !post.newDivider && !!post.grouped
+    readonly property string myMention: "@"+(client.me.username || "").toLowerCase()
+    readonly property bool mentionsMe: post.user_id!==client.myId &&
+        !!post.mentionNames?.some(name=>name===myMention || broadcast(name))
+    readonly property color mentionColor: ui.dark ? "#ffc266" : "#915300"
+    function broadcast(name) { return ["@all","@channel","@here"].includes(name) }
+    function styleMention(match,name,style) {
+        const group=broadcast(name.toLowerCase())
+        const mine=group || name.toLowerCase()===myMention
+        const tint=Qt.alpha(mine ? mentionColor : ui.accent, ui.dark ? .21 : .14)
+        const chip='<span style="'+style+'background-color:'+tint+'; color:'+(mine ? ui.fg : ui.accent)+
+            '; font-weight:600; text-decoration:none;">'+name+'</span>'
+        return group ? chip : '<a href="matty:'+name+'">'+chip+'</a>'
+    }
     signal menuRequested(var button)
     signal reactionRequested()
     signal saveRequested(var file)
@@ -50,7 +63,14 @@ Item {
         radius: row.selected ? 9*row.u : 0
         border.color: ui.accent
         border.width: row.selected ? Math.ceil(2*row.u) : 0
-        color: row.selected ? ui.tint : hover.hovered ? Qt.alpha(ui.fg,.04) : row.post.message.includes("@"+client.me.username) ? "#15f5aa18" : "transparent"
+        color: row.selected ? ui.tint : row.mentionsMe ? Qt.alpha(row.mentionColor,hover.hovered ? .16 : .09) :
+               hover.hovered ? Qt.alpha(ui.fg,.04) : "transparent"
+        Rectangle {
+            visible: row.mentionsMe
+            width: Math.ceil(3*row.u); radius: width/2
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: row.selected ? 4*row.u : 0 }
+            color: row.mentionColor
+        }
     }
     ColumnLayout {
         id: items
@@ -129,6 +149,7 @@ Item {
                             id: prose
                             TextEdit {
                                 id: bodyText
+                                objectName: "postText-"+row.post.id
                                 property int revision: 0
                                 readonly property string rendered: segment.modelData.gifText && row.readyGifs.length ?
                                     media.gifHtml(segment.modelData.gifText, row.post.custom, row.readyGifs) : (segment.modelData.html || "")
@@ -138,7 +159,8 @@ Item {
                                 textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
                                 text: {
                                     const rev=revision
-                                    const content=rendered.replace(/#0000ff/g,ui.accent.toString())
+                                    const content=rendered.replace(/<a href="matty:([@~][\w.-]+)"><span style="([^"]*)">\1<\/span><\/a>/g,row.styleMention)
+                                        .replace(/color:#0000ff;/g,"color:"+ui.accent+";")
                                     return row.post.custom.length ? emojiEditor.inlineBody(content,row.post.custom,Math.round(1.3*font.pixelSize)) : content
                                 }
                                 color: ui.fg; selectionColor: ui.accent

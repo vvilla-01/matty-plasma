@@ -1,8 +1,8 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.15.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.16.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-Version 0.15 keeps TV drafts visible when using an HP MCE remote. The D-pad keyboard opens on request, and the number pad works offline. Team and user initials disappear when the picture is ready, including for transparent artwork. Native media volume normalization defaults to on for attachments, clips and live streams. Voice calls, the embedded Twitch browser and external players keep their own volume.
+Version 0.16 adds [context-aware offline prediction](prediction.md), next-word suggestions, hashtag search, native post links, a D-pad link picker, mention highlighting and larger Unicode emoji. Post links target a reply inside the loaded thread. Matty does not automatically join channels from linked posts. The link picker lists up to 64 distinct destinations per post.
 
 | Area | Included in this build | Remaining differences and limits |
 |---|---|---|

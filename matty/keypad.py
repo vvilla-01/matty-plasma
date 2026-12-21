@@ -1,5 +1,6 @@
 """Translate keys delivered to the Bigscreen window. No device or global input access."""
 
+import re
 from bisect import bisect_left
 from pathlib import Path
 
@@ -50,9 +51,87 @@ _ACTIONS = {
     Qt.Key_Return: "accept",
     Qt.Key_Enter: "accept",
     Qt.Key_Right: "right",
+    Qt.Key_Left: "left",
     Qt.Key_Asterisk: "*",
     Qt.Key_NumberSign: "#",
     **{int(Qt.Key_0) + i: str(i) for i in range(10)},
+}
+
+# Disambiguate common phrases using only the word just before the cursor.
+# A hint can promote an exact dictionary match, never insert a new spelling.
+_PHRASES = {
+    "home": {"at", "back", "come", "coming", "drive", "get", "getting", "go", "going", "heading", "stay"},
+    "good": {"all", "feel", "looks", "pretty", "really", "so", "sounds", "very"},
+    "gone": {"already", "been", "he's", "she's", "they're", "we're"},
+    "am": {"i"},
+    "on": {"come", "get", "hop", "hold", "later", "log", "play", "right", "turn", "us", "work", "working"},
+    "go": {"can", "could", "let's", "should", "to", "will", "would"},
+    "fine": {"am", "i'm", "it's", "is", "doing", "sounds", "that's"},
+    "it's": {"think", "maybe", "because", "and", "if", "but"},
+    "well": {"as", "doing", "very", "going", "really"},
+    "room": {"voice", "chat", "the", "a", "my", "this", "that"},
+    "food": {"the", "good", "some", "any", "get", "order"},
+    "them": {"ask", "let", "see", "talk", "tell", "with"},
+    "saw": {"i", "we", "just", "you", "they"},
+    "time": {"what", "the", "any", "some", "next", "this", "that", "last"},
+    "in": {"be", "check", "join", "jump", "log", "sign", "still", "back", "meet", "see", "stay"},
+    "of": {"all", "because", "both", "kind", "lot", "one", "out", "part", "rest", "some", "sort"},
+    "us": {"call", "for", "give", "help", "join", "let", "meet", "see", "tell", "with"},
+    "he": {"can", "did", "does", "how", "is", "was", "where", "will"},
+    "my": {"check", "in", "on", "with"},
+    "to": {"about", "able", "going", "have", "need", "try", "want"},
+    "bar": {"the", "a"},
+    "car": {"my", "your"},
+    "book": {"a", "the", "this"},
+}
+
+# Frequent conversational follow-ups supplement the more general English
+# corpus. These are suggestions only, never automatic insertions.
+_CHAT = {
+    "hi": "there everyone how",
+    "hello": "there everyone world",
+    "hey": "there everyone how",
+    "how": "are do is",
+    "how.are": "you things we",
+    "how.is": "it everyone the",
+    "are.you": "there ready free",
+    "can.you": "hear see join",
+    "you.hear": "me us",
+    "i": "am can will",
+    "i.am": "going here testing",
+    "i'm": "going here testing",
+    "i.will": "be join call",
+    "let": "me us",
+    "let.me": "know see check",
+    "me.know": "when if what",
+    "let's": "go play meet",
+    "on.my": "way phone computer",
+    "at": "home work the",
+    "go": "home to ahead",
+    "going": "to home on",
+    "going.to": "be the work",
+    "be.right": "back there",
+    "right": "now back away",
+    "see": "you if the",
+    "see.you": "later soon at",
+    "talk.to": "you me them",
+    "thank": "you goodness",
+    "thank.you": "for so very",
+    "thanks": "for again everyone",
+    "sounds": "good great like",
+    "no": "problem worries thanks",
+    "good": "morning night luck",
+    "happy": "birthday holidays new",
+    "what": "time do is",
+    "what.time": "is are do",
+    "join": "us the voice",
+    "join.the": "call channel game",
+    "voice": "channel chat call",
+    "call": "me you us",
+    "in.the": "morning chat channel",
+    "playing": "tonight now with",
+    "testing": "the my this",
+    "the": "same other first",
 }
 
 
@@ -76,6 +155,7 @@ class Keypad(QObject):
     def __init__(self):
         super().__init__()
         self._index = None
+        self._context = None
 
     @Slot(QQuickItem, bool)
     def remoteEditor(self, field, remote):
@@ -90,9 +170,36 @@ class Keypad(QObject):
         if remote and field.hasActiveFocus():
             QGuiApplication.inputMethod().hide()
 
+    def _suggestions(self, preceding):
+        context = preceding[-42:].lower().replace("’", "'").split()[-2:]
+        if not context or any(not re.fullmatch("[a-z]+(?:'[a-z]+)?", w) for w in context):
+            return []
+        if self._context is None:
+            try:
+                self._context = (
+                    Path(__file__).with_name("keypad-context.txt").read_text("ascii").splitlines()
+                )
+            except (OSError, UnicodeError):
+                self._context = []
+        # Back off from the last two words to the last word. Using sorted
+        # read-only rows avoids building a second copy of the vocabulary.
+        options = []
+        for i in range(len(context)):
+            key = ".".join(context[i:])
+            options.extend(_CHAT.get(key, "").split())
+            start = bisect_left(self._context, key + " ")
+            if start < len(self._context) and self._context[start].startswith(key + " "):
+                options.extend(self._context[start].split()[1:])
+        return list(dict.fromkeys(options))
+
     @Slot(str, result="QStringList")
-    def words(self, digits):
-        """Look up one sequence without reading chat history or retaining queries."""
+    def nextWords(self, preceding):
+        return self._suggestions(preceding)[:3]
+
+    @Slot(str, result="QStringList")
+    @Slot(str, str, result="QStringList")
+    def words(self, digits, preceding=""):
+        """Rank locally. Never retain queries, drafts or the preceding word."""
         if not 1 <= len(digits) <= 20 or any(d not in "23456789" for d in digits):
             return []
         if self._index is None:
@@ -104,7 +211,21 @@ class Keypad(QObject):
         if start < len(self._index):
             row = self._index[start]
             if row.startswith(digits + " "):
-                return row.split()[1:] + [digits]
+                matches = row.split()[1:]
+                if preceding and len(matches) > 1:
+                    prior = preceding.lower().split()[-1] if preceding.strip() else ""
+                    options = self._suggestions(preceding)
+
+                    # Longer completions never displace a complete match.
+                    def score(word):
+                        if len(word.replace("'", "")) != len(digits):
+                            return 100
+                        if prior in _PHRASES.get(word, ()):
+                            return -1
+                        return options.index(word) if word in options else 100
+
+                    matches.sort(key=score)
+                return matches + [digits]
         return [digits]
 
     @Slot(QObject, str, int)

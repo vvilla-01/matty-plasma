@@ -20,13 +20,17 @@ from shiboken6 import isValid
 from .emoji import EMOJI
 
 ALIAS = int(QTextFormat.Property.UserProperty) + 21
+POST_PATH = r"/[A-Za-z0-9_-]{1,64}/pl/[a-z0-9]{26}"
+TAG_NAME = r"[^\W\d_][\w.-]{1,126}\w"
 # Keep links, escapes and code literal, even if they contain complete shortcodes.
 TOKENS = re.compile(
     r"(?m)^[ \t]{0,3}(?P<fence>`{3,}+|~{3,}+)[^\n]*\n[\s\S]*?"
     r"(?:^[ \t]{0,3}(?P=fence)[`~]*[ \t]*(?:\n|$)|\Z)"
     r"|^(?:    |\t)[^\n]*|\\.|(?<!`)(?P<ticks>`++)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)(?P=ticks)(?!`)"
-    r"|!\[[^\]\n]*\]\([^\n)]*\)|\]\([^\n)]*\)|(?i:https?://|mailto:|www\.)[^\s<>]+"
-    r"|:(?P<name>[\w+-]{1,128}):|(?<![\w/])(?P<mention>[@~][\w.-]+)"
+    r"|!?\[[^\[\]\n]*\](?:\([^\n)]*\)|\[[^\]\n]*\]|:)|\]\([^\n)]*\)|(?i:https?://|mailto:|www\.)[^\s<>]+"
+    rf"|(?<![\w/])(?P<post>{POST_PATH})(?=$|[\s)\]>,!;:]|\.(?:\s|$))"
+    rf"|(?<![\w/#])#(?P<tag>{TAG_NAME})(?![\w.-]*\w)"
+    r"|:(?P<name>[\w+-]{1,128}):|(?<![\w/])(?P<mention>[@~]\w(?:[\w.-]*\w)?)"
 )
 
 

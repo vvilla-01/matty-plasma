@@ -1,71 +1,159 @@
 #!/usr/bin/env python3
-"""Build a read-only English keypad index from local Moby Word Lists files.
+"""Build the offline T9 index. See matty/keypad-NOTICE.md for sources and licenses."""
 
-Download common.txt, freq.txt and freq-int.txt from the public-domain collection
-at https://www.gutenberg.org/files/3201/3201-h/3201-h.htm then run
-python3 tools/build_keypad.py DIRECTORY. The application never downloads data.
-"""
-
+import bz2
+import gzip
 import hashlib
 import re
 import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 SOURCES = {
     "freq.txt": "ace4ecc06acf0d3df397cf4d680d0d9c7a308e4860c10eb9b9edf2f4e31076c9",
     "freq-int.txt": "179f741bbedba1aec01c134a2f399518d46372acb79995ed19ead76a8c55410b",
+    "eng_sentences_CC0.tsv.bz2": "5f618742ccf2485934b2f56573d6b4f61bc7a6ccc6e87e0c12ddb6a47f554cfa",
+    "large_en.msgpack.gz": "dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c",
     "common.txt": "c7aa03c522e9e28bba1db692372119f21c73c646671af24b53a840e2d6f84fa7",
 }
-KEYS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999")
+KEYS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999", "'")
 
 # Prefer conversational vocabulary over older formal or technical usages.
+# The core words keep short text abbreviations from displacing everyday terms.
+CORE = """
+one two three four five six seven eight nine ten zero any way much big top per
+fun mom walk bag cat sky hat world yes hello tonight tomorrow
+""".split()
+
 CHAT = """
-a i hi hey hello good home gone hood world yes no ok okay thanks thank you see me
-he so by if or an as am oh ah ha ha ok pm tv we no be up yo of
-we are on go to do at it im is can be in my us up its you your for the and of
-now how have here there what when where why who new more like love that this all
-just need want great cool nice well done sure happy birthday later today tomorrow
-morning night tonight evening weekend soon ready wait away back time late sorry
-please again help call talk join voice room chat message text team meeting meet
-send read reply post clip clips live watch watching play game games gaming stream
-audio video volume sound mute mic camera headset headphones remote phone online
-offline everyone friends family house work out lunch dinner coffee pizza food
-quick check try link share file photo picture movie show music news update
-matty mattermost mumble kde plasma qubes linux fedora selinux android bigscreen
-wifi server channel log login password code settings app plugin bug fix test
-lol haha yeah yep nope wow nice thx cya brb afk idk btw omg dm ping emoji gif tv
+not well hmm how what who why when where there the find bus dear say time be back school today
+tomorrow really text voice need sound yes typing a i u s n d k x b c e f g h j l m o p q r t v w y z
+hi hey hello good home gone hood world no ok okay thanks thank you see me so by if or am as an oh ah
+ha pm tv up yo of we are on in go to do at it is can my us its your for and he i'm im don't can't
+won't didn't doesn't isn't shouldn't couldn't wouldn't i'll i've i'd we're we'll you're they're that's
+what's let's there's it's here's you'll you've haven't hasn't aren't wasn't weren't she'll he'll how's
+too all get id ad ex ma ai pc pi uk eu vr hd ip io dm now have here new more like love that this then
+them just want great cool nice done sure happy birthday later morning night tonight evening weekend
+soon ready wait away late sorry please again help call talk join room chat message team meeting meet
+send read reply post clip clips live watch watching play game games gaming stream audio video volume
+mute mic camera headset headphones remote phone online offline everyone friends family house work out
+lunch dinner coffee pizza food quick check try link share file photo picture movie show music news
+update matty mattermost mumble kde plasma qubes linux fedora selinux android bigscreen wifi server
+channel log login password code settings app plugin bug fix test testing tested tests texting sending
+seeing trying talking checking joining calling playing streaming working coming going leaving doing
+making looking waiting upload uploading download downloading disconnect reconnect reconnecting muting
+muted unmute replay pause resume webcam bluetooth microphone laptop notification would could should
+think from getting people anyone hear afternoon fine sounds awesome lol haha yeah yep nope wow thx cya
+brb afk idk buy btw omg ping emoji gif ur ya yup nah cuz dun dont cant wont didnt couldnt wouldnt
+havent arent isnt wasnt doesnt youre theyre lets ill ive ll gg kk np omw gn gm ty rn irl asap ngl tbh
+lmk imo fyi pls plz alr yall yeh yea yikes okie hehe ahh ohh hmmm ooh ooo gotta kinda gonna wanna nvm
+msg msgs fr sms ez jk xd gl nt tmr thurs wed fri tue sat sun jan feb apr aug sep oct nov dec heard
+fixed fixes lag lagging down reset reboot calls joined leave left mics unmuted unmuting deafened
+keyboard keypad streams streamers streamed screen screenshare pinged dropping crashes crashed crashing
+config logout logged signing signed connection disconnected blocked changed updated updates updating
+installing installed install tried works worked connected connecting posted replied accepted seen sent
+replies messages youtube twitch github discord spotify telegram signal whatsapp wireguard wayland xorg
+pipewire oops hee sigh huh yay ttyl bah oof oop sob dunno duh meh thru tho coz cos ouch tyvm til sup
+nw bruh hbu wtf rofl lmao regarding tom sos gd idc fwiw ily afaik rlly ic bbl wyd bday smh chatgpt
+icymi abt ab iirc com net org pdf docs ppt pic pics questions answers person deleted wrote reaction
+reactions controller captions subtitle subtitles demo popcorn laggy lower higher restart delay tired
+meant
 """.split()
 
 
+def checked(folder, name):
+    data = (folder / name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != SOURCES[name]:
+        raise ValueError(f"Unexpected source file {name}")
+    return data
+
+
 def build(folder):
-    words = list(CHAT)
-    for name, digest in SOURCES.items():
-        data = (folder / name).read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(f"Unexpected Moby source file {name}")
-        for line in data.decode("latin1").splitlines():
-            if name == "freq-int.txt":
-                line = line.split()[-1] if line.split() else ""
-            word = line.strip()
+    import msgpack  # Regeneration only. Neither the app nor the RPM build needs this.
+
+    data = gzip.decompress(checked(folder, "large_en.msgpack.gz"))
+    header, *buckets = msgpack.unpackb(data, raw=False)
+    if header != {"format": "cB", "version": 1}:
+        raise ValueError("Unexpected wordfreq format")
+
+    # Rank familiar inflections ahead of rare dictionary entries, then fall
+    # back to Moby. Avoid obscure abbreviations in the shortest sequences.
+    ranked = dict.fromkeys([*CORE, *CHAT])
+    for bucket in buckets[:650]:
+        for word in bucket:
             if re.fullmatch("[a-z]{3,20}", word):
-                words.append(word)
-    groups = {}
-    for word in dict.fromkeys(words):
-        groups.setdefault(word.translate(KEYS), []).append(word)
-    # Give incomplete words useful feedback before a full match is available.
-    prefixes = {}
-    for word in words[:2200]:
-        for n in range(1, len(word)):
-            prefix = word[:n]
-            key = prefix.translate(KEYS)
-            if key not in groups:
-                options = prefixes.setdefault(key, [])
-                if prefix not in options and len(options) < 6:
-                    options.append(prefix)
-    groups.update(prefixes)
-    return "".join(f"{key} {' '.join(groups[key])}\n" for key in sorted(groups))
+                ranked.setdefault(word)
+    for name in ("freq.txt", "freq-int.txt"):
+        for line in checked(folder, name).decode("latin1").splitlines():
+            word = line.split()[-1] if line.split() else ""
+            if re.fullmatch("[a-z]{3,20}", word):
+                ranked.setdefault(word)
+    common = checked(folder, "common.txt").decode("latin1").splitlines()
+    for word in common:
+        if re.fullmatch("[a-z]{3,20}", word):
+            ranked.setdefault(word)
+
+    exact, prefixes, completions = {}, {}, {}
+    for rank, word in enumerate(ranked):
+        digits = word.translate(KEYS)
+        exact.setdefault(digits, []).append(word)
+        plain = word.replace("'", "")
+        for n in range(1, len(digits)):
+            key = digits[:n]
+            prefixes.setdefault(key, plain[:n])
+            if rank < 14000 and n >= 3:
+                options = completions.setdefault(key, [])
+                if len(options) < 3:
+                    options.append(word)
+    # Show the start of a familiar word ahead of an obscure abbreviation.
+    # Keep every real spelling and make likely completions easy to select.
+    familiar = set(list(ranked)[:6000])
+    lines = []
+    for key in sorted(exact.keys() | prefixes.keys()):
+        words = exact.get(key, [])
+        more = completions.get(key, [])
+        if not words or (more and words[0] not in familiar and prefixes[key] in words):
+            words = [prefixes[key], *words]
+        options = [*words, *more]
+        options = list(dict.fromkeys(options))
+        lines.append(f"{key} {' '.join(options)}\n")
+    return "".join(lines), set(ranked)
+
+
+def build_context(folder, vocabulary):
+    """Keep repeated continuations, never raw sentences or single observations."""
+    counts = defaultdict(Counter)
+    source = bz2.decompress(checked(folder, "eng_sentences_CC0.tsv.bz2")).decode()
+    for row in source.splitlines():
+        _, language, sentence, *_ = row.split("\t")
+        if language != "eng":
+            continue
+        prior = []
+        for token in re.findall(r"[a-zA-Z]+(?:'[a-zA-Z]+)?|[^\s]", sentence.replace("’", "'")):
+            word = token.lower()
+            # Stop at punctuation, names and unknown words. Don't bridge gaps.
+            if word not in vocabulary or (prior and token[0].isupper() and word != "i"):
+                prior = []
+                continue
+            if prior:
+                counts[prior[-1]][word] += 1
+                if len(prior) == 2:
+                    counts[".".join(prior)][word] += 1
+            prior = [*prior[-1:], word]
+    lines = []
+    for key in sorted(counts):
+        options = [word for word, n in counts[key].most_common(24) if n >= 3]
+        if options:
+            lines.append(f"{key} {' '.join(options)}\n")
+    return "".join(lines)
 
 
 if __name__ == "__main__":
     target = Path(__file__).resolve().parents[1] / "matty" / "keypad-en.txt"
-    target.write_text(build(Path(sys.argv[1])), encoding="ascii")
+    folder = Path(sys.argv[1])
+    index, vocabulary = build(folder)
+    target.write_text(index, encoding="ascii")
+    if (folder / "eng_sentences_CC0.tsv.bz2").exists():
+        target.with_name("keypad-context.txt").write_text(
+            build_context(folder, vocabulary), encoding="ascii"
+        )
