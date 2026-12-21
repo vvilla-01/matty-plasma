@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtQml import QQmlEngine
+from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -24,6 +24,14 @@ class ServerEmojiTests(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp, HOME=temp))
+
+    def wait_picker(self, picker, opened):
+        # Qt reports visible during both transitions. Focus is set onOpened.
+        for _ in range(60):
+            if picker.property("opened" if opened else "visible") == opened:
+                return
+            QTest.qWait(25)
+        self.fail(f"{picker.objectName()} did not finish its transition (opening={opened})")
 
     def test_bigscreen_quick_insertion_and_full_picker(self):
         def probe(win, client):
@@ -51,6 +59,7 @@ class ServerEmojiTests(unittest.TestCase):
 
             press(Qt.Key_Select)
             picker = win.findChild(QObject, "chatExpressions")
+            self.wait_picker(picker, True)
             self.assertTrue(picker.property("quick"))
             self.assertTrue(picker.findChild(QObject, "expressionGrid").property("activeFocus"))
             press(Qt.Key_Select)
@@ -60,9 +69,11 @@ class ServerEmojiTests(unittest.TestCase):
             self.assertEqual(editor.message(), client.currentDraft())
             self.assertEqual(client.recentEmoji()[:2], ["acorn", "otter"])
             press(Qt.Key_Close)
+            self.wait_picker(picker, False)
             self.assertFalse(picker.property("visible"))
             self.assertEqual(win.activeFocusItem(), button)
             press(Qt.Key_Select)
+            self.wait_picker(picker, True)
             press(Qt.Key_Up)
             self.assertEqual(win.activeFocusItem().objectName(), "expressionQuery")
             press(Qt.Key_Down)
@@ -85,15 +96,16 @@ class ServerEmojiTests(unittest.TestCase):
             QTest.qWait(200)
             picker = win.findChild(QObject, "chatExpressions")
             QTest.keyClick(win, Qt.Key_E, Qt.ControlModifier)
-            QTest.qWait(90)
+            self.wait_picker(picker, True)
             self.assertTrue(picker.property("visible"))
             self.assertFalse(picker.property("quick"))
             picker.close()
-            QTest.qWait(70)
+            self.wait_picker(picker, False)
             client._got_emoji([dict(name=f"acorn{i}", id=f"id{i}") for i in range(25)], "")
             QTest.keyClick(win, Qt.Key_E, Qt.ControlModifier)
-            QTest.qWait(100)
+            self.wait_picker(picker, True)
             self.assertTrue(picker.property("quick"))
+            self.assertTrue(picker.findChild(QObject, "expressionQuery").hasActiveFocus())
             grid = picker.findChild(QObject, "expressionGrid")
             self.assertEqual(grid.property("count"), 25)
             for key in "ACORN22":
@@ -104,7 +116,7 @@ class ServerEmojiTests(unittest.TestCase):
             QTest.qWait(75)
             self.assertEqual(client.currentDraft(), ":acorn22:")
             client.selectChannel("second")
-            QTest.qWait(80)
+            self.wait_picker(picker, False)
             self.assertFalse(picker.property("visible"))
             self.assertEqual(client.currentDraft(), "")
 
@@ -133,7 +145,7 @@ class ServerEmojiTests(unittest.TestCase):
                 QTest.qWait(90)
 
             native(408, 0x1008FFA5)
-            QTest.qWait(190)
+            self.wait_picker(picker, True)
             self.assertTrue(grid.hasActiveFocus())
             self.assertEqual(picker.property("section"), 0)
             client._got_emoji(
@@ -179,7 +191,7 @@ class ServerEmojiTests(unittest.TestCase):
             QTest.keyClick(win, Qt.Key_Down)
             self.assertTrue(sections.hasActiveFocus())
             native(182, 0x100810AE)
-            QTest.qWait(200)
+            self.wait_picker(picker, False)
             self.assertFalse(picker.property("visible"))
             self.assertEqual(client.currentDraft(), ":good:")
 
@@ -197,22 +209,30 @@ class ServerEmojiTests(unittest.TestCase):
             grid = picker.findChild(QObject, "expressionGrid")
             post_id = client.posts[-1]["id"]
             picker.pick(post_id)
-            QTest.qWait(210)
+            self.wait_picker(picker, True)
             self.assertEqual(picker.property("section"), 2)
             self.assertEqual(grid.property("count"), 1)
             self.assertTrue(grid.hasActiveFocus())
             self.assertFalse(picker.property("allowGifs"))
             with patch.object(client, "react") as react:
                 QTest.keyClick(win, Qt.Key_Select)
-                QTest.qWait(170)
+                self.wait_picker(picker, False)
                 react.assert_called_once_with(post_id, "otter")
             self.assertFalse(picker.property("visible"))
             self.assertEqual(client.currentDraft(), "")
+            context = QQmlEngine.contextForObject(win)
+            settings, _ = QQmlExpression(context, win, "preferences").evaluate()
+            settings.open()
+            self.wait_picker(settings, True)
+            settings.selectSection(5, 1)
+            button = win.findChild(QObject, "chooseReaction")
+            button.forceActiveFocus(Qt.TabFocusReason)
+            QTest.keyClick(win, Qt.Key_Select)
             favorite = win.findChild(QObject, "favoritePicker")
-            favorite.pick("")
-            QTest.qWait(200)
+            self.wait_picker(favorite, True)
             self.assertEqual(favorite.property("section"), 0)
             self.assertFalse(favorite.property("serverAvailable"))
+            self.assertTrue(favorite.findChild(QObject, "expressionGrid").hasActiveFocus())
             favorite.close()
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
