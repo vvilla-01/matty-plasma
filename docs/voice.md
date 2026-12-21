@@ -26,7 +26,9 @@ Enter a hostname or `host:port`, your Mumble username and, when needed, your Mum
 
 **Join muted** connects to the server's initial room. Use the channel tree to move. The roster follows joins, leaves, speech and mute changes. **Unmute** captures the default microphone until you mute, deafen, move, lose the call or leave. The optional **Push to talk** checkbox switches back to mute and opens the microphone while F8 is held with Matty active. Releasing F8 or leaving the window stops that capture. Other Mumble users see push-to-talk participants as available to speak between key presses. The top strip keeps controls available while you chat. Switching servers retains the original connection and microphone state. Use the server name to return to the call. Leave the current call before joining another direct or bridge call.
 
-**Output** selects a device for incoming direct Mumble speech and call sounds. It follows the system default until you choose another output. Choosing a different connected device keeps the decoder, microphone state and connection. Leaving clears the choice. The plugin bridge follows the desktop audio route.
+**Output** selects a device for incoming direct Mumble speech and call sounds. It follows the system default until you choose another output. Choosing a different connected device keeps the decoder, microphone state and connection. Leaving clears the choice. The plugin bridge also offers **Output** when the local PipeWire-Pulse service and Qt expose matching devices. On TV, use Up and Down to highlight a device, then OK to switch. **System default** resumes following Plasma. A call on a different server keeps its choice.
+
+Matty listens for device and jack changes while audio is active. It checks the current default against the local sink list, matches stable IDs before display names and rechecks after a burst of changes. This handles Qt still reporting an old default. The bridge sends the selected local sink name to its worker and reapplies it on reconnect. These controls do not change the system default or the microphone input. If Matty cannot query a local Pulse socket, direct voice uses Qt and the bridge follows the audio service.
 
 ## Lock screen call controls
 
@@ -48,7 +50,7 @@ Matty publishes only generic call status and hints while the session reports a l
 
 When Matty detects loss of the call's headphones, it stops microphone capture, turns off incoming voice and cancels call sounds. Direct Mumble also disarms push to talk. The call stays connected and shows **Deafened**. Check the output device before choosing **Enable audio**. That restores listening only. Choose **Unmute** or re-enable push to talk separately when ready to speak. On Bigscreen use the directional buttons and OK in the voice panel.
 
-Both direct Mumble and the plugin bridge keep audio off through a reconnect. Plugging headphones back in does not resume a silenced call. If you have explicitly selected a device in direct Mumble, changing a different system output leaves the call alone. When the selected device disappears, the output picker returns to **System default**.
+Both direct Mumble and the plugin bridge keep audio off through a reconnect. Plugging headphones back in does not resume a silenced call. If you have explicitly selected a device in either call mode, changing a different system output leaves the call alone. When the selected device disappears, the output picker returns to **System default**.
 
 A lost default headset also mutes active clips, WHEP, chat videos and the embedded Twitch player. A pending Twitch launch is canceled. Use the player’s **Unmute** action when ready. Matty watches Qt audio devices and, where available, local PipeWire-Pulse events through `pactl` from `pulseaudio-utils`. It checks the active analog jack as well as device names and form factors. A change from a private route to speakers triggers protection even if you changed the system default manually. Bluetooth audio is treated conservatively as private. The app leaves the system volume and device selection untouched.
 
@@ -64,7 +66,7 @@ A local end-to-end check is available with `python3 tools/check_mumble.py /path/
 
 With WebRTC enabled, open **Voice** in the Matty panel. If the panel shows a direct host, choose **Use bridge** first. Then select **Join muted**. The first connection replaces any active Matty voice session for this account, including one on Android. Switch the mic on with **Unmute**. **Deafen** turns off both directions. Moving channels and reconnecting both return the microphone to mute. The call stays active when you switch back to chat. **Leave** stops the local audio process immediately and asks the plugin to close its Mumble session.
 
-Use Plasma’s Audio Volume controls to choose audio devices. The app uses the PulseAudio interface provided by Fedora’s PipeWire setup. The plugin and the Mumble server must both permit speaking. When the server mutes or suppresses you, the local capture source stops. If the server delays lifting your mute for two seconds, you can retry.
+Use Plasma’s Audio Volume controls to change the system default or the microphone. The app uses the PulseAudio interface provided by Fedora’s PipeWire setup. The plugin and the Mumble server must both permit speaking. When the server mutes or suppresses you, the local capture source stops. If the server delays lifting your mute for two seconds, you can retry.
 
 ### Access and network
 

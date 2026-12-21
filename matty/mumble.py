@@ -174,6 +174,7 @@ class Mumble(QObject):
         self.socket = self.mic = None
         self.playback = playback
         self.privateOutput = is_headset
+        self.resolveDefault = None
         self._devices = self._output = None
         self._selection = ""
         self._options = []
@@ -235,13 +236,15 @@ class Mumble(QObject):
     def chooseOutput(self, key):
         if self._devices is not None and any(row["key"] == key for row in self._options):
             self._selection = key
-            self._refresh_outputs(manual=True)
+            self.refresh_outputs(manual=True)
 
-    def _refresh_outputs(self, *, manual=False):
+    def refresh_outputs(self, *, manual=False):
         if self._devices is None:
             return
         devices = {bytes(d.id()).hex(): d for d in self._devices.audioOutputs() if not d.isNull()}
         default = self._devices.defaultAudioOutput()
+        if self.resolveDefault:
+            default = self.resolveDefault(list(devices.values()), default)
         lost = self._selection and self._selection not in devices
         previous = self._output
         target = devices.get(self._selection, default)
@@ -253,19 +256,23 @@ class Mumble(QObject):
             and self.privateOutput(previous)
             and (
                 bytes(previous.id()).hex() not in devices
-                or (not manual and (target.isNull() or not self.privateOutput(target)))
+                or (not manual and (not target or target.isNull() or not self.privateOutput(target)))
             )
         ):
             silenced = self.protectOutput(self._selection)
         if lost:
             self._selection = ""
-        self._options = [{"key": "", "name": default.description()}]
-        self._options.extend({"key": key, "name": d.description()} for key, d in devices.items())
-        self._output = None if target.isNull() else target
+        options = [{"key": "", "name": default.description() if default else ""}]
+        options.extend({"key": key, "name": d.description()} for key, d in devices.items())
+        changed = options != self._options or manual or lost
+        self._options = options
+        self._output = None if not target or target.isNull() else target
         if (previous.id() if previous else None) != (target.id() if self._output else None):
+            changed = True
             for speaker in self.speakers.values():
                 speaker.route(self._output)
-        self.outputsChanged.emit()
+        if changed:
+            self.outputsChanged.emit()
         if silenced:
             self.notice.emit("Headphones disconnected. Voice and microphone are off.")
         elif lost and not self.deaf:
@@ -309,7 +316,7 @@ class Mumble(QObject):
         self.changed.emit()
         self.rosterChanged.emit()
         if self._devices is not None:
-            self._devices.audioOutputsChanged.disconnect(self._refresh_outputs)
+            self._devices.audioOutputsChanged.disconnect(self.refresh_outputs)
             self._devices.deleteLater()
             self._devices = self._output = None
             self._selection = ""
@@ -547,8 +554,8 @@ class Mumble(QObject):
             if self.playback and self._devices is None:
                 # Device discovery is local and limited to the call lifetime.
                 self._devices = QMediaDevices(self)
-                self._devices.audioOutputsChanged.connect(self._refresh_outputs)
-                self._refresh_outputs()
+                self._devices.audioOutputsChanged.connect(self.refresh_outputs)
+                self.refresh_outputs()
             # Murmur 1.4 omits channel_id for root in the initial roster.
             # Only the named self record at ServerSync is a full snapshot.
             # Later UserState messages are deltas and cannot imply a move.

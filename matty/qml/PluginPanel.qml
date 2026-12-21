@@ -74,7 +74,7 @@ FocusScope {
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
             file.close()
-            share.title = share.kind = share.key = share.channelId = file.key = ""
+            share.title = share.kind = share.key = share.channelId = file.key = file.owner = ""
             unlock.clear()
             order.popup.close()
         }
@@ -432,6 +432,21 @@ FocusScope {
                 required property int index
                 readonly property bool stream: root.section === 0
                 readonly property bool clipItem: root.section === 1
+                // Progress has its own notifier. Never rebuild the card list or
+                // move remote focus as each percentage arrives.
+                readonly property int downloadPercent: {
+                    if (!clipItem) return -2
+                    const value = plugin.clipDownloads[modelData.id]
+                    return typeof value === "number" ? value : -2
+                }
+                readonly property bool downloading: downloadPercent !== -2
+                readonly property string downloadStatus: {
+                    if (!clipItem) return ""
+                    if (downloading) return downloadPercent < 0 ? qsTr("Downloading…") :
+                        qsTr("Downloading %1%").arg(downloadPercent)
+                    const message = plugin.downloadResults[modelData.id]
+                    return typeof message === "string" ? message : ""
+                }
                 readonly property bool plan: root.section === 2
                 readonly property bool board: root.section === 4
                 readonly property bool watching: modelData.source === "twitch"
@@ -474,7 +489,24 @@ FocusScope {
                 radius: (root.tv ? 14 : 10) * root.u
                 Accessible.role: Accessible.Button
                 Accessible.name: title.text
+                Accessible.description: tile.downloadStatus
                 Accessible.onPressAction: activate()
+                QQC.ProgressBar {
+                    objectName: "clipProgress" + tile.index
+                    visible: tile.downloading
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 14 * root.u
+                    anchors.rightMargin: 14 * root.u
+                    anchors.bottomMargin: 4 * root.u
+                    height: (root.tv ? 6 : 4) * root.u
+                    from: 0
+                    to: 100
+                    value: Math.max(0, tile.downloadPercent)
+                    indeterminate: visible && tile.downloadPercent < 0
+                    Accessible.name: tile.downloadStatus
+                }
                 HoverHandler { id: pointer }
                 TapHandler {
                     enabled: !tile.board
@@ -589,8 +621,11 @@ FocusScope {
                         Secondary {
                             Layout.fillWidth: true
                             visible: !!text
+                            color: tile.downloadStatus ? ui.accent : ui.muted
+                            font.weight: tile.downloadStatus ? Font.DemiBold : Font.Normal
                             text: {
                                 const m = tile.modelData
+                                if (tile.downloadStatus) return tile.downloadStatus
                                 if (tile.stream) return [m.nowPlaying?.title, tile.here ? (client.twitch.waiting ? qsTr("Starting Twitch…") : qsTr("Playing on Twitch")) : tile.watching ? "Twitch" : "",
                                     qsTr("%n watching", "", m.viewers || 0)].filter(Boolean).join("  ·  ")
                                 if (tile.clipItem) return [m.streamer?.name, m.top ? qsTr("Top %1").arg(m.top) : ""].filter(Boolean).join("  ·  ")
@@ -648,13 +683,22 @@ FocusScope {
                             }
                             Tool {
                                 id: save
-                                visible: tile.clipItem && root.linked && !!modelData.canDownload && !plugin.demoMode
-                                icon.name: "document-save"
-                                text: root.tv && !root.narrow ? qsTr("Save") : ""
-                                hint: qsTr("Download clip")
+                                objectName: "clipSave" + tile.index
+                                visible: tile.clipItem && root.linked && modelData.canDownload === true && !plugin.demoMode
+                                Layout.preferredWidth: root.tv && !root.narrow ? 125 * root.u : implicitWidth
+                                icon.name: tile.downloading ? "process-stop" : "document-save"
+                                text: root.tv && !root.narrow ? (tile.downloading ? qsTr("Cancel") : qsTr("Save")) : ""
+                                hint: tile.downloading ? qsTr("Cancel clip download") :
+                                      root.tv ? qsTr("Save clip to Downloads") : qsTr("Download clip")
                                 onClicked: {
-                                    file.key = modelData.id
-                                    file.open()
+                                    if (tile.downloading) plugin.cancelDownload(modelData.id)
+                                    else if (root.tv) plugin.saveClip(modelData.id)
+                                    else {
+                                        file.key = modelData.id
+                                        file.owner = plugin.shareOwner
+                                        file.selectedFile = plugin.clipTarget(file.key)
+                                        file.open()
+                                    }
                                 }
                             }
                             Tool {
@@ -811,9 +855,10 @@ FocusScope {
     Dialogs.FileDialog {
         id: file
         property string key
+        property string owner
         fileMode: Dialogs.FileDialog.SaveFile
         defaultSuffix: "mp4"
         nameFilters: [qsTr("MP4 video (*.mp4)")]
-        onAccepted: plugin.download(key, selectedFile.toString())
+        onAccepted: if (key && owner === plugin.shareOwner) plugin.download(key, selectedFile.toString())
     }
 }

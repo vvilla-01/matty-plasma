@@ -36,7 +36,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.11.1")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.12.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -98,7 +98,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.11.1")
+    app.setApplicationVersion("0.12.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -136,6 +136,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
     from .audio_routes import AudioRoutes
+    from .background import Background
     from .client import Client
     from .composer import EmojiEditor
     from .extras import Extras
@@ -214,6 +215,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
 
     share.bind(client, show)
     menu.addAction("Show Matty", show)
+    background = Background(client, routing, win, menu, inactive=demo or probe is not None)
     menu.addAction("Quit Matty", app.quit)
     tray.setContextMenu(menu)
     tray.activated.connect(
@@ -326,6 +328,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             return 0
         return app.exec()
     finally:
+        background.close()
         routes.watch(False)
         controls.inactive = True
         controls.close()

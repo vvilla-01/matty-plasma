@@ -87,6 +87,8 @@ class Voice(QObject):
         self.api = api
         self.sounds = True
         self.effects = {}
+        self._sink_name = ""
+        self._cue_device = None
         self._worker = None
         self._serial = 0
         self._session = None
@@ -134,6 +136,7 @@ class Voice(QObject):
         if self._session is not None:
             self._send_leave()
         self._stop()
+        self._sink_name, self._cue_device = "", None
         self._identity = None
         self._number = -1
         self._session = None
@@ -172,12 +175,22 @@ class Voice(QObject):
             if type(p.get("session")) is int and p["session"] != self._session
         }
 
+    def set_output(self, name, device, *, reapply=False):
+        """Only the local device monitor can choose the bridge's Pulse output."""
+        self._cue_device = device
+        if reapply or name != self._sink_name:
+            self._sink_name = name
+            self._write(output=name)
+
     def play_cue(self, name, device=None):
         if not self.sounds or self.deafened:
             return
         from PySide6.QtMultimedia import QSoundEffect
 
-        # Direct Mumble can select a device. Bridge cues follow the desktop.
+        if device is None and self.active and self._sink_name:
+            device = self._cue_device
+            if device is None:
+                return
         if device is None:
             from PySide6.QtMultimedia import QMediaDevices
 
@@ -272,6 +285,7 @@ class Voice(QObject):
         if tell and self._session is not None:
             self._send_leave()
         self._session = self._identity = None
+        self._sink_name, self._cue_device = "", None
         self._number = -1
         self._deaf = False
         self._status = message
@@ -309,11 +323,16 @@ class Voice(QObject):
         worker.setUnixProcessParameters(flags.CloseFileDescriptors | flags.DisableCoreDumps)
         worker.setProcessEnvironment(audio_environment())
         worker.setStandardErrorFile(QProcess.nullDevice())
+        worker.started.connect(lambda: self._restore_output(worker))
         worker.readyReadStandardOutput.connect(lambda: self._read(worker))
         worker.errorOccurred.connect(lambda *_: self._worker_failed(worker))
         worker.finished.connect(lambda *_: self._worker_failed(worker))
         worker.start(sys.executable, ["-I", str(HERE / "voice_peer.py")])
         self.changed.emit()
+
+    def _restore_output(self, worker):
+        if self._worker is worker and self._sink_name:
+            self._write(output=self._sink_name)
 
     def _worker_failed(self, worker):
         if self._worker is worker:

@@ -63,11 +63,15 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
-Choose **Output** during a direct Mumble call to switch between system audio, a headset and HDMI without leaving voice. The selection lasts for the call. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If Matty detects a lost headset, it mutes video, silences voice and closes the microphone. Restore listening and speaking separately.
+Choose **Output** during a direct Mumble or plugin bridge call to switch between the system default, a headset and HDMI without leaving voice. The selection stays with the call when you switch servers. The bridge picker needs a local PipeWire-Pulse connection. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If Matty detects that the call has lost its headset, it silences voice and closes the microphone. Losing the system’s default headset mutes media. Restore listening and speaking separately.
 
 **Lock screen controls** use Plasma’s media row or remote media keys. Pause mutes your microphone. Press Next twice to leave. Unmuting while locked requires permission on the current call under **Settings → Voice and video**. See [lock screen controls and headphones](docs/voice.md#lock-screen-call-controls).
 
 ## Chat and media
+
+On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
+
+The tray menu lets you mute the microphone, leave a call, mute playback or stop the player while another workspace is open. When you minimize or hide Matty or lock Plasma, live WHEP audio can continue with video decoding paused. A live WHEP stream muted in the background for five uninterrupted minutes stops. Showing Matty or unmuting the stream resets the timer. Clips are exempt.
 
 **Settings → Chat** controls compact spacing, link cards, incoming and outgoing typing indicators, Enter-to-send, immediate GIF sending and the double-click reaction. Ctrl+Enter sends even with Enter-to-send disabled. Shift+Enter inserts a line break. Choosing a GIF adds it to the draft by default. With immediate sending enabled, selecting a GIF sends a separate post and keeps the existing draft and uploads.
 
@@ -127,7 +131,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.11.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.1-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.12.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.12.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

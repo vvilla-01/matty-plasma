@@ -132,7 +132,7 @@ PIPELINE = """
     ! audiomixer name=mixer ignore-inactive-pads=true
     ! audio/x-raw,rate=48000,channels=1,format=S16LE
     ! volume name=output mute=true ! webrtcechoprobe name=echo ! audioconvert ! audioresample
-    ! pulsesink client-name=Matty buffer-time=60000 latency-time=10000 async=false
+    ! pulsesink name=receiver client-name=Matty buffer-time=60000 latency-time=10000 async=false
 """
 
 
@@ -268,6 +268,16 @@ class Peer:
             self.mic.set_state(Gst.State.NULL)
         self.recording = enable
 
+    def _recheck_output(self, name):
+        # A session manager move may finish after our first request. Check
+        # the actual stream once, without overriding a later user choice.
+        if self._output_name == name:
+            receiver = self.pipeline.get_by_name("receiver")
+            current = receiver.get_property("current-device")
+            if current and current != name:
+                receiver.set_property("device", name)
+        return False
+
     def _command(self, *_):
         chunk = os.read(0, 65536)
         if not chunk:
@@ -280,6 +290,13 @@ class Peer:
                 msg = json.loads(line)
                 if "answer" in msg and not self.answered:
                     self._apply(msg["answer"], msg.get("local") is True)
+                elif "output" in msg:
+                    name = msg["output"]
+                    if not isinstance(name, str) or not name or len(name) > 512 or "\x00" in name:
+                        raise ValueError
+                    self._output_name = name
+                    self.pipeline.get_by_name("receiver").set_property("device", name)
+                    GLib.timeout_add(300, self._recheck_output, name)
                 elif "mic" in msg:
                     deaf = bool(msg.get("deaf"))
                     self.pipeline.get_by_name("output").set_property("mute", deaf)

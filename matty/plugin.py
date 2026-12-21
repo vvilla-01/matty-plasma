@@ -10,12 +10,25 @@ import weakref
 from pathlib import Path
 from urllib.parse import urlencode
 
-from PySide6.QtCore import Property, QBuffer, QIODevice, QObject, QSaveFile, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QBuffer,
+    QFileDevice,
+    QIODevice,
+    QObject,
+    QSaveFile,
+    QStandardPaths,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QImageReader
+from PySide6.QtNetwork import QNetworkRequest
 
 from .banner import BannerEditor, GifPreview, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
-from .config import check_export
+from .config import Config, check_export, read_regular
 from .release import verify_release
 from .whep import Player
 
@@ -23,6 +36,7 @@ BASE = "/plugins/ceo.villa.matty/api/v1"
 PREFIX = "custom_ceo.villa.matty_"
 LIVE, CLIPS, PLANS, VOICE, BOARDS, ACCOUNT = range(6)
 REFRESH = {"streams", "accounts", "boards", "banners"}
+CLIP_LIMIT = 1 << 30  # Matty Plugin's maxClipBytes.
 
 
 def clean_token(value):
@@ -64,11 +78,194 @@ def _image(raw):
     return f"data:image/{fmt.decode()};base64," + base64.b64encode(raw).decode()
 
 
+def _download_folder():
+    if Config.settings_root:
+        # The confined launcher gives KConfig a separate writable root.
+        # Read the host's literal XDG value without sourcing a shell file.
+        try:
+            data = read_regular(Config.settings_root / "user-dirs.dirs", 65536).decode("utf-8")
+        except (OSError, ValueError):
+            data = ""
+        for line in data.splitlines():
+            match = re.fullmatch(r'\s*XDG_DOWNLOAD_DIR\s*=\s*"([^"\\]+)"\s*', line)
+            if match:
+                value = match[1]
+                home = Path.home()
+                path = Path(str(home) + value[5:] if value.startswith("$HOME/") else value)
+                if path.is_relative_to(home) and ".." not in path.parts and "\x00" not in str(path):
+                    return path
+                return None
+    return Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
+
+
+def _export_stamp(path):
+    """Recheck the chosen folder, destination and SELinux label before committing."""
+    check_export(path)
+    parent = path.parent.stat()
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return parent.st_dev, parent.st_ino, None
+    return parent.st_dev, parent.st_ino, info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+class _ClipDownload:
+    """One account's short-lived ticket, redirect and cancellable local export."""
+
+    def __init__(self, plugin, ident, target, automatic):
+        self.plugin, self.ident, self.target = plugin, ident, target
+        self.stamp = _export_stamp(target)
+        if automatic and self.stamp[-1] is not None:
+            raise FileExistsError("Choose a new filename.")
+        self.saved = "Clip saved to Downloads." if automatic else "Clip saved."
+        self.stage = "queued"
+        self.percent = -1
+        self.reply = self.output = None
+        self.header = b""
+        self.size = 0
+
+    def current(self):
+        # A late callback must never affect a retry with the same clip ID.
+        return self.plugin._downloads.get(self.ident) is self
+
+    def stop(self):
+        reply, self.reply = self.reply, None
+        if reply is not None and reply.isRunning():
+            reply.abort()
+        if self.output is not None and self.output.isOpen():
+            self.output.cancelWriting()
+            self.output.commit()  # Discard the temporary file immediately.
+            self.output = None
+
+    def finish(self, message):
+        if self.current():
+            del self.plugin._downloads[self.ident]
+            self.stop()
+            self.plugin._download_result(self.ident, message)
+            self.plugin._next_ticket()
+
+    def start(self):
+        self.stage = "ticket"
+        self.reply = self.plugin._request("POST", "/clips/download-ticket", self.ticket, {"id": self.ident})
+
+    def ticket(self, data, error, status, headers):
+        if not self.current():
+            return
+        url = _map(data).get("url")
+        if error or status != 200:
+            return self.finish(self.failure(status))
+        if not isinstance(url, str) or not re.fullmatch(
+            re.escape(BASE) + r"/clips/download\?t=[0-9a-f]{64}", url
+        ):
+            return self.finish("The server sent an invalid download ticket.")
+        self.stage = "redeem"
+        self.reply = self.plugin.load_media(url[len(BASE) :], self.redirect)
+
+    def redirect(self, data, error, status, headers):
+        if not self.current():
+            return
+        # Transport reports redirects as errors. Only this precise relative
+        # GET on the original authenticated plugin route is expected.
+        location = headers.get("location", "")
+        if status != 303:
+            return self.finish(self.failure(status))
+        if not isinstance(location, str) or not re.fullmatch(
+            r"download\?d=[A-Za-z0-9._-]{1,256}", location
+        ):
+            return self.finish("The server sent an unexpected clip address.")
+        self.stage = "transfer"
+        self.reply = self.plugin.load_media("/clips/" + location, self.received)
+        if self.reply is not None:
+            self.reply.readyRead.connect(self.drain)
+            self.reply.downloadProgress.connect(self.progress)
+        self.plugin._next_ticket()
+
+    @staticmethod
+    def failure(status):
+        # Keep server URLs, grants and untrusted response bodies out of the UI.
+        if status in (401, 403):
+            return "The server no longer allows this download."
+        if status in (404, 410):
+            return "This clip or its download link expired."
+        if status == 429:
+            return "Download limit reached. Try again later."
+        return "Clip download failed. Try again."
+
+    def progress(self, done, total):
+        if not self.current():
+            return
+        if total > CLIP_LIMIT or done > CLIP_LIMIT:
+            return self.finish("Clips must be 1 GiB or smaller.")
+        # The last percent includes validating and committing the saved file.
+        value = min(99, max(0, done * 100 // total)) if total > 0 else -1
+        if value > self.percent:
+            self.percent = value
+            self.plugin.downloadsChanged.emit()
+
+    def drain(self):
+        if not self.current() or self.reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) != 200:
+            return
+        # Drain incrementally before Transport's final readAll. Preserve error
+        # responses for its normal handling and never buffer a whole movie.
+        while self.current() and self.reply.bytesAvailable():
+            chunk = bytes(self.reply.read(256 * 1024))
+            if not chunk or not self.append(chunk):
+                return
+
+    def append(self, chunk):
+        if self.size + len(chunk) > CLIP_LIMIT:
+            return self.finish("Clips must be 1 GiB or smaller.")
+        self.header += chunk[: 12 - len(self.header)]
+        if len(self.header) >= 8 and self.header[4:8] != b"ftyp":
+            return self.finish("Invalid MP4 video.")
+        if self.output is None:
+            if not self.unchanged():
+                return
+            self.output = QSaveFile(str(self.target))
+            self.output.setDirectWriteFallback(False)
+            if not self.output.open(QIODevice.WriteOnly) or not self.output.setPermissions(
+                QFileDevice.ReadOwner | QFileDevice.WriteOwner
+            ):
+                return self.finish("Could not write here. Choose another filename or folder.")
+        if self.output.write(chunk) != len(chunk):
+            return self.finish("Could not write this clip. Check available disk space.")
+        self.size += len(chunk)
+        return True
+
+    def unchanged(self):
+        try:
+            if _export_stamp(self.target) == self.stamp:
+                return True
+        except OSError:
+            pass
+        self.finish("The destination changed or is protected. Choose a new filename.")
+        return False
+
+    def received(self, data, error, status, headers):
+        if not self.current():
+            return
+        if error or status != 200 or not isinstance(data, bytes):
+            return self.finish(self.failure(status))
+        if data and not self.append(data):
+            return
+        if len(self.header) < 12:
+            return self.finish("Invalid MP4 video.")
+        if "content-length" in headers and str(self.size) != headers["content-length"]:
+            return self.finish("The clip download was incomplete. Try again.")
+        if not self.unchanged():
+            return
+        output, self.output = self.output, None
+        self.finish(
+            self.saved if output.commit() else "Could not save this clip. Check available disk space."
+        )
+
+
 class Plugin(QObject):
     changed = Signal()
     imagesChanged = Signal()
     cardsChanged = Signal()
     shareChanged = Signal()
+    downloadsChanged = Signal()
     sectionChanged = Signal()
     notice = Signal(str)
     releaseResult = Signal(int, str)
@@ -83,6 +280,9 @@ class Plugin(QObject):
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
         self._profile_movie = GifPreview()
+        self._downloads = {}
+        self._download_results = {}
+        self._parked_results = {}
         self._revision = self._epoch = self._generation = 0
         self._timer = QTimer(self, interval=50000)
         self._timer.timeout.connect(self._periodic)
@@ -135,6 +335,16 @@ class Plugin(QObject):
 
     def _drop(self):
         self._generation += 1
+        downloads, self._downloads = self._downloads, {}
+        for task in downloads.values():
+            task.stop()
+        self._download_results.clear()
+        owner = self._account() if self._account else None
+        if not owner or owner.closed:
+            self._parked_results.clear()
+        self.downloadsChanged.emit()
+        if downloads:
+            self._trim_downloads()
         self._player.stop()
         self._banner_editor.cancel()
         self._profile_movie.clear()
@@ -558,6 +768,14 @@ class Plugin(QObject):
                 self._banner()
             elif key == "clips":
                 self._clips = _rows(data.get("clips"))
+                owner = self._account() if self._account else None
+                if self._parked_results and owner and owner.active:
+                    allowed = {r["id"] for r in self._clips if isinstance(r.get("id"), str)}
+                    self._download_results.update(
+                        (key, msg) for key, msg in self._parked_results.items() if key in allowed
+                    )
+                    self._parked_results.clear()
+                    self.downloadsChanged.emit()
                 self._clips_version = _map(self._snapshot.get("clips")).get("version")
                 self.cardsChanged.emit()
             self._notify()
@@ -771,47 +989,114 @@ class Plugin(QObject):
         elif row and self.enabled:
             self._player.clip(str(row.get("title", "")), _query("/clips/video", id=ident))
 
+    @property
+    def downloading(self):
+        return bool(self._downloads)
+
+    @Property("QVariantMap", notify=downloadsChanged)
+    def clipDownloads(self):
+        return {key: task.percent for key, task in self._downloads.items()}
+
+    @Property("QVariantMap", notify=downloadsChanged)
+    def downloadResults(self):
+        return dict(self._download_results)
+
+    def _trim_downloads(self):
+        owner = self._account() if self._account else None
+        if owner and not owner.closed and not owner.active and not self.downloading:
+            owner.client._schedule_trim()
+
+    def _download_result(self, ident, message):
+        self._download_results[ident] = message
+        self.downloadsChanged.emit()
+        owner = self._account() if self._account else None
+        if not self._account or (owner and owner.active and not owner.closed):
+            self.notice.emit(message)
+        elif owner and not owner.closed:
+            # The parked panel may be trimmed as soon as the last transfer
+            # ends. Restore only its own results after reloading allowed clips.
+            self._parked_results[ident] = message
+            self._trim_downloads()
+
+    def _next_ticket(self):
+        # The server retains one unspent ticket per user. Serialize that
+        # exchange only, so already authorized transfers can run concurrently.
+        if any(task.stage in ("ticket", "redeem") for task in self._downloads.values()):
+            return
+        for task in self._downloads.values():
+            if task.stage == "queued":
+                task.start()
+                return
+
+    @Slot(str)
+    def cancelDownload(self, ident):
+        if task := self._downloads.get(ident):
+            task.finish("Download cancelled.")
+
+    @Slot(str, result=QUrl)
+    def clipTarget(self, ident):
+        if not SHARE_ID.fullmatch(ident):
+            return QUrl()
+        folder = _download_folder()
+        if not folder or not folder.is_absolute():
+            return QUrl()
+        target = folder / f"clip-{ident}.mp4"
+        if target.exists() or target.is_symlink():
+            target = folder / f"clip-{ident}-{secrets.token_hex(4)}.mp4"
+        return QUrl.fromLocalFile(str(target))
+
+    @Slot(str)
+    def saveClip(self, ident):
+        """One remote action on TV. Never overwrite another download."""
+        self._download(ident, None, automatic=True)
+
     @Slot(str, str)
     def download(self, ident, destination):
-        file = QUrl(destination)
-        if self._preview or not file.isLocalFile() or file.host() or self.access != "linked":
+        self._download(ident, QUrl(destination), automatic=False)
+
+    def _download(self, ident, file, automatic):
+        owner = self._account() if self._account else None
+        if (
+            self._preview
+            or not self.enabled
+            or self.access != "linked"
+            or not SHARE_ID.fullmatch(ident)
+            or ident in self._downloads
+            or (self._account and (not owner or owner.closed or not owner.active))
+        ):
             return
         row = next((c for c in self._clips if c.get("id") == ident), None)
-        if not row or not row.get("canDownload"):
+        if not row or row.get("canDownload") is not True:
             return
-
-        def write(data, error, status, headers):
-            if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
-                self.notice.emit(error or "Invalid MP4 video.")
-                return
-            try:
-                check_export(Path(file.toLocalFile()))
-            except OSError as exc:
-                self.notice.emit(str(exc))
-                return
-            output = QSaveFile(file.toLocalFile())
-            if output.open(QIODevice.WriteOnly) and output.write(data) == len(data) and output.commit():
-                self.notice.emit("Clip saved.")
-            else:
-                self.notice.emit("Could not save this clip.")
-
-        def redirect(data, error, status, meta):
-            location = meta.get("location", "")
-            if status == 303 and re.fullmatch(r"download\?d=[A-Za-z0-9._-]{1,256}", location):
-                self.load_media("/clips/" + location, write)
-            else:
-                self.notice.emit(error or "The server sent an unexpected clip address.")
-
-        def ticket(data):
-            url = data.get("url")
-            if isinstance(url, str) and re.fullmatch(
-                re.escape(BASE) + r"/clips/download\?t=[0-9a-f]{64}", url
-            ):
-                self.load_media(url[len(BASE) :], redirect)
-            else:
-                self.notice.emit("The server sent an invalid download ticket.")
-
-        self._action("/clips/download-ticket", {"id": ident}, done=ticket)
+        if automatic:
+            file = self.clipTarget(ident)
+            if not file.isValid():
+                return self._download_result(ident, "Choose a Downloads folder inside your home directory.")
+        path = Path(file.toLocalFile())
+        if (
+            not file.isValid()
+            or not file.isLocalFile()
+            or file.authority()
+            or file.hasQuery()
+            or file.hasFragment()
+            or not path.is_absolute()
+            or ".." in path.parts
+            or path.suffix.lower() != ".mp4"
+            or "\x00" in str(path)
+        ):
+            return self._download_result(ident, "Choose a local MP4 filename.")
+        if any(task.target == path for task in self._downloads.values()):
+            return self._download_result(ident, "Another clip is using this filename.")
+        try:
+            self._downloads[ident] = _ClipDownload(self, ident, path, automatic)
+        except FileExistsError:
+            return self._download_result(ident, "This file is protected. Choose a new filename.")
+        except OSError:
+            return self._download_result(ident, "Check that the download folder exists and is writable.")
+        self._download_results.pop(ident, None)
+        self._parked_results.pop(ident, None)
+        self.downloadsChanged.emit()
+        self._next_ticket()
 
     def _picture(self, path, profile=False):
         allowed = self.bannersAvailable if profile else self.enabled

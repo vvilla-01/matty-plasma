@@ -73,7 +73,11 @@ Item {
         onActiveFocusChanged: if (activeFocus) root.reveal(root.tv && roomIndex>=0 ? roomList.itemAt(roomIndex) : button)
     }
 
-    MumbleOutput { id: outputs }
+    MumbleOutput {
+        id: outputs
+        call: root.call
+        controller: routing.direct ? mumble : audioRoutes
+    }
     QQC.ScrollView {
         id: scroller
         anchors.fill: parent
@@ -179,7 +183,7 @@ Item {
                     }
                 }
                 RowLayout {
-                    visible: root.listening && routing.direct
+                    visible: root.listening && (routing.direct || audioRoutes.outputOptions.length > 0)
                     Layout.fillWidth: true
                     VoiceButton {
                         id: output
@@ -191,7 +195,7 @@ Item {
                     Caption {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: mumble.outputName || qsTr("No audio output")
+                        text: outputs.controller.outputName || qsTr("No audio output")
                         color: ui.muted
                     }
                 }

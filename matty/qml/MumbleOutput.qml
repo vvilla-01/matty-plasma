@@ -7,6 +7,9 @@ C.Dialog {
     id: picker
     objectName: "voiceOutputPicker"
     property Item origin
+    property var controller: mumble
+    property var call: mumble
+    onCallChanged: if (visible) close()
     readonly property real unit: ui.scale
     parent: C.Overlay.overlay
     anchors.centerIn: parent
@@ -32,7 +35,7 @@ C.Dialog {
     }
     function selectCurrent() {
         if (!visible || !list.count) return
-        list.currentIndex=Math.max(0,list.model.findIndex(d=>d.key===mumble.selectedOutput))
+        list.currentIndex=Math.max(0,list.model.findIndex(d=>d.key===controller.selectedOutput))
         list.positionViewAtIndex(list.currentIndex,ListView.Contain)
     }
     onOpened: {
@@ -44,8 +47,8 @@ C.Dialog {
         origin=null
     }
     Connections {
-        target: mumble
-        function onChanged() { if (picker.visible && !mumble.connected) picker.close() }
+        target: picker.call
+        function onChanged() { if (picker.visible && !picker.call.connected) picker.close() }
     }
     contentItem: ColumnLayout {
         spacing: 9*picker.unit
@@ -57,7 +60,7 @@ C.Dialog {
             Layout.fillHeight: true
             clip: true
             highlightMoveDuration: 0
-            model: mumble.outputOptions
+            model: picker.controller.outputOptions
             onModelChanged: if (picker.visible) Qt.callLater(picker.selectCurrent)
             spacing: Math.round(4*picker.unit)
             C.ScrollBar.vertical: C.ScrollBar {}
@@ -72,7 +75,7 @@ C.Dialog {
                 required property var modelData
                 readonly property bool nativeKeys: true
                 objectName: "voiceOutputChoice"
-                readonly property bool chosen: modelData.key===mumble.selectedOutput
+                readonly property bool chosen: modelData.key===picker.controller.selectedOutput
                 readonly property bool lit: ListView.isCurrentItem && list.activeFocus
                 readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : ui.fg
                 width: list.width
@@ -82,7 +85,7 @@ C.Dialog {
                 Accessible.name: text
                 Accessible.checked: chosen
                 onClicked: {
-                    mumble.chooseOutput(modelData.key)
+                    picker.controller.chooseOutput(modelData.key)
                     picker.close()
                 }
                 background: Rectangle {

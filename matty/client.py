@@ -310,7 +310,12 @@ class Client(QObject):
             account.plugin.in_call = (
                 account.voice.active or account.site == voice_site or self._twitch.owns(account.plugin)
             )
-            if not account.active and account is not self._playing and not account.plugin.in_call:
+            if (
+                not account.active
+                and account is not self._playing
+                and not account.plugin.in_call
+                and not account.plugin.downloading
+            ):
                 account.stop_panel()
 
     def _set_panel(self, account):

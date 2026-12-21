@@ -152,6 +152,11 @@ class Player(QObject):
         self.handle = self._clip_path = self._title = self._error = ""
         self._active = self._ready = self._muted = self._paused = False
         self._audio_lock = Lock()
+        self._backgrounded = self._video_warm = False
+        self._video_gate = None
+        self._idle = QTimer(self, singleShot=True, interval=5 * 60 * 1000)
+        self._idle.setTimerType(Qt.PreciseTimer)
+        self._idle.timeout.connect(self._expire_hidden)
         self.ticker = QTimer(self, interval=20)
         self.ticker.timeout.connect(self._poll)
         self._offer.connect(self._post_offer)
@@ -175,6 +180,52 @@ class Player(QObject):
         if self.media:
             self.media.setVideoSink(sink)
 
+    @Slot(bool)
+    def setBackgrounded(self, hidden):
+        """A minimized, hidden or locked window. A visible compact player still needs video."""
+        if self._backgrounded == hidden:
+            return
+        self._backgrounded = hidden
+        self._update_idle()
+        self.ticker.setInterval(250 if hidden else 20)
+        if self._video_warm:
+            self._gate_video(hidden)
+
+    def _gate_video(self, drop):
+        # Keep receiving RTP and audio throughout. Never pause the shared peer.
+        if not self._video_gate:
+            return
+        if not drop and self.video:
+            # One decoded frame may have been in flight when the window was hidden.
+            self.video.emit("try-pull-sample", 0)
+        self._video_gate.set_property("drop", drop)
+        if not drop:
+            # Ask for a fresh keyframe instead of waiting for the next periodic one.
+            try:
+                import gi
+
+                gi.require_version("GstVideo", "1.0")
+                from gi.repository import GstVideo
+
+                event = GstVideo.video_event_new_upstream_force_key_unit(self.Gst.CLOCK_TIME_NONE, True, 0)
+                self._video_gate.get_static_pad("sink").push_event(event)
+            except (ImportError, ValueError, AttributeError, RuntimeError, TypeError):
+                # The next keyframe also resumes the picture without GstVideo introspection.
+                pass
+
+    def _idle_live(self):
+        return self._backgrounded and self._muted and self.active and self.live and not self.error
+
+    def _update_idle(self):
+        if not self._idle_live():
+            self._idle.stop()
+        elif not self._idle.isActive():
+            self._idle.start()
+
+    def _expire_hidden(self):
+        if self._idle_live():
+            self.stop()
+
     @Slot()
     def toggleMute(self):
         # A GStreamer streaming thread may be bringing up the audio branch
@@ -185,6 +236,7 @@ class Player(QObject):
                 self.audio.set_property("mute", self._muted)
         if self.output:
             self.output.setMuted(self._muted)
+        self._update_idle()
         self.changed.emit()
 
     @Slot(result=bool)
@@ -229,6 +281,7 @@ class Player(QObject):
         self.handle = handle
         self._clip_path = path
         self._active = True
+        self._update_idle()
         self.changed.emit()
         self.opening.emit()
         return self.serial
@@ -243,10 +296,13 @@ class Player(QObject):
 
     def _dispose(self):
         self.ticker.stop()
+        self._idle.stop()
         pipe, self.pipe = self.pipe, None
         if pipe:
             pipe.set_state(self.Gst.State.NULL)
         self.pc = self.ice = self.audio = self.video = None
+        self._video_gate = None
+        self._video_warm = False
         if self.media:
             media, self.media = self.media, None
             media.stop()
@@ -396,18 +452,23 @@ class Player(QObject):
         try:
             caps = pad.get_current_caps()
             kind = caps.get_structure(0).get_string("media") if caps else ""
+            gate = ""
             if kind == "audio":
                 tail = "audioconvert ! audioresample ! volume name=vol ! autoaudiosink"
             elif kind == "video":
+                if Gst.ElementFactory.find("valve"):
+                    gate = "valve name=picture drop-mode=forward-sticky-events ! "
                 tail = (
                     "videoconvert ! video/x-raw,format=BGRA ! "
-                    "appsink name=screen max-buffers=1 drop=true sync=true"
+                    "appsink name=screen max-buffers=1 drop=true sync=true async=false wait-on-eos=false"
                 )
             else:
                 return
             # decodebin links to the converter dynamically, so explicitly expose
             # the input queue rather than letting parse_bin pick the converter.
-            branch = Gst.parse_bin_from_description("queue name=rtp ! decodebin ! " + tail, False)
+            branch = Gst.parse_bin_from_description(
+                "queue name=rtp ! " + gate + "decodebin ! " + tail, False
+            )
             entry = branch.get_by_name("rtp").get_static_pad("sink")
             branch.add_pad(Gst.GhostPad.new("sink", entry))
             if serial != self.serial:
@@ -417,6 +478,7 @@ class Player(QObject):
                     self.audio = branch.get_by_name("vol")
                     self.audio.set_property("mute", self._muted)
             else:
+                self._video_gate = branch.get_by_name("picture")
                 self.video = branch.get_by_name("screen")
             pipe.add(branch)
             link = pad.link(branch.get_static_pad("sink"))
@@ -445,10 +507,20 @@ class Player(QObject):
         if not self._ready and (self.audio or self.video):
             self._ready = True
             self.changed.emit()
-        if not self.video or not self.sink:
+        if not self.video:
+            return
+        if self._backgrounded and self._video_warm:
+            return
+        if not self._backgrounded and not self.sink:
             return
         sample = self.video.emit("try-pull-sample", 0)
         if not sample:
+            return
+        # Let decodebin negotiate the first picture even when starting hidden.
+        # Closing the valve earlier can stall preroll on the entire pipeline.
+        self._video_warm = True
+        if self._backgrounded:
+            self._gate_video(True)
             return
         fmt = sample.get_caps().get_structure(0)
         w, h = fmt.get_value("width"), fmt.get_value("height")

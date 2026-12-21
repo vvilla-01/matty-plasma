@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
+from matty.audio_routes import AudioRoutes, pulse_routes
 from matty.mumble import Mumble, pb
 
 
@@ -212,3 +213,42 @@ class DirectOutput(unittest.TestCase):
         self.assertFalse(c.deafened)
         self.assertIs(c.speakers[9], speaker)
         self.assertEqual(c.outputName, "TV")
+
+    def test_pulse_corrects_stale_qt_default_without_interrupting_explicit_hdmi(self):
+        client = QObject()
+        client.template = False
+        client.playback = client.twitch = Mock(protectOutput=Mock(return_value=False))
+        client.feedback = Mock()
+        c, monitor = self.call, self.monitor
+        routes = AudioRoutes(client, Mock(mumble=c, call=c))
+        routes.devices = monitor
+        phones = Output("Headphones")
+        monitor.outputs.append(phones)
+        monitor.primary = phones
+        monitor.audioOutputsChanged.emit()
+        sinks = pulse_routes([dict(name=d.name) for d in monitor.outputs])
+        routes.ports("Headphones", sinks)
+        c.chooseOutput(self.tv)
+        c._listen(9, b"")
+        c.mic = mic = Mock()
+        sink = c.speakers[9].sink
+        for name in ("Speakers", "Headphones", "Speakers"):
+            routes.ports(name, sinks)
+            monitor.audioOutputsChanged.emit()  # Qt still says Headphones.
+            self.assertEqual(c.outputOptions[0]["name"], name)
+            self.assertEqual(c.outputName, "TV")
+            self.assertIs(c.speakers[9].sink, sink)
+            self.assertIs(c.mic, mic)
+            self.assertFalse(c.deafened)
+        c.chooseOutput("")
+        self.assertEqual(c.outputName, "Speakers")
+        routes.ports("Headphones", sinks)
+        self.assertEqual(c.outputName, "Headphones")
+        c.socket.bytesToWrite.return_value = 0
+        routes.ports("Speakers", sinks)
+        self.assertTrue(c.deafened and c.muted)
+        self.assertEqual(c.outputName, "Speakers")
+        mic.stop.assert_called_once()
+        monitor.audioOutputsChanged.emit()
+        self.assertEqual(c.outputName, "Speakers")
+        self.assertFalse(c.speakers)
