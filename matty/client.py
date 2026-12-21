@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import conversations as conv
+from . import reactions
 from .accounts import Account, decoded, duplicate
 from .composer import POST_PATH, TAG_NAME
 from .config import Wallet, atomic, normalize, read, validate
@@ -27,6 +28,7 @@ from .preload import PAGE, LoadAhead, merge_changes, watermark
 from .reading import ReadingPosition, counts_for, system_notice
 from .sample import sample
 from .storage import History
+from .timeline import TimelineModel
 from .upload_previews import UploadPreviews
 
 API = "/api/v4"
@@ -148,6 +150,7 @@ class Client(QObject):
     channel = prop("channel", MAP, navigation)
     members = prop("members", LIST, roster)
     posts = prop("posts", LIST, timeline)
+    timelineModel = Property(QObject, lambda self: self._timelineModel, constant=True)
     typing = prop("typing", str, changed)
     rootId = prop("rootId", str, navigation)
     following = prop("following", bool, navigation)
@@ -176,21 +179,54 @@ class Client(QObject):
 
     @Slot(result=LIST)
     def quickReactions(self):
-        names = [
+        return self.reactionDefaults(True)
+
+    @Slot(bool, result=LIST)
+    def reactionDefaults(self, scoped):
+        defaults = self._settings["quickReactions"]
+        pins = []
+        if scoped and self._signedIn:
+            key = reactions.account_key(self._site, self._myId)
+            pins = self._demo_pins if self._demo else self.config.account_reactions.get(key, [])
+        return reactions.choices(
+            defaults if scoped else [],
+            pins if scoped else defaults,
             self._settings["doubleTapReaction"],
-            *self._recent_emoji,
-            "+1",
-            "heart",
-            "joy",
-            "fire",
-            "eyes",
-            "tada",
-        ]
-        return [
-            dict(name=n, symbol=EMOJI.get(n, ""), image=self._custom.get(n, ""))
-            for n in dict.fromkeys(names)
-            if n in EMOJI or n in self._custom
-        ][:6]
+            self._recent_emoji if scoped else [],
+            self._custom if scoped else {},
+        )
+
+    @Slot(bool, int, str)
+    def pinReaction(self, scoped, index, name):
+        if not 0 <= index < reactions.COUNT:
+            return
+        if not scoped:
+            if not name or name in EMOJI:
+                updated = reactions.update_pins(self._settings["quickReactions"], index, name)
+                self.setting("quickReactions", updated)
+            return
+        if not self._signedIn or not self._myId or not self._site or self._template:
+            return
+        key = reactions.account_key(self._site, self._myId)
+        current = self._demo_pins if self._demo else self.config.account_reactions.get(key, [])
+        if name in self._custom:
+            name = "@" + self._custom[name]
+        elif name and name not in EMOJI:
+            return
+        updated = reactions.update_pins(current, index, name)
+        if not reactions.valid_pins(updated, account=True):
+            return
+        if self._demo:
+            self._demo_pins = updated
+        elif updated:
+            self.config.account_reactions[key] = updated
+        else:
+            self.config.account_reactions.pop(key, None)
+        if not self._demo:
+            try:
+                self.config.save()
+            except (OSError, ValueError) as exc:
+                self.feedback.emit(str(exc))
 
     @Slot(result=LIST)
     def memberRows(self):
@@ -247,6 +283,7 @@ class Client(QObject):
         self.restoreTimer.timeout.connect(self.retryNow)
         from .twitch import Twitch
 
+        self._timelineModel = TimelineModel(self)
         self._reset()
         self._twitch = Twitch(self)
         self._preferences()
@@ -390,6 +427,7 @@ class Client(QObject):
         self._emoji = list(PICKABLE)
         self.outbox = Outbox()
         self._recent_emoji = []
+        self._demo_pins = []
         self.history = None
         self._cursor = 0
         self._retry_step = 0
@@ -573,6 +611,10 @@ class Client(QObject):
     def _remove_site(self, url):
         if url in self._accounts:
             self._drop_account(self._accounts[url])
+        prefix = reactions.site_key(url)
+        for key in list(self.config.account_reactions):
+            if key.startswith(prefix):
+                del self.config.account_reactions[key]
         self.forget(url)
 
     @Slot(str)

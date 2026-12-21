@@ -25,6 +25,10 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 ## Code map
 
+- `timeline.py` supplies decorated posts to the Qt view. Check date separators across page boundaries and ensure arrivals leave the selected post in place while reading. Compare frame intervals under the same Qt backend and window size.
+- `reactions.py` fills six quick reaction slots. Test missing and renamed custom emoji, account switches during selection and a template export with no local account pins.
+- `PluginPlayer.qml` keeps a neutral focus target on the video. Test Back during load and while playing, then replay from the card. `tools/check_continuity.py` also covers switching servers, the trim offset, replay at the end and release of the original media buffer.
+
 - `matty/__main__.py` initializes Qt, QML, tray integration and remote navigation. `matty/qml` contains the workspace, TV controls, dialogs and views.
 - [Qt 6.12.1](https://github.com/qt/qtbase/blob/v6.12.1/src/gui/platform/unix/qdesktopunixservices.cpp#L394-L480) queues [desktop portal registration](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html). Wait for its direct application startup watchers within one 500 ms deadline. A separate bus ping may return before registration. Keep dump protection in the finally block before loading profiles or keys. Retest the watcher ownership with Qt updates, including a delayed and an unresponsive test portal.
 - [English prediction](prediction.md) uses packaged read-only word and context indexes. Regeneration is a developer step. No training data files or additional services are required at runtime.

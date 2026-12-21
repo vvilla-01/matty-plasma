@@ -16,7 +16,7 @@ C.Dialog {
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch]},
-        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,keypadMode]}
+        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions,keypadMode]}
     ]
     function selectSection(index, dir) {
         section = index
@@ -460,7 +460,14 @@ C.Dialog {
                         text: qsTr("Double-click reaction") + "    " + (extras.emojiVariant(client.settings.doubleTapReaction,"").symbol || qsTr("None"))
                         onClicked: favoritePicker.pick()
                     }
-                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Ctrl+Enter sends. Shift+Enter starts a new line. The double-click reaction also appears first in the reactions menu.") }
+                    SettingAction {
+                        id: quickReactions
+                        objectName: "chooseQuickReactions"
+                        visible: !prefs.tv || prefs.section===5
+                        text: qsTr("Quick reactions")
+                        onClicked: reactionDefaults.edit(quickReactions,0)
+                    }
+                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your double-click reaction and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
                     RowLayout {
                         visible: !prefs.tv || prefs.section===5
                         Layout.fillWidth: true

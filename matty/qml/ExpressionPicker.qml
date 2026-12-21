@@ -11,6 +11,7 @@ Popup {
     property string postId: ""
     property bool emojiOnly: false
     property bool builtInOnly: false
+    property bool rememberChoice: true
     property bool sendImmediately: false
     property bool gifMode: false
     property bool loading: false
@@ -205,7 +206,7 @@ Popup {
             else insert("![gif](" + item.url + ") ")
         } else {
             const result = item.id ? item : extras.emojiVariant(item.name, tones[tone.currentIndex] || "")
-            if (!postId && !builtInOnly) client.noteEmoji(item.name)
+            if (!postId && !builtInOnly && rememberChoice) client.noteEmoji(item.name)
             close()
             if (pid) client.react(pid, result.name)
             else insert(":" + result.name + ": ")

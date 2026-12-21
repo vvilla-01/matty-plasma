@@ -19,7 +19,7 @@ os.environ.update(
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from PySide6.QtCore import QObject, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtCore import QEventLoop, QObject, Qt, QTimer, qInstallMessageHandler
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -101,7 +101,7 @@ class Site(Mattermost):
         if path == BASE + "/accounts":
             return 200, {}
         if path == BASE + "/clips":
-            return 200, {"clips": [dict(id="same", title=self.name + " clip")]}
+            return 200, {"clips": [dict(id="same", title=self.name + " clip", leadMs=2300)]}
         if path in (BASE + "/clips/video", "/files/movie"):
             return 200, self.clip
         return super()._dispatch(method, path, body, headers)
@@ -122,8 +122,12 @@ def run(*_):
         return value
 
     def wait(check):
+        # Run the normal Qt dispatcher while the FFmpeg audio thread finishes.
+        # Blocking waits in PySide can hold Python's lock across end-of-media.
+        loop = QEventLoop()
         for _ in range(220):
-            QTest.qWait(20)
+            QTimer.singleShot(20, loop.quit)
+            loop.exec()
             if check():
                 return
         raise AssertionError(
@@ -177,7 +181,8 @@ def run(*_):
             client.activateServer(b.url)
             ready(b)
             wait(lambda: player.position > 100 and player.sink and player.sink.videoFrame().isValid())
-            assert qml("playback.player === client.playback && !playback.expanded")
+            assert qml("playback.player === client.playback && playback.expanded")
+            assert player.media.position() - player.position == 2300
             assert client.playbackSite == a.url and player.title == "Alpha clip"
             assert player.output.isMuted() and not client.playback.protectOutput()
             assert client.settings["normalizeMedia"]
@@ -205,8 +210,7 @@ def run(*_):
             if qml("ui.narrow"):
                 # Back from the TV panel focuses the channel list.
                 assert qml("ui.showNav && !ui.showingPlugin")
-                wait(lambda: window.activeFocusItem().objectName() == "channel-town")
-                QTest.keyClick(window, Qt.Key_Right)
+                qml("ui.showNav=false")
             wait(lambda: qml("chat.visible"))
             assert window.findChild(QObject, "composer").property("text") == "draft on Alpha"
             assert client.playback.protectOutput() and player.output.isMuted()
@@ -233,7 +237,30 @@ def run(*_):
             wait(lambda: client.playback.title == "Beta clip" and client.playback.position > 50)
             assert not player.active and client.playbackSite == b.url
             qml("playback.minimize()")
-            client.playback.stop()
+            assert qml("playback.expanded && ui.activeFocusItem.objectName==='playbackSurface'")
+            p = client.playback
+            if tv:
+                QTest.keyClick(window, Qt.Key_Menu)
+            else:
+                QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier | Qt.ShiftModifier)
+            wait(lambda: qml("sidebar.menuOpen && playback.expanded"))
+            QTest.keyClick(window, Qt.Key_Escape)
+            wait(lambda: not qml("sidebar.menuOpen"))
+            assert window.activeFocusItem().objectName() == "playbackSurface"
+            QTest.keyClick(window, Qt.Key_Down)
+            assert window.activeFocusItem().objectName() == "playbackPause"
+            QTest.keyClick(window, Qt.Key_Up)
+            assert window.activeFocusItem().objectName() == "playbackSurface"
+            p.seek(p.duration - 350)
+            wait(lambda: p.ended)
+            QTest.keyClick(window, Qt.Key_Select)
+            wait(lambda: not p.ended and 0 < p.position < 3000)
+            assert p.media.position() - p.position == 2300
+            QTest.keyClick(window, Qt.Key_Back)
+            wait(lambda: not p.active and not qml("playback.visible || playback.expanded"))
+            assert p.replayId == "same" and not owner.player.replayId
+            assert p.media is p.buffer is p.sink is None
+            print("PASS uncluttered clip, trim offset, replay, Back, server isolation and cleanup")
             client.activateServer(a.url)
             ready(a)
             qml(

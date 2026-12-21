@@ -290,6 +290,53 @@ class RemoteInput(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
+    def test_questions_and_sparse_conversations(self):
+        pad = Keypad()
+        for context, expected in (
+            ("how are you", "doing"),
+            ("hey where are u", "now"),
+            ("when are you", "free"),
+            ("what are we", "playing"),
+            ("when can you", "join"),
+            ("can you", "hear"),
+            ("i dont know", "if"),
+            ("join mumble", "now"),
+            ("mute your", "mic"),
+        ):
+            self.assertEqual(pad.nextWords(context)[0], expected, context)
+        self.assertIn("is", pad.nextWords("my controller"))
+        self.assertIn("at", pad.nextWords("next thursday"))
+        self.assertIn("today", pad.words("86", "how are you"))
+        self.assertNotIn("today", pad.words("86", "where are you"))
+
+    def test_intervening_word_counts_are_never_suggestions(self):
+        pad = Keypad()
+        # A rare second word used to expose counts such as "to:2" from ^new.
+        self.assertIn("to", pad.nextWords("new frobnicator"))
+        for line in pad._context:
+            if line.startswith("^"):
+                context = line.split()[0][1:] + " frobnicator"
+                for word in pad.nextWords(context):
+                    self.assertRegex(word, "^[a-z]+(?:'[a-z]+)?$", context)
+
+    def test_remote_completes_different_questions_without_crossing_punctuation(self):
+        def probe(win, c):
+            field, _ = self.chat(win, c)
+            for start, expected in (
+                ("how are ", "doing"),
+                ("where are ", "now"),
+                ("where. are ", "going"),
+                ("where\nare ", "going"),
+            ):
+                field.setProperty("text", start)
+                field.setProperty("cursorPosition", len(start))
+                sequence(win, "9680*")
+                self.assertEqual(c.currentDraft(), start + "you " + expected)
+                press(win, Qt.Key_Backspace)
+                self.assertEqual(c.currentDraft(), start + "you ")
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_testing_on_remote_and_ephemeral_choice(self):
         def probe(win, c):
             field, pad = self.chat(win, c)

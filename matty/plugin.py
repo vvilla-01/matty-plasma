@@ -351,7 +351,7 @@ class Plugin(QObject):
         self.downloadsChanged.emit()
         if downloads:
             self._trim_downloads()
-        self._player.stop()
+        self._player.clear_session()
         self._banner_editor.cancel()
         self._profile_movie.clear()
         self._banners_dirty = False
@@ -927,7 +927,19 @@ class Plugin(QObject):
     def playSharedClip(self, ident):
         card = self.sharedClip(ident)
         if card["state"] == "ready" and ident in self._shared.visible and not self._preview:
-            self._player.clip(card["title"] or "Clip", _query("/clips/video", id=ident))
+            self._player.clip(card["title"] or "Clip", _query("/clips/video", id=ident), card, lookup=True)
+
+    def clip_details(self, ident, callback):
+        # A shared post has a summary without trim offset or download rights.
+        if not self.enabled or not SHARE_ID.fullmatch(ident):
+            return
+
+        def loaded(data, error, status, headers):
+            if status == 410 and self.enabled:
+                self._shared.gone(ident)
+            callback(data, error, status, headers)
+
+        return self._request("GET", _query("/clips/clip", id=ident), loaded)
 
     @Slot(str, bool)
     def vote(self, ident, up):
@@ -939,6 +951,7 @@ class Plugin(QObject):
             return
 
         def voted(data):
+            self._player.update_vote(ident, data)
             self._shared.voted(ident, data)
             for row in self._clips:
                 if row.get("id") == ident:
@@ -1023,7 +1036,7 @@ class Plugin(QObject):
         if self._preview:
             self.notice.emit("Sign in to play clips.")
         elif row and self.enabled:
-            self._player.clip(str(row.get("title", "")), _query("/clips/video", id=ident))
+            self._player.clip(str(row.get("title") or "Clip"), _query("/clips/video", id=ident), row)
 
     @property
     def downloading(self):
@@ -1102,6 +1115,8 @@ class Plugin(QObject):
         ):
             return
         row = next((c for c in self._clips if c.get("id") == ident), None)
+        if self._player.active and self._player.clipInfo.get("id") == ident:
+            row = self._player.clipInfo
         if not row or row.get("canDownload") is not True:
             return
         if automatic:

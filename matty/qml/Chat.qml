@@ -131,9 +131,8 @@ FocusScope {
                 if (Math.abs(messages.contentY-end)>1) messages.contentY=end
             }
         } else if (anchorPost) {
-            const posts=client.posts
-            const index=posts.findIndex(p=>p.id===anchorPost)
-            const selected=selectedPost ? posts.findIndex(p=>p.id===selectedPost) : -1
+            const index=client.timelineModel.locate(anchorPost)
+            const selected=client.timelineModel.locate(selectedPost)
             if (selected>=0 && messages.currentIndex!==selected) messages.currentIndex=selected
             if (index>=0) {
                 if (!messages.itemAtIndex(index)) messages.positionViewAtIndex(index,ListView.Beginning)
@@ -244,6 +243,12 @@ FocusScope {
         if (visible) schedulePosition()
     }
     Connections {
+        // Incoming messages and edits keep the selected delegate and its glide.
+        // Stop only when the view is about to throw its delegates away.
+        target: client.timelineModel
+        function onModelAboutToBeReset() { motion.stop() }
+    }
+    Connections {
         target: extras
         function onSuggestionsChanged() { chat.suggest() }
     }
@@ -264,7 +269,7 @@ FocusScope {
             motion.stop()
             chat.linkedPost=id
             linkHighlight.restart()
-            if (client.posts[client.posts.length-1]?.id===id) {
+            if (messages.count && client.timelineModel.locate(id)===messages.count-1) {
                 chat.jump()
                 return
             }
@@ -282,7 +287,6 @@ FocusScope {
             }
         }
         function onTimeline() {
-            motion.stop()
             if (remove.pending && !remove.valid()) remove.close()
             if (delivery.visible && !client.posts.some(p=>p.id===chat.target.id && p.localOnly && p.sendError))
                 delivery.close()
@@ -411,7 +415,7 @@ FocusScope {
                 objectName: "timeline"
                 anchors.fill: parent
                 property bool nativeKeys: true
-                model: client.posts
+                model: client.timelineModel
                 clip: true
                 // Keep animated media scoped to visible posts.
                 cacheBuffer: 0
@@ -442,12 +446,13 @@ FocusScope {
                     }
                 }
                 delegate: Post {
-                    required property var modelData
+                    required property var entry
+                    readonly property var modelData: entry
                     required property int index
                     width: messages.width
                     onHeightChanged: if (index===messages.count-1 || modelData?.id===chat.anchorPost) chat.schedulePosition()
                     post: modelData
-                    first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(client.posts[index-1]?.create_at).toDateString()
+                    first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(modelData.previousStamp).toDateString()
                     selected: chat.linkedPost===modelData?.id ||
                               (messages.activeFocus && messages.currentIndex===index && (client.bigscreen || motion.keyed))
                     onMenuRequested: button=>chat.menu(modelData,button)

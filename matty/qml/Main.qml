@@ -284,7 +284,7 @@ C.ApplicationWindow {
             ui.panelFromHome=false
             ui.channelsFromHome=false
             if (!client.accounts.length) ui.firstWorkspace=true
-            playback.minimize()
+            playback.workspaceChanged()
             keyboard.field = null
             ui.dismissForSwitch(keyboard)
             hideToast.stop()
@@ -433,6 +433,13 @@ C.ApplicationWindow {
             callStatus: callState.text
             awayFromOwner: !!client.playbackSite && (!client.signedIn || client.site!==client.playbackSite)
             attachmentActive: chat.viewer.movie
+            canShare: !!client.channelId && client.signedIn
+            onShareRequested: info=>pluginPanel.requestShare("clip",info)
+            onSaveRequested: key=>pluginPanel.saveVideo(key)
+            onClipClosed: key=>{
+                if (pluginPanel.visible) pluginPanel.restoreClip(key)
+                else if (chat.visible && ui.tv) chat.focusMessages()
+            }
             onReturnRequested: client.returnToPlayback()
             onSwitchRequested: sidebar.switchServer()
             onUpRequested: if (ui.inCall) callBar.enter()
@@ -465,7 +472,7 @@ C.ApplicationWindow {
                 visible: !ui.narrow || !ui.showNav
                 spacing: 0
                 Chat { id: chat; Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin }
-                PluginPanel { Layout.fillWidth: true; Layout.fillHeight: true; visible: ui.showingPlugin; onCloseRequested: ui.back() }
+                PluginPanel { id: pluginPanel; Layout.fillWidth: true; Layout.fillHeight: true; visible: ui.showingPlugin; onCloseRequested: ui.back() }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: ui.showPeople }
             People { Layout.preferredWidth: 228*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
@@ -473,6 +480,7 @@ C.ApplicationWindow {
     }
     Extras { id: extraUI; anchors.fill: parent }
     Preferences { id: preferences }
+    ReactionDefaults { id: reactionDefaults }
     DirectMumble { id: directPane }
     VoiceLogin { id: voiceLogin }
     C.Dialog {

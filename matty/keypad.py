@@ -239,6 +239,124 @@ _CHAT = {
     "see.it": "now too yet",
     "got.it": "thanks now working",
     "the": "way same first",
+    "the.app": "is crashed works",
+    "it.crashed": "again when after",
+    "is.working": "now again fine",
+    "is.back": "online now again",
+    "my.connection": "is dropped works",
+    "the.connection": "is dropped works",
+    "voice.chat": "is now tonight",
+    "can't.hear": "you anything the",
+    "can't.see": "you the it",
+    "join.mumble": "now tonight later",
+    "in.mumble": "now tonight already",
+    "on.mute": "again now still",
+    "my.headset": "is works stopped",
+    "the.headphones": "are work sound",
+    "mic.works": "now again fine",
+    "can.anyone": "hear help see",
+    "is.anyone": "online playing here",
+    "anyone.else": "want having playing",
+    "does.anyone": "know want have",
+    "anyone.want": "to a another",
+    "anyone.playing": "tonight now later",
+    "mute.your": "mic microphone audio",
+    "turn.down": "the your my",
+    "turn.up": "the your my",
+    "watch.this": "clip video stream",
+    "watching.the": "stream game clip",
+    "missed.the": "stream call meeting",
+    "the.replay": "is from was",
+    "new.emoji": "is for looks",
+    "new.channel": "is for called",
+    "group.chat": "is with now",
+    "on.friday": "night at morning",
+    "next.week": "at on instead",
+    "this.weekend": "at or instead",
+    "see.you.tomorrow": "at morning then",
+    "how.are.you": "doing today feeling",
+    "who.are.you": "playing talking with",
+    "where.are.you": "now going playing",
+    "when.are.you": "free coming leaving",
+    "what.are.you": "doing playing watching",
+    "why.are.you": "still not going",
+    "what.are.we": "playing doing watching",
+    "when.can.you": "join play talk",
+    "when.can.we": "meet play talk",
+    "what.do.you": "think want mean",
+    "how.do.you": "know feel get",
+    "where.do.you": "want live work",
+    "why.don't.you": "join try come",
+    "how.was.your": "day meeting trip",
+    "how.is.your": "day mic connection",
+    "what.time.is": "it the your",
+    "what.time.are": "you we they",
+    "what.time.do": "you we they",
+    "did.you.get": "my the it",
+    "did.you.see": "the that my",
+    "can.you.see": "my the it",
+    "can.you.send": "me the a",
+    "do.you.have": "a the time",
+    "you.want.to": "play join watch",
+    "i.don't.know": "if what why",
+    "i.don't.think": "so i we",
+    "i.think.i": "can will need",
+    "i.want.to": "play go watch",
+    "i.need.to": "go get leave",
+    "i.have.to": "go leave get",
+    "i'm.on.my": "way phone computer",
+    "turn.on.the": "mic camera sound",
+    "turn.off.the": "mic camera sound",
+    "back.in.a": "minute bit second",
+    "be.there.in": "a about ten",
+}
+
+# Sparse contexts include uncommon devices and dates. Supply plausible
+# continuations without moving a specific phrase such as "see you later".
+_FOLLOW_UPS = {
+    word: choices.split()
+    for words, choices in (
+        ("monday tuesday wednesday thursday friday saturday sunday", "at night morning"),
+        ("tomorrow yesterday today", "at morning afternoon"),
+        ("morning afternoon evening night midnight lunch dinner", "at tomorrow then"),
+        ("seconds minutes hours days weeks months years", "ago later left"),
+        ("meeting class practice training", "at starts tomorrow"),
+        ("home here there outside office town station", "at now soon"),
+        (
+            "headset mic microphone webcam camera audio video bluetooth keyboard keypad remote controller "
+            "laptop tv phone screen pc computer volume wifi connection",
+            "is works fine",
+        ),
+        (
+            "stream clip song film show movie book game post photo message picture file gif replay app server "
+            "channel chat room link feed profile password emoji plugin",
+            "is from was",
+        ),
+        ("text call ping tell email notify dm invite ask remind", "me you them"),
+        ("hi hey hello yo", "there how everyone"),
+        ("yes yeah yup yep ok okay sure alright", "i will thanks"),
+        ("going coming leaving arriving heading driving walking moving", "to home back"),
+        (
+            "typing writing playing watching working looking getting feeling talking waiting checking reading "
+            "trying doing listening streaming running thinking uploading downloading editing studying sending "
+            "joining saying eating asking hearing",
+            "the with it",
+        ),
+        ("speak talk meet hang", "with to later"),
+        ("everyone anyone everybody anybody someone somebody", "is was wants"),
+        (
+            "happy good sad sleepy tired late hungry bored sick pretty awesome excited angry surprised sorry "
+            "scared busy ready fine",
+            "to about for",
+        ),
+        ("why where what when how who", "do are is"),
+        (
+            "play watch share get open send check try join read use see update change download install copy "
+            "find hear finish fix buy do need like have start cancel stop mute restart",
+            "the a it",
+        ),
+    )
+    for word in words.split()
 }
 
 
@@ -285,7 +403,7 @@ class Keypad(QObject):
         return []
 
     def _suggestions(self, preceding, *, next_word=False):
-        context = preceding[-42:].lower().replace("’", "'").split()[-2:]
+        context = preceding[-63:].lower().replace("’", "'").split()[-3:]
         if not context or any(not re.fullmatch("[a-z]+(?:'[a-z]+)?", w) for w in context):
             return []
         context = [SHORT_FORMS.get(w, w) for w in context]
@@ -299,6 +417,7 @@ class Keypad(QObject):
         if next_word:
             return self._continuations(context)
         # Exact spellings keep the established ordering for the typed digits.
+        context = context[-2:]
         options = []
         for i in range(len(context)):
             key = ".".join(context[i:])
@@ -309,6 +428,11 @@ class Keypad(QObject):
     def _continuations(self, context):
         # Blend evidence instead of letting a rare pair fill the entire strip.
         # Weights and smoothing were selected on the validation partition.
+        if len(context) == 3:
+            specific = _CHAT.get(".".join(context))
+            if specific:
+                return specific.split()
+            context = context[-2:]
         phrase = ".".join(context)
         keys = [(phrase, 1.0)]
         if len(context) == 2:
@@ -324,15 +448,35 @@ class Keypad(QObject):
             total = 5 + sum(counts.values())
             for word, count in counts.items():
                 scores[word] = scores.get(word, 0) + weight * count / total
+            # A skip row contains word:count pairs, never plain spellings.
+            if key.startswith("^"):
+                continue
             for index, word in enumerate(self._row(key)[:5], 1):
                 scores[word] = scores.get(word, 0) + weight * 0.32 / (total**0.5 * index)
             for index, word in enumerate(_CHAT.get(key, "").split(), 1):
                 scores[word] = scores.get(word, 0) + weight * 0.05 / index
 
+        last = context[-1]
+        for index, word in enumerate(_FOLLOW_UPS.get(last, ()), 1):
+            scores[word] = scores.get(word, 0) + 0.006 / index
+        # Prefer words that save several presses when their scores are close.
+        for word in scores:
+            if len(word.replace("'", "")) >= 4:
+                scores[word] *= 1.25
+
         # Always lead with curated Matty phrases such as "can you hear".
         preferred = _CHAT.get(phrase, "").split()
         lead = preferred if len(context) == 2 else preferred[:1]
-        return list(dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True)))
+        ranked = dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True))
+        # Fill sparse strips with common conversational starters/connectors.
+        if len(last) > 1 and len(ranked) < 3:
+            fallback = ("i", "you", "and")
+            if len(context) == 2 and context[0] in {"my", "your", "our", "the", "a", "an", "this", "that"}:
+                fallback = ("is", "and", "for")
+            for word in fallback:
+                if word != last:
+                    ranked.setdefault(word)
+        return list(ranked)
 
     @Slot(str, result="QStringList")
     def nextWords(self, preceding):

@@ -70,7 +70,7 @@ Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a clic
 
 In chat, **OK** or **Right** accepts the selected T9 word and adds a space at the end of the draft. Use **1** to replace the automatic space with punctuation. **0** still works and won’t double the automatic space. Press **\*** to try the first next word, press again to cycle or use **Clear** to undo it. Try **7 3 3 → OK → \* → OK → \*** for “see you later”. After choosing an alternative or next word with **\*** you can also start the next word with a digit. To ignore the strip, just keep typing.
 
-In chat the last two words of the draft help rank matches. After “are you still ”, try “there”, “playing” or “online”. After “call Taylor ”, press **5 2** then **\*** for “later”. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
+In chat up to three words of the draft help rank matches. “Where are you” suggests “now” and “how are you” suggests “doing”. After “are you still ”, try “there”, “playing” or “online”. After “call Taylor ”, press **5 2** then **\*** for “later”. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
 
 On Bigscreen, start typing from the timeline or focus the message box. Press **4 3 5 5 6** for “hello”, **0** for a space and **9 6 7 5 3** for “world”. One press represents each letter. The highlighted guess is already in your draft. Press **\*** to cycle through alternatives. For example, **4 6 6 3** offers “good” and then “home”. **Clear** removes a digit. **OK** or **Right** accepts the word without sending. **1** cycles punctuation. To send, select the Send button or use Enter when enabled.
 
@@ -100,13 +100,19 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, press **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
+Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
+
+**Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback.
+
 On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
 The tray menu lets you mute the microphone, leave a call, mute playback or stop the player while another workspace is open. When you minimize or hide Matty or lock Plasma, live WHEP audio can continue with video decoding paused. A live WHEP stream muted in the background for five uninterrupted minutes stops. Showing Matty or unmuting the stream resets the timer. Clips are exempt.
 
 **Settings → Chat** controls compact spacing, link cards, incoming and outgoing typing indicators, Enter-to-send, immediate GIF sending and the double-click reaction. Ctrl+Enter sends even with Enter-to-send disabled. Shift+Enter inserts a line break. Choosing a GIF adds it to the draft by default. With immediate sending enabled, selecting a GIF sends a separate post and keeps the existing draft and uploads.
 
-**React** opens six quick choices and the names of people who reacted. Press Down to browse the names and OK to view a profile. The plus button opens the full emoji picker. The first choice is your favorite. Recent emoji stay in the current login.
+**React** opens six quick choices and the names of people who reacted. Press Down to browse the names and OK to view a profile. The plus button opens the full emoji picker. Unpinned positions use the double-click favorite and recent emoji. Recent emoji stay in the current login.
+
+**Settings → Chat → Quick reactions** lets you pin any of the six positions. On TV, press **Menu** on a reaction or **Up → Edit**. Use **Left/Right** to select a position and **OK** to choose an emoji. **Up** switches the scope and **Down → Unpin** restores the shared choice or automatic suggestion. **This account** supports server emoji and saves these choices locally until cleared or forgotten. **All servers** uses built-in emoji and works offline. Only the shared choices are included in exported [Qubes defaults](docs/qubes.md).
 
 **Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory by default. [Encrypted outbox](docs/cache.md#offline-outbox) can keep them across restarts. Posts queued while offline are sent on reconnect within the same run. After a restart or an uncertain result, review and retry manually.
 
@@ -144,7 +150,7 @@ From Dolphin choose **Share with Matty…** for up to ten local files. Select a 
 
 [Watch Twitch in Matty](docs/twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority.
 
-Photos and videos from one post open in a shared gallery. The Matty player keeps a live stream or clip open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+Photos and videos from one post open in a shared gallery. The compact Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
@@ -180,7 +186,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.19.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.19.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.20.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.20.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

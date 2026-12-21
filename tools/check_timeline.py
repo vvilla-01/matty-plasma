@@ -236,22 +236,33 @@ def run(*_):
             latest("linked reply and return to newest messages")
             if tv:
                 tall_post()
-                for _ in range(6):
+                newest = len(client.posts) - 1
+                for step in range(6):
                     QTest.keyClick(window, Qt.Key_Up)
+                    if step == 4:
+                        # The next key must still be relative to the selected
+                        # row, even before a layout pass after a live arrival.
+                        selected = qml("currentItem.modelData.id", timeline)
+                        incoming = post("lounge", 162)
+                        client.updatePost(incoming)
+                        client.updatePost(dict(incoming, message="Changed while scrolling", edit_at=1))
+                        assert qml("currentItem.modelData.id", timeline) == selected, snapshot()
+                        assert qml("chat.onTimeline")
                     QTest.qWait(45)
                 for _ in range(2):
                     QTest.keyClick(window, Qt.Key_Down)
                     QTest.qWait(35)
                 QTest.qWait(200)
                 direction("↓")
-                assert snapshot()["index"] == len(client.posts) - 5, snapshot()
+                assert snapshot()["index"] == newest - 4, snapshot()
                 assert qml(
                     "currentItem.y>=contentY-1 && currentItem.y+currentItem.height<=contentY+height+1",
                     timeline,
                 ), snapshot()
                 assert not client.atEnd, snapshot()
+                print("PASS remote reversal during arrival and edit", flush=True)
                 anchor = snapshot()
-                client.updatePost(post("lounge", 162))
+                client.updatePost(post("lounge", 163))
                 same("remote reading position", anchor)
                 assert snapshot()["index"] == anchor["index"], snapshot()
                 QTest.keyClick(window, Qt.Key_End)

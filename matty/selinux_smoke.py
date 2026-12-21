@@ -74,6 +74,7 @@ def _template(win, client):
     client.setting("normalizeMedia", False)
     client.setting("tvKeypad", "Predictive")
     client.setting("doubleTapReaction", "rocket")
+    client.pinReaction(False, 1, "wave")
     client.setting("disposableLinks", True)
     client.setting("remember", False)
     _require(not client.signedIn and not client.config.path.exists(), "Template changed personal state.")
@@ -85,6 +86,7 @@ def _template(win, client):
         and cfg.servers[0].get("mumble") == "voice.example.invalid:64738"
         and cfg.settings["disposableLinks"]
         and cfg.settings["doubleTapReaction"] == "rocket"
+        and cfg.settings["quickReactions"] == ["", "wave"]
         and not any(
             cfg.settings[k]
             for k in ("allowWebRTC", "remember", "autoConnect", "sendTyping", "normalizeMedia")

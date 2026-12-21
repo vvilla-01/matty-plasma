@@ -152,6 +152,11 @@ class Player(QObject):
         self.pipe = self.pc = self.audio = self.video = self.sink = None
         self.media = self.output = self.buffer = None
         self.handle = self._clip_path = self._title = self._error = ""
+        self._reply = None
+        self._clip_info = {}
+        self._replay_id = ""
+        self._lead = 0
+        self._ended = False
         self._active = self._ready = self._muted = self._paused = False
         self._audio_lock = Lock()
         self._normalize = True
@@ -174,8 +179,17 @@ class Player(QObject):
     live = Property(bool, lambda self: bool(self.handle), notify=changed)
     title = Property(str, lambda self: self._title, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
-    position = Property(int, lambda self: self.media.position() if self.media else 0, notify=progress)
-    duration = Property(int, lambda self: self.media.duration() if self.media else 0, notify=progress)
+    ended = Property(bool, lambda self: self._ended, notify=changed)
+    replayId = Property(str, lambda self: self._replay_id, notify=changed)
+    clipInfo = Property("QVariantMap", lambda self: self._clip_info, notify=changed)
+
+    @Property(int, notify=progress)
+    def position(self):
+        return max(0, self.media.position() - self._lead) if self.media else 0
+
+    @Property(int, notify=progress)
+    def duration(self):
+        return max(0, self.media.duration() - self._lead) if self.media else 0
 
     @Slot(QObject)
     def attach(self, sink):
@@ -270,6 +284,8 @@ class Player(QObject):
             if self.media.isPlaying():
                 self.media.pause()
             else:
+                if self._ended:
+                    self.seek(0)
                 self.media.play()
 
     @Slot()
@@ -290,7 +306,10 @@ class Player(QObject):
     @Slot(int)
     def seek(self, ms):
         if self.media and self.media.isSeekable():
-            self.media.setPosition(max(0, min(ms, self.media.duration())))
+            self.media.setPosition(self._lead + max(0, min(ms, self.duration)))
+            if self._ended and ms < self.duration:
+                self._ended = False
+                self.changed.emit()
 
     def _open(self, title, *, handle="", path=""):
         self.stop()
@@ -309,9 +328,27 @@ class Player(QObject):
         self._active = False
         self._dispose()
         self._error = self.handle = self._clip_path = self._title = ""
+        self._clip_info = {}
         self.changed.emit()
 
+    @Slot()
+    def dismiss(self):
+        # A replay link is just an ID in this login. Reopening checks access
+        # again rather than retaining a decoder, media URL or decrypted bytes.
+        if self._clip_path and not self.error:
+            self._replay_id = self._clip_info.get("id", "")
+        self.stop()
+
+    def clear_session(self):
+        self._replay_id = ""
+        self.stop()
+
     def _dispose(self):
+        reply, self._reply = self._reply, None
+        if reply is not None and reply.isRunning():
+            reply.abort()
+        self._ended = False
+        self._lead = 0
         self.ticker.stop()
         self._idle.stop()
         pipe, self.pipe = self.pipe, None
@@ -345,17 +382,20 @@ class Player(QObject):
             self._error = message or "Could not open this stream"
             self.changed.emit()
 
-    def clip(self, title, path):
-        # Reopening the current card should expand the same playback session,
-        # including a paused clip or one still downloading.
+    def clip(self, title, path, info=None, *, lookup=False):
+        # Do not restart a pending request on a second activation.
         if self.active and not self.error and self._clip_path == path:
             self.opening.emit()
             return
         serial = self._open(title, path=path)
+        info = info or {}
+        ident = info.get("id", "")
+        self._clip_info = {"id": ident}
 
         def loaded(data, error, status, headers):
             if serial != self.serial:
                 return
+            self._reply = None
             if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
                 self._failure(serial, error or "The server did not send an MP4 clip.")
                 return
@@ -375,17 +415,61 @@ class Player(QObject):
                     self._ready = True
                     self.changed.emit()
 
+            started = False
+
+            def status_changed(status):
+                nonlocal started
+                if serial != self.serial or self.media is not media:
+                    return
+                # Qt can report LoadedMedia again during a seek.
+                if status == QMediaPlayer.LoadedMedia and not started:
+                    started = True
+                    # Matty cuts at a keyframe before the chosen start. Seek
+                    # once before playback and expose a clip-relative timeline.
+                    lead = self._clip_info.get("leadMs")
+                    if type(lead) is int and 0 < lead < media.duration() and media.isSeekable():
+                        self._lead = lead
+                        media.setPosition(lead)
+                    if self._paused:
+                        media.pause()
+                    else:
+                        media.play()
+                elif status == QMediaPlayer.EndOfMedia:
+                    self._ended = True
+                    self._paused = True
+                    self.changed.emit()
+
+            media.mediaStatusChanged.connect(status_changed)
             media.durationChanged.connect(lambda _: self.progress.emit())
             media.positionChanged.connect(lambda _: self.progress.emit())
             media.playbackStateChanged.connect(state_changed)
             media.errorOccurred.connect(lambda _, msg: self._problem.emit(serial, msg))
             media.setSourceDevice(self.buffer, QUrl("clip.mp4"))
-            if self._paused:
-                media.pause()
-            else:
-                media.play()
 
-        self.plugin.load_media(path, loaded)
+        def identified(row, error, status, _):
+            if serial != self.serial:
+                return
+            self._reply = None
+            if error or not isinstance(row, dict) or row.get("id", "") != ident:
+                self._failure(serial, error or "Could not verify this clip.")
+                return
+            self._clip_info = dict(row)
+            self._title = str(row.get("title") or title)
+            self.changed.emit()
+            if serial == self.serial:
+                self._reply = self.plugin.load_media(path, loaded)
+
+        if lookup:
+            self._reply = self.plugin.clip_details(ident, identified)
+        else:
+            identified(info, "", 200, {})
+
+    def update_vote(self, ident, vote):
+        if self._clip_info.get("id") == ident:
+            for key in ("voted", "upvotes"):
+                if key in vote:
+                    self._clip_info[key] = vote[key]
+            self.changed.emit()
 
     def watch(self, title, handle):
         if not self.plugin.api.allow_webrtc:

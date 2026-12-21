@@ -15,25 +15,58 @@ Item {
     signal upRequested()
     signal downRequested()
     signal backRequested()
+    signal clipClosed(string key)
+    signal saveRequested(string key)
+    signal shareRequested(var info)
+    property bool canShare: false
     readonly property real u: ui.scale
     readonly property bool expanded: screen.visible
     readonly property bool clipReady: !player.live && player.ready
+    readonly property var info: player.clipInfo
+    readonly property bool canAct: clipReady && !awayFromOwner && !!info.id && plugin.enabled &&
+                                  plugin.access==="linked" && !plugin.demoMode
+    readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
+    property bool chrome: true
     property var previousFocus: null
 
-    visible: player.active
+    visible: player.active && (expanded || player.live)
     implicitHeight: expanded ? 0 : Math.round(78 * u)
 
     function minimize() {
+        if (!player.live) return
         // The workspace can disappear while this view still owns the same
         // live sink. Never return focus to a control belonging to its old chat.
         previousFocus=null
         if (expanded) screen.close()
+    }
+    function workspaceChanged() {
+        previousFocus=null
+        if (player.live) minimize()
+        else if (expanded) surface.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    function dismiss() {
+        const key=info.id
+        const restore=!!key && !awayFromOwner
+        player.dismiss()
+        if (restore) clipClosed(key)
+    }
+    function reveal() {
+        chrome=true
+        if (idle.running) idle.restart()
+    }
+    Timer {
+        id: idle
+        interval: 3500
+        running: root.expanded && root.chrome && root.clipReady && !root.player.paused &&
+                 !root.player.ended && surface.activeFocus && !seek.pressed
+        onTriggered: root.chrome=false
     }
     function elapsed(ms) {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
     }
     function focusControls(remember=true) {
+        if (expanded && !player.live) { surface.forceActiveFocus(Qt.OtherFocusReason); return }
         if (!remember) previousFocus=null
         else if (!stage.activeFocus) previousFocus = ui.activeFocusItem
         resizeButton.forceActiveFocus(Qt.TabFocusReason)
@@ -42,17 +75,24 @@ Item {
         const item = previousFocus
         previousFocus = null
         if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
-        else done.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        else root.backRequested()
     }
     function expand() {
-        if (!player.active || expanded) return
+        if (!player.active) return
+        if (expanded) {
+            reveal()
+            surface.forceActiveFocus(Qt.OtherFocusReason)
+            return
+        }
         if (!stage.activeFocus) previousFocus = ui.activeFocusItem
         screen.before = ui.visibility
         if (screen.before !== Window.FullScreen) ui.showFullScreen()
+        chrome=true
         screen.open()
-        resizeButton.forceActiveFocus(Qt.TabFocusReason)
+        surface.forceActiveFocus(Qt.OtherFocusReason)
     }
     function toggleSize() {
+        if (!player.live) return
         if (expanded) screen.close()
         else expand()
     }
@@ -71,13 +111,14 @@ Item {
         case Qt.Key_S:
             if (!expanded || (event.key===Qt.Key_S &&
                 (!(event.modifiers & Qt.ControlModifier) || !(event.modifiers & Qt.ShiftModifier)))) return
-            minimize()
+            if (player.live) minimize()
             switchRequested()
             break
         case Qt.Key_Back:
         case Qt.Key_Close:
         case Qt.Key_Escape:
-            if (expanded) screen.close()
+            if (expanded && !player.live) dismiss()
+            else if (expanded) screen.close()
             else if (previousFocus) returnFocus()
             else backRequested()
             break
@@ -96,7 +137,7 @@ Item {
             setPlaying(event.key === Qt.Key_MediaPlay)
             break
         case Qt.Key_MediaStop:
-            player.stop()
+            dismiss()
             break
         default:
             return
@@ -133,6 +174,9 @@ Item {
                 if (root.expanded) screen.close()
                 else if (stage.activeFocus) root.returnFocus()
                 root.previousFocus = null
+            } else if (root.player.ended || root.player.paused || root.player.error) {
+                if (root.player.ended && stage.activeFocus) surface.forceActiveFocus(Qt.OtherFocusReason)
+                root.reveal()
             }
         }
     }
@@ -146,7 +190,7 @@ Item {
         padding: 0
         modal: true
         focus: true
-        closePolicy: QQC.Popup.CloseOnEscape
+        closePolicy: QQC.Popup.NoAutoClose
         background: Rectangle { color: "#07090c" }
         enter: Transition {}
         exit: Transition {}
@@ -156,6 +200,7 @@ Item {
                 else if (before === Window.Windowed) ui.showNormal()
             }
             if (root.previousFocus) root.returnFocus()
+            root.chrome=true
         }
     }
 
@@ -174,8 +219,8 @@ Item {
         }
     }
 
-    // Move the entire view. The sink, receive-only peer, clip buffer and
-    // playback position survive navigation and fullscreen transitions.
+    // Only live streams can dock. A clip keeps its sink when the user
+    // switches servers, but Back ends it and releases the video buffer.
     FocusScope {
         id: stage
         parent: root.expanded ? screen.contentItem : root
@@ -190,13 +235,45 @@ Item {
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                const item = ui.activeFocusItem
-                if (item) item.nextItemInFocusChain(fwd).forceActiveFocus(Qt.TabFocusReason)
+                const items=[pause, seek, mute, vote, save, share, owner, resizeButton, done]
+                            .filter(item=>item.visible && item.enabled)
+                const at=items.indexOf(ui.activeFocusItem)
+                const target=items[at+(fwd ? 1 : -1)]
+                if (target) target.forceActiveFocus(Qt.TabFocusReason)
+                else if (root.expanded) surface.forceActiveFocus(Qt.OtherFocusReason)
+                else items[fwd ? 0 : items.length-1]?.forceActiveFocus(Qt.TabFocusReason)
                 event.accepted = true
             } else root.key(event)
         }
+        Item {
+            id: surface
+            objectName: "playbackSurface"
+            readonly property bool nativeKeys: true
+            focus: true
+            Keys.onPressed: event => {
+                if (!root.expanded) return
+                const k=event.key
+                if (k===Qt.Key_Info && root.clipReady) {
+                    if (!event.isAutoRepeat) root.chrome=!root.chrome
+                    event.accepted=true
+                    return
+                }
+                root.reveal()
+                if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(k)) {
+                    if (!event.isAutoRepeat) root.playPause()
+                } else if (root.clipReady && [Qt.Key_Left,Qt.Key_Right,Qt.Key_MediaRewind,Qt.Key_MediaFastForward].includes(k)) {
+                    const back=k===Qt.Key_Left || k===Qt.Key_MediaRewind
+                    root.player.seek(root.player.position+(back ? -10000 : 10000))
+                } else if ([Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].includes(k)) {
+                    (pause.visible ? pause : mute).forceActiveFocus(Qt.TabFocusReason)
+                } else return
+                event.accepted=true
+            }
+        }
         Rectangle {
             id: bar
+            z: root.expanded ? 1 : 0
+            visible: !root.expanded || root.chrome
             anchors.bottom: parent.bottom
             width: parent.width
             height: root.expanded ? Math.round(66 * root.u) : parent.height
@@ -212,7 +289,7 @@ Item {
             id: picture
             x: root.expanded ? 0 : Math.round(12 * root.u)
             y: root.expanded ? 0 : Math.round(7 * root.u)
-            height: Math.max(0, parent.height - (root.expanded ? bar.height : 2 * y))
+            height: Math.max(0, parent.height - (root.expanded ? 0 : 2 * y))
             width: root.expanded ? parent.width : Math.round(height * 16 / 9)
             color: "#07090c"
             VideoOutput {
@@ -238,11 +315,34 @@ Item {
             }
             MouseArea {
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.toggleSize()
+                onPositionChanged: root.reveal()
+                onClicked: {
+                    if (root.player.live) root.toggleSize()
+                    else {
+                        root.reveal()
+                        surface.forceActiveFocus(Qt.OtherFocusReason)
+                        root.playPause()
+                    }
+                }
+            }
+            QQC.Label {
+                objectName: "clipEndPrompt"
+                anchors.centerIn: parent
+                visible: root.expanded && root.player.ended
+                text: client.bigscreen ? qsTr("OK   Replay") : qsTr("Replay")
+                padding: 18 * root.u
+                font.pixelSize: 24 * root.u
+                font.weight: Font.DemiBold
+                color: "white"
+                background: Rectangle { radius: 15*root.u; color: "#de101c2c" }
             }
         }
         RowLayout {
+            z: 2
+            visible: bar.visible
+            objectName: "playbackControls"
             anchors.fill: bar
             anchors.leftMargin: (root.expanded ? 0 : picture.x + picture.width) + Math.round(12 * root.u)
             anchors.rightMargin: Math.round(12 * root.u)
@@ -254,7 +354,9 @@ Item {
                 QQC.Label {
                     Layout.fillWidth: true
                     objectName: "playbackTitle"
-                    text: root.player.title || root.ownerName || plugin.name
+                    readonly property string clipper: root.info.clipper?.name || ""
+                    text: (root.player.title || root.ownerName || plugin.name) +
+                          (clipper ? qsTr("  ·  Clipped by %1").arg(clipper) : "")
                     textFormat: Text.PlainText
                     color: ui.fg
                     elide: Text.ElideRight
@@ -268,7 +370,7 @@ Item {
                           !root.player.ready ? qsTr("Loading…") :
                           root.player.live ? qsTr("Live") :
                           root.elapsed(root.player.position) + " / " + root.elapsed(root.player.duration)
-                    text: [root.ownerName,stateText].filter(Boolean).join("  ·  ")
+                    text: [root.ownerName,stateText,root.info.streamer?.name].filter(Boolean).join("  ·  ")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: ui.muted
@@ -286,13 +388,16 @@ Item {
                 TapHandler { onTapped: root.toggleSize() }
             }
             Control {
+                id: pause
                 objectName: "playbackPause"
                 visible: root.clipReady
-                glyph: root.player.paused ? "media-playback-start" : "media-playback-pause"
-                tip: root.player.paused ? qsTr("Play") : qsTr("Pause")
+                glyph: root.player.ended ? "view-refresh" : root.player.paused ? "media-playback-start" : "media-playback-pause"
+                tip: root.player.ended ? qsTr("Replay") : root.player.paused ? qsTr("Resume") : qsTr("Pause")
                 onClicked: root.player.togglePause()
             }
             QQC.Slider {
+                id: seek
+                objectName: "playbackSeek"
                 readonly property bool nativeKeys: true
                 visible: root.clipReady && (root.expanded || stage.width > 710 * root.u)
                 Layout.preferredWidth: Math.min(stage.width * 0.28, 520 * root.u)
@@ -312,12 +417,43 @@ Item {
                 Keys.onDownPressed: event => event.accepted = false
             }
             Control {
+                id: mute
                 objectName: "playbackMute"
                 glyph: root.player.muted ? "audio-volume-muted" : "audio-volume-high"
                 tip: root.player.muted ? qsTr("Unmute") : qsTr("Mute")
                 onClicked: root.player.toggleMute()
             }
             Control {
+                id: vote
+                objectName: "playbackVote"
+                visible: root.canAct && root.info.canVote===true
+                glyph: root.info.voted ? "like-liked" : "like"
+                tip: (root.info.voted ? qsTr("Remove upvote") : qsTr("Upvote clip")) + " · " + (root.info.upvotes || 0)
+                onClicked: if (visible) plugin.vote(root.info.id, !root.info.voted)
+            }
+            Control {
+                id: save
+                objectName: "playbackSave"
+                visible: root.canAct && root.info.canDownload===true
+                glyph: root.downloading ? "process-stop" : "document-save"
+                tip: root.downloading ? qsTr("Cancel clip download") : client.bigscreen ?
+                     qsTr("Save clip to Downloads") : qsTr("Save clip")
+                onClicked: {
+                    if (!visible) return
+                    if (root.downloading) plugin.cancelDownload(root.info.id)
+                    else root.saveRequested(root.info.id)
+                }
+            }
+            Control {
+                id: share
+                objectName: "playbackShare"
+                visible: root.canAct && root.canShare && root.info.canShare===true
+                glyph: "document-share"
+                tip: qsTr("Share to this conversation")
+                onClicked: if (visible) root.shareRequested(root.info)
+            }
+            Control {
+                id: owner
                 objectName: "playbackOwner"
                 visible: !root.expanded && (!ui.showingPlugin || root.awayFromOwner)
                 glyph: "video-display"
@@ -326,6 +462,7 @@ Item {
             }
             Control {
                 id: resizeButton
+                visible: root.player.live
                 objectName: "playbackResize"
                 glyph: root.expanded ? "view-restore" : "view-fullscreen"
                 tip: root.expanded ? qsTr("Minimize player") : qsTr("Full screen")
@@ -336,7 +473,7 @@ Item {
                 objectName: "playbackStop"
                 glyph: "window-close"
                 tip: qsTr("Stop and close")
-                onClicked: root.player.stop()
+                onClicked: root.dismiss()
             }
         }
     }

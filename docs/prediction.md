@@ -18,6 +18,24 @@ For a shorter route to “testing”, press **83784** and then **\***. For “se
 
 After you use **\*** to pick an alternate spelling or try a next word, a digit from 2 through 9 can begin the following word immediately. **OK** or **Right** confirms the word and shows the next suggestions. Sending drops the last automatic space. Editing in the middle of a draft, searching, multi-tap, numeric mode and secret fields keep manual spacing.
 
+## Improvements in 0.20
+
+The chat composer checks up to three words at the cursor. After “how are you ”, press **\*** for “doing”. The same button after “where are you ” gives “now”, and after “when are you ” it gives “free”. This works with “u” too. Press **8 6** then **\*** after “how are you ” to complete “today”. A line break or punctuation ends the previous phrase.
+
+Specific questions and common voice, clip and chat phrases take priority. Other contexts use the previous two-word model. Short lists for topics such as weekdays and audio devices supply additional choices. A word requiring at least four digits receives a 25% boost when ranking the remaining suggestions. Sparse results can include general words such as “i”, “you” or “and”. A lookup across an unfamiliar name now keeps the model's internal counts out of the suggestions. All processing is local. The two data indexes are unchanged.
+
+| Simulated next word | 0.19 | 0.20 |
+|---|---:|---:|
+| Correct first | 32,094 (8.46%) | 33,432 (8.81%) |
+| Correct within three | 55,230 (14.55%) | 57,540 (15.16%) |
+| Correct within three for words of at least four digits | 12,725 (6.69%) | 13,505 (7.10%) |
+| Positions with suggestions | 334,513 (88.15%) | 375,391 (98.92%) |
+| Correct within three when suggestions appeared | 16.51% | 15.33% |
+
+Both runs used 37,606 held-out English SMS messages and 379,485 opportunities, including 190,180 words with four or more digits. The correct word appeared 2,310 more times, including 780 more matches among those longer words. The tradeoff is more frequent suggestions. A smaller share of the displayed lists contained the right word. Most next words still need typing. Across all 417,091 words, the first spelling after entering every digit remained correct 80.28% of the time.
+
+The benchmark supplies up to three previous reference words for 0.20 and two for 0.19. It uses the same normalized words and message boundaries as the earlier runs. This simulation does not measure typing speed, distraction or individual conversations.
+
 ## Improvements in 0.19
 
 T9 combines the last pair of words, the last word alone and a continuation with one intervening word. For example, “see Taylor” can offer “tomorrow” even if the name is absent from the model. Pressing **8 6** keeps “tomorrow” available after “to”. For “call Taylor”, try **5 2** then **\*** to complete “later”. In Matty conversations, “are you still” leads with “there”, “share the” with “link” and “testing the” with “mic”.

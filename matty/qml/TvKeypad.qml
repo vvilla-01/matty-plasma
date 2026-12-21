@@ -124,8 +124,8 @@ Item {
     function context() {
         if (literal || !field || field.objectName!=="composer" || mode!=="T9") return ""
         const start=field.selectionStart-(pending ? current.length : 0)
-        const left=field.getText(Math.max(0,start-43),start)
-        const prior=left.match(/(?:^|\s)((?:[A-Za-z'’]+[ \t]+)?[A-Za-z'’]+)[ \t]+$/)
+        const left=field.getText(Math.max(0,start-64),start)
+        const prior=left.match(/(?:^|\s)((?:[A-Za-z'’]+[ \t]+){0,2}[A-Za-z'’]+)[ \t]+$/)
         return prior ? prior[1] : ""
     }
     function ranked(digits) {

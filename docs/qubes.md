@@ -37,6 +37,9 @@ Tested on Fedora 45 with isolated settings, blocked app transport, a loopback se
 
 The template editor can set `sendTyping`, `showTyping`, `compactMessages`, `enterToSend`, `linkPreviews` and `sendGifsImmediately` as booleans. Use a built-in emoji name such as `heart` for `doubleTapReaction`. The example disables sending typing events and preview cards. Pending posts, recent emoji, and the voice output selection are excluded from template exports.
 
+Use **Settings → Chat → Quick reactions** to pin up to six built-in emoji offline. In a defaults file, set `settings.quickReactions` to an array of distinct emoji names. For example, `["rocket", "", "+1"]` pins the first and third positions. Empty strings and omitted positions leave room for the double-click reaction and recent emoji. An empty array restores all automatic positions.
+
+In the app qube, **This account** can override individual positions with built-in or custom server emoji. **Unpin** restores the shared choice or automatic suggestion. The app saves these account preferences in the local settings file even when session storage is disabled. It associates them with a particular server and user, using the emoji ID for custom choices. Removing the server clears those pins. Only **All servers** choices are included in exported defaults.
 
 ## Optional integrations in an app qube
 

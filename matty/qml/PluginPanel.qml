@@ -46,6 +46,22 @@ FocusScope {
         share.title = qsTr("Share to %1?").arg(client.channel.display_name || client.channel.name || qsTr("this chat"))
         share.open()
     }
+    function saveVideo(key) {
+        if (tv) plugin.saveClip(key)
+        else {
+            file.key = key
+            file.owner = plugin.shareOwner
+            file.selectedFile = plugin.clipTarget(key)
+            file.open()
+        }
+    }
+    function restoreClip(key) {
+        if (!visible || section!==1) return
+        const index=cards.model.findIndex(x=>x.id===key)
+        if (index<0) { firstFocus(); return }
+        cards.currentIndex=index
+        cards.focusCard()
+    }
     function elapsed(ms) {
         const sec = Math.round(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
@@ -432,6 +448,7 @@ FocusScope {
                 required property int index
                 readonly property bool stream: root.section === 0
                 readonly property bool clipItem: root.section === 1
+                readonly property bool replay: clipItem && !!modelData.id && plugin.player.replayId===modelData.id
                 // Progress has its own notifier. Never rebuild the card list or
                 // move remote focus as each percentage arrives.
                 readonly property int downloadPercent: {
@@ -488,7 +505,7 @@ FocusScope {
                 border.width: focused ? (root.tv ? Math.ceil(3*root.u) : 2) : 1
                 radius: (root.tv ? 14 : 10) * root.u
                 Accessible.role: Accessible.Button
-                Accessible.name: title.text
+                Accessible.name: replay ? qsTr("Replay %1").arg(title.text) : title.text
                 Accessible.description: tile.downloadStatus
                 Accessible.onPressAction: activate()
                 QQC.ProgressBar {
@@ -567,9 +584,27 @@ FocusScope {
                                 anchors.centerIn: parent
                                 width: (tile.poster ? 23 : 18) * root.u
                                 height: width
-                                source: tile.watching ? "internet-services" : "media-playback-start"
+                                source: tile.watching ? "internet-services" : tile.replay ? "view-refresh" : "media-playback-start"
                                 color: "white"
                                 isMask: true
+                            }
+                        }
+                        Rectangle {
+                            visible: tile.replay
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.margins: 6*root.u
+                            radius: 5*root.u
+                            color: "#de071324"
+                            width: replayLabel.implicitWidth+16*root.u
+                            height: replayLabel.implicitHeight+6*root.u
+                            Caption {
+                                id: replayLabel
+                                objectName: "clipReplay"+tile.index
+                                anchors.centerIn: parent
+                                color: "white"
+                                text: qsTr("Replay")
+                                font.weight: Font.DemiBold
                             }
                         }
                         Rectangle {
@@ -692,13 +727,7 @@ FocusScope {
                                       root.tv ? qsTr("Save clip to Downloads") : qsTr("Download clip")
                                 onClicked: {
                                     if (tile.downloading) plugin.cancelDownload(modelData.id)
-                                    else if (root.tv) plugin.saveClip(modelData.id)
-                                    else {
-                                        file.key = modelData.id
-                                        file.owner = plugin.shareOwner
-                                        file.selectedFile = plugin.clipTarget(file.key)
-                                        file.open()
-                                    }
+                                    else root.saveVideo(modelData.id)
                                 }
                             }
                             Tool {
@@ -721,8 +750,8 @@ FocusScope {
                         }
                     }
                     Caption {
-                        visible: tile.poster && !root.compact && !root.narrow && tile.focused && tile.activeFocus
-                        text: tile.stream ? (tile.watching ? tile.twitchAction : qsTr("Watch")) : qsTr("Play")
+                        visible: tile.stream && tile.poster && !root.compact && !root.narrow && tile.focused && tile.activeFocus
+                        text: tile.watching ? tile.twitchAction : qsTr("Watch")
                         color: ui.accent
                         font.weight: Font.DemiBold
                         Layout.rightMargin: 12*root.u

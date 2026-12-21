@@ -54,6 +54,8 @@ def run(*_):
                 plugin._snapshot,
                 schedule=[dict(plugin.plans[0], joined=[{"userId": client.myId, "who": "You"}])],
             )
+        elif route == "/clips/clip?id=" + ident:
+            data = clip
         elif route == "/clips/video?id=" + ident:
             QTimer.singleShot(50, lambda: callback(None, "Expired", 410, {}))
             return

@@ -198,6 +198,38 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(self.p.player.active or self.api.calls)
         self.assertNotEqual(self.p.shareOwner, Plugin(self.api).shareOwner)
 
+    def test_shared_player_requires_matching_details_and_rechecks_on_replay(self):
+        clip = fixture("clip-top")
+        ident = clip["id"]
+        details = "/clips/clip?id=" + ident
+        self.linked()
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.api.resolve("/clips/cards?ids=" + ident, {"cards": {ident: clip}})
+        self.p.playSharedClip(ident)
+        self.api.resolve(details, dict(clip, id="wrong"))
+        self.assertTrue(self.p.player.error)
+        self.assertFalse(self.api.calls)
+        self.p.playSharedClip(ident)
+        self.p.player.dismiss()
+        self.api.resolve(details, clip)
+        self.assertFalse(self.p.player.active or self.api.calls)
+        self.assertEqual(self.p.player.replayId, ident)
+        self.p.playSharedClip(ident)
+        self.api.resolve(details, dict(clip, leadMs=200))
+        self.assertEqual(self.p.player.clipInfo["leadMs"], 200)
+        self.p.vote(ident, False)
+        self.api.resolve("/clips/vote?id=" + ident, dict(voted=False, upvotes=1))
+        self.assertFalse(self.p.player.clipInfo["voted"])
+        self.p.player.dismiss()
+        self.api.resolve("/clips/video?id=" + ident, None, "Too late", 400)
+        self.assertFalse(self.p.player.error or self.p.player.clipInfo)
+        self.p.playSharedClip(ident)
+        self.api.resolve(details, None, "Expired", 410)
+        self.assertEqual(self.p.sharedClip(ident)["state"], "gone")
+        self.p.reset()
+        self.assertFalse(self.p.player.replayId or self.api.calls)
+
     def test_vote_refresh_cannot_roll_back_local_result(self):
         self.linked()
         clip = fixture("clip-top")
@@ -244,6 +276,7 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(self.p.clips[0]["voted"])
         self.p.playSharedClip(ident)
         self.assertTrue(self.p.player.active)
+        self.api.resolve("/clips/clip?id=" + ident, clip)
         self.api.resolve("/clips/video?id=" + ident, None, "expired", 410)
         self.assertEqual(self.p.sharedClip(ident), {"state": "gone"})
         other = "1234567890abcdef"

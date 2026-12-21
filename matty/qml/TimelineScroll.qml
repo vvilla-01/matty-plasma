@@ -37,9 +37,10 @@ MouseArea {
         return y
     }
     function glide(y,delta,fromKey) {
+        const repeat=running && keyed===fromKey && direction===delta
         travel.stop()
         anchor=null
-        view.cancelFlick()
+        if (view.flicking) view.cancelFlick()
         keyed=fromKey
         const destination=bounded(y)
         const distance=destination-view.contentY
@@ -51,6 +52,9 @@ MouseArea {
             anchorIndex=anchor?.index ?? -1
             anchorY=anchor?.y ?? 0
             correction=0
+            // Shorten consecutive steps so a held direction cannot leave
+            // the selected post trailing a full animation behind the remote.
+            travel.duration=Math.min(repeat ? 96 : 148,K.Units.longDuration)
             travel.from=view.contentY
             travel.to=destination
             travel.start()
@@ -61,7 +65,6 @@ MouseArea {
         id: travel
         target: motion
         property: "animatedY"
-        duration: Math.min(160,K.Units.longDuration)
         easing.type: Easing.OutQuad
         onFinished: { motion.anchor=null; chat.keepPlace(motion.keyed) }
     }
@@ -96,7 +99,6 @@ MouseArea {
         if (outside)
             index=view.itemAt(2,y+h/2)?.index ?? index
         if (index<0 || index>=view.count) return false
-        travel.stop()
         anchor=null
         view.currentIndex=index
         const target=view.currentItem

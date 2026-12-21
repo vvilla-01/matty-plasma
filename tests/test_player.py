@@ -8,7 +8,7 @@ from unittest.mock import Mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QEvent, Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlApplicationEngine
@@ -103,7 +103,7 @@ class PlayerTests(unittest.TestCase):
         self.assertFalse(self.player.error or self.player.title)
         self.api.request.assert_not_called()
 
-    def test_fullscreen_minimize_remote_focus_and_session_reset(self):
+    def test_clips_stop_on_back_but_live_can_dock(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("plugin", self.plugin)
         engine.loadData(
@@ -146,6 +146,13 @@ class PlayerTests(unittest.TestCase):
             self.plugin.playClip("one")
             QTest.qWait(50)
             self.assertTrue(window.property("expanded"))
+            self.assertEqual(window.activeFocusItem().objectName(), "playbackSurface")
+            resize = window.findChild(QObject, "playbackResize")
+            self.assertFalse(resize.property("visible"))
+            QTest.keyClick(window, Qt.Key_F)
+            self.assertTrue(window.property("expanded"))
+            reply = self.api.request.return_value
+            late = self.api.request.call_args.args[2]
             sink = self.player.sink
             image = QImage(160, 90, QImage.Format_ARGB32)
             image.fill(Qt.red)
@@ -154,9 +161,25 @@ class PlayerTests(unittest.TestCase):
             QTest.qWait(50)
             self.assertFalse(window.property("expanded"))
             self.assertEqual(window.visibility(), QQuickWindow.Windowed)
+            self.assertFalse(self.player.active or sink.videoFrame().isValid())
+            self.assertEqual(self.player.replayId, "one")
+            reply.abort.assert_called_once()
+            late(b"0000ftyp", "", 200, {})
+            self.assertIsNone(self.player.media)
             window.setProperty("showingPlugin", False)
+            self.assertFalse(self.player.paused)
+            self.plugin.playClip("one")
+            self.assertEqual(self.api.request.call_count, 2)
+            QTest.keyClick(window, Qt.Key_Escape)
+            self.assertFalse(self.player.active or window.property("expanded"))
+            self.player._open("Live", handle="channel")
             QTest.qWait(50)
-            self.assertTrue(self.player.paused)
+            self.assertTrue(resize.property("visible"))
+            self.assertIs(self.player.sink, sink)
+            sink.setVideoFrame(QVideoFrame(image))
+            QTest.keyClick(window, Qt.Key_Back)
+            QTest.qWait(50)
+            self.assertTrue(self.player.active and not window.property("expanded"))
             if window.rendererInterface().graphicsApi() == QSGRendererInterface.Software:
                 pixels = window.grabWindow()
                 self.assertEqual(pixels.pixelColor(24, 24).name(), "#ff0000")
@@ -179,10 +202,9 @@ class PlayerTests(unittest.TestCase):
             QTest.keyClick(window, Qt.Key_Escape)
             self.assertTrue(self.player.active)
             self.assertFalse(window.property("expanded"))
-            self.plugin.playClip("one")
-            self.assertEqual(self.api.request.call_count, 1)
             self.plugin.reset()
             self.assertFalse(self.player.active or window.property("expanded"))
+            self.assertFalse(self.player.replayId)
             self.assertFalse(sink.videoFrame().isValid())
         finally:
             self.plugin.reset()

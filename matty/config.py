@@ -9,6 +9,7 @@ from secrets import token_hex
 from urllib.parse import urlsplit, urlunsplit
 
 from .emoji import EMOJI
+from .reactions import valid_pins
 
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
 DEFAULTS = {
@@ -38,6 +39,7 @@ DEFAULTS = {
     "enterToSend": True,
     "sendGifsImmediately": False,
     "doubleTapReaction": "heart",
+    "quickReactions": [],
     "members": True,
     "autoplayGifs": True,
     "remoteGifs": not QUBES,
@@ -94,12 +96,11 @@ def fingerprint(text):
     return pin
 
 
-def validate(data):
-    if (
-        not isinstance(data, dict)
-        or set(data) - {"servers", "default", "settings", "version"}
-        or data.get("version", 1) != 1
-    ):
+def validate(data, *, private=False):
+    allowed = {"servers", "default", "settings", "version"}
+    if private:
+        allowed.add("accountReactions")
+    if not isinstance(data, dict) or set(data) - allowed or data.get("version", 1) != 1:
         raise ValueError("Unknown configuration format.")
     if not isinstance(data.get("servers", []), list) or not isinstance(data.get("settings", {}), dict):
         raise ValueError("Expected a server list and settings object.")
@@ -136,9 +137,20 @@ def validate(data):
             or type(v) is not type(DEFAULTS[key])
             or (key in CHOICES and v not in CHOICES[key])
             or (key == "doubleTapReaction" and v and v not in EMOJI)
+            or (key == "quickReactions" and not valid_pins(v))
         ):
             raise ValueError("Unknown or invalid setting: " + str(key))
         clean["settings"][key] = v
+    if private:
+        overrides = data.get("accountReactions", {})
+        if not isinstance(overrides, dict) or any(
+            not isinstance(key, str)
+            or not re.fullmatch("[0-9a-f]{128}", key)
+            or not valid_pins(pins, account=True)
+            for key, pins in overrides.items()
+        ):
+            raise ValueError("Invalid account reaction defaults.")
+        clean["accountReactions"] = overrides
     return clean
 
 
@@ -193,7 +205,7 @@ def unlink_private(path, *, levels=1):
 def read(path, *, private=False):
     raw = read_regular(path, 256000, private_levels=1 if private else 0)
     try:
-        return validate(json.loads(raw.decode("utf-8")))
+        return validate(json.loads(raw.decode("utf-8")), private=private)
     except RecursionError as exc:
         raise ValueError("Configuration is too deeply nested.") from exc
 
@@ -267,7 +279,8 @@ class Config:
         ) / "matty-plasma/settings.json"
         self.template = template
         self.warning = ""
-        self.settings = DEFAULTS.copy()
+        self.settings = dict(DEFAULTS, quickReactions=[])
+        self.account_reactions = {}
         self.servers = []
         self.default = ""
         paths = [Path("/etc/xdg/matty-plasma/defaults.json")]
@@ -333,13 +346,16 @@ class Config:
 
     def load(self, data):
         self.settings.update(data["settings"])
+        if "accountReactions" in data:
+            self.account_reactions = data["accountReactions"]
         self.default = data["default"]
         self.servers = data["servers"]
 
     def save(self, destination=None):
-        data = validate(
-            {"version": 1, "servers": self.servers, "default": self.default, "settings": self.settings}
-        )
+        data = {"version": 1, "servers": self.servers, "default": self.default, "settings": self.settings}
+        if destination is None and not self.template and self.account_reactions:
+            data["accountReactions"] = self.account_reactions
+        data = validate(data, private="accountReactions" in data)
         if destination or not self.template:
             atomic(
                 destination or self.path,

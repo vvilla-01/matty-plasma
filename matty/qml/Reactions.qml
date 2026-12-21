@@ -8,6 +8,8 @@ C.Popup {
     signal more(string postId)
     property string postId
     property var choices: []
+    property int current: 0
+    property bool editing: false
     readonly property var post: visible && postId ? client.posts.find(p=>p.id===postId) : null
     readonly property var groups: post?.reacts || []
     readonly property real u: ui.scale
@@ -22,34 +24,46 @@ C.Popup {
         if (name) client.react(id,name)
         else more(id)
     }
+    Connections {
+        target: reactionDefaults
+        function onFinished(index) {
+            if (!sheet.opened || !sheet.editing) return
+            sheet.editing=false
+            sheet.choices=client.quickReactions()
+            faces.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
     onPostChanged: if (visible && !post) close()
     parent: C.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(510*u, (parent?.width || 800)-32)
-    height: Math.min((parent?.height || 700)-32, (names.count ? 177+Math.min(names.count,5)*51 : 132)*u)
+    height: Math.min((parent?.height || 700)-32, (names.count ? 192+Math.min(names.count,5)*51 : 149)*u)
     padding: 18*u
     background: Rectangle { radius: 16*sheet.u; color: ui.bg; border.color: ui.line }
     modal: true
     focus: true
+    // Drop the previous post and its focus chain at once on a workspace switch.
+    exit: Transition {}
     onOpened: {
         names.currentIndex=0
         faces.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
     }
-    onClosed: { postId=""; choices=[] }
+    onClosed: { postId=""; choices=[]; current=0; editing=false }
     component Face: Item {
         required property var entry
         Picture {
+            id: picture
             anchors.fill: parent
             visible: !!parent.entry.image
             path: visible ? "emoji/"+parent.entry.image+"/image" : ""
         }
         C.Label {
-            visible: !parent.entry.image
+            visible: !parent.entry.image || picture.status!==Image.Ready
             anchors.centerIn: parent
-            text: parent.entry.symbol || parent.entry.emoji || "+"
+            text: parent.entry.image ? (parent.entry.name || "").slice(0,2) : parent.entry.symbol || parent.entry.emoji || "+"
             textFormat: Text.PlainText
-            font.pixelSize: Math.round(25*sheet.u)
-            font.family: parent.entry.name ? "Noto Color Emoji" : ui.font.family
+            font.pixelSize: Math.round((parent.entry.image ? 15 : 25)*sheet.u)
+            font.family: parent.entry.name && !parent.entry.image ? "Noto Color Emoji" : ui.font.family
             color: parent.parent.activeFocus ? ui.dark ? "#07182a" : "white" : ui.fg
             width: parent.width+4*sheet.u
             horizontalAlignment: Text.AlignHCenter
@@ -67,6 +81,26 @@ C.Popup {
                 color: ui.fg
                 Layout.fillWidth: true
             }
+            PanelButton {
+                id: edit
+                readonly property bool handlesDpad: true
+                objectName: "editQuickReactions"
+                text: qsTr("Edit")
+                Accessible.name: qsTr("Edit quick reactions")
+                icon.name: "document-edit"
+                Keys.onPressed: event=>{
+                    if ([Qt.Key_Left,Qt.Key_Right,Qt.Key_Down].includes(event.key))
+                        faces.itemAt(sheet.current)?.forceActiveFocus(Qt.TabFocusReason)
+                    else if ([Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
+                        if (!event.isAutoRepeat) click()
+                    } else return
+                    event.accepted=true
+                }
+                onClicked: {
+                    sheet.editing=true
+                    reactionDefaults.edit(edit, Math.min(5,sheet.current))
+                }
+            }
             TvHint { visible: client.bigscreen; button: qsTr("Back"); action: qsTr("Close") }
             ActionIcon { visible: !client.bigscreen; glyph: "dialog-close"; tip: qsTr("Close"); onClicked: sheet.close() }
         }
@@ -83,6 +117,7 @@ C.Popup {
                     readonly property bool nativeKeys: true
                     readonly property bool handlesDpad: true
                     objectName: "quickReaction"+index
+                    onActiveFocusChanged: if (activeFocus) sheet.current=index
                     readonly property bool mine: sheet.groups.some(g=>g.name===modelData.name && g.ids.includes(client.myId))
                     text: modelData.name || qsTr("More emoji")
                     Accessible.name: mine ? qsTr("Remove %1").arg(text) : text
@@ -103,8 +138,10 @@ C.Popup {
                     Keys.onPressed: event=>{
                         if (event.key===Qt.Key_Left || event.key===Qt.Key_Right)
                             faces.itemAt((index+faces.count+(event.key===Qt.Key_Left ? -1 : 1))%faces.count)?.forceActiveFocus(Qt.TabFocusReason)
+                        else if (event.key===Qt.Key_Up) edit.forceActiveFocus(Qt.TabFocusReason)
+                        else if (event.key===Qt.Key_Menu) { if (!event.isAutoRepeat) edit.click() }
                         else if (event.key===Qt.Key_Down && names.count) names.forceActiveFocus(Qt.TabFocusReason)
-                        else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) click()
+                        else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) { if (!event.isAutoRepeat) click() }
                         else return
                         event.accepted=true
                     }

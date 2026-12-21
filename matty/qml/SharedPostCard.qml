@@ -159,7 +159,8 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 6*card.u
                 Label {
-                    text: share.plan && share.ready ? qsTr("%n going", "", card.info.joined?.length || 0) : share.primary
+                    text: share.plan && share.ready ? qsTr("%n going", "", card.info.joined?.length || 0) :
+                          share.clip && share.ready ? (share.replay ? qsTr("Replay") : "") : share.primary
                     color: ui.accent
                 }
                 PanelButton {
