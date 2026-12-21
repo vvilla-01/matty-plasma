@@ -233,7 +233,8 @@ C.Popup {
     }
     component Control : ActionIcon {
         readonly property bool nativeKeys: true
-        implicitWidth: 40*gallery.u
+        mediaAction: true
+        implicitWidth: (mediaFace ? 52 : 40)*gallery.u
         implicitHeight: implicitWidth
         opacity: enabled ? 1 : .35
         ink: "white"
@@ -244,10 +245,12 @@ C.Popup {
             }
         }
         background: Rectangle {
-            radius: width/2
-            color: parent.hovered || parent.down ? "#465164" : "#c0272c35"
-            border.width: parent.visualFocus ? 2 : 0
-            border.color: "white"
+            radius: parent.mediaFace ? 11*gallery.u : width/2
+            color: parent.mediaFace ? (parent.tvFocus ? ui.accent : "#ea203450") :
+                parent.hovered || parent.down ? "#465164" : "#c0272c35"
+            border.width: parent.mediaFace ? (parent.tvFocus ? Math.ceil(2*gallery.u) : 1)
+                                          : parent.visualFocus ? 2 : 0
+            border.color: parent.mediaFace && !parent.tvFocus ? "#40ffffff" : "white"
         }
     }
     component PageLabel: C.Label {
@@ -545,14 +548,14 @@ C.Popup {
             id: actionStrip
             visible: gallery.chrome && gallery.loaded && !gallery.problem
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16*gallery.u }
-            height: 52*gallery.u
-            width: gallery.movie ? Math.min(parent.width-24,650*gallery.u) : 164*gallery.u
+            height: (client.bigscreen ? 68 : 52)*gallery.u
+            width: gallery.movie ? Math.min(parent.width-24,650*gallery.u) : (client.bigscreen ? 188 : 164)*gallery.u
             color: "#da080a0e"
-            radius: height/2
+            radius: client.bigscreen ? 16*gallery.u : height/2
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 6*gallery.u
-                spacing: 5*gallery.u
+                anchors.margins: (client.bigscreen ? 8 : 6)*gallery.u
+                spacing: (client.bigscreen ? 8 : 5)*gallery.u
                 Control { id: minus; visible: !gallery.movie; enabled: gallery.zoom>1; glyph: "zoom-out"; tip: qsTr("Zoom out"); onClicked: gallery.magnify(gallery.zoom/1.5) }
                 Control { id: fit; visible: !gallery.movie; glyph: "zoom-fit-best"; tip: qsTr("Fit image"); onClicked: gallery.magnify(1) }
                 Control { id: plus; visible: !gallery.movie; enabled: gallery.zoom<6; glyph: "zoom-in"; tip: qsTr("Zoom in"); onClicked: gallery.magnify(gallery.zoom*1.5) }

@@ -135,8 +135,8 @@ Item {
                         TapHandler { onTapped: ui.profile(row.post.author) }
                     }
                     C.Label { text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
-                    K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: 15; implicitHeight: 15 }
-                    K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: 15; implicitHeight: 15 }
+                    K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
+                    K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
                     Item { Layout.fillWidth: true }
                 }
                 RowLayout {
@@ -281,13 +281,14 @@ Item {
                         required property var modelData
                         readonly property bool audio: /^audio\//i.test(modelData.mime_type || "")
                         Layout.fillWidth: true
-                        K.Icon { source: file.audio ? "audio-x-generic" : "mail-attachment"; implicitWidth: 16*row.u; implicitHeight: implicitWidth }
+                        K.Icon { source: file.audio ? "audio-x-generic" : "mail-attachment"; implicitWidth: (row.tv ? 26 : 16)*row.u; implicitHeight: implicitWidth; isMask: row.tv; color: ui.fg }
                         C.Label {
                             text: file.audio ? (file.modelData.size>0 ? qsTr("Audio · %1").arg(Qt.locale().formattedDataSize(file.modelData.size)) : qsTr("Audio"))
                                              : file.modelData.name || qsTr("Attachment")
                             textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true
                         }
                         ActionIcon {
+                            mediaAction: true
                             glyph: "document-save"; tip: qsTr("Save file")
                             Accessible.name: file.modelData.name ? qsTr("Save %1").arg(file.modelData.name) : tip
                             onClicked: row.saveRequested(file.modelData)

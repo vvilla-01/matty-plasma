@@ -29,6 +29,7 @@ DEFAULTS = {
     "useSpotify": True,
     "allowWebRTC": not QUBES,
     "voiceSounds": True,
+    "navigationSounds": True,
     "normalizeMedia": True,
     "lockControls": not QUBES,
     "cache": False,

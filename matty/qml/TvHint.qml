@@ -6,19 +6,21 @@ RowLayout {
     id: hint
     required property string button
     required property string action
+    property color ink: ui.fg
+    property color actionInk: ui.muted
     spacing: 6*ui.scale
     Rectangle {
         radius: 5*ui.scale
-        color: Qt.alpha(ui.fg,.08)
+        color: Qt.alpha(hint.ink,.08)
         border.width: 1
-        border.color: Qt.alpha(ui.fg,.5)
+        border.color: Qt.alpha(hint.ink,.5)
         implicitHeight: 24*ui.scale
         implicitWidth: key.implicitWidth+14*ui.scale
         C.Label {
             id: key; anchors.centerIn: parent
-            color: ui.fg; font.pixelSize: 14*ui.scale; font.weight: Font.DemiBold
+            color: hint.ink; font.pixelSize: 14*ui.scale; font.weight: Font.DemiBold
             text: hint.button
         }
     }
-    C.Label { color: ui.muted; font.pixelSize: 15*ui.scale; text: hint.action }
+    C.Label { color: hint.actionInk; font.pixelSize: 15*ui.scale; text: hint.action }
 }

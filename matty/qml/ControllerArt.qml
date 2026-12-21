@@ -109,51 +109,104 @@ Canvas {
             for (let j=-1;j<2;j++) key(j*24,101,17,11,false,4)
             return
         }
-        // HP RC6 outline with flared ends, disc navigation and a dial pad.
+        // HP 438584-001 (RC1804911/06), viewed from the front.
         c.beginPath()
-        c.moveTo(-44,-127)
-        c.quadraticCurveTo(-44,-146,-25,-146)
-        c.lineTo(25,-146)
-        c.quadraticCurveTo(44,-146,44,-127)
-        c.bezierCurveTo(48,-45,35,-14,42,76)
-        c.lineTo(44,125)
-        c.quadraticCurveTo(44,146,23,146)
-        c.lineTo(-23,146)
-        c.quadraticCurveTo(-44,146,-44,125)
-        c.lineTo(-42,76)
-        c.bezierCurveTo(-35,-14,-48,-45,-44,-127)
+        c.moveTo(-44,-122)
+        c.quadraticCurveTo(-44,-147,-19,-147)
+        c.lineTo(19,-147)
+        c.quadraticCurveTo(44,-147,44,-122)
+        c.bezierCurveTo(47,-44,37,-31,39,4)
+        c.lineTo(41,104)
+        c.bezierCurveTo(41,136,25,147,0,147)
+        c.bezierCurveTo(-25,147,-41,136,-41,104)
+        c.lineTo(-39,4)
+        c.bezierCurveTo(-37,-31,-47,-44,-44,-122)
         c.closePath()
         stroke(false,2.4)
-        power(-26,-132)
-        line([-5,-134,5,-134],true,2.6)
-        ring(26,-132,5)
-        for (let j=0;j<4;j++) key(-27+j*18,-114,13,8)
-        for (let j=-1;j<2;j++) key(j*24,-98,19,10,true)
-        pad(-58,24)
-        key(-26,-26,20,11,true)
-        label(-26,-26,"DVD",7,true)
-        key(26,-26,20,11)
-        line([-18,-8,-28,-8,-25,-12])
-        ring(23,-8,6)
-        label(23,-8,"i",9)
-        for (let j=-1;j<2;j+=2) {
-            key(26*j,19,15,32,j===1,7)
-            line([26*j-3,11,26*j+3,11],j===1)
-            line([26*j,8,26*j,14],j===1)
-            line([26*j-3,27,26*j+3,27],j===1)
+        power(-28,-133)
+        ring(0,-133,1.5)
+        for (let j=-1;j<2;j+=2) key(28*j,-119,14,7)
+        line([-31,-119,-25,-119,-28,-122,-31,-119])
+        line([25,-121,31,-121,31,-117,25,-117,25,-121])
+        for (let j=0;j<4;j++) key(-29+j*19.4,-106,16,9)
+
+        // The Record TV and Live TV keys wrap around the square rocker.
+        function shoulder(side,y,active) {
+            c.save()
+            c.translate(29*side,y)
+            c.rotate(side*(y<-60 ? .66 : -.66))
+            key(0,0,17,9,active)
+            c.restore()
         }
-        ring(0,14,10)
-        key(0,33,12,6)
-        for (let j=-1;j<2;j++) key(24*j,49,18,10)
-        line([-2,46,3,49,-2,52,-2,46])
-        for (let j=0;j<4;j++) key(-27+j*18,63,13,7)
+        shoulder(-1,-90,true)
+        shoulder(1,-90,true)
+        key(0,-92,21,8)
+        ring(-1,-93,2)
+        line([1,-91,3,-89])
+        key(0,-65,43,41,true,9)
+        key(0,-65,17,15,true,4)
+        label(0,-65,"OK",8,true)
+        for (let j=0;j<4;j++) {
+            c.save()
+            c.translate(0,-65)
+            c.rotate(j*Math.PI/2)
+            line([-3,-13,0,-16,3,-13],true,1.8)
+            c.restore()
+        }
+        key(-32,-65,9,22)
+        key(32,-65,9,22,true)
+        key(-29,-40,14,12,false,4)
+        line([-31,-43,-34,-40,-25,-40,-25,-37])
+        key(0,-39,25,10)
+        label(0,-39,"i",9)
+        shoulder(1,-40,false)
+
+        // Start and mute sit between the volume and channel rockers.
+        for (let j=-1;j<2;j+=2) {
+            key(26*j,-12,14,34,j===1,5)
+            line([26*j-3,-22,26*j+3,-22],j===1)
+            line([26*j,-25,26*j,-19],j===1)
+            line([26*j-3,-2,26*j+3,-2],j===1)
+        }
+        line([-28,-12,-24,-15,-24,-9,-28,-12])
+        label(26,-12,"CH",7,true)
+        ring(0,-18,10)
+        for (let j=0;j<4;j++) key(j%2*6-3,-21+Math.floor(j/2)*6,4,4,false,1)
+        key(0,0,15,7)
+        line([-2,-2,2,2]); line([2,-2,-2,2])
+        key(-18,15,26,9)
+        ring(-18,15,2)
+        key(18,15,26,10,true)
+        label(18,15,"DVD",7,true)
+        for (let j=-1;j<2;j+=2) {
+            key(27*j,30,12,10)
+            key(10*j,30,15,14)
+            key(22*j,46,19,9)
+            line([20*j,44,24*j,46,20*j,48,20*j,44])
+            line([26*j,44,26*j,48])
+            for (let x of [24,28]) line([x*j,28,(x+3)*j,30,x*j,32,x*j,28])
+        }
+        line([-12,27,-7,30,-12,33,-12,27])
+        line([8,27,8,33]); line([12,27,12,33])
+        key(0,46,16,9)
+        key(0,46,4,4,false,1)
         for (let i=0;i<12;i++) {
             const x=(i%3-1)*23
-            const y=79+Math.floor(i/3)*14
-            key(x,y,18,10,false,4)
-            label(x,y,"123456789*0#"[i],8)
+            const y=61+Math.floor(i/3)*15
+            key(x,y,19,11,false,4)
+            label(x,y,"123456789*0#"[i],9)
         }
-        key(-23,135,17,6)
-        key(23,135,17,6)
+        key(-12,121,19,10)
+        key(12,121,19,10)
+        label(-12,121,"C",7)
+        label(12,121,"↵",8)
+        label(0,136,"hp",10)
+        if (width/scale>=191) {
+            for (let [x,y,t] of [[-29,-90,"Rec TV"],[29,-90,"Live TV"],[32,-65,"Guide"],[18,15,"DVD"]]) {
+                const s=x>0 ? 1 : -1
+                line([s*39,y,s*51,y],true,1.4)
+                label(s*74,y,t,10,true)
+            }
+        }
     }
 }

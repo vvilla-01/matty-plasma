@@ -79,7 +79,9 @@ C.ApplicationWindow {
         id: action
         readonly property bool nativeKeys: client.bigscreen
         font.pixelSize: Math.round((client.bigscreen ? 15 : 13)*ui.scale)
-        Layout.minimumHeight: client.bigscreen ? 36*ui.scale : 32
+        Layout.minimumHeight: client.bigscreen ? 46*ui.scale : 32
+        Binding { target: action; property: "icon.width"; value: Math.round(26*ui.scale); when: ui.tv }
+        Binding { target: action; property: "icon.height"; value: Math.round(26*ui.scale); when: ui.tv }
         display: callBar.compact ? C.AbstractButton.IconOnly : C.AbstractButton.TextBesideIcon
         Accessible.name: text
         C.ToolTip.visible: callBar.compact && (hovered || activeFocus)
@@ -113,6 +115,18 @@ C.ApplicationWindow {
                                         controller==="Keyboard" ? "F6" : qsTr("Menu")
     readonly property string toolsKey: controller==="TV remote" ? qsTr("Hold →") : menuKey
     readonly property bool mediaSurface: chat.galleryOpen || playback.expanded
+    NavigationFeedback {
+        id: feedback
+        enabled: ui.tv && ui.active && client.settings.navigationSounds &&
+                 !client.template && !(ui.inCall && ui.call.deafened)
+        page: setup.visible ? setup.stage : home.visible ? "home" : sidebar.visible ? "channels"
+              : pluginPanel.visible ? "panel"+pluginPanel.section : "conversation"
+        channel: client.channelId+"/"+client.rootId
+        popup: ui.popupFocused
+        viewer: ui.mediaSurface
+    }
+    function navigationKey(key, repeat) { feedback.begin(key,repeat) }
+    function playCue(sound) { feedback.play(sound) }
     readonly property real scale: tv ? Math.max(.85, Math.min(4.5, width / 1024, height / 570)) : 1
     readonly property real tvSafe: tv ? Math.round(32*scale) : 0
     readonly property string theme: client.settings.theme
@@ -399,7 +413,7 @@ C.ApplicationWindow {
                 source: callBar.micOn ? "microphone-sensitivity-high" : "microphone-sensitivity-muted"
                 isMask: true
                 color: callBar.micOn ? ui.accent : ui.muted
-                implicitWidth: 22*ui.scale; implicitHeight: implicitWidth
+                implicitWidth: (ui.tv ? 27 : 22)*ui.scale; implicitHeight: implicitWidth
             }
             ColumnLayout {
                 Layout.fillWidth: true; Layout.minimumWidth: 0

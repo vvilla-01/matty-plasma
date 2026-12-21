@@ -462,7 +462,7 @@ Rectangle {
                     Field { id: user; objectName: "username"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Username or email"); onAccepted: secret.forceActiveFocus() }
                     Field { id: secret; objectName: "loginSecret"; visible: setup.auth && kind.currentIndex<2; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: kind.currentIndex===0 ? qsTr("Password") : qsTr("Access token"); onAccepted: setup.signIn() }
                     Field { id: mfa; objectName: "loginMfa"; visible: setup.auth && kind.currentIndex===0; Layout.fillWidth: true; placeholderText: qsTr("Two-factor code, if enabled"); onAccepted: setup.signIn() }
-                    Toggle { visible: setup.auth; text: qsTr("Save sessions in the desktop wallet for all servers"); checked: client.settings.remember; onToggled: client.setting("remember",checked) }
+                    Toggle { visible: setup.auth; text: qsTr("Save sessions in the desktop wallet for all servers"); checked: client.settings.remember; onToggled: { client.setting("remember",checked); ui.playCue(checked ? "on" : "off") } }
                     C.Label { visible: !!client.error; color: K.Theme.negativeTextColor; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: client.error }
                     RowLayout {
                         Layout.topMargin: 7

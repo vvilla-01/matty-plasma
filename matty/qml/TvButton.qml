@@ -41,7 +41,7 @@ Bigscreen.Button {
         K.Icon {
             source: control.icon.name
             visible: !!control.icon.name
-            Layout.preferredHeight: 23 * ui.scale
+            Layout.preferredHeight: 26 * ui.scale
             Layout.preferredWidth: Layout.preferredHeight
             isMask: true
             color: control.ink

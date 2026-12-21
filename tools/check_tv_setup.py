@@ -51,6 +51,8 @@ def run(*_):
             key(Qt.Key_Select, 350)
             focused("choice_mode")
             key(Qt.Key_Up, 260)
+            focused("choice_mode")
+            key(Qt.Key_Left)
             focused("settingsPage0")
             rail = window.activeFocusItem()
             origin = rail.mapToScene(QPointF())
@@ -64,9 +66,29 @@ def run(*_):
             focused("choice_theme")
             before = client.settings["theme"]
             key(Qt.Key_Right)
-            assert client.settings["theme"] != before
-            key(Qt.Key_Left)
             assert client.settings["theme"] == before
+            key(Qt.Key_Left)
+            focused("settingsPage0")
+            key(Qt.Key_Right)
+            key(Qt.Key_Down)
+            key(Qt.Key_Select)
+            key(Qt.Key_Right)
+            focused("choice_theme")
+            assert client.settings["theme"] == before
+            key(Qt.Key_Select)
+            assert client.settings["theme"] != before
+            key(Qt.Key_Select)
+            key(Qt.Key_Left)
+            key(Qt.Key_Select)
+            assert client.settings["theme"] == before
+            for name in ("accent", "members", "colorNames", "collapsed", "notifications"):
+                key(Qt.Key_Down)
+                focused(("choice_" if name == "accent" else "option_") + name)
+            key(Qt.Key_Up)
+            focused("option_collapsed")
+            before = client.settings["collapsed"]
+            key(Qt.Key_Right)
+            assert client.settings["collapsed"] == before
             for _ in range(25):
                 if window.activeFocusItem().objectName() == "option_voiceSounds":
                     break
@@ -76,6 +98,7 @@ def run(*_):
             key(Qt.Key_Select)
             assert client.settings["voiceSounds"] != before
             for name in (
+                "navigationSounds",
                 "normalizeMedia",
                 "lockControls",
                 *(

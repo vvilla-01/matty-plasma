@@ -312,6 +312,7 @@ class ClipDownloads(unittest.TestCase):
             client.demo()
             panel = client.plugin
             self.configure(panel)
+            panel._clips[0]["canShare"] = True
             panel._preview = False
             panel._notify()
             window.requestActivate()
@@ -326,6 +327,22 @@ class ClipDownloads(unittest.TestCase):
             tile = button
             while tile.objectName() != "pluginCard0":
                 tile = tile.parentItem()
+            vote = tile.findChild(QObject, "clipVote0")
+            share = tile.findChild(QObject, "pluginShare0")
+            window.showNormal()
+            for screen_width in (960, 1280):
+                window.resize(screen_width, screen_width * 9 // 16)
+                QTest.qWait(120)
+                unit = window.property("scale")
+                for action in (vote, button, share):
+                    self.assertTrue(action.isVisible() and action.property("mediaFace"))
+                    self.assertGreaterEqual(action.height(), 49 * unit)
+                    glyph = action.findChild(QObject, "panelGlyph")
+                    self.assertTrue(glyph.property("drawing"))
+                    self.assertGreaterEqual(glyph.width(), 29 * unit)
+                self.assertLessEqual(vote.x() + vote.width() + 6 * unit, button.x())
+                self.assertLessEqual(button.x() + button.width() + 6 * unit, share.x())
+                self.assertEqual(button, window.activeFocusItem())
             width = button.width()
             QTest.keyClick(window, Qt.Key_Select)
             reply = self.redeem()

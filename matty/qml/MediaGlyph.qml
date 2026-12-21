@@ -1,0 +1,99 @@
+import QtQuick
+import QtQuick.Shapes
+import org.kde.kirigami as K
+
+// TV controls need a consistent stroke even when the icon theme changes
+// from small symbolic icons to detailed, full-colour artwork at 32 px.
+Loader {
+    id: icon
+    required property string glyph
+    required property color ink
+    property bool tv: client.bigscreen
+    property bool mask: true
+    active: !!glyph
+    readonly property bool solid: glyph==="media-playback-start" || glyph==="media-playback-pause" ||
+                                  glyph==="like-liked" || glyph==="process-stop"
+    readonly property string drawing: {
+        if (!tv) return ""
+        switch (glyph) {
+        case "go-home": return "M2 11 L12 2.5 22 11 M5 9 V21 H10 V14 H14 V21 H19 V9"
+        case "mail-attachment": return "M20.5 11 L12 19.5 C6 25.5 -2 17.5 4 11.5 L12.5 3 C16.5 -1 22.5 5 18.5 9 L10 17.5 C8 19.5 5 16.5 7 14.5 L15 6.5"
+        case "input-keyboard": return "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.1 M10 9 h.1 M14 9 h.1 M18 9 h.1 M6 12 h.1 M10 12 h.1 M14 12 h.1 M18 12 h.1 M8 15.5 H16"
+        case "smiley-add": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M8.7 9 v1 M15.3 9 v1 M8 14 Q12 19 16 14"
+        case "mail-send": return "M2 10 L21.5 2.5 14 22 10 14 Z M10 14 L21 3"
+        case "call-stop": return "M2 13 Q2 8 12 8 Q22 8 22 13 V16 Q22 17 21 17 L17 16 Q16 16 16 15 V13 Q12 11 8 13 V15 Q8 16 7 16 L3 17 Q2 17 2 16 Z"
+        case "audio-input-microphone": return "M9 5 A3 3 0 0 1 15 5 V11 A3 3 0 0 1 9 11 Z M5 10 V11 A7 7 0 0 0 19 11 V10 M12 18 V22 M9 22 H15"
+        case "microphone-sensitivity-muted": return "M9 5 A3 3 0 0 1 15 5 V10 M9 9 V11 A3 3 0 0 0 14 13.5 M5 10 V11 A7 7 0 0 0 16.5 16.5 M19 13 V10 M12 18 V22 M9 22 H15 M3 3 L21 21"
+        case "document-save": return "M12 2.5 V15 M6.5 10 L12 15.5 17.5 10 M3 15 V19 Q3 21 5 21 H19 Q21 21 21 19 V15"
+        case "document-share": return "M8 11 L16 6 M8 13 L16 18 M8.7 12 A3.1 3.1 0 1 1 2.5 12 A3.1 3.1 0 1 1 8.7 12 M21.5 5 A3 3 0 1 1 15.5 5 A3 3 0 1 1 21.5 5 M21.5 19 A3 3 0 1 1 15.5 19 A3 3 0 1 1 21.5 19"
+        case "view-calendar":
+        case "view-calendar-day": return "M5 5 H19 Q21 5 21 7 V19 Q21 21 19 21 H5 Q3 21 3 19 V7 Q3 5 5 5 Z M3 10 H21 M8 2 V7 M16 2 V7 M7 14 h1 M12 14 h1 M17 14 h.1 M7 17.5 h1 M12 17.5 h1"
+        case "video-display": return "M5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H5 Q3 17 3 15 V6 Q3 4 5 4 Z M12 17 V21 M8 21 H16"
+        case "audio-headphones": return "M3 16 V12 A9 9 0 0 1 21 12 V16 M3 14 Q3 12 5 12 H8 V21 H5 Q3 21 3 19 Z M21 14 Q21 12 19 12 H16 V21 H19 Q21 21 21 19 Z"
+        case "view-list-details": return "M3 21 V10 H9 V21 Z M9 21 V4 H15 V21 Z M15 21 V14 H21 V21 Z"
+        case "like":
+        case "like-liked": return "M12 20.5 C9 18 2.5 13.5 2.5 8.7 C2.5 3.2 9 1.8 12 6.8 C15 1.8 21.5 3.2 21.5 8.7 C21.5 13.5 15 18 12 20.5 Z"
+        case "media-playback-start": return "M6 4 Q6 2 8 3 L21 11 Q22.5 12 21 13 L8 21 Q6 22 6 20 Z"
+        case "media-playback-pause": return "M5 4 H9 V20 H5 Z M15 4 H19 V20 H15 Z"
+        case "audio-volume-high": return "M3 9 H7 L12 5 V19 L7 15 H3 Z M16 8 Q20 12 16 16 M19 5 Q26 12 19 19"
+        case "audio-volume-muted": return "M3 9 H7 L12 5 V19 L7 15 H3 Z M16 9 L22 15 M16 15 L22 9"
+        case "view-refresh": return "M20 10 A8.2 8.2 0 1 0 19 17 M20 4 V10 H14"
+        case "view-fullscreen": return "M3 9 V3 H9 M15 3 H21 V9 M21 15 V21 H15 M9 21 H3 V15"
+        case "view-restore": return "M3 9 H9 V3 M15 3 V9 H21 M21 15 H15 V21 M9 21 V15 H3"
+        case "window-minimize": return "M4 17 H20"
+        case "process-stop": return "M7 5 H17 Q19 5 19 7 V17 Q19 19 17 19 H7 Q5 19 5 17 V7 Q5 5 7 5 Z"
+        case "window-close": return "M5 5 L19 19 M5 19 L19 5"
+        case "internet-services":
+        case "internet-web-browser": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M2.5 12 H21.5 M12 2.5 C6 6 6 18 12 21.5 C18 18 18 6 12 2.5 Z"
+        case "unlock": return "M7 10 V7 A5 5 0 0 1 17 7 M6 10 H18 Q20 10 20 12 V19 Q20 21 18 21 H6 Q4 21 4 19 V12 Q4 10 6 10 Z M12 14 V17"
+        case "configure": return "M3 7 H6 M12 7 H21 M3 17 H12 M18 17 H21 M12 7 A3 3 0 1 1 6 7 A3 3 0 1 1 12 7 M18 17 A3 3 0 1 1 12 17 A3 3 0 1 1 18 17"
+        case "go-previous": return "M15.5 4 L7.5 12 15.5 20"
+        case "go-next": return "M8.5 4 L16.5 12 8.5 20"
+        case "go-down": return "M5 9 L12 16 19 9"
+        case "list-add": return "M4 12 H20 M12 4 V20"
+        case "checkmark": return "M3 12 L9 18 21 5"
+        case "zoom-in":
+        case "zoom-out": return "M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21 M7 10 H13" +
+                                (glyph==="zoom-in" ? " M10 7 V13" : "")
+        case "zoom-fit-best": return "M3 8 V3 H8 M16 3 H21 V8 M21 16 V21 H16 M8 21 H3 V16 M8 9 H16 V15 H8 Z"
+        case "search": return "M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"
+        case "pin": return "M14 2 L22 10 M15 3 L8 8 L5 8 L4 9 L15 20 L16 19 V16 L21 9 M9.5 14.5 L3 21"
+        case "documentinfo": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M12 7 V7.5 M12 11 V17"
+        case "group": return "M12 8 A3.5 3.5 0 1 1 5 8 A3.5 3.5 0 1 1 12 8 M2 20 V19 C2 12.5 15 12.5 15 19 V20 M16 5 A3.5 3.5 0 0 1 16 11.5 M17.5 15 Q22 16 22 20"
+        case "preferences-desktop-theme": return "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M12 2 V22 M16 7 V17 M19.5 10 V14"
+        case "preferences-desktop-notification": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20"
+        case "wallet-open": return "M3 8 V6 Q3 4 5 4 H17 V8 M21 12 V8 H3 V18 Q3 20 5 20 H21 V16 M21 12 H16 A2 2 0 1 0 16 16 H21 Z"
+        case "security-high": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M8.5 11 L11 13.5 15.5 9"
+        case "mail-message": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H10 L4 21 V17 Q3 17 3 15 Z M8 9 H16 M8 13 H13"
+        default: return ""
+        }
+    }
+    sourceComponent: drawing ? vector : themed
+    Component {
+        id: themed
+        K.Icon {
+            source: icon.glyph
+            isMask: icon.mask
+            color: icon.ink
+        }
+    }
+    Component {
+        id: vector
+        Item {
+            Shape {
+                anchors.centerIn: parent
+                width: 24
+                height: 24
+                scale: Math.min(parent.width, parent.height)/24
+                ShapePath {
+                    strokeColor: icon.ink
+                    strokeWidth: icon.solid ? 1 : 2
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: icon.solid ? icon.ink : "transparent"
+                    PathSvg { path: icon.drawing }
+                }
+            }
+        }
+    }
+}

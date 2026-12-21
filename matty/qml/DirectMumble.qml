@@ -291,7 +291,7 @@ C.Dialog {
             readonly property var tvDown: rooms.currentItem
             text: qsTr("Push to talk · hold F8 while Matty is active")
             checked: mumble.holdMode
-            onToggled: mumble.setHoldMode(checked)
+            onToggled: { mumble.setHoldMode(checked); ui.playCue(checked ? "on" : "off") }
         }
         ListView {
             id: rooms

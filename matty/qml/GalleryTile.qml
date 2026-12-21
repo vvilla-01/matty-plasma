@@ -65,17 +65,17 @@ Item {
         Rectangle {
             visible: !!tile.file.video
             anchors.centerIn: parent
-            width: Math.min(46*ui.scale, tile.width, tile.height)
+            width: Math.min((client.bigscreen ? 54 : 46)*ui.scale, tile.width, tile.height)
             height: width
             radius: width/2
             color: "#b0000000"
-            K.Icon {
+            MediaGlyph {
                 anchors.centerIn: parent
-                width: parent.width * .52
+                active: !!tile.file.video
+                width: parent.width * (client.bigscreen ? .56 : .52)
                 height: width
-                source: "media-playback-start"
-                isMask: true
-                color: "white"
+                glyph: "media-playback-start"
+                ink: "white"
             }
         }
         Rectangle {
@@ -99,6 +99,7 @@ Item {
                  (pointer.hovered || preview.activeFocus || save.activeFocus)
         ActionIcon {
             id: save
+            mediaAction: true
             anchors.fill: parent
             glyph: "document-save"
             tip: qsTr("Save file")

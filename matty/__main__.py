@@ -47,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.25.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.26.0")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -119,7 +119,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.25.0")
+    app.setApplicationVersion("0.26.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -228,6 +228,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .routing import PanelVoice
     from .share import Share
     from .tv_pointer import TvPointer
+    from .ui_sounds import UiSounds
     from .voice import Voice
 
     share = Share()
@@ -255,6 +256,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     controls = CallControls(client, routing, inactive=demo or probe is not None)
     routing.changed.connect(client._schedule_trim)
     engine = QQmlApplicationEngine()
+    cues = UiSounds(engine)
     engine.addImageProvider("matty-preview", media.previewProvider())
     for name, obj in dict(
         client=client,
@@ -270,6 +272,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         callControls=controls,
         emojiEditor=editor,
         remotePad=keypad,
+        navigationCues=cues,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
 
@@ -395,6 +398,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             ):
                 return False
             pressed = event.type() == QEvent.KeyPress
+            if pressed and client.settings["navigationSounds"]:
+                win.navigationKey(int(translated(event)), event.isAutoRepeat())
             if event.key() == Qt.Key_Right and self.timeline_right(pressed, event):
                 return True
             # Keep both edges of XF86OK before the keypad maps it to a
@@ -510,6 +515,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         share.close()
         win.removeEventFilter(pointer)
         win.removeEventFilter(remote)
+        cues.stop()
         media.detachPlayback()
         client.disconnectServer()
         client.panelChanged.disconnect(bind_panel)

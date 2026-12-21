@@ -22,11 +22,15 @@ def main():
         root / "matty/emoji.tsv": args.android / "app/src/main/assets/emoji.tsv",
         root / "matty/matty.svg": args.android / "docs/icon.svg",
     }
+    # Only the four call sounds are shared. Bigscreen navigation sounds
+    # are generated locally and verified against their score in test_ui_sounds.
+    for cue in ("join", "leave", "other_join", "other_leave"):
+        name = f"voice_{cue}.wav"
+        files[root / "matty/sounds" / name] = args.android / "app/src/main/res/raw" / name
     for directory, origin in (
         ("tests/fixtures/plugin", args.plugin / "contract/fixtures"),
         ("tests/fixtures/voice", args.plugin / "contract/fixtures"),
         ("tests/fixtures/verify", args.android / "app/src/test/resources/verify"),
-        ("matty/sounds", args.android / "app/src/main/res/raw"),
         ("matty/pins", args.plugin / "server/release/pins"),
     ):
         for f in (root / directory).iterdir():
@@ -35,7 +39,7 @@ def main():
     changed = [
         str(f.relative_to(root))
         for f, source in files.items()
-        if not source.is_file() or source.read_bytes() != f.read_bytes()
+        if not f.is_file() or not source.is_file() or source.read_bytes() != f.read_bytes()
     ]
     if changed:
         raise SystemExit("Review changed or missing companion files\n" + "\n".join(changed))

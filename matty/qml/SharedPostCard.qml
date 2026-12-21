@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as K
 
 Rectangle {
     id: card
@@ -92,13 +91,13 @@ Rectangle {
             Rectangle {
                 visible: !!share.clip || !share.ready
                 anchors.centerIn: parent
-                width: 43*card.u; height: width; radius: width/2
+                width: (card.tv ? 54 : 43)*card.u; height: width; radius: width/2
                 color: "#b0071424"
-                K.Icon {
+                MediaGlyph {
                     anchors.centerIn: parent
-                    width: 23*card.u; height: width
-                    source: share.gone ? "edit-delete" : !share.canOpen ? "view-refresh" : share.symbol
-                    isMask: true; color: "white"
+                    width: (card.tv ? 30 : 23)*card.u; height: width
+                    glyph: share.gone ? "edit-delete" : !share.canOpen ? "view-refresh" : share.symbol
+                    ink: "white"
                 }
             }
             C.Label {
@@ -165,6 +164,7 @@ Rectangle {
                 }
                 PanelButton {
                     objectName: "sharedCardSecondary"
+                    mediaAction: true
                     visible: share.ready && (!!share.clip || card.info.userId !== client.myId)
                     enabled: share.canChange
                     highlighted: share.clip ? !!card.info.voted : !!card.info.attending

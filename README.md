@@ -54,12 +54,16 @@ When the TV home first opens, **Open conversation** has focus. Press **OK** to r
 
 **Back** from Settings restores focus to the previous screen. The **Quick reactions** editor opens above Settings. Session recovery, voice sign-in and the prompts for external links, signing out and removing a server use TV controls.
 
-Open **Settings → Controller**. Move Left or Right to preview a layout and press OK to apply it. **Auto** uses HP MCE on Bigscreen and Keyboard on desktop. Choosing the **TV remote** or **Keyboard** profile suspends the MCE number pad without changing your saved T9 mode. In the **Keyboard** profile, enable **Vim shortcuts** for a second set of controls.
+In TV Settings, **Up** and **Down** move through enabled settings across category boundaries. **Left** returns to the category list. **OK** switches a toggle. For a setting with several choices, press **OK** to edit, use **Left** and **Right** to preview values, then **OK** to save. **Back** cancels the edit. Moving away also discards a pending choice.
+
+**Settings → Voice and video → Bigscreen navigation sounds** controls the soft cues for moving, opening, going back, switching a toggle on or off, and saving a choice. They start enabled on Bigscreen. Holding a direction limits the rate of sounds. These cues stay off in desktop mode, in the offline template editor and during a deafened call.
+
+Open **Settings → Controller**. On TV, press OK before browsing controller layouts, then OK to apply one. **Auto** uses HP MCE on Bigscreen and Keyboard on desktop. Choosing the **TV remote** or **Keyboard** profile suspends the MCE number pad without changing your saved T9 mode. In the **Keyboard** profile, enable **Vim shortcuts** for a second set of controls.
 
 - **Keyboard** uses F6 for channel tools, Ctrl+K for channels and Ctrl+F for search. The regular keyboard shortcuts remain available with Vim shortcuts enabled.
 - **Vim shortcuts** work while reading messages. Press **j** or **k** to move down or up, **h** for channels, **i** or **l** to write, **/** to search, **gg** for the first loaded message and **Shift+G** for the latest. Press **Esc** in the composer to return to the messages. Text fields keep normal typing.
 - **TV remote** needs only directions, OK and Back. From the message list, tap **Right** to write or hold **Right** for half a second to reach the channel tools.
-- **HP MCE 438584-001** uses the [HP RC6 layout](https://h10032.www1.hp.com/ctg/Manual/c02626116.pdf#page=13) and [Linux RC6 MCE bindings](https://github.com/torvalds/linux/blob/master/drivers/media/rc/keymaps/rc-rc6-mce.c). Plasma can reserve the ⓘ and Start buttons. Matty listens for keys in its focused window and never changes the system keymap. Menu and Info still work where [Bigscreen](https://plasma-bigscreen.org/docs/inputs/) passes them through.
+- **HP MCE 438584-001** uses the [438584-001 button layout](https://www.keystoneenterprises.com/hp-remote-control-all-in-one-tv-remote-for-windows-media-center-438584-001.html) and [Linux RC6 MCE bindings](https://github.com/torvalds/linux/blob/master/drivers/media/rc/keymaps/rc-rc6-mce.c). Plasma can reserve the ⓘ and Start buttons. Matty listens for keys in its focused window and never changes the system keymap. Menu and Info still work where [Bigscreen](https://plasma-bigscreen.org/docs/inputs/) passes them through.
 
 | Remote | What it does |
 |---|---|
@@ -69,7 +73,7 @@ Open **Settings → Controller**. Move Left or Right to preview a layout and pre
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
-| DVD Menu or hold Right on a post | Focus **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
+| DVD Menu or hold Right on a post | Focus **Jump to recent** or the new-message count when present. Otherwise start at **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
 | OK on a post | View a picture or play an uploaded video full screen without controls. Otherwise open a single link, choose between multiple links or show message actions |
 | Hold OK on a post | Show the message actions, including on media and link posts |
 | Double-press OK on a post | Toggle the reaction chosen under **Settings → Chat → Double OK reaction** |
@@ -238,7 +242,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.25.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.25.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.26.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.26.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

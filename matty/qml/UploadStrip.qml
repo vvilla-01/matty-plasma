@@ -147,6 +147,7 @@ ListView {
             }
             ActionIcon {
                 objectName: "removeUpload" + tile.index
+                mediaAction: true
                 readonly property bool nativeKeys: true
                 focus: true
                 glyph: "window-close"

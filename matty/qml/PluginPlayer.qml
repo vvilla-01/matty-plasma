@@ -199,9 +199,10 @@ Item {
 
     component Control: ActionIcon {
         readonly property bool nativeKeys: true
+        mediaAction: true
         focusPolicy: Qt.StrongFocus
         selected: client.bigscreen && activeFocus
-        implicitWidth: Math.round(38 * root.u)
+        implicitWidth: Math.round((mediaFace ? 52 : 38) * root.u)
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
         Keys.onPressed: event => {
@@ -269,7 +270,7 @@ Item {
             visible: !root.expanded || root.chrome
             anchors.bottom: parent.bottom
             width: parent.width
-            height: root.expanded ? Math.round(66 * root.u) : parent.height
+            height: root.expanded ? Math.round((client.bigscreen ? 76 : 66) * root.u) : parent.height
             color: ui.panel
             Rectangle {
                 anchors.bottom: parent.bottom
@@ -339,7 +340,7 @@ Item {
             anchors.fill: bar
             anchors.leftMargin: (root.expanded ? 0 : picture.x + picture.width) + Math.round(12 * root.u)
             anchors.rightMargin: Math.round(12 * root.u)
-            spacing: Math.round(5 * root.u)
+            spacing: Math.round((client.bigscreen ? 9 : 5) * root.u)
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0

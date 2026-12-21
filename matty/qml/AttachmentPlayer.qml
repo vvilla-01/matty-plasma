@@ -23,6 +23,7 @@ Rectangle {
 
     component Control: ActionIcon {
         id: control
+        mediaAction: true
         readonly property bool nativeKeys: true
         Keys.onPressed: event=>{
             const keys=[toggle,audio,enlarge,stopButton].filter(c=>c.enabled)
@@ -39,7 +40,7 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 7*bar.u
-        spacing: 5*bar.u
+        spacing: (client.bigscreen ? 9 : 5)*bar.u
         Item {
             id: preview
             Layout.fillHeight: true

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -88,6 +88,8 @@ class ControllerTests(unittest.TestCase):
             QTest.qWait(160)
             self.assertEqual(focus(), "choice_mode")
             tap(Qt.Key_Up)
+            self.assertEqual(focus(), "choice_mode")
+            tap(Qt.Key_Left)
             self.assertEqual(focus(), "settingsPage0")
             tap(Qt.Key_Up)
             self.assertEqual(focus(), "prefsCloseButton")
@@ -100,6 +102,24 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(focus(), "controllerChoice0")
             art = win.findChild(QObject, "controllerArt")
             self.assertTrue(art.isVisible())
+            tap(Qt.Key_Right)
+            self.assertEqual(focus(), "controllerChoice0")
+            tap(Qt.Key_Up)
+            self.assertEqual(focus(), "chooseQuickReactions")
+            QTest.qWait(170)
+            item = win.activeFocusItem()
+            self.assertLessEqual(item.mapToScene(QPointF(0, item.height())).y(), win.height())
+            tap(Qt.Key_Down)
+            self.assertEqual(focus(), "controllerChoice0")
+            tap(Qt.Key_Down)
+            self.assertEqual(focus(), "choice_tvKeypad")
+            tap(Qt.Key_Select)
+            tap(Qt.Key_Right)
+            self.assertEqual(client.settings["tvKeypad"], "Predictive")
+            tap(Qt.Key_Back)
+            self.assertEqual(focus(), "choice_tvKeypad")
+            tap(Qt.Key_Up)
+            tap(Qt.Key_Select)
             tap(Qt.Key_Right)
             tap(Qt.Key_Right)
             self.assertEqual(art.property("device"), "TV remote")
@@ -125,11 +145,12 @@ class ControllerTests(unittest.TestCase):
             self.assertTrue(timeline.hasActiveFocus())
             tap(Qt.Key_Comma, Qt.ControlModifier)
             QTest.qWait(180)
-            tap(Qt.Key_Up)
+            tap(Qt.Key_Left)
             for _ in range(6):
                 tap(Qt.Key_Down)
             tap(Qt.Key_Right)
             self.assertEqual(focus(), "controllerChoice2")
+            tap(Qt.Key_Return)
             tap(Qt.Key_Right)
             tap(Qt.Key_Return)
             self.assertEqual(win.property("controller"), "Keyboard")

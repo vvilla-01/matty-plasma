@@ -9,6 +9,10 @@ C.Dialog {
     property string channel: ""
     property int section: 0
     property int distributorIndex: 0
+    // A choice has a private preview until the second OK. In particular,
+    // browsing past Desktop must not switch modes under the remote user.
+    property Item editor: null
+    property Item enteringFromBelow: null
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
@@ -16,11 +20,13 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]}
     ]
     function selectSection(index, dir) {
+        editor=null
+        enteringFromBelow=null
         revealMotion.stop()
         if (tv && section!==index && K.Units.shortDuration>0 && K.Units.longDuration>0) {
             sectionMotion.stop()
@@ -28,20 +34,46 @@ C.Dialog {
             sectionMotion.start()
         }
         section = index
-        viewport.contentItem.contentY = 0
+        if (dir>=0) viewport.contentItem.contentY = 0
         if (!dir) {
             navigation.itemAt(index)?.forceActiveFocus(Qt.TabFocusReason)
             return
         }
-        const items = categories[index].controls.filter(b=>b.enabled)
-        items[dir>0 ? 0 : items.length-1]?.forceActiveFocus(Qt.TabFocusReason)
+        const items = categories[index].controls.filter(b=>b.enabled && b.visible)
+        const target = items[dir>0 ? 0 : items.length-1]
+        if (dir<0) enteringFromBelow=target
+        target?.forceActiveFocus(Qt.TabFocusReason)
     }
     function step(item, dir) {
-        const items = categories[section].controls.filter(b=>b.enabled)
+        editor=null
+        enteringFromBelow=null
+        const items = categories[section].controls.filter(b=>b.enabled && b.visible)
         const next = items.indexOf(item)+dir
         if (next>=0 && next<items.length) items[next].forceActiveFocus(Qt.TabFocusReason)
         else if (section+dir>=0 && section+dir<categories.length) selectSection(section+dir,dir)
-        else selectSection(section,0)
+    }
+    function settingKey(item, event) {
+        if (!tv) return
+        const key=event.key
+        if (key===Qt.Key_Up || key===Qt.Key_Down)
+            step(item,key===Qt.Key_Up ? -1 : 1)
+        else if (key===Qt.Key_Left || key===Qt.Key_Right) {
+            if (editor===item) {
+                item.adjust(key===Qt.Key_Left ? -1 : 1)
+                ui.playCue("move")
+            }
+            else if (key===Qt.Key_Left) selectSection(section,0)
+        } else if ([Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return,Qt.Key_Space].includes(key)) {
+            if (!event.isAutoRepeat) {
+                const editing=editor===item
+                item.click()
+                if (editing) ui.playCue("confirm")
+                else if (editor===item) ui.playCue("open")
+            }
+        } else if (editor===item && (key===Qt.Key_Escape || key===Qt.Key_Back)) {
+            if (!event.isAutoRepeat) { editor=null; ui.playCue("back") }
+        } else return
+        event.accepted=true
     }
     function reveal() {
         if (!visible || !viewport.contentItem) return
@@ -52,6 +84,13 @@ C.Dialog {
             const y = item.mapToItem(options, 0, 0).y
             const margin = 12 * ui.scale
             const bound = Math.max(0, options.implicitHeight - viewport.availableHeight)
+            // On an upward section crossing the last enabled row can be
+            // above disabled rows. Align it using the *new* page geometry.
+            if (item===enteringFromBelow) {
+                revealMotion.stop()
+                view.contentY=Math.min(bound,Math.max(0,y-margin))
+                return
+            }
             const last = item===useVacuumTube ? tubeHint : item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
@@ -87,7 +126,7 @@ C.Dialog {
     height: tv ? ui.height : Math.min(ui.height-36,680)
     title: qsTr("Settings")
     standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
-    closePolicy: C.Popup.CloseOnEscape
+    closePolicy: editor ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
     header: RowLayout {
         spacing: prefs.tv ? 14*ui.scale : 5
         Image {
@@ -136,6 +175,8 @@ C.Dialog {
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: {
+        editor=null
+        enteringFromBelow=null
         revealMotion.stop()
         const origin=restoreItem
         restoreItem=null
@@ -185,17 +226,7 @@ C.Dialog {
         readonly property bool nativeKeys: prefs.tv
         Layout.fillWidth: true
         Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
-        Keys.onPressed: event=>{
-            if (!prefs.tv) return
-            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
-                prefs.step(button, event.key===Qt.Key_Up ? -1 : 1)
-            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
-            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
-                if (!event.isAutoRepeat) click()
-            }
-            else return
-            event.accepted=true
-        }
+        Keys.onPressed: event=>prefs.settingKey(button,event)
         Binding { target: button.contentItem; property: "visible"; value: false; when: prefs.tv }
         Binding { target: button.background; property: "visible"; value: false; when: prefs.tv }
         Rectangle {
@@ -219,18 +250,12 @@ C.Dialog {
         required property string key
         objectName: "option_" + key
         readonly property bool handlesDpad: prefs.tv
-        Keys.onPressed: event=>{
-            if (!prefs.tv) return
-            if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
-                prefs.step(option, event.key===Qt.Key_Down ? 1 : -1)
-            else if (event.key===Qt.Key_Left) prefs.selectSection(prefs.section,0)
-            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
-                if (!event.isAutoRepeat) click()
-            } else return
-            event.accepted=true
-        }
+        Keys.onPressed: event=>prefs.settingKey(option,event)
         checked: !!client.settings[key]
-        onToggled: client.setting(key,checked)
+        onToggled: {
+            client.setting(key,checked)
+            ui.playCue(checked ? "on" : "off")
+        }
     }
     component Choice: C.ComboBox {
         id: choice
@@ -240,45 +265,61 @@ C.Dialog {
         required property string key
         objectName: "choice_" + key
         readonly property bool handlesDpad: prefs.tv
+        readonly property bool editing: prefs.editor===choice
+        property int draft: 0
+        property int saved: model.indexOf(client.settings[key])
+        property var chosen: index=>client.setting(key,model[index])
+        function adjust(dir) {
+            if (count) draft=(draft+dir+count)%count
+        }
+        function click() {
+            if (!count) return
+            if (!editing) {
+                draft=Math.max(0,saved)
+                prefs.editor=choice
+            } else {
+                prefs.editor=null
+                if (draft!==saved && draft<count) chosen(draft)
+            }
+        }
+        onActiveFocusChanged: if (!activeFocus && editing) prefs.editor=null
+        onModelChanged: if (editing) prefs.editor=null
+        Accessible.description: !prefs.tv ? "" : editing
+            ? qsTr("Left or Right to choose. OK to save. Back to cancel.") : qsTr("Press OK to edit.")
         Layout.minimumHeight: prefs.tv ? 50 * ui.scale : 0
         font.pixelSize: Math.round((prefs.tv ? 17 : 14) * ui.scale)
         Rectangle {
             anchors.fill: parent
             visible: client.bigscreen
-            readonly property color ink: choice.activeFocus ? prefs.onAccent : ui.fg
-            color: choice.activeFocus ? ui.accent : ui.panel
+            readonly property color ink: choice.editing ? ui.accent : choice.activeFocus ? prefs.onAccent : ui.fg
+            color: choice.editing ? ui.tint : choice.activeFocus ? ui.accent : ui.panel
             radius: 9 * ui.scale
-            border.color: choice.activeFocus ? ui.fg : ui.line
+            border.color: choice.editing ? ui.accent : choice.activeFocus ? ui.fg : ui.line
             border.width: choice.activeFocus ? Math.ceil(2 * ui.scale) : 1
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 11 * ui.scale
-                K.Icon { isMask: true; color: parent.parent.ink; source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                K.Icon { visible: choice.editing; isMask: true; color: parent.parent.ink; source: "go-previous"; implicitWidth: 24 * ui.scale; implicitHeight: implicitWidth }
                 C.Label {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     color: parent.parent.ink
-                    text: choice.currentText
-                    horizontalAlignment: Text.AlignHCenter
+                    objectName: "value_"+choice.key
+                    text: choice.model[choice.editing ? choice.draft : choice.saved] ?? ""
+                    textFormat: Text.PlainText
+                    horizontalAlignment: choice.editing ? Text.AlignHCenter : Text.AlignLeft
                     elide: Text.ElideRight
                     font.pixelSize: Math.round(17 * ui.scale)
                 }
-                K.Icon { isMask: true; color: parent.parent.ink; source: "go-next"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
+                K.Icon { visible: choice.editing; isMask: true; color: parent.parent.ink; source: "go-next"; implicitWidth: 24 * ui.scale; implicitHeight: implicitWidth }
+                TvHint { visible: choice.activeFocus && !choice.editing; button: "OK"; action: qsTr("Edit"); ink: prefs.onAccent; actionInk: ink }
             }
+            MouseArea { anchors.fill: parent; onClicked: { choice.forceActiveFocus(); choice.click() } }
         }
-        Keys.onPressed: event => {
-            if (!prefs.tv || popup.visible) return
-            if (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
-                prefs.step(choice, event.key===Qt.Key_Down ? 1 : -1)
-            else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return].includes(event.key)) {
-                const index = (currentIndex + (event.key === Qt.Key_Left ? count - 1 : 1)) % count
-                client.setting(key, model[index])
-            } else return
-            event.accepted = true
-        }
-        currentIndex: model.indexOf(client.settings[key])
+        Keys.onPressed: event=>prefs.settingKey(choice,event)
+        currentIndex: saved
         Layout.fillWidth: true
-        onActivated: client.setting(key,currentText)
+        onActivated: index=>{ if (!prefs.tv) chosen(index) }
     }
     Binding { target: prefs; property: "margins"; value: 0; when: prefs.tv }
     contentItem: Item {
@@ -333,11 +374,10 @@ C.Dialog {
                         }
                         contentItem: RowLayout {
                             spacing: 11*ui.scale
-                            K.Icon {
-                                source: tab.modelData.icon
-                                isMask: true
-                                color: tab.ink
-                                Layout.preferredHeight: 22*ui.scale
+                            MediaGlyph {
+                                glyph: tab.modelData.icon
+                                ink: tab.ink
+                                Layout.preferredHeight: 24*ui.scale
                                 Layout.preferredWidth: Layout.preferredHeight
                             }
                             C.Label {
@@ -355,9 +395,8 @@ C.Dialog {
                 Item { Layout.fillHeight: true }
                 Hint {
                     visible: ui.height > 530*ui.scale
-                    text: prefs.section===6 ? qsTr("Left and Right preview a layout. Press OK to use it.")
-                         : prefs.section===0 ? qsTr("Left and Right change a choice. Press OK to toggle a setting.")
-                                            : qsTr("Press OK to toggle a setting. Left returns to the sections.")
+                    text: prefs.editor ? qsTr("Left or Right to choose. OK to save. Back to cancel.")
+                         : qsTr("OK to edit or toggle. Left returns to categories.")
                 }
                 C.Label {
                     visible: ui.height > 600*ui.scale
@@ -380,6 +419,8 @@ C.Dialog {
                 C.ScrollBar.vertical.policy: prefs.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
                 ColumnLayout {
                     id: options
+                    // Focus can arrive before the newly visible rows are laid out.
+                    onImplicitHeightChanged: if (prefs.tv && prefs.visible) Qt.callLater(prefs.reveal)
                     transform: Translate { id: sectionOffset }
                     NumberAnimation {
                         id: sectionMotion
@@ -421,12 +462,15 @@ C.Dialog {
                         text: qsTr("Find desktop distributors")
                         onClicked: { prefs.distributorIndex=0; pushService.discover() }
                     }
-                    SettingAction {
+                    Choice {
                         id: distributors
+                        key: "pushDistributor"
                         enabled: discover.enabled && pushService.choices.length>1
                         visible: enabled && (!prefs.tv || prefs.section===1)
-                        text: qsTr("Change distributor")
-                        onClicked: prefs.distributorIndex=(prefs.distributorIndex+1)%pushService.choices.length
+                        Accessible.name: qsTr("Push distributor")
+                        model: pushService.choices
+                        saved: prefs.distributorIndex
+                        chosen: index=>prefs.distributorIndex=index
                     }
                     SettingAction {
                         id: enablePush
@@ -493,6 +537,7 @@ C.Dialog {
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Option { id: navigationSounds; visible: !prefs.tv || prefs.section===4; key: "navigationSounds"; text: qsTr("Bigscreen navigation sounds") }
                     Option { id: normalizeMedia; visible: !prefs.tv || prefs.section===4; key: "normalizeMedia"; text: qsTr("Normalize media volume") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Soften loud passages in chat videos, clips and live streams. Calls and browser players keep their own volume.") }
                     Option {
@@ -609,11 +654,9 @@ C.Dialog {
                         visible: !prefs.tv || prefs.section===6
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        onToSections: prefs.selectSection(6,0)
-                        onToOptions: {
-                            if (keypadMode.enabled && controllers.hp) keypadMode.forceActiveFocus(Qt.TabFocusReason)
-                            else if (vimKeys.enabled && controllers.keyboard) vimKeys.forceActiveFocus(Qt.TabFocusReason)
-                        }
+                        editing: prefs.editor===controllers
+                        onSettingKey: event=>prefs.settingKey(controllers,event)
+                        onChangeEditing: active=>prefs.editor=active ? controllers : null
                     }
                     Option {
                         id: vimKeys

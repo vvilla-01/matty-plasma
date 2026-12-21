@@ -20,7 +20,13 @@ FocusScope {
         return compose.activeFocus
     }
     function remoteEmoji() { if (emotes.enabled && emotes.visible) emotes.click() }
-    function remoteInfo() { pins.forceActiveFocus(Qt.TabFocusReason) }
+    function remoteInfo() {
+        // DVD Menu, Hold Right and F6 only move focus. Keep the current
+        // reading position until OK, even with repeated key presses.
+        const target=jumpButton.visible && jumpButton.enabled ? jumpButton : pins
+        if (!target.activeFocus && tv) ui.playCue("move")
+        target.forceActiveFocus(Qt.TabFocusReason)
+    }
     function remoteRecent() {
         messages.currentIndex=messages.count-1
         jump()
@@ -46,9 +52,9 @@ FocusScope {
         return true
     }
     function moveButton(button, event) {
-        if (!tv) return
         const header=[backButton,jumpButton,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
+        if (!tv && (!inHeader || (event.modifiers & ~Qt.KeypadModifier))) return
         const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
         const index=buttons.indexOf(button)
         const key=event.key
@@ -67,6 +73,7 @@ FocusScope {
     }
     component ChatButton: ActionIcon {
         id: action
+        mediaAction: true
         readonly property bool nativeKeys: chat.tv
         Keys.onPressed: event=>chat.moveButton(action,event)
     }
@@ -75,20 +82,19 @@ FocusScope {
         required property string label
         readonly property bool labelled: chat.tv && (activeFocus || (chat.width>845*chat.u && !client.rootId && !jumpHost.visible))
         readonly property color foreground: tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : ink
-        implicitWidth: labelled ? toolRow.implicitWidth+22*chat.u : (chat.tv ? 38 : 34)*chat.u
-        implicitHeight: (chat.tv ? 38 : 34)*chat.u
+        implicitWidth: labelled ? toolRow.implicitWidth+22*chat.u : implicitHeight
+        implicitHeight: (chat.tv ? 46 : 34)*chat.u
         C.ToolTip.visible: !chat.tv && hovered
         contentItem: Item {
             Row {
                 id: toolRow
                 anchors.centerIn: parent
                 spacing: 6*chat.u
-                K.Icon {
+                MediaGlyph {
                     anchors.verticalCenter: parent.verticalCenter
-                    source: tool.glyph
-                    width: 19*chat.u; height: width
-                    isMask: true
-                    color: tool.foreground
+                    glyph: tool.glyph
+                    width: (chat.tv ? 26 : 19)*chat.u; height: width
+                    ink: tool.foreground
                 }
                 C.Label {
                     anchors.verticalCenter: parent.verticalCenter
@@ -649,7 +655,7 @@ FocusScope {
                 Keys.onPressed: event=>{
                     if (vimPress(event)) event.accepted=true
                     else if (chat.tv && event.key===Qt.Key_Menu) {
-                        pins.forceActiveFocus(Qt.TabFocusReason)
+                        chat.remoteInfo()
                         event.accepted=true
                     }
                     else if (event.key===Qt.Key_End) {
@@ -671,7 +677,7 @@ FocusScope {
                             positionViewAtBeginning()
                             chat.keepPlace(true)
                             headerItem.olderButton.forceActiveFocus(Qt.TabFocusReason)
-                        } else if (chat.tv) pins.forceActiveFocus(Qt.TabFocusReason)
+                        } else if (chat.tv) chat.remoteInfo()
                     }
                 }
             }
@@ -684,14 +690,17 @@ FocusScope {
                 readonly property bool wanted: chat.scrollOffset>150 || chat.unread>0
                 visible: wanted
                 readonly property string amount: chat.unread>99 ? qsTr("99+") : String(chat.unread)
-                text: !chat.unread ? qsTr("Jump to present") : client.rootId
+                text: !chat.unread ? (chat.tv ? qsTr("Jump to recent") : qsTr("Jump to present")) : client.rootId
                       ? (chat.unread===1 ? qsTr("1 new reply") : qsTr("%1 new replies").arg(amount))
                       : (chat.unread===1 ? qsTr("1 new message") : qsTr("%1 new messages").arg(amount))
                 Accessible.description: client.rootId ? qsTr("Jump to the newest reply") : qsTr("Jump to the newest message")
                 onTextChanged: if (chat.visible && chat.unread>0) Accessible.announce(text)
                 icon.name: "go-down"
                 Keys.onPressed: event=>chat.moveButton(jumpButton,event)
-                onClicked: { chat.jump(); if (chat.tv) chat.focusMessages() }
+                onClicked: {
+                    if (chat.tv || activeFocus) chat.focusMessages()
+                    chat.jump()
+                }
             }
             C.BusyIndicator { anchors.centerIn: parent; running: client.loading && !messages.count; visible: running }
             K.PlaceholderMessage {

@@ -5,8 +5,9 @@ import QtQuick.Controls as C
 FocusScope {
     id: root
     objectName: "controllerPanel"
-    signal toSections()
-    signal toOptions()
+    required property bool editing
+    signal settingKey(var event)
+    signal changeEditing(bool active)
     implicitHeight: content.implicitHeight
     readonly property real u: ui.scale
     readonly property var profiles: ["Auto", "HP MCE", "TV remote", "Keyboard"]
@@ -55,9 +56,18 @@ FocusScope {
         [qsTr("Back"), qsTr("Return to chat or home")]
     ]
     SystemPalette { id: palette }
-    onActiveFocusChanged: if (!activeFocus) cursor=selected
+    onActiveFocusChanged: if (!activeFocus) {
+        if (editing) changeEditing(false)
+        cursor=selected
+    }
+    onEditingChanged: if (!editing && activeFocus) move(selected)
     onVisibleChanged: if (visible) cursor=selected
     Component.onCompleted: cursor=selected
+    function adjust(dir) { move((cursor+dir+profiles.length)%profiles.length) }
+    function click() {
+        if (editing && cursor!==selected) client.setting("controller",profiles[cursor])
+        changeEditing(!editing)
+    }
     function move(index) {
         if (index<0 || index>=profiles.length) return
         cursor=index
@@ -95,13 +105,15 @@ FocusScope {
                     onClicked: {
                         root.move(index)
                         if (!selected) client.setting("controller",root.profiles[index])
+                        if (root.editing) root.changeEditing(false)
                     }
                     Keys.onPressed: event=>{
-                        if (event.key===Qt.Key_Left && index===0 && ui.tv) root.toSections()
-                        else if (event.key===Qt.Key_Left || event.key===Qt.Key_Right)
+                        if (ui.tv) {
+                            root.settingKey(event)
+                            return
+                        }
+                        if (event.key===Qt.Key_Left || event.key===Qt.Key_Right)
                             root.move(index+(event.key===Qt.Key_Right ? 1 : -1))
-                        else if (ui.tv && event.key===Qt.Key_Up) root.toSections()
-                        else if (ui.tv && event.key===Qt.Key_Down) root.toOptions()
                         else if ([Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return,Qt.Key_Space].includes(event.key)) {
                             if (!event.isAutoRepeat) click()
                         } else return
@@ -115,7 +127,7 @@ FocusScope {
                         border.color: option.current ? root.ink : option.selected ? root.highlight : Qt.alpha(root.ink,.18)
                     }
                     contentItem: C.Label {
-                        text: (option.selected ? "✓ " : "")+option.text
+                        text: root.editing && option.current ? "‹  "+option.text+"  ›" : (option.selected ? "✓ " : "")+option.text
                         color: option.current ? root.inverse : root.ink
                         font.pixelSize: (ui.tv ? 16 : 14)*root.u
                         font.weight: Font.DemiBold

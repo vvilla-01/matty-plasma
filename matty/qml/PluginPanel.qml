@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
 import QtQuick.Dialogs as Dialogs
-import org.kde.kirigami as Kirigami
 
 FocusScope {
     id: root
@@ -140,7 +139,7 @@ FocusScope {
         font.pixelSize: (root.tv ? 16 : 13) * root.u
         color: ui.muted
     }
-    component Press: PanelButton {}
+    component Press: PanelButton { mediaAction: true }
     component Tool: Press {
         flat: true
         property string hint: ""
@@ -220,7 +219,7 @@ FocusScope {
                     readonly property color ink: root.tv && activeFocus ? root.onAccent : selected ? ui.accent : ui.fg
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: (root.tv && !root.compact ? 48 : 42) * root.u
+                    implicitHeight: (root.tv ? (root.compact ? 48 : 53) : 42) * root.u
                     Accessible.name: modelData[0]
                     Accessible.role: Accessible.PageTab
                     focusPolicy: Qt.StrongFocus
@@ -254,15 +253,15 @@ FocusScope {
                         border.width: root.tv ? (tab.activeFocus ? Math.ceil(2*root.u) : 1) : 2
                     }
                     contentItem: RowLayout {
-                        spacing: 5 * root.u
+                        spacing: (root.tv ? 10 : 5) * root.u
                         Item { Layout.fillWidth: true }
-                        Kirigami.Icon {
+                        MediaGlyph {
                             visible: !root.narrow || tab.width < 58 * root.u
-                            source: tab.modelData[1]
-                            implicitHeight: (root.tv ? 22 : 17) * root.u
-                            implicitWidth: implicitHeight
-                            isMask: root.tv
-                            color: tab.ink
+                            glyph: tab.modelData[1]
+                            Layout.preferredHeight: Math.round((root.tv ? 30 : 17) * root.u)
+                            Layout.preferredWidth: Layout.preferredHeight
+                            mask: root.tv
+                            ink: tab.ink
                         }
                         Caption {
                             visible: tab.width >= 58 * root.u
@@ -304,7 +303,7 @@ FocusScope {
                 objectName: "pluginOrder"
                 readonly property bool nativeKeys: true
                 font.pixelSize: (root.tv ? 17 : 14) * root.u
-                implicitHeight: Math.max((root.tv ? 42 : 34) * root.u, implicitContentHeight + 10)
+                implicitHeight: Math.max((root.tv ? 48 : 34) * root.u, implicitContentHeight + 10)
                 implicitWidth: Math.min(root.width * 0.5, (root.tv ? 248 : 216) * root.u)
                 Binding { target: order.popup; property: "width"; value: order.width; when: root.tv }
                 Binding { target: order; property: "delegate"; value: tvOrderOption; when: root.tv }
@@ -332,7 +331,7 @@ FocusScope {
                 Rectangle {
                     visible: root.tv
                     anchors.fill: parent
-                    radius: height/2
+                    radius: 11*root.u
                     color: order.activeFocus ? ui.accent : ui.panel
                     border.color: order.activeFocus ? ui.fg : ui.line
                     border.width: order.activeFocus ? Math.ceil(2*root.u) : 1
@@ -346,12 +345,11 @@ FocusScope {
                             text: order.currentText
                             font.weight: Font.DemiBold
                         }
-                        Kirigami.Icon {
-                            source: "go-down"
-                            color: order.activeFocus ? root.onAccent : ui.accent
-                            isMask: true
-                            implicitWidth: 20*root.u
-                            implicitHeight: implicitWidth
+                        MediaGlyph {
+                            glyph: "go-down"
+                            ink: order.activeFocus ? root.onAccent : ui.accent
+                            Layout.preferredHeight: 28*root.u
+                            Layout.preferredWidth: Layout.preferredHeight
                         }
                     }
                 }
@@ -578,19 +576,18 @@ FocusScope {
                         }
                         Rectangle {
                             anchors.centerIn: parent
-                            width: (tile.poster ? 44 : 30) * root.u
+                            width: (tile.poster ? 54 : 30) * root.u
                             height: width
                             radius: width / 2
                             color: tile.poster ? "#bb0a1729" : "#77000000"
                             border.color: tile.poster && tile.focused ? ui.accent : "transparent"
                             border.width: Math.ceil(2*root.u)
-                            Kirigami.Icon {
+                            MediaGlyph {
                                 anchors.centerIn: parent
-                                width: (tile.poster ? 23 : 18) * root.u
+                                width: (tile.poster ? 30 : 18) * root.u
                                 height: width
-                                source: tile.watching ? "internet-services" : tile.replay ? "view-refresh" : "media-playback-start"
-                                color: "white"
-                                isMask: true
+                                glyph: tile.watching ? "internet-services" : tile.replay ? "view-refresh" : "media-playback-start"
+                                ink: "white"
                             }
                         }
                         Rectangle {
@@ -632,7 +629,7 @@ FocusScope {
                     }
                     Rectangle {
                         visible: tile.plan || tile.board
-                        Layout.preferredHeight: (tile.board ? 36 : 52) * root.u
+                        Layout.preferredHeight: (tile.board ? 36 : root.tv ? 74 : 52) * root.u
                         Layout.preferredWidth: height
                         radius: 8 * root.u
                         color: Qt.alpha(ui.accent, 0.12)
@@ -640,7 +637,7 @@ FocusScope {
                             anchors.centerIn: parent
                             horizontalAlignment: Text.AlignHCenter
                             font.weight: Font.DemiBold
-                            font.pixelSize: 15 * root.u
+                            font.pixelSize: (tile.plan && root.tv ? 21 : 15) * root.u
                             color: ui.accent
                             text: tile.plan ? Qt.formatDate(new Date(modelData.startsAt || 0), "MMM\nd") :
                                   tile.board ? ("#" + modelData.rank) : ""
@@ -684,7 +681,7 @@ FocusScope {
                         }
                         RowLayout {
                             visible: tile.clipItem || tile.plan || tile.embedded
-                            spacing: 5 * root.u
+                            spacing: (root.tv ? 10 : 5) * root.u
                             Keys.onPressed: event => {
                                 const items = [outside, vote, save, send, join].filter(x => x.visible && x.enabled)
                                 const index = items.indexOf(ui.activeFocusItem)
@@ -712,6 +709,7 @@ FocusScope {
                             }
                             Tool {
                                 id: vote
+                                objectName: "clipVote" + tile.index
                                 visible: tile.clipItem
                                 enabled: root.linked && !!modelData.canVote
                                 highlighted: !!modelData.voted
@@ -736,6 +734,7 @@ FocusScope {
                             }
                             Tool {
                                 id: send
+                                objectName: "pluginShare" + tile.index
                                 visible: root.shareable() && (tile.plan || (tile.clipItem && !!modelData.canShare))
                                 text: root.tv && !root.narrow ? qsTr("Share") : ""
                                 hint: qsTr("Share to this conversation")
@@ -744,6 +743,7 @@ FocusScope {
                             }
                             Press {
                                 id: join
+                                objectName: "planJoin" + tile.index
                                 visible: tile.plan && modelData.userId !== client.myId
                                 enabled: !!modelData.attending || (root.linked && !modelData.full)
                                 highlighted: !!modelData.attending

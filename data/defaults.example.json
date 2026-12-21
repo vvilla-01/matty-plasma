@@ -18,6 +18,7 @@
     "keepOutbox": false,
     "lockControls": false,
     "normalizeMedia": true,
+    "navigationSounds": true,
     "embedTwitch": false,
     "useSpotify": true,
     "autoConnect": false,

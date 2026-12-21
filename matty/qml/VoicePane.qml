@@ -58,6 +58,7 @@ Item {
 
     component VoiceButton: PanelButton {
         id: button
+        mediaAction: true
         property int roomIndex: -1
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Select) {

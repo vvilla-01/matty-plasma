@@ -21,7 +21,7 @@ C.MenuItem {
             id: icon
             x: Math.round(13*ui.scale)
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(22*ui.scale); height: width
+            width: Math.round(26*ui.scale); height: width
             source: entry.icon.name || "go-next"
             isMask: true; color: entry.ink
         }

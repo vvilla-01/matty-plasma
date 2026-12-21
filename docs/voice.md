@@ -90,4 +90,4 @@ The unit tests in `tests/test_voice.py` use the plugin’s revision 4 fixtures. 
 
 This check does not exercise a live Mattermost login, Mumble permissions, routing through a Qubes firewall, microphone hardware or acoustic echo cancellation. Check those with a second participant before relying on voice.
 
-The four UI sounds come from Matty’s `app/src/main/res/raw/voice*.wav`. The fixtures come from Matty Plugin’s `contract/fixtures`. Both repositories use the Unlicense.
+The four call sounds come from Matty’s `app/src/main/res/raw/voice*.wav`. The fixtures come from Matty Plugin’s `contract/fixtures`. Both repositories use the Unlicense. The six separate Bigscreen navigation sounds are original PCM cues generated with `tools/generate_ui_sounds.py`. They follow the default audio output and stay quiet while a call is deafened.
