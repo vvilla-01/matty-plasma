@@ -19,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.26.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.26.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.27.2-1.fc45.noarch.rpm ./matty-plasma-selinux-0.27.2-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -45,6 +45,8 @@ The optional media handoff uses the existing short-lived VacuumTube session D-Bu
 | `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
 | `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab or Twitch browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. GitLab can return a session credential over a private pipe. The Twitch helper receives the short-lived player address, a layout selection and a fixed mute-only command through the existing pipe. |
+
+The root-owned launcher enters the browser domain, then replaces itself with the packaged browser worker in the same domain and process. Both check the SELinux context and input and output pipes. The worker starts with a fixed interpreter, a fixed script and an allowlist of display and locale variables. This lets libraries read its private driver settings without granting `noatsecure` on the domain transition. Its diagnostics stay on private stderr. It uses software decoding and a private, absent smart-card socket path. Opening the embedded Twitch player needs no access to the journal socket, PC/SC, the DMA heap or another domain’s System V semaphore. On quit, Matty closes the browser input pipe and waits for it to exit before releasing the UI.
 
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
 
@@ -104,7 +106,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.26.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.27.2-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

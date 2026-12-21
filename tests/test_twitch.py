@@ -214,6 +214,27 @@ class TwitchTests(unittest.TestCase):
         self.process.return_value.close.assert_called_once()
         self.assertFalse(self.t.active)
 
+    def test_return_from_player_restores_current_window_only(self):
+        restored = []
+        self.t.returnRequested.connect(lambda: restored.append(self.t.active))
+        self.watch()(ANSWER, "", 200, {})
+        self.process.call_args.args[1](False, "")
+        self.assertEqual(restored, [False])
+        self.watch()(ANSWER, "", 200, {})
+        stale = self.process.call_args.args[1]
+        self.t.stop()
+        self.watch()(ANSWER, "", 200, {})
+        stale(False, "")
+        self.assertTrue(self.t.active)
+        self.process.call_args.args[1](True, "")
+        self.watch()(ANSWER, "", 200, {})
+        self.c._active = None
+        self.c.panelChanged.emit()
+        self.assertTrue(self.t.active)
+        self.process.call_args.args[1](False, "")
+        self.assertFalse(self.t.active)
+        self.assertEqual(restored, [False])
+
     def test_external_and_disposable_link_switch(self):
         self.watch()(ANSWER, "", 200, {})
         self.process.call_args.args[1](True, "")

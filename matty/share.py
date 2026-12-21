@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 from urllib.parse import unquote
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -15,6 +16,7 @@ from .paste import INVALID, LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, Attachment, loc
 
 SERVICE = APP_ID + ".Share"
 OBJECT = "/Share"
+_TOKEN = re.compile(r"[!-~]{1,512}")
 
 
 CREDENTIAL = re.compile(
@@ -91,6 +93,10 @@ class _Receiver(QObject):
         return self.parent().activate()
 
     @Slot(str, result=bool)
+    def ActivateWithToken(self, token):
+        return bool(_TOKEN.fullmatch(token)) and self.parent().activate(token)
+
+    @Slot(str, result=bool)
     def Offer(self, payload):
         return self.parent().offer(payload)
 
@@ -103,11 +109,11 @@ class Share(QObject):
         super().__init__()
         self._bus = self._client = self._show = self._context = None
         self._receiver = _Receiver(self)
-        self._raise_pending = False
+        self._raise_pending = None
         self._files = []
         self._text = ""
 
-    def start(self, files=None, text=None, *, background=False, activate=True):
+    def start(self, files=None, text=None, *, background=False, primary=True, recover=None):
         try:
             if files and text is not None:
                 raise ValueError("Share either files or text.")
@@ -118,51 +124,93 @@ class Share(QObject):
             print(exc, file=sys.stderr)
             return 1
         bus = QDBusConnection.sessionBus()
-        if bus.isConnected() and bus.registerObject(
-            OBJECT, SERVICE, self._receiver, QDBusConnection.ExportAllSlots
-        ):
-            if bus.registerService(SERVICE):
-                self._bus = bus
-            else:
+        if not primary:
+            status = self._forward(bus, payload, background)
+            if status == 0:
+                return 0
+            # A closing owner may vanish during activation. Never replay a
+            # share or bypass the kernel lock on an activation timeout.
+            if payload or not recover or not recover():
+                print(
+                    "Could not share. Check the existing Matty window."
+                    if payload
+                    else "Matty is already running. Check the current window or wait for it to finish closing.",
+                    file=sys.stderr,
+                )
+                return 1
+        if bus.isConnected():
+            if not bus.registerObject(OBJECT, SERVICE, self._receiver, QDBusConnection.ExportAllSlots):
+                print("Could not register the Matty window.", file=sys.stderr)
+                return 1
+            if not bus.registerService(SERVICE):
                 bus.unregisterObject(OBJECT)
-                if background:
-                    return 0
-                if not payload and activate:
-                    call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Activate")
-                    reply = bus.call(call, QDBus.Block, 3000)
-                    if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
-                        return 0
-                if payload:
-                    call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Offer")
-                    call.setArguments([payload])
-                    reply = bus.call(call, QDBus.Block, 3000)
-                    if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
-                        return 0
-                    print("Could not share. Check the existing Matty window.", file=sys.stderr)
-                    return 1
+                # A different profile or an unrelated owner on the bus.
+                # Never send it paths or private text from this profile.
+                print("Another application owns the Matty launch service.", file=sys.stderr)
+                return 1
+            self._bus = bus
         if background and not self._bus:
             return 0
         if payload and not self.offer(payload):
             return 1
         return None
 
+    @staticmethod
+    def _forward(bus, payload, background):
+        if background:
+            return 0
+        # A concurrent launch can win the profile lock just before exporting
+        # /Share. Only retry a missing owner, never replay a delivered offer.
+        if bus.isConnected():
+            token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
+            use_token = not payload and bool(_TOKEN.fullmatch(token))
+            method = "Offer" if payload else "ActivateWithToken" if use_token else "Activate"
+            call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, method)
+            call.setAutoStartService(False)
+            if payload or use_token:
+                call.setArguments([payload or token])
+            until = time.monotonic() + 1
+            while True:
+                # First-time QML compilation can delay activation past three seconds.
+                reply = bus.call(call, QDBus.Block, 3000 if payload else 6000)
+                if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
+                    return 0
+                if use_token and reply.errorName() == "org.freedesktop.DBus.Error.UnknownMethod":
+                    # Matty may still be running the previous RPM.
+                    use_token = False
+                    call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Activate")
+                    call.setAutoStartService(False)
+                    continue
+                if (
+                    reply.errorName()
+                    not in (
+                        "org.freedesktop.DBus.Error.ServiceUnknown",
+                        "org.freedesktop.DBus.Error.NameHasNoOwner",
+                    )
+                    or time.monotonic() >= until
+                ):
+                    break
+                time.sleep(0.05)
+        return 1
+
     def close(self):
         if self._bus:
             self._bus.unregisterService(SERVICE)
             self._bus.unregisterObject(OBJECT)
         self._bus = self._client = self._show = self._context = None
+        self._raise_pending = None
         self._files.clear()
         self._text = ""
 
     def bind(self, client, show):
         self._client, self._show = client, show
-        if self._raise_pending:
-            self.activate()
+        if self._raise_pending is not None:
+            self.activate(self._raise_pending)
 
-    def activate(self):
-        self._raise_pending = self._show is None
+    def activate(self, token=""):
+        self._raise_pending = token if self._show is None else None
         if self._show:
-            self._show()
+            self._show(token=token)
         return True
 
     def offer(self, payload):

@@ -17,6 +17,10 @@ matty-plasma --template
 
 Enter your Mattermost site URL, including any deployment subpath. **Save server** works offline. A star marks the default. Choose a server to sign in with a password and optional second factor, a personal access token, GitLab, or a session saved in your desktop wallet. HTTPS is required except for local development on loopback.
 
+Matty runs one window per user profile. Opening it again, including with **Desktop** or **Bigscreen**, raises the current window and keeps its layout, calls and drafts. Quit first to switch launch modes or open the offline template editor. A repeated login launch leaves your window where it is.
+
+**Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing the window also quits unless you enabled **Keep running in the system tray when closed**. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
+
 ## Use several servers at once
 
 1. Sign in to the first server. Open **Servers** at the top of the team rail or press **Ctrl+Shift+S**.
@@ -242,7 +246,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.26.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.26.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.27.2-1.fc45.noarch.rpm ./matty-plasma-selinux-0.27.2-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

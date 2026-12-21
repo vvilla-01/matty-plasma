@@ -4,17 +4,61 @@ from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import (
     QWebEngineProfile,
+    QWebEngineScript,
     QWebEngineUrlRequestInfo,
     QWebEngineUrlRequestInterceptor,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from shiboken6 import isValid
 
 from .sso import PrivatePage
 from .twitch import PLAYER
 
 RESOURCE = QWebEngineUrlRequestInfo.ResourceType
 TWITCH_HOSTS = ("twitch.tv", "twitchcdn.net", "ttvnw.net", "jtvnw.net")
+
+
+# Run only in the isolated application world of the Twitch subframe. No
+# page data crosses into Python. Moving focus never confirms a warning.
+_WATCH = r"""
+action => {
+    if (location.origin !== "https://player.twitch.tv") return false;
+    const watch = el => {
+        if (!el || !el.isConnected || el.matches(":disabled,[aria-disabled=true]")) return false;
+        const id = (el.getAttribute("data-a-target") || "") + " " + (el.getAttribute("data-test-selector") || "");
+        const text = (el.innerText || el.getAttribute("aria-label") || "").trim();
+        if (!/start[-_]watching|(?:content|mature).*gate.*(?:confirm|accept|watch)/i.test(id)
+                && !/^(?:start watching|watch now|continue watching|i understand|watch stream)$/i.test(text))
+            return false;
+        if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 &&
+            el.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+    };
+    const previous = globalThis.mattyWatch;
+    if (previous) {
+        const {el, outline, offset} = previous;
+        globalThis.mattyWatch = undefined;
+        el.style.outline = outline;
+        el.style.outlineOffset = offset;
+        if (action === "confirm" && document.activeElement === el && watch(el)) {
+            el.click();
+            return true;
+        }
+        el.blur();
+    }
+    if (action !== "focus") return false;
+    const el = Array.from(document.querySelectorAll('button,[role="button"]')).find(watch);
+    if (!el) return false;
+    el.focus({preventScroll:true});
+    if (document.activeElement !== el) return false;
+    globalThis.mattyWatch = {el, outline:el.style.outline, offset:el.style.outlineOffset};
+    el.style.setProperty("outline", "5px solid #88dbff", "important");
+    el.style.setProperty("outline-offset", "3px", "important");
+    return true;
+}
+"""
 
 
 def allowed(url, page, kind):
@@ -105,6 +149,7 @@ class TwitchWindow(QWidget):
         self.message.hide()
         layout.addWidget(self.message, 1)
         self.index = 0
+        self._selection = 0
         self.web.loadFinished.connect(self.loaded)
         self.web.setFocusPolicy(Qt.NoFocus if tv else Qt.StrongFocus)
         self.web.load(page.target)
@@ -126,7 +171,29 @@ class TwitchWindow(QWidget):
             self.message.show()
             self.bar.show()
         if self.tv:
+            for control in (self.web, self.web.focusProxy()):
+                if control is not None:
+                    control.installEventFilter(self)
             self.buttons[self.index].setFocus(Qt.TabFocusReason)
+
+    def _watch(self, action):
+        self._selection += 1
+        selection = self._selection
+
+        def finished(confirmed):
+            if isValid(self) and self._selection == selection and action == "confirm" and not confirmed:
+                self.bar.show()
+                self.buttons[self.index].setFocus(Qt.TabFocusReason)
+
+        for frame in self.page().mainFrame().children():
+            if frame.isValid() and allowed(frame.url(), None, RESOURCE.ResourceTypeSubFrame):
+                frame.runJavaScript(
+                    f'({_WATCH})("{action}")',
+                    QWebEngineScript.ScriptWorldId.ApplicationWorld.value,
+                    finished,
+                )
+                return
+        finished(False)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -165,20 +232,26 @@ class TwitchWindow(QWidget):
         elif not self.tv:
             return False
         elif key in (Qt.Key_Left, Qt.Key_Right):
+            if not self.bar.isVisible():
+                self._watch("clear")
             self.index = (self.index + (1 if key == Qt.Key_Right else -1)) % len(self.buttons)
             self.bar.show()
             self.buttons[self.index].setFocus(Qt.TabFocusReason)
         elif key in (Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return) or event.nativeVirtualKey() == 0x10081160:
+            if event.isAutoRepeat():
+                return True
             if not self.bar.isVisible():
-                self.bar.show()
-                self.buttons[self.index].setFocus(Qt.TabFocusReason)
-            elif not event.isAutoRepeat():
+                self._watch("confirm")
+            else:
                 self.buttons[self.index].click()
         elif key in (Qt.Key_Up, Qt.Key_Menu):
+            self._watch("clear")
             self.bar.show()
             self.buttons[self.index].setFocus(Qt.TabFocusReason)
         elif key == Qt.Key_Down and not self.message.isVisible():
             self.bar.hide()
+            if not event.isAutoRepeat():
+                self._watch("focus")
         else:
             return False
         return True
@@ -189,6 +262,7 @@ class TwitchWindow(QWidget):
             self.close()
 
     def closeEvent(self, event):
+        self._selection += 1
         self.page().setAudioMuted(True)
         self.web.stop()
         self.session.cookieStore().deleteAllCookies()

@@ -1442,6 +1442,18 @@ class Client(QObject):
             self._clear_workspace()
         self._mount(account, destination=destination)
 
+    def shutdown(self):
+        # The window is leaving permanently. Avoid rebinding the chat,
+        # but explicitly drain work normally cancelled by sessionEnded.
+        self.window = None
+        self.blockSignals(True)
+        self._ahead.reset()
+        self._upload_previews.clear()
+        self._names_timer.stop()
+        self._catchup.stop()
+        self.disconnectServer()
+        self._trim.stop()
+
     @Slot()
     def disconnectServer(self):
         # Application exit keeps the startup markers, unlike explicit logout.

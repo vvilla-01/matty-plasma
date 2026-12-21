@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.26.0
+Version:        0.27.2
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
@@ -68,7 +68,8 @@ install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysc
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 install -Dm0644 data/ceo.villa.MattyPlasma.VacuumTube.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
 install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
-install -Dm0755 selinux/sso.py %{buildroot}%{_libexecdir}/matty-plasma-sso
+install -Dm0644 selinux/sso.py %{buildroot}%{_datadir}/matty-plasma/tools/sso.py
+install -Dm0755 selinux/browser_entry.py %{buildroot}%{_libexecdir}/matty-plasma-sso
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
 install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
 install -Dm0644 tools/check_selinux.py %{buildroot}%{_datadir}/matty-plasma/tools/check_selinux.py

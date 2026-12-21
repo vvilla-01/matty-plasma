@@ -16,7 +16,7 @@ from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.__main__ import _window, main
+from matty.__main__ import _show_window, _window, main
 from matty.config import Config, validate
 from matty.formatting import decorate
 from matty.share import Share
@@ -81,6 +81,52 @@ class Workspace(unittest.TestCase):
         share.activate()
         self.assertEqual(share.text, "Draft for review")
         self.assertFalse(share.files)
+
+    def test_wayland_activation_is_single_use_and_preserves_playback(self):
+        win = Mock()
+        props = {"startMinimized": True, "windowAudioActive": True}
+        win.property.side_effect = props.get
+        win.isVisible.return_value = True
+        win.isActive.return_value = False
+        seen = []
+        win.requestActivate.side_effect = lambda: seen.append(os.environ.get("XDG_ACTIVATION_TOKEN"))
+        _show_window(win, True, True, "kwin-single-use")
+        self.assertNotIn("XDG_ACTIVATION_TOKEN", os.environ)
+        win.setProperty.assert_called_once_with("startMinimized", False)
+        _show_window(win, True, True)
+        win.hide.assert_not_called()
+        win.raise_.assert_not_called()
+        self.assertEqual(seen, ["kwin-single-use", None])
+        # Only an independent Twitch window is playing. Re-showing the
+        # main surface does not disturb the player.
+        props["windowAudioActive"] = False
+        props["audioActive"] = True
+        _show_window(win, True, True)
+        win.hide.assert_called_once()
+        self.assertEqual(win.showFullScreen.call_count, 3)
+        win.isActive.return_value = True
+        _show_window(win, True, True)
+        win.hide.assert_called_once()
+
+    def test_initial_surface_is_never_hidden_before_first_exposure(self):
+        win = Mock()
+        win.property.return_value = False
+        win.isVisible.return_value = True
+        win.isActive.return_value = False
+        win.isExposed.return_value = False
+        _show_window(win, True, True)
+        win.hide.assert_not_called()
+        win.requestActivate.assert_called_once()
+
+    def test_desktop_reactivation_keeps_native_raise(self):
+        win = Mock()
+        win.property.return_value = False
+        win.isVisible.return_value = False
+        _show_window(win, False, False)
+        win.showNormal.assert_called_once()
+        win.raise_.assert_called_once()
+        win.requestActivate.assert_called_once()
+        win.hide.assert_not_called()
 
     def tv(self, win, client):
         self.win = win

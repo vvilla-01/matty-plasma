@@ -67,9 +67,9 @@ def run(*_):
         item(name).click()
         QTest.qWait(130)
 
-    def forward(flag, value):
+    def forward(*args):
         with subprocess.Popen(
-            [sys.executable, "-m", "matty", flag, value],
+            [sys.executable, "-m", "matty", *args],
             cwd=root,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -88,6 +88,12 @@ def run(*_):
             window.requestActivate()
             QTest.qWait(220)
             assert len(share.files) == 1 and not client.signedIn
+            for flag in ("--desktop", "--bigscreen"):
+                window.hide()
+                forward(flag)
+                wait(window.isVisible)
+                assert client.bigscreen == tv and len(share.files) == 1
+            print("PASS both layout switches restored the same window and preserved its pending share")
             for server, label in ((a, "Alpha"), (b, "Beta")):
                 for uid in ("otto", "iris"):
                     server.overrides["GET", f"/users/{uid}/image"] = (404, {})
@@ -172,6 +178,8 @@ if __name__ == "__main__":
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={temp}/test-bus"
         doc = Path(temp, "Team plans.txt")
         doc.write_bytes(b"test contents")
+        if not tv and "--desktop" not in sys.argv:
+            sys.argv.append("--desktop")
         sys.argv.extend(("--share", str(doc)))
         Path(temp, "matty-plasma").mkdir()
         Path(temp, "matty-plasma/settings.json").write_text(

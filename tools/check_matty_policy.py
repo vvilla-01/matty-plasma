@@ -152,6 +152,12 @@ def verify(policy):
             forbidden.add("create")
         if cls == "dbus" and (source != APP or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
+        if source == SSO and cls == "sock_file" and target in {"syslogd_var_run_t", "pcscd_var_run_t"}:
+            forbidden.update({"open", "read", "write"})
+            if target == "pcscd_var_run_t":
+                forbidden.add("getattr")
+        if source == APP and target == SSO and cls == "process":
+            forbidden.add("noatsecure")
         if cls == "tcp_socket":
             forbidden.update({"listen", "accept", "name_bind"})
         if cls in {"key", "key_socket"} and target in unconfined:

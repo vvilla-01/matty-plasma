@@ -52,7 +52,15 @@ class _Browser(QObject):
                 env.insert(key, source.value(key))
         self.worker.setProcessEnvironment(env)
 
-        app.aboutToQuit.connect(self.close)
+        app.aboutToQuit.connect(self.shutdown)
+
+    def shutdown(self):
+        # A normal close gives WebEngine time to observe EOF asynchronously.
+        # Once the event loop stops its kill timer will no longer be delivered.
+        self.close()
+        if self.worker.state() != QProcess.NotRunning and not self.worker.waitForFinished(1500):
+            self.worker.kill()
+            self.worker.waitForFinished(500)
 
     def show(self):
         self.worker.start(HELPER, [])

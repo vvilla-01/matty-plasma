@@ -83,6 +83,7 @@ def live(plugin, login):
 
 class Twitch(QObject):
     changed = Signal()
+    returnRequested = Signal()
     active = Property(bool, lambda s: s._owner is not None, notify=changed)
     waiting = Property(bool, lambda s: s.active and s._browser is None, notify=changed)
     login = Property(str, lambda s: s._login, notify=changed)
@@ -234,11 +235,15 @@ class Twitch(QObject):
             if serial != self._serial:
                 return
             if outside:
-                self._outside()
-            elif error:
-                self._failed(error)
-            else:
-                self.stop()
+                return self._outside()
+            # Only a self-closing player should restore its workspace. Stop,
+            # account changes and replacement playback leave focus alone.
+            restore = c._active is owner and (c.bigscreen or self._foreground())
+            self.stop()
+            if restore:
+                self.returnRequested.emit()
+            if error:
+                c.feedback.emit(error)
 
         def ticket(data, error, status, headers):
             if serial != self._serial or not self.waiting:

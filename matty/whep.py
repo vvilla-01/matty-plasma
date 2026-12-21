@@ -10,6 +10,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
 from PySide6.QtQml import QmlElement
 from PySide6.QtQuick import QQuickPaintedItem
+from shiboken6 import isValid
 
 from .normalization import PlaybackGain, QtNormalizer
 
@@ -368,9 +369,9 @@ class Player(QObject):
             media.setSource(QUrl())
             media.deleteLater()
             self.output = self.buffer = None
-        if self.sink:
-            self.sink.setVideoFrame(QVideoFrame())
-            self.sink = None
+        sink, self.sink = self.sink, None
+        if sink is not None and isValid(sink):
+            sink.setVideoFrame(QVideoFrame())
         self._ready = self._paused = False
         self.progress.emit()
 

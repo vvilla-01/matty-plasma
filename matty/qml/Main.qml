@@ -18,7 +18,8 @@ C.ApplicationWindow {
     property bool canHide: false
     readonly property var call: routing.call
     readonly property bool inCall: !!call?.active
-    readonly property bool audioActive: inCall || !!client.playback?.active || !!client.twitch?.active || !!chat.viewer?.movie
+    readonly property bool windowAudioActive: inCall || !!client.playback?.active || !!chat.viewer?.movie
+    readonly property bool audioActive: windowAudioActive || !!client.twitch?.active
     onAudioActiveChanged: audioRoutes.watch(audioActive)
     function protectAttachment() { return chat.viewer.protectOutput() }
     readonly property bool awayFromCall: inCall && (!client.signedIn || routing.callSite!==client.site)

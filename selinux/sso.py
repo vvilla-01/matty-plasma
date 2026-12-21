@@ -32,13 +32,30 @@ def browser(home):
         XDG_STATE_HOME=home + "/state",
         XDG_CACHE_HOME=home + "/cache",
         DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/no-session-bus",
+        # Both views reject client certificates. Keep NSS/OpenSC from probing
+        # the user's smart-card daemon when loading the system trust store.
+        PCSCLITE_CSOCK_NAME=home + "/no-pcsc",
+        # The parent passes only display and locale settings. Keep Qt's
+        # diagnostics on the helper's private stderr, away from journald.
+        QT_FORCE_STDERR_LOGGING="1",
+        # Chromium probes video devices even with --disable-gpu. As in the
+        # main launcher, avoid iHD's shared SysV semaphore and lavapipe's
+        # /dev/udmabuf allocator. Use the software media path in this domain.
+        LIBVA_DRIVERS_PATH="/usr/share/matty-plasma/no-va-drivers",
+        VK_LOADER_DRIVERS_DISABLE="lvp_icd*",
+        GST_DISABLE_UDMABUF="1",
+        QT_FFMPEG_DECODING_HW_DEVICE_TYPES=",",
+        QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=",",
+        QT_QUICK_BACKEND="software",
+        LIBGL_ALWAYS_SOFTWARE="1",
         GALLIUM_DRIVER="softpipe",
         MESA_SHADER_CACHE_DISABLE="true",
         QV4_FORCE_INTERPRETER="1",
         QT_ENABLE_REGEXP_JIT="0",
         QT_XCB_NO_MITSHM="1",
         ORC_CODE="backup",
-        QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --js-flags=--jitless",
+        # Chromium still enumerates the Intel render node during GPU process startup.
+        QTWEBENGINE_CHROMIUM_FLAGS=f"--disable-gpu --js-flags=--jitless --render-node-override={home}/no-render-node",
     )
     for key in (
         "QTWEBENGINE_DISABLE_SANDBOX",

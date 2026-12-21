@@ -6,7 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
+from PySide6.QtMultimedia import QVideoSink
 from PySide6.QtWidgets import QApplication
 
 from matty.whep import Player
@@ -31,6 +32,14 @@ class BackgroundLiveTests(unittest.TestCase):
             if time.monotonic() > deadline:
                 self.fail(f"Timed out waiting for live playback. {self.player.error}")
             time.sleep(0.01)
+
+    def test_stop_after_qml_released_video_output(self):
+        sink = QVideoSink()
+        self.player.attach(sink)
+        sink.deleteLater()
+        QCoreApplication.sendPostedEvents(sink, QEvent.Type.DeferredDelete)
+        self.player.stop()
+        self.assertIsNone(self.player.sink)
 
     def test_only_muted_and_hidden_live_session_expires(self):
         p = self.player

@@ -47,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.26.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.27.2")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -119,7 +119,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.26.0")
+    app.setApplicationVersion("0.27.2")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -206,8 +206,47 @@ def _wait_for_portal(app, deadline):
     loop.exec(QEventLoop.ExcludeUserInputEvents)
 
 
+def _show_window(win, bigscreen, wayland, token=""):
+    from PySide6.QtGui import QWindow
+
+    if win.property("quitting"):
+        return
+    if win.property("startMinimized"):
+        win.setProperty("startMinimized", False)
+    if bigscreen:
+        # Without a launcher token, Wayland may consider the background TV
+        # surface already fullscreen. Remap it only if no media is playing in it.
+        if (
+            wayland
+            and not token
+            and win.isVisible()
+            and win.isExposed()
+            and not win.isActive()
+            and not win.property("windowAudioActive")
+        ):
+            win.hide()
+        if not win.isVisible() or win.visibility() != QWindow.Visibility.FullScreen or not win.isExposed():
+            win.showFullScreen()
+    elif win.visibility() == QWindow.Visibility.Minimized or not win.isVisible():
+        win.showNormal()
+    else:
+        win.show()
+    if not wayland:
+        win.raise_()
+    if wayland and token:
+        # Qt's xdg-shell plugin consumes this single-use token in requestActivate.
+        # Set it just for that call, never for a browser process.
+        os.environ["XDG_ACTIVATION_TOKEN"] = token
+        try:
+            win.requestActivate()
+        finally:
+            os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+    else:
+        win.requestActivate()
+
+
 def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None, minimized=False):
-    from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThreadPool, QTimer, QUrl
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -218,6 +257,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .composer import EmojiEditor
     from .connectivity import Connectivity
     from .extras import Extras
+    from .instance import bound_shutdown, claim, reclaim
     from .keypad import Keypad, translated
     from .lock_controls import CallControls
     from .media import Media
@@ -232,10 +272,29 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .voice import Voice
 
     share = Share()
-    if not (demo or probe is not None or cfg.template):
-        status = share.start(share_files, share_text, background=minimized, activate=not mode)
-        if status is not None:
-            return status
+    if probe is None:
+        try:
+            primary = claim(cfg.path.parent)
+        except OSError:
+            print("Cannot lock Matty's private settings directory.", file=sys.stderr)
+            return 1
+        if demo or cfg.template:
+            # Offline modes never send activation or share data into a live session.
+            if not primary:
+                print("Quit Matty before opening an offline workspace.", file=sys.stderr)
+                return 1
+        else:
+            status = share.start(
+                share_files,
+                share_text,
+                background=minimized,
+                primary=primary,
+                recover=lambda: reclaim(cfg.path.parent),
+            )
+            if status is not None:
+                return status
+        app.aboutToQuit.connect(bound_shutdown)
+        app.aboutToQuit.connect(share.close)
     root = Path(__file__).resolve().parent
     api = Transport(cfg.template or probe is not None)
     plugin = Plugin(api)
@@ -295,20 +354,45 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     tray.setToolTip("Matty")
     menu = QMenu()
 
-    def show(*_):
-        # Wayland does not report minimization consistently. Release the
-        # initial binding explicitly and restore the correct presentation.
-        if win.property("startMinimized"):
-            win.setProperty("startMinimized", False)
-        if client.bigscreen:
-            win.showFullScreen()
-        elif win.visibility() == QQuickWindow.Visibility.Minimized or not win.isVisible():
-            win.showNormal()
-        else:
-            win.show()
-        win.raise_()
-        win.requestActivate()
+    # Do not remap a Qt Quick scene in a D-Bus slot, player callback or
+    # nested event loop during shutdown. Coalesce requests on the GUI thread.
+    activation = QTimer(win, singleShot=True, interval=0)
+    pending_token = ""
 
+    def show(*_, token=""):
+        nonlocal pending_token
+        if not win.property("quitting"):
+            pending_token = token or pending_token
+            activation.start()
+
+    def activate():
+        nonlocal pending_token
+        token, pending_token = pending_token, ""
+        _show_window(win, client.bigscreen, app.platformName().startswith("wayland"), token)
+
+    def first_frame():
+        # Bigscreen dismisses its launcher overlay on focus loss. Wait for
+        # presentation rather than hiding a surface that hasn't yet mapped.
+        if (
+            not win.property("quitting")
+            and win.isVisible()
+            and win.visibility() == QQuickWindow.Visibility.FullScreen
+            and not win.isActive()
+            and not activation.isActive()
+        ):
+            win.requestActivate()
+
+    def closing():
+        activation.stop()
+        win.setProperty("quitting", True)
+
+    activation.timeout.connect(activate)
+    if probe is None:
+        app.aboutToQuit.connect(closing)
+        if client.bigscreen and not minimized:
+            once = Qt.ConnectionType(Qt.QueuedConnection.value | Qt.SingleShotConnection.value)
+            win.frameSwapped.connect(first_frame, once)
+    client.twitch.returnRequested.connect(show)
     share.bind(client, show)
     menu.addAction("Show Matty", show)
     background = Background(client, routing, win, menu, inactive=demo or probe is not None)
@@ -506,21 +590,43 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             return 0
         return app.exec()
     finally:
+        # Stop accepting activations and prevent late state changes from
+        # resurrecting the tray, device monitor or panel while Qt tears down.
+        closing()
+        if probe is None:
+            app.aboutToQuit.disconnect(closing)
+        for signal in (client.changed, client.prefs, client.accountChanged):
+            signal.disconnect(sync)
+        client.panelChanged.disconnect(bind_panel)
+        win.removeEventFilter(pointer)
+        win.removeEventFilter(remote)
+        client.twitch.returnRequested.disconnect(show)
+        tray.hide()
+        tray.setContextMenu(None)
+        share.close()
         connectivity.close()
         background.close()
+        routes.inactive = True
         routes.watch(False)
         controls.inactive = True
         controls.close()
         push.close()
-        share.close()
-        win.removeEventFilter(pointer)
-        win.removeEventFilter(remote)
+        mumble.leave()
+        client.twitch.stop()
         cues.stop()
         media.detachPlayback()
-        client.disconnectServer()
-        client.panelChanged.disconnect(bind_panel)
+        # Stop players while QML still owns their sinks. Suppress the normal
+        # account-switch UI refresh, which could start new thumbnail jobs.
+        win.hide()
+        client.shutdown()
+        media.clear()
+        media.writer.clear()
+        media.writer.waitForDone(1500)
+        QThreadPool.globalInstance().waitForDone(2000)
+        win.releaseResources()
         tray.deleteLater()
         engine.deleteLater()
+        QCoreApplication.sendPostedEvents(engine, QEvent.Type.DeferredDelete)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 

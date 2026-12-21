@@ -64,6 +64,16 @@ class SSOProcessTests(unittest.TestCase):
         self.until(lambda: flow.done)
         return flow
 
+    def test_shutdown_reaps_even_a_previously_closed_unresponsive_helper(self):
+        self.script("import time\nsys.stdin.buffer.read()\ntime.sleep(30)\n")
+        flow = SignIn(SITE, self.events.append, self.events.append)
+        flow.show()
+        self.until(lambda: not flow.line)
+        flow.close()
+        flow.shutdown()
+        self.assertEqual(flow.worker.state(), QProcess.NotRunning)
+        self.assertEqual(self.events, [])
+
     def test_https_only(self):
         for url in (
             "https://user:pass@example.invalid",

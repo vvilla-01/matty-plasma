@@ -8,7 +8,8 @@ Translate {
     required property Item page
     property string scene: ""
     property bool backwards: false
-    readonly property bool showing: page.visible && ui.visible && ui.visibility!==Window.Minimized
+    // Restoring an existing window is not navigation to a new page.
+    readonly property bool showing: page.visible
     readonly property bool running: slide.running
     property bool ready: false
     Component.onCompleted: ready=true
@@ -18,7 +19,7 @@ Translate {
         if (!ready) return
         slide.stop()
         x=0
-        if (!showing || K.Units.shortDuration<=0 || K.Units.longDuration<=0) return
+        if (!showing || !ui.visible || ui.visibility===Window.Minimized || K.Units.shortDuration<=0 || K.Units.longDuration<=0) return
         const rtl=Qt.application.layoutDirection===Qt.RightToLeft
         slide.from=(backwards!==rtl ? -1 : 1)*Math.round((ui.tv ? 26 : 15)*ui.scale)
         slide.start()

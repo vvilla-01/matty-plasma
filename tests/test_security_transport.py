@@ -175,12 +175,21 @@ class TransportTests(unittest.TestCase):
             account.assert_called_once_with(client, SITE, "sample", True)
 
     def test_signin_process_has_only_browser_environment(self):
-        with patch.dict(os.environ, QTWEBENGINE_REMOTE_DEBUGGING="123", HTTPS_PROXY="sample", DISPLAY=":7"):
+        private = {
+            "QTWEBENGINE_REMOTE_DEBUGGING": "123",
+            "QTWEBENGINE_DISABLE_SANDBOX": "1",
+            "HTTPS_PROXY": "sample",
+            "PCSCLITE_CSOCK_NAME": "/run/pcscd/pcscd.comm",
+            "LIBVA_DRIVERS_PATH": "/tmp/drivers",
+            "VK_LOADER_DRIVERS_DISABLE": "other",
+            "QT_FORCE_STDERR_LOGGING": "0",
+        }
+        with patch.dict(os.environ, private, DISPLAY=":7"):
             flow = SignInProcess(SITE, Mock(), Mock())
             self.addCleanup(flow.close)
             env = flow.worker.processEnvironment()
             self.assertEqual(env.value("DISPLAY"), ":7")
-            for key in ("QTWEBENGINE_REMOTE_DEBUGGING", "HTTPS_PROXY", "DBUS_SESSION_BUS_ADDRESS", "HOME"):
+            for key in (*private, "DBUS_SESSION_BUS_ADDRESS", "HOME"):
                 self.assertFalse(env.contains(key))
 
     def test_signin_callback_is_bound_to_site_scope_and_cookie_path(self):

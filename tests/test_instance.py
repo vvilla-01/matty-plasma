@@ -1,0 +1,136 @@
+"""One owner through startup and teardown, including a missing or stalled bus."""
+
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtDBus import QDBusMessage
+
+from matty.instance import claim
+from matty.share import Share
+
+
+class InstanceTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, XDG_ACTIVATION_TOKEN=""))
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = self.home / "matty-plasma"
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+
+    def test_owner_crash_and_atomic_settings_replacement(self):
+        run = [
+            sys.executable,
+            "-c",
+            "from matty.instance import claim; from pathlib import Path; import sys; "
+            "assert claim(Path(sys.argv[1])); print('ready', flush=True); sys.stdin.read()",
+            str(self.profile),
+        ]
+        for _ in range(2):
+            with subprocess.Popen(run, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as owner:
+                try:
+                    self.assertEqual(owner.stdout.readline(), b"ready\n")
+                    self.assertFalse(claim(self.profile))
+                    new = self.profile / "pending"
+                    new.write_text("{}")
+                    new.replace(self.profile / "settings.json")
+                    self.assertFalse(claim(self.profile))
+                finally:
+                    owner.kill()
+        self.assertEqual(os.listdir(self.profile), ["settings.json"])
+
+    def test_refuses_linked_directory(self):
+        self.profile.symlink_to(self.home)
+        with self.assertRaises(PermissionError):
+            claim(self.profile)
+
+    def bus(self):
+        bus = self.enterContext(patch("matty.share.QDBusConnection")).sessionBus.return_value
+        bus.isConnected.return_value = True
+        return bus
+
+    def test_no_bus_never_creates_a_second_window(self):
+        bus = self.bus()
+        bus.isConnected.return_value = False
+        self.assertEqual(Share().start(primary=False), 1)
+        self.assertEqual(Share().start(primary=False, background=True), 0)
+        self.assertIsNone(Share().start(primary=True))
+        bus.registerService.assert_not_called()
+        bus.call.assert_not_called()
+
+    def test_stalled_owner_never_gets_a_second_window_or_repeated_offer(self):
+        bus = self.bus()
+        bus.call.return_value = QDBusMessage.createError("org.freedesktop.DBus.Error.NoReply", "timeout")
+        for text, method in ((None, "Activate"), ("shared text", "Offer")):
+            bus.call.reset_mock()
+            self.assertEqual(Share().start(text=text, primary=False), 1)
+            bus.call.assert_called_once()
+            self.assertEqual(bus.call.call_args.args[0].member(), method)
+        bus.registerObject.assert_not_called()
+
+    def test_startup_race_and_background_launch(self):
+        bus = self.bus()
+        self.assertEqual(Share().start(primary=False, background=True), 0)
+        bus.call.assert_not_called()
+        reply = Mock()
+        reply.type.return_value = QDBusMessage.ReplyMessage
+        reply.arguments.return_value = [True]
+        bus.call.side_effect = [
+            QDBusMessage.createError("org.freedesktop.DBus.Error.NameHasNoOwner", "starting"),
+            reply,
+        ]
+        self.assertEqual(Share().start(primary=False), 0)
+        self.assertEqual(bus.call.call_count, 2)
+        bus.registerService.assert_not_called()
+
+    def test_wayland_activation_token_is_for_launch_only_and_older_owners_still_work(self):
+        bus = self.bus()
+        os.environ["XDG_ACTIVATION_TOKEN"] = "kwin-test-2"
+        reply = Mock()
+        reply.type.return_value = QDBusMessage.ReplyMessage
+        reply.arguments.return_value = [True]
+        bus.call.side_effect = [
+            QDBusMessage.createError("org.freedesktop.DBus.Error.UnknownMethod", "previous RPM"),
+            reply,
+            reply,
+        ]
+        self.assertEqual(Share().start(primary=False), 0)
+        self.assertEqual(Share().start(primary=False, text="hello"), 0)
+        launch, fallback, offer = [c.args[0] for c in bus.call.call_args_list]
+        self.assertEqual((launch.member(), launch.arguments()), ("ActivateWithToken", ["kwin-test-2"]))
+        self.assertEqual((fallback.member(), fallback.arguments()), ("Activate", []))
+        self.assertEqual((offer.member(), offer.arguments()), ("Offer", ['{"text": "hello"}']))
+
+    def test_pending_token_activates_once_and_malformed_input_is_rejected(self):
+        share, show = Share(), Mock()
+        for invalid in ("", "value\n", "a" * 513, "a b"):
+            self.assertFalse(share._receiver.ActivateWithToken(invalid))
+        self.assertTrue(share._receiver.ActivateWithToken("kwin-test-1"))
+        share.bind(Mock(), show)
+        share.bind(Mock(), show)
+        show.assert_called_once_with(token="kwin-test-1")
+        self.assertTrue(share._receiver.Activate())
+        show.assert_called_with(token="")
+
+    def test_disappearing_owner_requires_a_new_lock_and_never_replays_shares(self):
+        bus = self.bus()
+        bus.call.return_value = QDBusMessage.createError("org.freedesktop.DBus.Error.NoReply", "gone")
+        recover = Mock(return_value=True)
+        self.assertEqual(Share().start(text="hello", primary=False, recover=recover), 1)
+        recover.assert_not_called()
+        bus.registerService.assert_not_called()
+        self.assertIsNone(Share().start(primary=False, recover=recover))
+        recover.assert_called_once_with()
+        bus.registerService.assert_called_once()
+
+    def test_unrelated_service_never_receives_share(self):
+        bus = self.bus()
+        bus.registerService.return_value = False
+        self.assertEqual(Share().start(text="private text"), 1)
+        bus.unregisterObject.assert_called_once()
+        bus.call.assert_not_called()
