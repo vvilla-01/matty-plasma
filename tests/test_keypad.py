@@ -265,6 +265,18 @@ class RemoteInput(unittest.TestCase):
         self.assertEqual(pad.nextWords("call 123"), [])
         self.assertEqual(pad._context, sorted(pad._context))
 
+    def test_blended_continuations_and_remote_phrases(self):
+        pad = Keypad()
+        self.assertIn("going", pad.nextWords("are"))
+        self.assertEqual(pad.nextWords("on our")[0], "way")
+        self.assertEqual(pad.nextWords("can you hear")[0], "me")
+        self.assertEqual(pad.nextWords("are u still")[0], "there")
+        self.assertEqual(pad.nextWords("share the")[0], "link")
+        self.assertEqual(pad.nextWords("testing the")[0], "mic")
+        self.assertEqual(pad.words("52", "call taylor")[:2], ["la", "later"])
+        self.assertEqual(pad.words("86", "see taylor")[:2], ["to", "tomorrow"])
+        self.assertNotIn("tomorrow", pad.words("86", "see @taylor"))
+
     def test_contextual_completion_and_digit_undo_in_draft(self):
         def probe(win, c):
             field, pad = self.chat(win, c)

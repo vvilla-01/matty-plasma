@@ -6,7 +6,7 @@
 - Grady Ward’s [Moby Word Lists](https://www.gutenberg.org/ebooks/3201), placed in the public domain by the author. The [source page](https://www.gutenberg.org/files/3201/3201-h/3201-h.htm) links to the common dictionary and the two frequency lists.
 - [Tatoeba](https://tatoeba.org/en/downloads) contributors, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Only the English CC0 subset was used, from the December 19, 2026 export.
 
-- Tao Chen and Min-Yen Kan (2013), [Creating a Live, Public Short Message Service Corpus: The NUS SMS Corpus](https://arxiv.org/abs/1112.2468). The [collection described by Chen](https://kite1988.github.io/) supplied statistics from the training partition of the [public English SMS archive](https://github.com/kite1988/nus-sms-corpus). Only aggregate rankings of reviewed vocabulary are used. No message bodies or sender information are included.
+- Tao Chen and Min-Yen Kan (2013), [Creating a Live, Public Short Message Service Corpus: The NUS SMS Corpus](https://arxiv.org/abs/1112.2468). The [collection described by Chen](https://kite1988.github.io/) supplied statistics from the training partition of the [public English SMS archive](https://github.com/kite1988/nus-sms-corpus). Only aggregate counts and rankings of reviewed vocabulary are used. No message bodies or sender information are included.
 
 ## Reproduce the indexes
 

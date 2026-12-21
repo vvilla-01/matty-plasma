@@ -204,6 +204,40 @@ _CHAT = {
     "call": "me you us",
     "playing": "tonight now with",
     "testing": "the my this",
+    "testing.the": "mic audio stream",
+    "on.voice": "now tonight later",
+    "join.voice": "now tonight chat",
+    "voice.channel": "now tonight is",
+    "the.server": "is was again",
+    "the.stream": "is now tonight",
+    "i.hear": "you it the",
+    "can.hear": "you me it",
+    "hear.you": "now clearly fine",
+    "your.mic": "is sounds was",
+    "is.muted": "again now still",
+    "i.missed": "the your it",
+    "you.online": "now tonight later",
+    "you.still": "there playing online",
+    "still.there": "now today too",
+    "send.the": "link clip file",
+    "share.the": "link clip screen",
+    "join.you": "in later now",
+    "what.channel": "are is should",
+    "game.night": "tonight is on",
+    "on.our": "way meeting server",
+    "on.your": "way phone screen",
+    "the.meeting": "is today tomorrow",
+    "i'll.join": "you in later",
+    "you.join": "the us now",
+    "let's.meet": "at up tomorrow",
+    "are.free": "to tonight tomorrow",
+    "you.free": "tonight tomorrow now",
+    "we.can": "meet play try",
+    "what.about": "you tomorrow tonight",
+    "to.watch": "the a it",
+    "it.working": "now yet again",
+    "see.it": "now too yet",
+    "got.it": "thanks now working",
     "the": "way same first",
 }
 
@@ -233,7 +267,7 @@ class Keypad(QObject):
     @Slot(QQuickItem, bool)
     def remoteEditor(self, field, remote):
         # Advertise ImEnabled=false to the platform while the TV remote edits
-        # the composer. Explicit commits below still use the real Qt editor.
+        # chat or emoji search. Explicit commits below still use the real Qt editor.
         enabled = not remote and not field.property("readOnly")
         flag = QQuickItem.Flag.ItemAcceptsInputMethod
         if bool(field.flags() & flag) != enabled:
@@ -262,26 +296,43 @@ class Keypad(QObject):
                 )
             except (OSError, UnicodeError):
                 self._context = []
-        # Back off from the last two words to the last word. Using sorted
-        # read-only rows avoids building a second copy of the vocabulary.
+        if next_word:
+            return self._continuations(context)
+        # Exact spellings keep the established ordering for the typed digits.
         options = []
         for i in range(len(context)):
             key = ".".join(context[i:])
-            preferred = _CHAT.get(key, "").split()
-            if next_word:
-                # Preserve specific phrases like "see you later". For a single
-                # word, leave room for frequent conversational continuations.
-                keep = len(preferred) if "." in key else 1
-                options.extend(preferred[:keep])
-                options.extend(self._row("+" + key))
-                preferred = preferred[keep:]
-            options.extend(preferred)
+            options.extend(_CHAT.get(key, "").split())
             options.extend(self._row(key))
-            if next_word and len(set(options)) >= 3:
-                break
-        if next_word and len(context) == 2 and len(set(options)) < 3:
-            options.extend(self._row("^" + context[0]))
         return list(dict.fromkeys(options))
+
+    def _continuations(self, context):
+        # Blend evidence instead of letting a rare pair fill the entire strip.
+        # Weights and smoothing were selected on the validation partition.
+        phrase = ".".join(context)
+        keys = [(phrase, 1.0)]
+        if len(context) == 2:
+            keys.extend([(context[-1], 0.35), ("^" + context[0], 0.04)])
+        scores = {}
+        for key, weight in keys:
+            chat = self._row(key if key.startswith("^") else "+" + key)
+            counts = {}
+            for entry in chat:
+                word, _, value = entry.partition(":")
+                if value.isdigit():
+                    counts[word] = int(value)
+            total = 5 + sum(counts.values())
+            for word, count in counts.items():
+                scores[word] = scores.get(word, 0) + weight * count / total
+            for index, word in enumerate(self._row(key)[:5], 1):
+                scores[word] = scores.get(word, 0) + weight * 0.32 / (total**0.5 * index)
+            for index, word in enumerate(_CHAT.get(key, "").split(), 1):
+                scores[word] = scores.get(word, 0) + weight * 0.05 / index
+
+        # Always lead with curated Matty phrases such as "can you hear".
+        preferred = _CHAT.get(phrase, "").split()
+        lead = preferred if len(context) == 2 else preferred[:1]
+        return list(dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True)))
 
     @Slot(str, result="QStringList")
     def nextWords(self, preceding):
@@ -319,9 +370,12 @@ class Keypad(QObject):
                     # Preserve every exact spelling ahead of longer completions.
                     # Even two digits can narrow an expected word to one press.
                     if len(digits) >= 2:
+                        # The strip may contain a useful match across a name,
+                        # such as "call Taylor later". Keep it available while typing.
+                        completions = dict.fromkeys([*self.nextWords(preceding), *options[:12]])
                         more = [
                             word
-                            for word in options[:12]
+                            for word in completions
                             if len(word.replace("'", "")) >= len(digits) + 2
                             and word.translate(KEYS).startswith(digits)
                         ]

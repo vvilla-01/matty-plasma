@@ -7,95 +7,268 @@ C.Dialog {
     property string channelId
     readonly property var channel: client.channel
     readonly property real u: ui.scale
+    readonly property bool tv: client.bigscreen
     readonly property bool canLeave: ["O","P","G"].includes(channel.type) && channel.name!=="town-square"
+    readonly property bool profile: channel.type==="D" && !!channel.person?.id
+    readonly property color ink: tv ? ui.fg : palette.windowText
+    readonly property color secondary: tv ? ui.muted : palette.windowText
+    readonly property bool hasLinks: !!sections.links?.length
+    property var sections: ({})
+    property string purpose
+    property string headerText
     objectName: "channelInfo"
-    font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*u)
+    font.pixelSize: Math.round((tv ? 17 : 14)*u)
     title: qsTr("Channel details")
+    header: null
     modal: true
     focus: true
     parent: C.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(ui.width-32,530*u)
-    standardButtons: C.Dialog.Close
+    width: Math.min(ui.width-32,580*u)
+    padding: 18*u
+    exit: Transition {}
+    component Surface: Rectangle {
+        color: details.tv ? ui.bg : details.palette.window
+        radius: (details.tv ? 16 : 8)*details.u
+        border.color: details.tv ? ui.line : details.palette.mid
+    }
+    component Control: PanelButton {
+        id: action
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Keys.onPressed: event=>{
+            if (event.key!==Qt.Key_Select) return
+            if (!event.isAutoRepeat) action.click()
+            event.accepted=true
+        }
+    }
+    background: Surface {}
+    function render() {
+        purpose=channel.purpose || ""
+        headerText=channel.header || ""
+        sections=client.channelSections(channelId)
+    }
     function inspect() {
+        if (!client.channelId) return
         channelId=client.channelId
+        render()
         client.inspectChannel()
         open()
     }
-    onOpened: if (client.bigscreen) mute.forceActiveFocus(Qt.TabFocusReason)
-    onClosed: confirm.close()
+    function follow(target) {
+        if (!visible || channelId!==client.channelId || !sections.links?.includes(target)) return
+        close()
+        client.openLink(target)
+    }
+    onOpened: {
+        description.contentY=0
+        if (tv) mute.forceActiveFocus(Qt.TabFocusReason)
+    }
+    onClosed: {
+        confirm.close()
+        destinations.close()
+        sections=({})
+        channelId=purpose=headerText=""
+    }
     Connections {
         target: client
         function onNavigation() {
-            if (details.visible && details.channelId!==client.channelId) details.close()
+            if (!details.visible) return
+            if (details.channelId!==client.channelId) details.close()
+            else if (details.purpose!==(details.channel.purpose || "") ||
+                     details.headerText!==(details.channel.header || "")) details.render()
         }
         function onSessionEnded() { details.close() }
     }
     contentItem: ColumnLayout {
-        spacing: 9*details.u
-        C.Label {
-            Layout.fillWidth: true; textFormat: Text.PlainText
-            text: details.channel.display_name || ""; elide: Text.ElideRight
-            font.bold: true; font.pixelSize: 20*details.u
-        }
-        C.Label {
-            Layout.fillWidth: true; elide: Text.ElideRight
-            text: {
-                const type=({D:qsTr("Direct message"),G:qsTr("Group message"),P:qsTr("Private channel"),O:qsTr("Public channel")})[details.channel.type] || ""
-                const count=client.channelInfo.member_count
-                return count===undefined ? type : qsTr("%1 · %2 members").arg(type).arg(count)
+        spacing: 12*details.u
+        RowLayout {
+            Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                C.Label {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    textFormat: Text.PlainText
+                    text: details.channel.display_name || details.title
+                    elide: Text.ElideRight; color: details.ink
+                    font.weight: Font.DemiBold; font.pixelSize: 24*details.u
+                }
+                C.Label {
+                    objectName: "channelSummary"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight; color: details.secondary
+                    text: {
+                        const type=({D:qsTr("Direct message"),G:qsTr("Group message"),
+                                     P:qsTr("Private channel"),O:qsTr("Public channel")})[details.channel.type]
+                        const info=client.channelInfo
+                        return [type, info.member_count===undefined ? "" :
+                                info.member_count===1 ? qsTr("1 member") : qsTr("%1 members").arg(info.member_count),
+                                !info.guest_count ? "" : info.guest_count===1 ? qsTr("1 guest") : qsTr("%1 guests").arg(info.guest_count)]
+                            .filter(Boolean).join("  ·  ")
+                    }
+                }
+            }
+            Control {
+                id: dismiss
+                objectName: "channelClose"
+                Layout.fillWidth: false
+                text: qsTr("Close"); icon.name: "window-close"
+                KeyNavigation.up: leave.visible ? leave : links.visible ? links : members
+                KeyNavigation.down: description.canScroll ? description : mute
+                onClicked: details.close()
             }
         }
-        C.ScrollView {
+        Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(150*details.u,ui.height*.19,description.implicitHeight)
-            visible: !!description.text; clip: true
-            contentWidth: availableWidth
-            C.Label {
+            Layout.preferredHeight: Math.min(copy.implicitHeight+24*details.u,220*details.u,ui.height-320*details.u)
+            visible: !!details.sections.purpose || !!details.sections.header
+            color: details.tv ? ui.panel : details.palette.base
+            border.color: description.activeFocus ? ui.accent : details.tv ? ui.line : details.palette.mid
+            border.width: description.activeFocus ? Math.ceil(2*details.u) : 1
+            radius: 10*details.u
+            Flickable {
                 id: description
-                width: parent.width
-                textFormat: Text.RichText; wrapMode: Text.Wrap
-                text: [details.channel.header,details.channel.purpose].filter(t=>!!t).map(t=>client.channelDescription(t)).join("<br/><br/>")
-                onLinkActivated: link=>client.openLink(link)
+                objectName: "channelDescription"
+                readonly property bool nativeKeys: true
+                readonly property bool canScroll: visible && contentHeight>height+1
+                activeFocusOnTab: canScroll
+                anchors.fill: parent; anchors.margins: 12*details.u
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: copy.implicitHeight
+                C.ScrollBar.vertical: C.ScrollBar { policy: description.canScroll ? C.ScrollBar.AlwaysOn : C.ScrollBar.AlwaysOff }
+                Keys.onPressed: event=>{
+                    if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
+                        const up=event.key===Qt.Key_Up
+                        if (up && atYBeginning) dismiss.forceActiveFocus(Qt.TabFocusReason)
+                        else if (!up && atYEnd) mute.forceActiveFocus(Qt.TabFocusReason)
+                        else contentY=Math.max(0,Math.min(contentHeight-height,contentY+(up ? -1 : 1)*height*.7))
+                    } else if ([Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return].includes(event.key) && links.visible) {
+                        if (!event.isAutoRepeat) links.click()
+                    } else return
+                    event.accepted=true
+                }
+                ColumnLayout {
+                    id: copy
+                    width: Math.max(1,description.width-14*details.u)
+                    spacing: 5*details.u
+                    Repeater {
+                        model: [qsTr("Purpose"),qsTr("Header")]
+                        delegate: ColumnLayout {
+                            required property int index
+                            required property string modelData
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            visible: !!body.text
+                            C.Label {
+                                text: modelData; font.weight: Font.DemiBold
+                                color: details.tv ? ui.accent : details.palette.text
+                            }
+                            C.Label {
+                                id: body
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                objectName: index===0 ? "channelPurposeText" : "channelHeaderText"
+                                color: details.tv ? ui.fg : details.palette.text
+                                textFormat: Text.RichText; wrapMode: Text.Wrap
+                                text: ((index===0 ? details.sections.purpose : details.sections.header) || "")
+                                    .replace(/style=" color:#0000ff;/g,'style=" color:'+(details.tv ? ui.accent : details.palette.link)+';')
+                                onLinkActivated: link=>details.follow(link)
+                            }
+                        }
+                    }
+                }
             }
         }
-        C.Button {
-            id: mute
-            objectName: "channelMute"
+        C.Label {
             Layout.fillWidth: true
-            enabled: !client.channelBusy
-            icon.name: details.channel.muted ? "notifications" : "notifications-disabled"
-            text: details.channel.muted ? qsTr("Unmute channel") : qsTr("Mute channel")
-            onClicked: client.muteChannel(!details.channel.muted)
+            wrapMode: Text.Wrap; color: details.secondary
+            text: details.channel.muted ? qsTr("Muted. Mentions still notify you.") :
+                                          qsTr("Mute to keep notifications for mentions only.")
         }
-        C.Button {
+        GridLayout {
+            columns: 2
+            columnSpacing: 10*details.u; rowSpacing: 9*details.u
+            uniformCellWidths: true
             Layout.fillWidth: true
-            visible: ["P","O"].includes(details.channel.type)
-            icon.name: "search"
-            text: qsTr("Search in this channel")
-            onClicked: { details.close(); ui.search("search","in:"+details.channel.name+" ") }
+            Control {
+                id: mute
+                objectName: "channelMute"
+                // Disabling a focused control during a network round trip drops remote focus.
+                icon.name: details.channel.muted ? "notifications" : "notifications-disabled"
+                text: client.channelBusy ? qsTr("Updating…") :
+                      details.channel.muted ? qsTr("Unmute channel") : qsTr("Mute channel")
+                KeyNavigation.up: description.canScroll ? description : dismiss
+                KeyNavigation.down: search
+                KeyNavigation.right: pins
+                onClicked: if (!client.channelBusy) client.muteChannel(!details.channel.muted)
+            }
+            Control {
+                id: pins
+                objectName: "channelPins"
+                icon.name: "pin"
+                text: client.channelInfo.pinnedpost_count!==undefined ?
+                      qsTr("Pinned messages (%1)").arg(client.channelInfo.pinnedpost_count) : qsTr("Pinned messages")
+                KeyNavigation.up: dismiss
+                KeyNavigation.down: members
+                KeyNavigation.left: mute
+                onClicked: { details.close(); ui.search("pinned") }
+            }
+            Control {
+                id: search
+                objectName: "channelSearch"
+                icon.name: "search"
+                text: qsTr("Search here")
+                KeyNavigation.up: mute
+                KeyNavigation.down: links.visible ? links : leave.visible ? leave : dismiss
+                KeyNavigation.right: members
+                onClicked: { details.close(); ui.search("channelSearch") }
+            }
+            Control {
+                id: members
+                objectName: "channelMembers"
+                text: details.profile ? qsTr("View profile") : qsTr("Members")
+                icon.name: details.profile ? "user-identity" : "group"
+                KeyNavigation.up: pins
+                KeyNavigation.down: leave.visible ? leave : links.visible ? links : dismiss
+                KeyNavigation.left: search
+                onClicked: {
+                    details.close()
+                    if (details.profile) ui.profile(details.channel.person)
+                    else extraUI.members()
+                }
+            }
+            Control {
+                id: links
+                objectName: "channelShowLinks"
+                visible: details.hasLinks
+                Layout.columnSpan: leave.visible ? 1 : 2
+                text: qsTr("Links (%1)").arg(details.sections.links?.length || 0)
+                icon.name: "insert-link"
+                KeyNavigation.up: search
+                KeyNavigation.down: dismiss
+                KeyNavigation.right: leave.visible ? leave : dismiss
+                onClicked: destinations.show(details.channelId)
+            }
+            Control {
+                id: leave
+                objectName: "channelLeave"
+                Layout.columnSpan: links.visible ? 1 : 2
+                enabled: !client.channelBusy; visible: details.canLeave
+                icon.name: "list-remove"
+                text: details.channel.type==="G" ? qsTr("Leave group") : qsTr("Leave channel")
+                KeyNavigation.up: members
+                KeyNavigation.down: dismiss
+                KeyNavigation.left: links.visible ? links : search
+                onClicked: confirm.open()
+            }
         }
-        C.Button {
-            Layout.fillWidth: true
-            visible: !!details.channel.person?.id
-            text: qsTr("View profile")
-            icon.name: "user-identity"
-            onClicked: { details.close(); ui.profile(details.channel.person) }
-        }
-        C.Button {
-            Layout.fillWidth: true
-            icon.name: "pin"
-            text: qsTr("Pinned messages")
-            onClicked: { details.close(); ui.search("pinned") }
-        }
-        C.Button {
-            Layout.fillWidth: true
-            objectName: "channelLeave"
-            enabled: !client.channelBusy; visible: details.canLeave
-            icon.name: "list-remove"
-            text: details.channel.type==="G" ? qsTr("Leave group") : qsTr("Leave channel")
-            onClicked: confirm.open()
-        }
+    }
+    MessageLinks {
+        id: destinations
+        forChannel: true
+        onChannelChosen: target=>details.follow(target)
     }
     C.Dialog {
         id: confirm
@@ -105,18 +278,46 @@ C.Dialog {
         width: details.width
         modal: true
         focus: true
-        title: qsTr("Leave conversation?")
-        standardButtons: C.Dialog.Cancel | C.Dialog.Yes
-        onOpened: standardButton(C.Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
-        onAccepted: {
-            if (details.channelId===client.channelId) client.leaveChannel(details.channelId)
-            details.close()
-        }
-        C.Label {
-            // Wrap against the channel sheet width even while the dialog is resizing.
-            width: Math.max(1, details.width - confirm.leftPadding - confirm.rightPadding)
-            textFormat: Text.PlainText; wrapMode: Text.Wrap
-            text: qsTr("Leave %1 and remove its local history and drafts? You may need an invitation to rejoin.").arg(details.channel.display_name || "")
+        exit: Transition {}
+        padding: 20*details.u
+        font.pixelSize: details.font.pixelSize
+        background: Surface {}
+        onOpened: cancel.forceActiveFocus(Qt.TabFocusReason)
+        contentItem: ColumnLayout {
+            spacing: 14*details.u
+            C.Label {
+                Layout.fillWidth: true
+                text: qsTr("Leave conversation?"); color: details.ink
+                font.pixelSize: 22*details.u; font.weight: Font.DemiBold
+            }
+            C.Label {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                textFormat: Text.PlainText; wrapMode: Text.Wrap
+                color: details.ink
+                text: qsTr("Leave %1 and remove its local history and drafts? You may need an invitation to rejoin.").arg(details.channel.display_name || "")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Control {
+                    id: cancel
+                    objectName: "channelStay"
+                    text: qsTr("Cancel")
+                    KeyNavigation.right: accept
+                    onClicked: confirm.close()
+                }
+                Control {
+                    id: accept
+                    objectName: "channelConfirmLeave"
+                    enabled: !client.channelBusy && details.canLeave && details.channelId===client.channelId
+                    text: qsTr("Leave")
+                    KeyNavigation.left: cancel
+                    onClicked: {
+                        confirm.close()
+                        mute.forceActiveFocus(Qt.TabFocusReason)
+                        client.leaveChannel(details.channelId)
+                    }
+                }
+            }
         }
     }
 }

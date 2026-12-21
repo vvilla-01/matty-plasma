@@ -4,16 +4,20 @@ import QtQuick.Layouts
 
 C.Popup {
     id: sheet
-    objectName: "messageLinks"
+    property bool forChannel: false
+    objectName: forChannel ? "channelLinks" : "messageLinks"
     // Read only the current workspace's rendered links. Discard the selection
     // if a message is removed or an edit changes its destinations.
     property string postId
+    property string channelId
+    signal channelChosen(string target)
     property var links: []
     readonly property real u: ui.scale
     function show(id) {
-        const row=client.posts.find(p=>p.id===id)
+        const row=forChannel ? client.channelSections(id) : client.posts.find(p=>p.id===id)
         if (!row?.links?.length) return
-        postId=id
+        if (forChannel) channelId=id
+        else postId=id
         links=row.links
         open()
     }
@@ -25,17 +29,24 @@ C.Popup {
         return url
     }
     function valid() {
-        const current=client.posts.find(p=>p.id===postId)?.links
+        const current=forChannel ? client.channelSections(channelId).links : client.posts.find(p=>p.id===postId)?.links
         return current?.length===links.length && links.every((link,i)=>current[i]===link)
+    }
+    function copy(target) {
+        if (forChannel) client.copyChannelDestination(channelId,target)
+        else client.copyDestination(postId,target)
     }
     function choose(target) {
         const allowed=valid()
         close()
-        if (allowed) client.openLink(target)
+        if (!allowed) return
+        if (forChannel) channelChosen(target)
+        else client.openLink(target)
     }
     Connections {
         target: client
-        function onTimeline() { if (sheet.visible && !sheet.valid()) sheet.close() }
+        function onTimeline() { if (!sheet.forChannel && sheet.visible && !sheet.valid()) sheet.close() }
+        function onNavigation() { if (sheet.forChannel && sheet.visible && !sheet.valid()) sheet.close() }
     }
     parent: C.Overlay.overlay
     anchors.centerIn: parent
@@ -49,7 +60,7 @@ C.Popup {
         choices.currentIndex=0
         choices.forceActiveFocus(Qt.TabFocusReason)
     }
-    onClosed: { postId=""; links=[] }
+    onClosed: { postId=""; channelId=""; links=[] }
     contentItem: ColumnLayout {
         spacing: 10*sheet.u
         RowLayout {
@@ -67,7 +78,7 @@ C.Popup {
         }
         ListView {
             id: choices
-            objectName: "messageLinkChoices"
+            objectName: sheet.forChannel ? "channelLinkChoices" : "messageLinkChoices"
             readonly property bool nativeKeys: true
             Layout.fillHeight: true
             Layout.fillWidth: true
@@ -77,7 +88,7 @@ C.Popup {
             highlightMoveDuration: 0
             Keys.onPressed: event=>{
                 if (event.matches(StandardKey.Copy) || (client.bigscreen && event.key===Qt.Key_Right)) {
-                    if (!event.isAutoRepeat && currentItem) client.copyDestination(sheet.postId,currentItem.modelData)
+                    if (!event.isAutoRepeat && currentItem) sheet.copy(currentItem.modelData)
                 } else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) currentItem?.click()
                 else return
                 event.accepted=true
@@ -115,7 +126,7 @@ C.Popup {
                         glyph: "edit-copy"
                         tip: qsTr("Copy destination")
                         ink: caption.color
-                        onClicked: client.copyDestination(sheet.postId,choice.modelData)
+                        onClicked: sheet.copy(choice.modelData)
                     }
                 }
                 onClicked: sheet.choose(modelData)

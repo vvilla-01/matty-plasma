@@ -10,6 +10,8 @@ C.Dialog {
     property bool pending: false
     property string issue: ""
     property string team: ""
+    property string conversation: ""
+    readonly property bool scoped: mode==="channelSearch"
     readonly property bool tv: client.bigscreen
     readonly property Item closeButton: tv ? dismiss.item : standardButton(C.Dialog.Close)
     readonly property color foreground: tv ? ui.fg : palette.windowText
@@ -61,7 +63,8 @@ C.Dialog {
     Connections {
         target: client
         function onNavigation() {
-            if (finder.visible && finder.team!==client.teamId) finder.clearSession()
+            if (finder.visible && (finder.team!==client.teamId ||
+                    (finder.scoped && finder.conversation!==client.channelId))) finder.clearSession()
         }
         function onFinderFinished(error) {
             if (!finder.pending) return
@@ -94,6 +97,7 @@ C.Dialog {
     function find(kind,initial="") {
         resetAction()
         team=client.teamId
+        conversation=client.channelId
         mode = kind; grouping=false; selected=[]
         query.text=initial
         open()
@@ -101,7 +105,8 @@ C.Dialog {
         client.search(mode,initial)
         if (query.visible) query.forceActiveFocus()
     }
-    title: activity ? qsTr("Activity") : ({direct:qsTr("Direct messages"),people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages")})[mode]
+    title: scoped ? qsTr("Search in %1").arg(client.channel.display_name || qsTr("conversation")) :
+            activity ? qsTr("Activity") : ({direct:qsTr("Direct messages"),people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages")})[mode]
     anchors.centerIn: parent; modal: true; focus: true
     padding: 18*ui.scale
     width: Math.min(ui.width-48,620*ui.scale); height: Math.min(ui.height-48,(tv ? 530 : 630)*ui.scale)
@@ -118,6 +123,7 @@ C.Dialog {
             Layout.leftMargin: finder.padding; Layout.topMargin: finder.padding
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: finder.title; color: finder.foreground
+            textFormat: Text.PlainText; elide: Text.ElideRight
             font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 24 : 20)*ui.scale)
         }
         C.Label {
@@ -193,7 +199,7 @@ C.Dialog {
             FeedTab { id: saved; feed: "saved"; text: qsTr("Saved"); icon.name: "bookmarks" }
         }
         RowLayout {
-            visible: ["channels","teams","search","people","direct"].includes(finder.mode)
+            visible: finder.scoped || ["channels","teams","search","people","direct"].includes(finder.mode)
             enabled: !finder.pending
             C.TextField {
                 id: query
@@ -204,7 +210,8 @@ C.Dialog {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font.pixelSize: Math.round(16*ui.scale)
-                placeholderText: finder.mode==="search" ? qsTr("Keywords, from:user, in:channel…") :
+                placeholderText: finder.scoped ? qsTr("Keywords, from:user…") :
+                    finder.mode==="search" ? qsTr("Keywords, from:user, in:channel…") :
                     finder.mode==="channels" ? qsTr("Find by name or purpose") : qsTr("Find by name")
                 onTextEdited: searchDelay.restart()
                 onAccepted: { searchDelay.stop(); client.search(finder.mode,text) }
@@ -343,7 +350,8 @@ C.Dialog {
                 maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText
                 visible: !client.searching && !results.count
                 color: finder.tv ? ui.muted : finder.foreground
-                text: client.searchError || (finder.mode==="search" && !query.text ? qsTr("Search across this team") :
+                text: client.searchError || (finder.scoped && !query.text.trim() ? qsTr("Search this conversation") :
+                      finder.mode==="search" && !query.text ? qsTr("Search across this team") :
                       finder.mode==="mentions" ? qsTr("No mentions of @%1 in this team.").arg(client.me.username || "") :
                       finder.mode==="saved" ? qsTr("No saved messages yet.") :
                       finder.mode==="threads" ? qsTr("No followed threads yet.") :

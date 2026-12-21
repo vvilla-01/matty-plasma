@@ -152,6 +152,17 @@ with within without woke wonder worries worry write wrong year yet
 absolutely anywhere awake broke busy catch custom den dog drive due earlier eh either favorite
 finally gave gimme honestly hours ideas job loves man outside paid ppl reading reason results
 somebody stories tmrw totally weather yourself zoo
+account add address along angry answer anytime apply asking bank bed believe bet between breakfast
+business buying bye cake camp canteen card close collect company computer contact cook copy crazy
+cute dance date days decide definitely doc dude during easy eating ends enough ever exam express
+extra face feeling fetch form guy gym hair hall hand happiness heart high hold holiday hospital
+hostel hot hotel hug hungry ice important inside interview into issue lab lazy lecture level life
+low lucky made mall math matter met mine missing month mum myself order own page pain party past
+personal plus practice present presentation pretty project rain random real receive red report
+return ring run sad saying service set she's shirt shop shopping short sick side sign sing sir
+sister sitting slot slow smile somewhere song stand station staying stuck super sweet table tea
+teach their those throw tight training treat trip true tuition type via walking wear weird whatever
+wonderful yesterday yours
 """.split()
     if len(word) > 1 or word in {"a", "i"}
 }
@@ -211,7 +222,9 @@ def build_context(folder, vocabulary, conversations):
         )
         if repeated:
             label = key if key.startswith("^") else "+" + key
-            lines.append(f"{label} {' '.join(repeated[:3])}\n")
+            # Keep aggregate support for interpolation. Never include a singleton.
+            ranked = (f"{word}:{options[word]}" for word in repeated[:10])
+            lines.append(f"{label} {' '.join(ranked)}\n")
         if key.startswith("^"):
             continue
         for word, n in options.items():

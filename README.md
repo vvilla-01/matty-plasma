@@ -70,7 +70,7 @@ Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a clic
 
 In chat, **OK** or **Right** accepts the selected T9 word and adds a space at the end of the draft. Use **1** to replace the automatic space with punctuation. **0** still works and won’t double the automatic space. Press **\*** to try the first next word, press again to cycle or use **Clear** to undo it. Try **7 3 3 → OK → \* → OK → \*** for “see you later”. After choosing an alternative or next word with **\*** you can also start the next word with a digit. To ignore the strip, just keep typing.
 
-In chat the last two words of the draft help rank matches. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
+In chat the last two words of the draft help rank matches. After “are you still ”, try “there”, “playing” or “online”. After “call Taylor ”, press **5 2** then **\*** for “later”. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
 
 On Bigscreen, start typing from the timeline or focus the message box. Press **4 3 5 5 6** for “hello”, **0** for a space and **9 6 7 5 3** for “world”. One press represents each letter. The highlighted guess is already in your draft. Press **\*** to cycle through alternatives. For example, **4 6 6 3** offers “good” and then “home”. **Clear** removes a digit. **OK** or **Right** accepts the word without sending. **1** cycles punctuation. To send, select the Send button or use Enter when enabled.
 
@@ -116,6 +116,8 @@ Before uploading supported photos and videos, Matty removes common embedded loca
 
 The sidebar follows the server's channel categories. Fold a category to keep the current chat, mentions and unmuted unread channels in view. The envelope in the team rail opens direct and group conversations. Open channel details for the member count, full topic, channel search, mute and leave actions. On TV, press Menu from the message list or move up to the header, then move right to the information button.
 
+In channel details, **Search here** restricts the results to this conversation, including individual and group messages. **Links** lists links from the purpose and header for opening or copying. Press Up from Mute to read a long description, then scroll with Up and Down.
+
 In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
 
 Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
@@ -126,7 +128,11 @@ The Threads list can show unread conversations only. Reply counts, participant p
 
 GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
-Open the smiley button or press **Ctrl+E** to see this server’s emoji over your draft. Select several in a row, press Back to close, or choose **All emoji** for the full picker. Search appears when the server has more than twelve custom emoji. Servers without custom emoji open the full picker immediately.
+Open the smiley button, press **Yellow** on the remote or press **Ctrl+E**. When available, server emoji open first for chat, reactions and status. Select several server emoji in a row when writing a message. Servers without custom emoji open **All emoji**. The favorite reaction setting uses built-in emoji.
+
+On TV, focus starts on the first tile. **OK** selects it. **Menu** or **Left** at the start of a row opens the categories. Use **Up/Down**, then **Right** or **OK**. **CH +/−** pages the grid. **2–9** starts a T9 search with the remote number pad enabled. You can also press **Blue** or move up from the top row to search. **Back** closes the picker. For built-in emoji, use the tone button above the categories. On desktop, search in the small server popup appears for collections with more than twelve entries.
+
+On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete, move right and press **OK** again. Back cancels. An edit, a different conversation or a server switch invalidates the prompt.
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
@@ -174,7 +180,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.18.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.18.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.19.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.19.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

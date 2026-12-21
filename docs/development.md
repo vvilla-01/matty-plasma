@@ -66,6 +66,8 @@ python3 tools/smoke.py --restore
 python3 tools/check_shared_posts.py
 python3 tools/check_shared_posts.py --bigscreen
 python3 tools/check_launcher.py
+python3 tools/check_delete.py
+python3 tools/check_delete.py --desktop
 python3 tools/check_gifs.py
 python3 tools/check_gifs.py --bigscreen
 python3 tools/check_timeline.py

@@ -1,1932 +1,2077 @@
-+a lot good bit
-+a.better idea
-+a.bit late
-+a.call when
-+a.chance to
-+a.couple of minutes
-+a.good day night person
-+a.great day
-+a.happy new
-+a.little late
-+a.lot of to
-+a.mail to
-+a.new one
-+a.nice day
-+a.place to
-+a.seat for
-+a.very happy
-+a.while to
-+able to
-+able.to make get go
-+about it the you
-+about.it tomorrow later
-+actually i
-+after my your lunch
-+after.i won't
-+after.my lesson
-+again tomorrow
-+ah ok yes haha
-+ahead and
-+ahh sorry haha
-+all the my your
-+all.can go
-+all.of you
-+all.the best way
-+alone until
-+already ah
-+alright see then
-+alright.see you
-+also can not haha
-+am not going in
-+am.at the
-+am.going for to
-+am.i still
-+am.leaving to
-+am.not coming sure
-+am.on the
-+am.thinking of
-+an email hour sms
-+and i the you
-+and.get well
-+and.give you
-+and.have a
-+and.how much
-+and.i don't can't tried
-+and.i'll give
-+and.just woke
-+and.let you
-+and.lots of
-+and.my bus
-+and.see you
-+and.the other
-+and.try to
-+and.when will you
-+and.wish you
-+and.you can
-+another day thing
-+any way good news
-+any.way you
-+anyone else
-+anything else from to
-+anything.to you
-+anyway i the
-+anywhere also
-+anywhere.also can
-+are you we going
-+are.going to
-+are.having a
-+are.planning to
-+are.supposed to
-+are.we meeting
-+are.you doing going coming
-+arent you
-+arent.you coming
-+around and here the
-+as i in usual
-+as.for the
-+as.i can
-+as.in i
-+as.long as
-+as.soon as
-+ask you him me
-+ask.for it
-+ask.if we
-+ask.me go
-+ask.my dad
-+ask.them to
-+ask.you ah to help
-+asked me if you
-+asked.me to
-+asked.you to
-+asleep again
-+at the home least
-+at.a time
-+at.bus stop
-+at.first thought
-+at.great world
-+at.home now
-+at.least its
-+at.my place house
-+at.our class
-+at.the same
-+at.which part
-+at.your house
-+ate lunch
-+attend to
-+away and from
-+back to home in
-+back.to you
-+bad ah can things
-+bag and
-+bah i
-+be able late there
-+be.a little
-+be.able to
-+be.coming back
-+be.done before
-+be.free this for
-+be.going down for
-+be.in the
-+be.joining you
-+be.late for
-+be.like that
-+be.quite fast
-+be.the only
-+be.there in at soon
-+because i i'm of
-+been a there
-+before i the you
-+before.getting it
-+before.i leave
-+being an
-+best in for thing
-+best.for your
-+best.to you
-+better not than already
-+better.not be
-+big big
-+birthday to
-+bit late
-+book for the
-+both of are
-+both.of us them
-+bought for it
-+bought.for me
-+break now then
-+bring my it the
-+broke my
-+brother i
-+brought about
-+btw i you haha
-+btw.when you
-+bus stop to already
-+but i you if
-+but.at least
-+but.both of
-+but.i think don't can't
-+but.i'll be do
-+but.if you
-+but.is it
-+but.it was
-+but.its so
-+but.most likely
-+but.need to
-+but.no one
-+but.not sure
-+but.when you
-+but.you can didn't
-+buy for food me
-+by the tomorrow a
-+by.that time
-+by.the time way
-+call me you when
-+call.me when after if
-+call.when i you
-+call.you later tomorrow
-+called me and to
-+calling me
-+came back out to
-+came.back from
-+can you i go
-+can't wait make go
-+can't.make it
-+can't.seem to
-+can't.take any
-+can't.wait to
-+can.at least
-+can.call me
-+can.come and
-+can.do it me
-+can.get more
-+can.go out to
-+can.help me you
-+can.i have get meet
-+can.it be
-+can.make it
-+can.meet us
-+can.see the
-+can.send me
-+can.show you
-+can.start to
-+can.tell you
-+can.try to
-+can.we meet
-+can.you send please help
-+cannot go find finish
-+care of to ah
-+care.of yourself
-+case you he
-+catch the you a
-+cause i the
-+chance to
-+change to the for
-+changed it to
-+chat with
-+chat.with you
-+check your with my
-+check.my email phone
-+check.with them
-+check.your email
-+checking in
-+class and
-+come to back down
-+come.look for
-+come.my house
-+come.to my
-+come.up to
-+coming back to over
-+coming.down now
-+coming.to school you
-+confirm with
-+cool ppl
-+cos i it not
-+could you be
-+could.you help
-+couple of minutes
-+course i
-+coz i i'm it's
-+cuz got
-+cya at tomorrow den
-+cya.at our
-+dad is say
-+day at in after
-+day.at work
-+dear i dear get
-+dear.i go
-+decided to
-+den go i you
-+depends on
-+depends.on how where
-+did you i he
-+did.he say
-+did.you get find go
-+didn't know get go
-+didn't.know about you
-+didn't.say anything
-+didn't.see this
-+dinner at now and
-+dinner.at home
-+discuss the
-+do you it we
-+do.have a
-+do.i need
-+do.me a
-+do.we need have meet
-+do.you want have think
-+does it
-+doesn't have
-+doing now today well
-+don't have know think
-+don't.eat too
-+don't.feel like
-+don't.forget to
-+don't.friend you
-+don't.get it
-+don't.have to any the
-+don't.know how if i
-+don't.like me them
-+don't.need to
-+don't.really wanna
-+don't.think so i i'm
-+don't.wanna stay
-+don't.want to go me
-+don't.you have
-+done with at before
-+down now to the
-+down.the message
-+drink water more
-+drink.more water
-+drop me
-+drop.me a
-+due to
-+dunno if how when
-+dunno.how to
-+dunno.if i
-+each other day
-+earlier than to
-+early if
-+eat lunch dinner first
-+eat.too much
-+eat.your dinner
-+eh i you ok
-+else to
-+email to id me
-+email.to my
-+end of at early
-+end.of the
-+enjoy your the yourself
-+enjoy.your day
-+even if i though
-+evening to
-+every week
-+everyone is
-+everything is will
-+everything.will be
-+family for then
-+far away don't
-+feel like free very
-+feel.free to
-+feel.like a going
-+fell asleep
-+fell.asleep again
-+few weeks
-+file in you
-+file.in my
-+find a me out
-+find.some job
-+find.someone to
-+find.your way
-+fine with thanks too
-+finish my the work
-+finished my your
-+finished.my work
-+first then time break
-+first.then i
-+fix for
-+food for later
-+for you the me
-+for.both of
-+for.dinner now
-+for.me to
-+for.next week
-+for.the meeting day first
-+for.you all at
-+for.your help birthday
-+forget to it
-+forget.to bring
-+forgot to about i
-+forgot.to ask bring
-+forward to you
-+forward.to your
-+found a it the
-+fr the
-+free this to on
-+free.call me
-+free.i guess
-+free.on sat
-+free.this sunday weekend
-+free.to go
-+fri is
-+friday and after you
-+friend is you
-+friends are coming
-+from the your you
-+from.your room
-+front of
-+full of
-+fun in to
-+game of
-+gave me
-+gd luck gd or
-+get a it home
-+get.a chance
-+get.back to
-+get.home safe
-+get.some rest
-+get.to the
-+get.used to
-+get.well soon
-+getting the it there
-+gg out for
-+girl who
-+give you me a
-+give.me a your
-+give.you a all the
-+go out home back
-+go.ahead and
-+go.back to
-+go.do my
-+go.eat first more
-+go.find you
-+go.for a it
-+go.home safe
-+go.online to
-+go.or not
-+go.see the
-+go.to the
-+going to for home
-+going.back now
-+going.for dinner
-+going.home now
-+going.to be get sleep
-+gone for to
-+gone.for your
-+gonna be get
-+gonna.be late
-+good morning night luck
-+good.care of
-+good.for you
-+good.luck for with
-+good.morning my
-+good.night and
-+good.to hear
-+got a it the
-+got.a few lot
-+got.eat your
-+got.lots of
-+got.out of
-+got.so fast many
-+got.something on
-+got.your message sms
-+gotta go
-+great day news world
-+guess you i so
-+guys are can i
-+ha ha
-+had a to your
-+had.a good
-+had.your lunch
-+haha i okay yeah
-+haha.are you
-+haha.because i
-+haha.but i
-+haha.don't have
-+haha.have fun
-+haha.hopefully bah
-+haha.i think don't just
-+haha.i'm not
-+haha.is it
-+haha.it's alright okay
-+haha.its okay
-+haha.next time
-+haha.no no i'm problem
-+haha.oh no right ya
-+haha.ohh no
-+haha.okay okay
-+haha.ooo i
-+haha.really ah
-+haha.so late
-+haha.up to
-+haha.what the
-+haha.why don't
-+haha.yea i
-+haha.yeah i but
-+haha.you want must
-+half an
-+half.an hour
-+hang out
-+happen to
-+happy birthday new to
-+happy.birthday to
-+happy.new year
-+happy.to help
-+hard to
-+hard.to get
-+has a been the
-+have a to you
-+have.a great good nice
-+have.lots of
-+have.no idea
-+have.that much
-+have.to go be meet
-+have.you been finished done
-+have.your lunch
-+haven't check finish eat
-+haven't.check my
-+haven't.eat yet
-+having dinner a lunch
-+having.dinner at
-+he is will got
-+he'll be
-+he.came back
-+he.didn't get
-+he.got a
-+he.just said
-+he.say don't
-+he.woke me
-+he.won't be
-+hear after from
-+hear.after i
-+heard of the
-+hee ok
-+help me you us
-+help.me buy bring to
-+help.you ask buy check
-+helping me
-+her to at my
-+here and for from
-+hey you i hey
-+hey.can you
-+hey.did you
-+hey.do you
-+hey.i can't
-+hey.no problem
-+hi dear hi how
-+hi.hi hi
-+hi.how are
-+him after i on
-+him.i can
-+his bday phone
-+hmm i can dunno
-+hmmm see you
-+home safe now already
-+hope you i so
-+hope.i can
-+hope.in your
-+hope.to see
-+hope.you are had have
-+hopefully bah
-+house at on play
-+how are to about
-+how's the your
-+how.about you
-+how.are you
-+how.can i you
-+how.come can so you
-+how.did it
-+how.do i we you
-+how.have you
-+how.is it your
-+how.long will
-+how.much you i
-+how.to use do go
-+how.was it your
-+how.you know
-+i don't think am
-+i'll be see ask
-+i'll.be there going late
-+i'll.buy you
-+i'll.call later
-+i'll.do it
-+i'll.give you
-+i'll.let you
-+i'll.meet you
-+i'll.see if when
-+i'll.talk to
-+i'll.text you
-+i'll.try to
-+i'm not going so
-+i'm.a little
-+i'm.at the
-+i'm.fine with
-+i'm.free after
-+i'm.going to for home
-+i'm.gonna be
-+i'm.in the
-+i'm.not wrong sure
-+i'm.on my
-+i'm.really not sorry
-+i'm.so sorry so
-+i'm.still in
-+i'm.sure you
-+i'm.waiting for
-+i've got been a
-+i.also not want
-+i.am not going in
-+i.ask him
-+i.call you him
-+i.came to
-+i.can go make find
-+i.can't keep leave make
-+i.come back
-+i.did not
-+i.didn't know see get
-+i.don't know have think
-+i.dunno if ah maybe
-+i.feel like very
-+i.fell asleep
-+i.forgot to
-+i.get a from it
-+i.gg out
-+i.give you
-+i.go check home back
-+i.going back to
-+i.got a job the
-+i.guess you so the
-+i.had a to
-+i.have to no a
-+i.help you
-+i.hope you i he
-+i.just got saw finished
-+i.knew it
-+i.know you but when
-+i.left house
-+i.like it to
-+i.ll be call reach
-+i.lost all my
-+i.love you
-+i.may be have
-+i.mean the i if
-+i.meet you
-+i.message you
-+i.might be
-+i.miss you
-+i.missed you your
-+i.must say
-+i.need to you your
-+i.not sure
-+i.now still
-+i.pass by you
-+i.put in
-+i.reach home
-+i.reached home
-+i.read it
-+i.said i
-+i.saw your
-+i.see i you
-+i.send you
-+i.sent it you
-+i.should be
-+i.still don't got haven't
-+i.tell you
-+i.think i we you
-+i.thought you i
-+i.told you her him
-+i.try see to
-+i.used to
-+i.wait for
-+i.wanna go see watch
-+i.want to you
-+i.wanted to
-+i.was in sleeping thinking
-+i.went to out
-+i.will be take call
-+i.wish i you
-+i.woke up
-+i.won't be tell
-+i.would like
-+id and
-+id.and password
-+if you i not
-+if.i can do go
-+if.i'm not in
-+if.not then can i
-+if.tomorrow you
-+if.we were
-+if.you want can don't
-+in the a your
-+in.a bit couple few
-+in.case you he
-+in.front of
-+in.like an
-+in.love with
-+in.my room
-+in.that time
-+in.the morning end room
-+in.time for
-+in.your room
-+instead of
-+interested in
-+is it the a
-+is.a good
-+is.going to
-+is.how i
-+is.it a haha like
-+is.like a
-+is.my number
-+is.not a
-+is.one of
-+is.that ok
-+is.the best one
-+is.there a any
-+isn't it a too
-+it is was to
-+it's okay a alright
-+it's.for the
-+it's.the same
-+it.as a
-+it.cos i
-+it.in time
-+it.is quite
-+it.might be
-+it.next week
-+it.on the
-+it.to me you
-+it.was ok
-+it.when we
-+it.will be
-+it.would have
-+its not ok a
-+its.good to
-+its.like a
-+its.not just
-+its.really good
-+job in today
-+join us you
-+join.us later
-+joining you us
-+joining.you all
-+just now got saw
-+just.came back
-+just.come in
-+just.finished my
-+just.got your my out
-+just.have to
-+just.in case
-+just.let me
-+just.now is
-+just.saw your this
-+just.waiting for
-+just.wanted to
-+just.woke up
-+keep the in me
-+keep.thinking of
-+kind of
-+kk go you
-+knew it
-+know you if how
-+know.about it
-+know.how much to
-+know.if i
-+know.what to you
-+know.when you
-+know.whether if
-+know.you are
-+knows them
-+last time night min
-+last.time i
-+late reply for to
-+later i then you
-+later.i ask go tell
-+later.see how
-+later.when you
-+later.you will
-+least its
-+leave it at in
-+leave.me alone
-+leaving to soon for
-+left the house my
-+lesson is end tomorrow
-+let me you us
-+let's meet
-+let.me know
-+let.there be
-+let.us know
-+let.you know
-+like that to you
-+like.an hour
-+like.them haha
-+likely i not
-+little late time
-+ll be meet call
-+ll.be there in
-+ll.call you
-+ll.cya at
-+ll.do it
-+ll.meet you
-+log in on
-+lol i what why
-+lol.good luck
-+lol.i don't ate feel
-+lol.now you
-+lol.so you
-+lol.then you
-+lol.what the
-+lol.why you
-+lol.yeah i
-+long ago time as
-+long.as i you
-+long.time no
-+long.will you
-+look at for forward
-+look.at the
-+look.forward to
-+looking at for
-+looks like
-+looks.like i
-+lost all my
-+lost.all my
-+lot of one to
-+lot.of time ppl things
-+lots of and
-+lots.and lots
-+lots.of fun
-+love you my to
-+love.love you
-+love.my boy
-+love.you so dear lots
-+luck for with
-+luck.for your
-+luck.with your
-+lunch at now i
-+mail to
-+make it the you
-+make.it on before in
-+many ppl of thanks
-+may be you have
-+may.have to
-+maybe i you can
-+maybe.i go
-+maybe.we can
-+maybe.you can
-+me to a know
-+me.a message picture
-+me.and i my
-+me.at home
-+me.help you
-+me.i think
-+me.if you
-+me.know when how if
-+me.or not
-+me.pass you
-+me.to get go ask
-+me.when you you're
-+mean the it i
-+means i you
-+meant to
-+meant.to be
-+meet you at up
-+meet.for lunch
-+meet.him on
-+meet.me at
-+meet.you at in tomorrow
-+meeting at for tomorrow
-+message me you my
-+message.me at
-+middle of
-+middle.of the
-+might be as go
-+might.as well
-+might.have to
-+might.need to
-+min here
-+mind if
-+mind.if i
-+mins late then
-+minutes to
-+miss you me miss
-+miss.miss you
-+miss.you too
-+missed you your
-+mom to
-+money is to
-+more than time water
-+morning i my and
-+most likely
-+most.likely i
-+much for you better
-+much.for the
-+must be have eat
-+must.be more
-+my dad phone way
-+my.dad is say
-+my.lesson end
-+my.mom to
-+my.parents will
-+my.phone is
-+my.way home to
-+my.work ah
-+name is of
-+name.of the
-+near the
-+need to your the
-+need.me to
-+need.my help
-+need.to go buy book
-+need.you to
-+need.your help
-+never mind really go
-+new year signal one
-+new.year to
-+next time week wed
-+next.time i then we
-+next.week i
-+next.year so
-+nice day to and
-+night and but night
-+no need problem one
-+no.i'm not
-+no.need to go
-+no.no i
-+no.not yet
-+no.one in
-+nope i'm haha he
-+nope.he didn't
-+nope.i'm not
-+not sure going really
-+not.a lot
-+not.able to
-+not.as good
-+not.at home
-+not.be able
-+not.going to
-+not.in the
-+not.like that
-+not.so early
-+not.sure yet
-+not.too bad
-+not.with me
-+nothing to is
-+nothing.to do
-+now at i i'm
-+now.am free
-+now.and also
-+now.at home
-+now.i feel
-+now.i'm going
-+now.on bus
-+now.only i
-+now.waiting for
-+now.you can
-+np np
-+nt really yet
-+number of
-+nvm later
-+nw your
-+of the you your
-+of.course i
-+of.the train way
-+of.them are
-+of.things to
-+off to at class
-+oh no ya my
-+oh.i dunno know
-+oh.no sorry then
-+ohh no okay i
-+ohh.no i
-+ok i ok sure
-+ok.for you
-+ok.i coming try
-+ok.i'll have send
-+ok.ok i
-+ok.then we
-+okay okay i then
-+okay.i ask
-+okay.see you
-+okie i
-+old one
-+omg i i'm so
-+omg.i'm so the
-+on the my a
-+on.how you
-+on.my way
-+on.next wed
-+on.the way bus floor
-+on.this coming
-+on.to the
-+on.you to
-+once you i a
-+one of at day
-+one.day we
-+one.of the
-+online now to
-+only a in at
-+ooo haha okay i
-+ooo.haha i okay
-+oops i
-+open the
-+or not you the
-+or.are you
-+or.do you
-+or.i just
-+or.the day
-+or.you can want
-+other things people day
-+our class meeting way
-+out of for today
-+out.how to
-+out.of the
-+over to there at
-+paper for is
-+parents will
-+part of time by
-+part.of the
-+pass you down me
-+pass.down the
-+pass.to me you
-+pass.you the
-+pay me up you
-+people are who
-+person is like who
-+person.like you
-+phone is number to
-+pick up me you
-+pick.up the
-+place to for i
-+planning to
-+play also games that
-+playing with some
-+please call don't check
-+please.call me the
-+please.check your
-+please.come to
-+please.don't forget
-+please.go ahead
-+please.let me
-+please.send me
-+please.sms at me
-+please.tell me
-+pm at so
-+possible to
-+possible.to meet
-+ppl if like to
-+price for
-+probably not can a
-+problem with
-+put on a in
-+put.on your
-+put.up with
-+questions to
-+quite late a nice
-+quite.a lot
-+reach home at by
-+reach.home safe
-+reached home already office
-+reached.home already
-+read it up my
-+ready to
-+really ah good wanna
-+really.wanna go play
-+remember to my
-+remember.to tell
-+remind me you
-+replied you
-+reply to me is
-+reply.for this
-+rest well for of
-+right now haha
-+room and now
-+said he that i
-+said.about the
-+same time thing to
-+same.to you
-+sat night i
-+save money
-+saw your this my
-+saw.your message sms
-+say i don't anything
-+say.anything else
-+say.don't want
-+say.until like
-+say.wait at
-+says the he he'll
-+says.he'll be
-+school already
-+seat for
-+seat.for you
-+second last
-+see you if how
-+see.each other
-+see.if i the you
-+see.this message
-+see.what i
-+see.whether if
-+see.ya in
-+see.you tomorrow on later
-+seeing you
-+seem to
-+seems like to
-+seen it
-+send me you the
-+send.it to
-+send.me your a the
-+send.to your
-+sending you
-+sent you it an
-+shall we i be
-+shall.keep in
-+shall.we meet go
-+share the
-+she said doesn't don't
-+she.wanna go
-+she.will be
-+should be i have
-+should.be able ok
-+should.i take
-+show you in it
-+show.you the
-+signed up
-+since i when you
-+sleep early in now
-+sleep.my dear
-+sleeping now on
-+sms me to my
-+sms.me at
-+sms.you when
-+so i you much
-+so.are you
-+so.come to
-+so.did you
-+so.i don't can should
-+so.is it
-+so.many ppl
-+so.might as
-+so.much for
-+so.so so sorry
-+so.very much
-+so.we meet
-+so.you got can going
-+sob sob so
-+sob.sob sob so
-+some time more of
-+someone to is who
-+something on for to
-+soon as man so
-+soon.as i
-+sorry i for about
-+sorry.for the
-+sorry.i just didn't am
-+sorry.i'm still
-+sorry.late reply
-+sounds good like better
-+start at on to
-+stay in at home
-+stay.home rest
-+still got have in
-+still.a little
-+still.got chance
-+still.need to
-+still.trying to
-+still.waiting for
-+still.want to
-+stop early
-+study at for
-+study.for my
-+stuff and are like
-+such a
-+such.a big
-+sunday morning is night
-+supposed to
-+sure you sure can
-+sure.you don't
-+take care a your
-+take.a look while
-+take.care of
-+take.good care
-+take.your time
-+taking a the
-+talk to about
-+talk.about it
-+talk.to you her him
-+talked to
-+talked.to me
-+talking about to
-+talking.about my
-+talking.to you
-+tell me you him
-+tell.anything to
-+tell.me when about if
-+tell.you about to
-+test paper in of
-+text you me or
-+text.me when
-+than me that i
-+thank you me
-+thank.you for so
-+thanks for a again
-+thanks.a lot
-+thanks.for the your coming
-+thanks.so much
-+that i is you
-+that's why good a
-+that's.good to
-+that's.why i
-+that.i am
-+that.means you
-+that.one ah
-+that.this is
-+that.time lol
-+that.will be
-+the way best bus
-+the.best in for thing
-+the.bus stop
-+the.chance to
-+the.email to
-+the.first time
-+the.last one
-+the.late reply
-+the.middle of
-+the.name of is
-+the.next time
-+the.night and
-+the.number of
-+the.old one
-+the.one at near who
-+the.other is
-+the.rest of too
-+the.same time
-+the.things i
-+the.time to and
-+the.way to back home
-+the.whole day night
-+them to but haha
-+them.but i
-+then i you we
-+then.ask me
-+then.go down
-+then.i can come go
-+then.if you
-+then.like that
-+then.next time
-+then.tell me
-+then.we go can see
-+then.you all don't going
-+there is are in
-+there's a no still
-+there.is no a
-+there.isn't a
-+there.will be
-+they all are will
-+they.don't have
-+they.will be
-+thing is in on
-+things to i and
-+things.for me
-+things.to do
-+think i so we
-+think.about it
-+think.i will have can
-+think.of me you
-+think.so but
-+think.too much
-+think.we can
-+think.you can
-+thinking of about
-+thinking.of me that you
-+this is week time
-+this.is my so the
-+this.kind of
-+this.new year
-+this.sunday night
-+though i
-+thought you i of
-+thought.i told
-+thought.you say were
-+through the
-+till now
-+time to you i
-+time.and place
-+time.are you
-+time.i shall
-+time.shall we
-+time.we meet
-+time.will you
-+time.with you
-+time.you all coming going
-+tired of
-+to do go you
-+to.ask for
-+to.be a done good
-+to.bring my it the
-+to.buy for new
-+to.call you
-+to.check with
-+to.come down up for
-+to.discuss the
-+to.do it and some
-+to.eat your
-+to.find out a
-+to.get a it in
-+to.go out to back
-+to.have good lunch
-+to.help me you
-+to.join us
-+to.let you me
-+to.look at
-+to.make it the you
-+to.me and
-+to.meet up you me
-+to.message you
-+to.my brother home
-+to.pass you
-+to.pick up
-+to.play also
-+to.put the on
-+to.reach by
-+to.say i
-+to.see you it if
-+to.send you
-+to.show you
-+to.talk to about
-+to.tell you me her
-+to.text or
-+to.use it the
-+to.wait for
-+to.wake up
-+to.watch also
-+to.you too for later
-+to.your email house
-+today i is got
-+today.your lesson
-+together later
-+told you me him
-+told.you i
-+tomorrow then at i
-+tomorrow.i will
-+tomorrow.if you
-+tonight i to in
-+too much late bad
-+too.late to
-+took a off
-+tried to
-+try to and it
-+try.see if
-+try.to do keep
-+trying to
-+tue and
-+two more
-+understand your
-+until i what like
-+until.i finish
-+until.next year
-+until.what time
-+up to for with
-+up.late and
-+up.to you the
-+update later me
-+us to know later
-+us.about it
-+use it the in
-+used to for like
-+used.to be
-+very good much nice
-+very.hard to
-+wait for at to
-+wait.a while
-+wait.for you my me
-+wait.to see
-+waiting for
-+waiting.for my the you
-+wake up
-+wake.up late
-+walk in
-+wanna go meet play
-+wanna.meet up
-+want to me go
-+want.anything from
-+want.me to
-+want.to go do meet
-+want.you to
-+wanted to
-+wanted.to tell buy eat
-+wants to
-+wants.to do
-+was in just sleeping
-+was.able to
-+was.going to
-+was.in the
-+was.not able
-+was.quite okay
-+was.thinking of
-+wasn't even
-+watch movie that the
-+watch.that show
-+watch.you all
-+watching the tv movie
-+way to home you
-+way.to get office
-+way.you can
-+we can meet go
-+we'll be
-+we're going not gonna
-+we're.going to
-+we.are going
-+we.can go get
-+we.don't have
-+we.go eat out
-+we.going for
-+we.had to
-+we.have to a
-+we.may have
-+we.meet at for in
-+we.meeting at tomorrow
-+we.need to
-+we.see each how
-+we.want to
-+we.will be meet
-+weather for
-+week i no
-+well soon at and
-+went to out
-+went.out for
-+were you
-+were.you on
-+what time you the
-+what's the up your
-+what's.the plan
-+what.about you
-+what.are you
-+what.did you
-+what.do you
-+what.is it the this
-+what.the you
-+what.time you will are
-+what.to do
-+what.would be
-+what.you doing want said
-+when you i are
-+when.are you
-+when.did i
-+when.do you we
-+when.i get reach was
-+when.is the it your
-+when.we meet
-+when.will you
-+when.you are get reach
-+when.you're done
-+where you are got
-+where.are you
-+where.did you
-+where.do you
-+where.got so
-+where.is your
-+where.shall we
-+where.to go get meet
-+where.you want at going
-+whether if can you
-+whether.can make
-+which is part i
-+which.part of
-+while i to
-+who is are can
-+who.are you
-+who.is the
-+whole day night
-+why you i is
-+why.am i
-+why.are you
-+why.do you
-+why.don't want
-+why.he so
-+why.i asked
-+why.is it
-+why.you wanna want
-+will be you call
-+will.be late there on
-+will.call you when
-+will.go back
-+will.help you
-+will.it be
-+will.let you
-+will.not be
-+will.reach at
-+will.see you
-+will.send to you
-+will.sms you
-+will.try and
-+will.wait for
-+will.you be come go
-+wish you i to
-+wish.you a gd
-+with you me your
-+with.me and now
-+with.the dog
-+with.what you
-+within the
-+without me the
-+woke up me
-+woke.me up
-+won't be get late
-+won't.be able coming free
-+won't.get lost
-+won't.tell anything
-+work already on to
-+work.to do
-+working as till
-+worry too
-+worry.too much
-+would be you like
-+would.be good
-+would.like to
-+would.love to
-+would.you be like
-+wow haha so i
-+wow.haha i
-+write a
-+xd haha
-+ya i sure ya
-+yay thanks
-+yea i but
-+yea.i know
-+yeah i haha but
-+yeah.around there
-+yeah.i think don't was
-+yeah.should be
-+year old paper so
-+yes i yes you
-+yet to
-+yo yo i'm what
-+you can want all
-+you're so the done
-+you.a happy lot great
-+you.about it
-+you.again tomorrow
-+you.all go are going
-+you.are free doing gone
-+you.ask her
-+you.be free able at
-+you.before i
-+you.better not
-+you.bring it
-+you.call me
-+you.called me
-+you.can go ask help
-+you.come to back
-+you.coming over to back
-+you.didn't know
-+you.do your
-+you.doing now today
-+you.don't have like care
-+you.eat so
-+you.enjoy your
-+you.find a
-+you.finished your
-+you.for one your
-+you.free this tomorrow
-+you.gd luck
-+you.get a home paid
-+you.give me
-+you.go for home
-+you.going to for back
-+you.gone for
-+you.got the a any
-+you.guys are i leaving
-+you.had a
-+you.have a to the
-+you.help me
-+you.in a the town
-+you.keep the
-+you.know if how i
-+you.later then
-+you.like to
-+you.make it
-+you.mean the
-+you.meet me
-+you.meeting your
-+you.message me my
-+you.must be have
-+you.need to my the
-+you.not bad to
-+you.now at
-+you.on sat friday sunday
-+you.please ask let
-+you.reach home
-+you.reached home
-+you.read my
-+you.ready to
-+you.remind me
-+you.said to
-+you.saw my
-+you.see my the
-+you.send me the
-+you.should be
-+you.since i
-+you.so much very free
-+you.still have want at
-+you.sure you
-+you.tell me
-+you.think i you
-+you.to help
-+you.tomorrow then at
-+you.wait for
-+you.wake up
-+you.wanna go meet play
-+you.want to me it
-+you.when i we
-+you.will be find have
-+you.won't be
-+your email house time
-+your.email id
-+your.last sms
-+your.part by
-+yup i ok
-+yup.i know
-^a of day to
-^able make get go
-^about tomorrow girl later
-^after lesson meeting movie
-^again the
-^ahh i
-^all best the you
-^alright you
-^also to you back
-^am to the a
-^an on
-^and you to will
-^any from in today
-^anything me you
-^anyway got need
-^anywhere can
-^are to doing going
-^arent coming
-^around you
-^as as i a
-^ask to ah go
-^asked to i
-^at house i place
-^back you the i
-^bad i
-^be to for in
-^because the
-^before it leave reach
-^best you your
-^better be
-^both us them
-^bought me
-^bring to laptop the
-^btw you can
-^bus right there
-^but you don't think
-^buy for things
-^by time way you
-^call when later after
-^came from
-^can me it to
-^can't to it any
-^cannot out you
-^car i
-^care yourself
-^change the
-^chat you
-^check email food phone
-^come for my house
-^coming now already nw
-^could help
-^coz need was
-^cya our
-^dad to
-^day work the
-^dear go you
-^den go me one
-^depends how where
-^did get find say
-^didn't it anything my
-^dinner home
-^do want have need
-^doesn't to
-^don't to i me
-^done the
-^down message be the
-^drink water and
-^drop a an
-^dunno i to they
-^earlier see
-^early i
-^eat dinner much first
-^eh you don't
-^email my
-^end the
-^enjoy day
-^even i it my
-^everything be
-^feel to a going
-^fell again
-^file my
-^find job more way
-^finish stuff
-^finished work
-^first i is
-^food you
-^for to and now
-^forget bring
-^forgot ask bring
-^forward your
-^free me sat go
-^friend have
-^from room home to
-^gd you
-^get to chance soon
-^getting the
-^give a the all
-^go the to you
-^going now be get
-^gone your
-^gonna late so
-^good and for my
-^got of to on
-^great ahead
-^had lunch good in
-^haha i you don't
-^half hour
-^happy year to help
-^hard get
-^has to
-^have good great idea
-^haven't my yet it
-^having at dinner now
-^he to me a
-^hear voice i
-^help buy ask do
-^her is a in
-^here you
-^hey you tomorrow are
-^hi are hi to
-^him that can i
-^his and
-^hmm i was
-^home you but haha
-^hope are can had
-^house the
-^how you i it
-^how's going
-^i you to be
-^i'll you it there
-^i'm to my for
-^i've it to
-^id password
-^idea i
-^if can want have
-^in room morning of
-^is a the next
-^it the be a
-^it's to the good
-^its a good to
-^join for later
-^joining all
-^just to my your
-^keep away of posted
-^know you i to
-^last i but got
-^late school to you
-^later go ask will
-^leave alone
-^left a already
-^let know be
-^like very a haha
-^likely think
-^ll you in there
-^log to
-^lol you don't i
-^long no you i
-^look to her the
-^looks i
-^lost my
-^lot time ppl the
-^lots fun lots
-^love so you boy
-^luck your
-^make on you before
-^many for
-^may to
-^maybe can go i
-^me you i my
-^means don't
-^meant be
-^meet at in on
-^meeting friend then
-^message at i send
-^middle the
-^might to well
-^mind i
-^miss too a you
-^more to
-^morning night
-^most i
-^much the to all
-^must a more really
-^my is to and
-^name the a
-^need go help to
-^never me
-^new to
-^news the
-^next i then we
-^nice at
-^night you
-^no to i in
-^nope didn't not i
-^not to yet home
-^nothing do
-^now can for you
-^nt to
-^number the
-^nw i
-^of to got and
-^off phone
-^oh i you sorry
-^ohh i that's the
-^ok you i we
-^okay you i ask
-^omg so just the
-^on way bus floor
-^one the a you
-^only home i of
-^ooo i okay
-^or you a just
-^other to
-^our to
-^out the a to
-^over you
-^part the
-^pass the to me
-^pay back
-^people my
-^person you
-^pick at the up
-^plan to
-^playing my
-^please me the ahead
-^possible meet
-^ppl so you
-^put your with
-^quite lot
-^reach safe about
-^reached already
-^read on
-^really and the to
-^remember tell
-^reply this you
-^rest your
-^said the going to
-^same you in
-^saw message sms
-^say i at else
-^says be will
-^seat you
-^see tomorrow on later
-^send your to the
-^sent to
-^shall you meet a
-^she it be call
-^should able ok take
-^show the
-^since going
-^sleep dear really too
-^sleeping your
-^sms when at her
-^so you can to
-^sob sob so
-^some at later to
-^soon i
-^sorry i just didn't
-^start i so
-^stay rest the
-^still to the for
-^study my
-^stuff me you
-^such big
-^sure can don't
-^take time of and
-^talk you her it
-^talked me
-^talking my you
-^tell about to when
-^text when after
-^thank for so
-^thanks the your lot
-^that is am the
-^that's i a to
-^the to of time
-^them i the they
-^then go you can
-^there a no be
-^they to be it
-^they're ppl
-^thing me
-^things do me
-^think can will have
-^thinking that you me
-^this i my night
-^thought were say told
-^time you we all
-^to you for the
-^today day i lesson
-^told i she
-^tomorrow i you for
-^too to i of
-^try do if it
-^until time finish late
-^up the you and
-^us it the what
-^used be
-^very and to
-^wait you my bus
-^waiting the my you
-^wake up late
-^wanna out a me
-^want to go do
-^wanted tell buy eat
-^wants do
-^was the to a
-^watch all movie show
-^watching show
-^way can the get
-^we to at go
-^we'll you out
-^we're to
-^well you be got
-^went for the
-^were about in on
-^what you do i
-^what's about plan
-^when you get reach
-^where you we go
-^whether can make wanna
-^which of
-^while go
-^who you the
-^why you i so
-^will you be late
-^wish a gd well
-^with and now after
-^woke up
-^won't able coming lost
-^wonder you
-^work this do you
-^worry much
-^would to be it
-^wow i so
-^ya i
-^yea know
-^yeah don't i think
-^yes did is
-^yo you
-^you to the me
-^you'll it
-^you're a first in
-^your is and sms
-^yup know
-a lot good bit little new great few nice while couple very long place big chance day not time message man bad small seat happy
++a lot:37 good:26 bit:19 little:16 great:15 nice:12 few:10 while:10 couple:8 not:7
++a.better idea:2
++a.bit late:2
++a.call when:2
++a.chance to:4
++a.copy of:2
++a.couple of:4 minutes:2
++a.good day:4 night:3 person:2 rest:2
++a.great day:6
++a.happy new:2
++a.little late:2
++a.lot of:12 to:2
++a.mail to:2
++a.new one:2
++a.nice day:7
++a.place to:2
++a.seat for:2
++a.very happy:2
++a.while to:2
++a.wonderful day:2
++able to:31
++able.to make:5 get:2 go:2 start:2
++about it:22 the:16 you:11 your:6 me:4 my:4 that:4 this:4 to:4 one:3
++about.it tomorrow:3 later:2
++actually i:4
++add in:2 me:2 that:2 up:2 you:2 your:2
++add.you to:2
++after my:7 your:6 lunch:5 that:5 all:3 i:3 movie:3 this:3 work:3 he:2
++after.i won't:2
++after.my lesson:2
++again tomorrow:2
++ah ok:7 yes:3 haha:2 i:2 lol:2
++ahead and:2
++ahh sorry:4 haha:2
++all the:29 my:10 your:6 go:5 are:4 going:4 of:4 about:3 can:3 don't:3
++all.can go:2
++all.of you:2
++all.the best:12 way:3
++alone until:2
++along too:3 the:2
++already ah:2
++alright see:2 then:2
++alright.see you:2
++also can:9 not:7 haha:5 didn't:4 don't:3 dunno:3 is:3 no:3 want:3 a:2
++am not:9 going:8 in:8 i:7 at:6 on:5 a:3 fine:3 leaving:3 free:2
++am.at the:2
++am.going for:2 to:2
++am.i still:2
++am.leaving to:3
++am.not coming:2 sure:2
++am.on the:3
++am.thinking of:2
++an email:4 hour:4 sms:3 extra:2 idea:2 interview:2 issue:2 open:2
++and i:45 the:15 you:14 my:12 a:9 get:9 i'm:9 take:7 when:7 he:5
++and.get well:2
++and.give you:2
++and.have a:2
++and.how much:2
++and.i don't:3 can't:2 tried:2 were:2
++and.i'll give:2
++and.just woke:2
++and.let you:2
++and.lots of:2
++and.my bus:2
++and.see you:2
++and.sweet dreams:2
++and.the other:3
++and.try to:3
++and.when will:2 you:2
++and.wish you:2
++and.you can:3
++another day:5 thing:2
++answer for:2
++any way:4 good:3 news:3 idea:2 of:2 one:2 questions:2 time:2
++any.way you:2
++anyone else:2
++anything else:4 from:3 to:3 you:3 happen:2
++anything.to you:2
++anyway i:7 the:2
++anywhere also:2
++anywhere.also can:2
++are you:126 we:9 going:6 free:5 not:5 good:4 so:4 the:4 all:3 doing:3
++are.going to:3
++are.having a:2
++are.planning to:2
++are.supposed to:2
++are.we meeting:5
++are.you doing:10 going:10 coming:4 free:4 guys:4 at:3 feeling:3 in:3 now:3 still:3
++arent you:2
++arent.you coming:2
++around and:2 here:2 the:2 there:2 to:2
++as i:12 in:10 usual:10 a:9 you:9 well:7 soon:4 long:3 far:2 for:2
++as.for the:2
++as.i can:2
++as.in i:2
++as.long as:3
++as.soon as:4
++ask you:19 him:9 me:9 for:8 her:7 them:6 my:5 if:3 about:2 around:2
++ask.for it:2
++ask.if we:2
++ask.me go:2
++ask.my dad:2
++ask.them to:2
++ask.you ah:4 to:3 help:2
++asked me:3 if:2 you:2
++asked.me to:2
++asked.you to:2
++asking about:3 for:3 me:2
++asleep again:2
++at the:44 home:38 least:21 my:10 all:9 work:7 your:6 a:5 about:5 night:5
++at.a time:2
++at.bus stop:2
++at.first thought:2
++at.great world:2
++at.home now:3
++at.least its:2
++at.my place:3 house:2
++at.our class:2
++at.the same:3
++at.which part:2
++at.your house:3
++ate lunch:2
++attend to:2
++away and:2 from:2
++back to:17 home:5 in:5 at:4 from:4 now:4 and:3 on:3 then:3 for:2
++back.to you:3
++bad ah:2 can:2 things:2
++bag and:2
++bah i:2
++be able:23 late:22 there:18 a:11 going:11 free:10 in:10 done:9 at:8 coming:7
++be.a little:2
++be.able to:22
++be.coming back:2
++be.done before:2
++be.free this:3 for:2
++be.going down:2 for:2
++be.in the:2
++be.joining you:3
++be.late for:4
++be.like that:2
++be.quite fast:2
++be.the only:2
++be.there in:7 at:2 soon:2
++because i:6 i'm:4 of:2
++been a:2 there:2
++before i:9 the:6 you:4 that:3 getting:2
++before.getting it:2
++before.i leave:2
++being an:2
++believe you:3 i:2 in:2
++best in:3 for:2 thing:2 to:2
++best.for your:2
++best.to you:2
++bet your:2
++better not:3 than:3 already:2 and:2 idea:2
++better.not be:2
++big big:5 hug:2
++birthday to:2
++bit late:2
++book for:2 the:2
++both of:11 are:2 days:2
++both.of us:4 them:2
++bought for:2 it:2
++bought.for me:2
++break now:2 then:2
++bring my:7 it:6 the:5 you:4 your:4 a:2 them:2 us:2
++bring.my ring:2
++broke my:2
++brother i:2
++brought about:2
++btw i:3 you:3 haha:2 i'm:2 if:2 when:2
++btw.when you:2
++bus stop:13 to:3 already:2 back:2 can:2 from:2 now:2 so:2
++business office:2
++but i:77 you:23 if:14 the:12 still:11 he:9 my:9 she:9 don't:8 can:7
++but.at least:2
++but.both of:2
++but.i think:9 don't:8 can't:4 dunno:3 still:3 am:2 didn't:2 had:2 have:2 wanna:2
++but.i'll be:2 do:2
++but.if you:6
++but.is it:2
++but.it was:2
++but.its so:2
++but.most likely:3
++but.need to:5
++but.no one:2
++but.not sure:2
++but.when you:2
++but.you can:5 didn't:3
++buy for:4 food:3 me:3 new:2 one:2 stuff:2 the:2 you:2
++buying lunch:2
++by the:18 tomorrow:6 a:5 that:3 email:2 me:2 yourself:2
++by.that time:2
++by.the time:4 way:4 business:2
++bye bye:3
++cake is:2
++call me:38 you:33 when:5 him:4 my:3 later:2 the:2 them:2 your:2
++call.me when:8 after:2 if:2
++call.when i:2 you:2
++call.you later:5 tomorrow:2
++called me:3 and:2 to:2 you:2
++calling me:2
++came back:9 out:4 to:3 home:2
++came.back from:2
++can you:57 i:47 go:33 help:21 make:17 get:13 only:10 see:10 ask:9 do:9
++can't wait:8 make:6 go:5 believe:3 remember:3 you:3 be:2 do:2 eat:2 find:2
++can't.believe i:2
++can't.make it:6
++can't.seem to:2
++can't.take any:2
++can't.wait to:5
++can.at least:2
++can.call me:3
++can.come and:3
++can.do it:2 me:2
++can.get more:2
++can.go out:3 to:2
++can.help me:9 you:3
++can.i have:5 get:4 meet:3 call:2 confirm:2 do:2 pass:2
++can.it be:2
++can.make it:12
++can.meet us:2
++can.see the:2
++can.send me:3
++can.show you:2
++can.start to:2
++can.tell you:2
++can.try to:2
++can.we meet:3
++can.you send:6 please:5 help:4 make:4 bring:3 message:3 text:3 contact:2 do:2 get:2
++cannot go:3 find:2 finish:2 sleep:2
++care of:9 to:8 ah:2 and:2
++care.of yourself:2
++case you:3 he:2
++catch the:3 you:3 a:2
++cause i:5 the:2
++chance to:7
++change to:5 the:3 for:2 my:2 that:2
++changed it:3 to:2
++chat with:3
++chat.with you:2
++check your:11 with:5 my:4 out:4 the:3 and:2 it:2 on:2 what:2
++check.my email:2 phone:2
++check.with them:2
++check.your email:5
++checking in:2
++class and:2
++close the:2 to:2
++collect the:3 it:2 your:2
++come to:19 back:13 down:10 in:9 out:9 over:9 my:6 up:6 home:5 and:4
++come.for lab:2
++come.look for:2
++come.my house:4
++come.to my:5
++come.up to:2
++coming back:12 to:11 over:4 along:3 down:3 home:3 now:2 out:2 soon:2
++coming.along too:2
++coming.down now:2
++coming.to school:2 you:2
++company to:2
++confirm with:2
++contact you:4 him:2
++cool ppl:2
++copy of:2
++copy.of the:2
++cos i:15 it:3 not:3 you:3 got:2
++could you:4 be:2
++could.you help:2
++couple of:4 minutes:2
++course i:2
++coz i:4 i'm:3 it's:3 the:3 you:3 my:2
++cuz got:2
++cya at:4 tomorrow:3 den:2
++cya.at our:2
++dad is:4 say:2
++date of:2
++day at:5 in:4 after:2 as:2 for:2 too:2 we:2
++day.at work:3
++days ago:3 and:2
++dear i:5 dear:2 get:2 got:2 sir:2 you:2
++dear.i go:2
++decided to:4
++den go:8 i:7 you:4 we:3 call:2 tell:2
++depends on:8
++depends.on how:3 where:2
++did you:54 i:5 he:3 it:3 not:3 that:3 the:3 we:3
++did.he say:2
++did.you get:7 find:4 go:3 receive:3 call:2 do:2 had:2 say:2 see:2
++didn't know:11 get:9 go:5 see:5 reply:3 say:3 send:3 ask:2 bring:2 have:2
++didn't.know about:2 you:2
++didn't.say anything:2
++didn't.see this:3
++dinner at:7 now:4 and:3 in:2 outside:2 then:2 together:2
++dinner.at home:3
++discuss the:3
++do you:88 it:15 we:10 i:8 the:8 my:6 not:4 that:4 a:3 and:3
++do.have a:3
++do.i need:2
++do.me a:3
++do.we need:3 have:2 meet:2
++do.you want:17 have:11 think:8 know:5 need:5 like:4 mind:3 all:2 see:2 still:2
++does it:7
++does.it matter:2
++doesn't add:2 have:2 matter:2
++doesn't.add up:2
++doing now:6 today:3 well:3 for:2 some:2 the:2
++don't have:51 know:44 think:29 want:27 worry:19 need:18 mind:16 like:14 wanna:9 care:7
++don't.eat too:2
++don't.feel like:2
++don't.forget to:3
++don't.friend you:2
++don't.get it:2
++don't.have to:8 any:6 the:5 a:2 your:2
++don't.know how:4 if:4 i:3 what:3 whether:3 me:2 who:2 why:2
++don't.like me:2 them:2
++don't.need to:7
++don't.really wanna:3
++don't.think so:9 i:4 i'm:3 its:2 too:2 will:2
++don't.wanna stay:2
++don't.want to:9 go:2 me:2
++don't.you have:2
++done with:3 at:2 before:2 the:2
++down now:5 to:4 the:3 after:2 and:2 my:2 on:2 too:2
++down.the message:2
++drink water:5 more:4
++drink.more water:4
++drop me:5
++drop.me a:4
++dude i:2 we:2
++due to:2
++dunno if:8 how:7 when:4 why:4 what:3 ah:2 but:2 maybe:2 we:2 where:2
++dunno.how to:3
++dunno.if i:2
++during my:2 the:2
++each other:9 day:2
++earlier than:2 to:2
++early if:2
++easy to:2
++eat lunch:6 dinner:5 first:5 so:5 your:5 the:4 more:3 out:3 too:3 then:2
++eat.too much:2
++eat.your dinner:2
++eating lunch:3 dinner:2 my:2
++eating.my head:2
++eh i:13 you:6 ok:4 lol:3 don't:2 no:2 what:2 your:2
++else to:2
++email to:6 id:5 add:2 address:2 me:2
++email.to my:2
++end of:7 at:3 early:2
++end.of the:2
++ends at:2
++enjoy your:13 the:5 yourself:2
++enjoy.your day:4
++enough for:2 to:2
++even if:3 i:2 though:2
++evening to:2
++every week:3
++everyone is:2
++everything is:4 will:2
++everything.will be:2
++exam paper:2
++family for:2 then:2
++far away:2 don't:2
++feel like:10 free:5 very:4 better:2 that:2
++feel.free to:3
++feel.like a:2 going:2
++feeling better:3 well:3 a:2 okay:2 one:2
++fell asleep:6
++fell.asleep again:2
++fetch you:4 me:2 my:2
++few weeks:4 days:3
++file in:2 you:2
++file.in my:2
++find a:6 me:6 out:6 another:4 it:4 some:4 someone:4 you:4 your:4 the:3
++find.some job:2
++find.someone to:2
++find.your way:2
++fine with:3 thanks:2 too:2
++finish my:3 the:2 work:2
++finished my:5 your:2
++finished.my work:2
++first then:4 time:4 answer:2 break:2 lol:2 thought:2
++first.then i:2
++fix for:2
++food for:2 later:2
++for you:53 the:50 me:34 your:28 dinner:18 my:18 a:17 it:8 lunch:8 next:7
++for.both of:2
++for.dinner now:2
++for.his exam:2
++for.me to:6
++for.next week:2
++for.the meeting:3 day:2 first:2 late:2 whole:2
++for.you all:2 at:2
++for.your help:4 birthday:2
++forget to:5 it:2
++forget.to bring:2
++forgot to:14 about:2 i:2 what:2
++forgot.to ask:2 bring:2 return:2
++forward to:7 you:3
++forward.to your:3
++found a:2 it:2 the:2 them:2
++fr the:2
++free this:8 to:7 on:5 for:4 tomorrow:4 after:3 call:3 den:2 i:2 next:2
++free.call me:3
++free.i guess:2
++free.on sat:2
++free.this sunday:2 weekend:2
++free.to go:2
++fri is:2
++friday and:3 after:2 you:2
++friend is:2 you:2
++friends are:2 coming:2
++from the:10 your:8 you:6 home:4 my:4 them:3 last:2 school:2 where:2
++from.your room:2
++front of:4
++full of:2
++fun in:4 to:3
++game of:2
++gave me:3
++gd luck:3 gd:2 or:2
++get a:20 it:13 home:10 the:10 to:10 back:7 an:5 in:5 well:5 more:4
++get.a chance:5
++get.back to:2
++get.home safe:3
++get.some rest:2
++get.to the:2
++get.used to:2
++get.well soon:5
++getting the:4 angry:2 it:2 there:2
++gg out:3 for:2
++girl who:2
++give you:19 me:14 a:2 back:2 him:2 the:2 them:2 us:2
++give.a ring:2
++give.me a:6 your:2
++give.you a:3 all:2 the:2
++go out:21 home:18 back:17 for:17 to:17 eat:9 and:8 see:8 buy:7 down:6
++go.ahead and:2
++go.back to:2
++go.do my:2
++go.eat first:2 more:2
++go.find you:2
++go.for a:2 it:2
++go.home safe:3
++go.online to:2
++go.or not:2
++go.see the:2
++go.somewhere else:2
++go.to the:2
++going to:60 for:19 home:10 back:8 down:7 out:7 over:3 there:3 with:3 from:2
++going.back now:2
++going.for dinner:2
++going.home now:2
++going.to be:4 get:4 sleep:3 the:3 hostel:2
++gone for:2 to:2
++gone.for your:2
++gonna be:9 get:4
++gonna.be late:2
++good morning:24 night:23 luck:12 to:9 day:6 care:4 for:4 and:3 evening:3 good:3
++good.care of:3
++good.for you:4
++good.luck for:3 with:3
++good.morning my:3
++good.night and:3
++good.to hear:3
++got a:22 it:13 the:11 your:8 one:7 free:6 no:6 to:6 my:5 so:5
++got.a few:2 lot:2
++got.eat your:2
++got.lots of:2
++got.out of:2
++got.so fast:2 many:2
++got.something on:2
++got.your message:3 sms:2
++gotta go:2
++great day:7 news:2 world:2
++guess you:5 i:2 so:2 the:2
++guy you:2
++guys are:2 can:2 i:2 leaving:2
++ha ha:2
++had a:11 to:8 your:3 an:2 fun:2 my:2 that:2
++had.a good:3
++had.your lunch:2
++haha i:63 okay:36 yeah:36 no:25 you:20 so:17 but:14 i'm:12 my:12 what:12
++haha.are you:3
++haha.because i:2
++haha.but i:2
++haha.don't have:3
++haha.have fun:2
++haha.hopefully bah:2
++haha.i think:7 don't:6 just:6 can:4 thought:4 also:3 didn't:3 dunno:2 need:2 was:2
++haha.i'm not:2
++haha.is it:2
++haha.it's alright:2 okay:2
++haha.its okay:2
++haha.next time:2
++haha.no no:4 i'm:2 problem:2
++haha.oh no:2 right:2 ya:2
++haha.ohh no:2
++haha.okay okay:2
++haha.ooo i:2
++haha.really ah:2
++haha.so cute:3 late:2 random:2
++haha.up to:2
++haha.what the:3
++haha.why don't:2
++haha.yea i:2
++haha.yeah i:10 but:2
++haha.you want:3 must:2
++half an:2
++half.an hour:2
++hand in:7 up:3
++hang out:4
++happen to:2
++happiness is:2
++happy birthday:17 new:11 to:5 with:3 and:2 bday:2 haha:2
++happy.birthday to:2
++happy.new year:10
++happy.to help:2
++hard to:6
++hard.to get:2
++has a:4 been:3 the:2 to:2
++have a:60 to:53 you:28 the:15 fun:12 no:12 any:11 been:7 your:7 my:6
++have.a great:10 good:9 nice:8 lot:2 safe:2 wonderful:2
++have.lots of:2
++have.no idea:8
++have.that much:2
++have.to go:5 be:4 meet:4 ask:2 attend:2 let:2 run:2 tell:2 wait:2 wake:2
++have.you been:4 finished:3 done:2 gone:2
++have.your lunch:2
++haven't check:3 finish:3 eat:2 see:2
++haven't.check my:2
++haven't.eat yet:2
++having dinner:4 a:3 lunch:3 lesson:2 your:2
++having.dinner at:3
++he is:8 will:8 got:7 didn't:6 just:5 said:5 say:5 go:4 knows:4 like:4
++he'll be:2
++he.came back:2
++he.didn't get:2
++he.got a:3
++he.just said:2
++he.say don't:2
++he.woke me:2
++he.won't be:2
++hear after:2 from:2
++hear.after i:2
++heard of:3 the:2
++hee ok:4
++help me:40 you:22 us:3 find:2 to:2 with:2
++help.me buy:5 bring:3 to:3 ask:2 call:2 see:2
++help.you ask:2 buy:2 check:2 do:2 see:2 with:2
++helping me:4
++her to:4 at:2 hair:2 my:2 name:2 tomorrow:2
++here and:2 for:2 from:2 in:2 is:2 yet:2
++hey you:15 i:9 hey:7 sorry:6 we:5 can:4 do:3 what's:3 any:2 did:2
++hey.can you:2
++hey.did you:2
++hey.do you:3
++hey.i can't:2
++hey.no problem:2
++hi dear:3 hi:3 dude:2 how:2 i:2 there:2
++hi.hi hi:2
++hi.how are:2
++him after:3 i:3 on:3 next:2 now:2 one:2 or:2 to:2 we:2 what:2
++him.i can:2
++his bday:2 exam:2 phone:2
++hmm i:9 can:3 dunno:2 how:2 not:2 should:2 your:2
++hmmm see:3 you:2
++hold on:2
++home safe:11 now:9 already:4 to:4 tomorrow:4 and:3 or:3 soon:3 after:2 den:2
++hope you:26 i:8 so:3 you're:3 your:3 all:2 everything:2 he:2 in:2 to:2
++hope.i can:2
++hope.in your:2
++hope.to see:2
++hope.you are:4 had:4 have:4 enjoy:2 get:2
++hopefully bah:2
++hostel in:2
++house at:2 on:2 play:2 so:2
++how are:21 to:18 about:16 you:15 much:14 is:12 come:9 can:8 was:8 did:7
++how's the:3 your:3
++how.about you:3
++how.are you:20
++how.can i:5 you:2
++how.come can:2 so:2 you:2
++how.did it:2
++how.do i:2 we:2 you:2
++how.have you:3
++how.is it:5 your:3
++how.long will:2
++how.much you:3 i:2
++how.to use:3 do:2 go:2
++how.was it:3 your:2
++how.you feeling:2 know:2
++hug you:4
++i don't:144 think:124 am:84 will:84 have:80 just:79 go:67 can:66 was:59 got:49
++i'll be:27 see:8 ask:5 try:5 call:4 go:4 take:4 buy:3 do:3 give:3
++i'll.be there:5 going:3 late:3 back:2 in:2
++i'll.buy you:2
++i'll.call later:2
++i'll.do it:3
++i'll.give you:2
++i'll.let you:2
++i'll.meet you:2
++i'll.see if:2 when:2
++i'll.talk to:2
++i'll.text you:3
++i'll.try to:2
++i'm not:32 going:20 so:15 in:13 at:12 sorry:11 on:10 still:10 gonna:7 just:7
++i'm.a little:2
++i'm.at the:2
++i'm.feeling a:2
++i'm.fine with:2
++i'm.free after:2
++i'm.going to:6 for:3 home:2 out:2
++i'm.gonna be:2
++i'm.in the:3
++i'm.not wrong:3 sure:2
++i'm.on my:6
++i'm.really not:2 sorry:2
++i'm.so sorry:3 so:2
++i'm.still in:2
++i'm.sure you:2
++i'm.waiting for:2
++i've got:4 been:3 a:2
++i.also not:3 want:3
++i.am not:7 going:6 in:6 at:4 a:3 fine:3 leaving:3 on:3 meeting:2 the:2
++i.ask him:2
++i.believe you:2
++i.bet your:2
++i.call you:7 him:2
++i.came to:2
++i.can go:5 make:5 find:2 have:2 help:2 only:2 pay:2 send:2 try:2 understand:2
++i.can't believe:3 keep:2 leave:2 make:2 pass:2 remember:2 too:2
++i.come back:2
++i.did not:2
++i.didn't know:5 see:5 get:4 bring:2 reply:2
++i.don't know:34 have:18 think:15 mind:11 want:8 get:6 like:5 wanna:5 need:4 care:2
++i.dunno if:3 ah:2 maybe:2 whether:2
++i.feel like:6 very:2
++i.fell asleep:6
++i.forgot to:7
++i.get a:2 from:2 it:2 the:2
++i.gg out:2
++i.give you:2
++i.go check:3 home:3 back:2 buy:2 change:2 do:2 myself:2 out:2 see:2
++i.going back:2 to:2
++i.got a:4 job:2 the:2 to:2
++i.guess you:3 so:2 the:2
++i.had a:3 to:2
++i.have to:13 no:11 a:4 not:3 been:2 meeting:2 my:2 only:2 some:2 your:2
++i.help you:5
++i.hope you:7 i:3 he:2
++i.just got:17 saw:11 finished:3 reached:3 wanted:3 have:2 really:2 want:2 went:2
++i.knew it:3
++i.know you:7 but:3 when:2
++i.left house:2
++i.like it:2 to:2
++i.ll be:5 call:2 reach:2
++i.lost all:2 my:2
++i.love you:25
++i.may be:2 have:2
++i.mean the:3 i:2 if:2
++i.meet you:7
++i.message you:2
++i.might be:3
++i.miss you:10
++i.missed you:3 your:2
++i.must say:2
++i.need to:25 you:4 your:4 a:2 the:2
++i.not sure:4
++i.now still:2
++i.pass by:2 you:2
++i.put in:2
++i.reach home:5
++i.reached home:2
++i.read it:2
++i.said i:2
++i.saw your:2
++i.see i:3 you:3
++i.send you:2
++i.sent it:2 you:2
++i.should be:4
++i.still don't:3 got:2 haven't:2 need:2
++i.teach you:2
++i.tell you:8
++i.think i:18 we:8 you:8 can:5 got:4 so:4 its:3 they:3 if:2 it:2
++i.thought you:10 i:2
++i.throw away:2
++i.told you:5 her:2 him:2
++i.try see:2 to:2
++i.used to:4
++i.wait for:4
++i.wanna go:3 see:2 watch:2
++i.want to:19 you:3
++i.wanted to:7
++i.was in:4 sleeping:4 thinking:4 just:3 at:2 going:2 gonna:2 taking:2
++i.went to:8 out:2
++i.will be:24 take:6 call:3 not:3 send:3 wait:3 check:2 give:2 meet:2 see:2
++i.wish i:2 you:2
++i.woke up:6
++i.won't be:6 tell:2
++i.would like:2
++id and:2
++id.and password:2
++if you:104 i:43 not:25 we:14 i'm:10 she:8 got:7 possible:7 your:7 it:6
++if.i can:4 do:3 go:3 don't:2 get:2 have:2 knew:2 start:2
++if.i'm not:4 in:2
++if.not then:3 can:2 i:2 later:2 too:2
++if.tomorrow you:2
++if.we were:2
++if.you want:15 can:13 don't:9 have:7 all:4 go:3 got:3 wanna:3 are:2 can't:2
++in the:74 a:25 your:23 my:18 town:11 case:10 hostel:9 school:8 hall:6 front:5
++in.a bit:2 couple:2 few:2
++in.case you:3 he:2
++in.front of:4
++in.like an:2
++in.love with:3
++in.my room:3
++in.that time:2
++in.the morning:7 end:5 room:3 same:3 afternoon:2 car:2 middle:2 office:2 rain:2 world:2
++in.time for:2
++in.your life:5 room:3
++instead of:5
++interested in:6
++into the:3 a:2 my:2
++is it:50 the:35 a:20 my:14 your:13 not:12 there:12 that:10 like:8 so:7
++is.a good:3
++is.going to:3
++is.how i:2
++is.it a:2 haha:2 like:2 possible:2
++is.like a:2
++is.my number:3
++is.not a:2
++is.one of:2
++is.that ok:3
++is.the best:2 one:2
++is.there a:2 any:2
++isn't it:4 a:2 too:2
++it is:28 was:27 to:14 on:13 as:7 be:7 has:7 in:7 will:7 out:6
++it's okay:13 a:6 alright:5 not:5 at:4 ok:4 the:4 for:3 really:3 very:3
++it's.for the:3
++it's.the same:2
++it.as a:2
++it.cos i:2
++it.in time:2
++it.is quite:2
++it.might be:2
++it.next week:2
++it.on the:2
++it.to me:2 you:2
++it.was ok:2
++it.when we:2
++it.will be:2
++it.would have:2
++its not:12 ok:9 a:8 okay:6 alright:4 like:4 gonna:3 good:3 in:3 just:3
++its.good to:2
++its.like a:2
++its.not just:2
++its.really good:2
++job in:3 today:2
++join us:9 you:3
++join.us later:2
++joining you:3 us:2
++joining.you all:2
++just now:25 got:24 saw:13 woke:9 let:7 to:7 finished:6 a:5 reached:5 send:5
++just.came back:2
++just.come in:2
++just.finished my:3
++just.got your:5 my:3 out:3 it:2
++just.have to:2
++just.in case:3
++just.let me:6
++just.now is:2
++just.saw your:6 this:4
++just.waiting for:3
++just.wanted to:3
++just.woke up:9
++keep the:6 in:4 me:4 calling:2 on:2 thinking:2
++keep.thinking of:2
++kind of:9
++kk go:2 you:2
++knew it:3
++know you:14 if:11 how:9 what:9 when:9 i:8 that:6 where:5 why:5 but:4
++know.about it:2
++know.how much:3 to:3
++know.if i:2
++know.what to:3 you:3
++know.when you:4
++know.whether if:2
++know.you are:2
++knows them:2
++lab report:2
++last time:10 night:6 min:5 sms:4 week:4 day:2 one:2 year:2
++last.time i:2
++late reply:7 for:6 to:6 one:3 tomorrow:3 afternoon:2 ah:2 and:2
++later i:17 then:6 you:6 in:4 go:3 got:2 if:2 pass:2 see:2 than:2
++later.i ask:2 go:2 tell:2
++later.see how:2
++later.when you:2
++later.you will:2
++lazy to:2
++least its:2
++leave it:3 at:2 in:2 me:2
++leave.me alone:2
++leaving to:4 soon:3 for:2 school:2
++left the:3 house:2 my:2 one:2
++lesson is:5 end:2 tomorrow:2 until:2
++let me:34 you:22 us:4 them:2 there:2
++let's meet:2
++let.me know:22
++let.there be:2
++let.us know:4
++let.you know:13
++life is:3 and:2 has:2
++like that:20 to:17 you:15 a:14 i:8 it:7 this:7 the:5 an:4 me:4
++like.an hour:2
++like.them haha:2
++likely i:2 not:2
++little late:2 time:2
++ll be:11 meet:5 call:4 do:4 come:3 cya:3 try:3 get:2 keep:2 message:2
++ll.be there:4 in:2
++ll.call you:4
++ll.cya at:2
++ll.do it:2
++ll.meet you:2
++log in:6 on:2
++lol i:26 what:9 why:8 you:8 ok:7 its:6 yeah:6 so:5 yes:5 but:4
++lol.good luck:2
++lol.i don't:4 ate:2 feel:2
++lol.now you:2
++lol.so you:2
++lol.then you:2
++lol.what the:3
++lol.why you:2
++lol.yeah i:2
++long ago:7 time:7 as:4 never:3 sms:3 will:2
++long.as i:2 you:2
++long.time no:4
++long.will you:2
++look at:5 for:4 forward:4 out:2 very:2
++look.at the:2
++look.forward to:4
++looking at:4 for:4
++looks like:9
++looks.like i:3
++lost all:2 my:2
++lost.all my:2
++lot of:13 one:3 to:2
++lot.of time:3 ppl:2 things:2
++lots of:16 and:2
++lots.and lots:2
++lots.of fun:3
++love you:52 my:3 to:3 with:3 and:2 has:2 love:2
++love.love you:2
++love.my boy:2
++love.you so:5 dear:2 lots:2 much:2 too:2
++luck for:3 with:3
++luck.for your:2
++luck.with your:2
++lucky i:2
++lunch at:3 now:3 i:2
++made a:2 it:2
++mail to:4
++make it:37 the:8 you:6 me:5 sure:4 your:3 until:2
++make.it on:3 before:2 in:2 tonight:2
++many ppl:4 of:2 thanks:2 things:2
++matter if:2
++may be:7 you:5 have:4 the:4 i:3 need:3 go:2 not:2
++may.have to:2
++maybe i:5 you:5 can:4 she:4 later:3 we:3 coz:2 lol:2 next:2 some:2
++maybe.i go:2
++maybe.we can:2
++maybe.you can:3
++me to:41 a:24 know:23 at:22 when:17 your:16 and:12 go:8 now:8 too:7
++me.a message:3 picture:2
++me.and i:3 my:2
++me.at home:2
++me.help you:2
++me.i think:2
++me.if you:3
++me.know when:4 how:2 if:2
++me.or not:2
++me.pass you:2
++me.to get:4 go:4 ask:3 do:3 bring:2 buy:2 come:2 pass:2 treat:2 try:2
++me.very hungry:2
++me.when you:9 you're:2
++mean the:6 it:3 i:2 if:2
++means i:2 you:2
++meant to:2
++meant.to be:2
++meet you:28 at:20 up:13 me:8 for:4 in:4 on:4 where:4 earlier:3 her:3
++meet.for lunch:2
++meet.him on:2
++meet.me at:4
++meet.you at:7 in:6 tomorrow:2
++meeting at:7 for:4 tomorrow:4 you:4 us:3 later:2 my:2 up:2 your:2
++message me:9 you:7 my:2
++message.me at:3
++middle of:4
++middle.of the:2
++might be:10 as:2 go:2 have:2 need:2
++might.as well:2
++might.have to:2
++might.need to:2
++min here:2
++mind if:4
++mind.if i:3
++mine is:3
++mins late:2 then:2
++minutes to:2
++miss you:23 me:3 miss:2
++miss.miss you:2
++miss.you too:6
++missed you:3 your:2
++missing you:5
++mom to:2
++money is:2 to:2
++more than:7 time:5 water:4 about:3 days:2 friends:2 mins:2 of:2 or:2 things:2
++morning i:4 my:4 and:3
++most likely:6 important:2
++most.likely i:2
++much for:5 you:3 better:2 i:2 money:2 much:2 of:2 time:2 to:2
++much.for the:2
++mum also:2 ask:2 don't:2 mum:2 says:2
++must be:14 have:7 eat:3 go:3 say:2 try:2
++must.be more:2
++my mum:22 dad:21 phone:17 way:14 dear:11 house:11 friend:9 parents:9 friends:8 room:8
++my.dad is:3 say:2
++my.lesson end:2
++my.mom to:2
++my.mum also:2 don't:2 says:2
++my.parents will:2
++my.phone is:2
++my.way home:3 to:2
++my.work ah:2
++myself to:2
++name is:5 of:5
++name.of the:3
++near the:5
++need to:94 your:8 the:7 a:6 you:5 go:4 it:4 me:3 my:3 bring:2
++need.me to:2
++need.my help:2
++need.to go:10 buy:5 book:3 check:3 come:3 do:3 find:3 get:3 see:3 be:2
++need.you to:2
++need.your help:4
++never mind:11 really:4 go:3 buy:2 have:2 watch:2
++new year:21 signal:4 one:3 job:2 phone:2
++new.year to:2
++next time:29 week:20 wed:5 year:5 month:3 to:3 day:2 one:2 weekend:2
++next.time i:8 then:3 we:3
++next.week i:2
++next.year so:2
++nice day:8 to:3 and:2 stuff:2 time:2
++night and:8 but:3 night:3 going:2
++night.and sweet:2
++no need:20 problem:16 one:14 i:13 no:13 idea:10 worries:7 have:6 more:6 money:5
++no.i'm not:2
++no.need to:6 go:2
++no.no i:3
++no.not yet:2
++no.one in:2
++nope i'm:4 haha:3 he:3 i:3 lol:3 but:2 dad:2 not:2
++nope.he didn't:2
++nope.i'm not:2
++not sure:18 going:11 really:11 a:10 bad:10 so:10 to:10 yet:10 be:9 too:9
++not.a lot:2
++not.able to:4
++not.as good:2
++not.at home:4
++not.be able:2
++not.feeling well:2
++not.going to:4
++not.in the:2
++not.like that:2
++not.so early:2
++not.sure yet:2
++not.too bad:2
++not.with me:2
++nothing to:5 is:2
++nothing.to do:4
++now at:10 i:9 i'm:6 you:6 and:4 in:4 lol:4 still:4 waiting:4 am:3
++now.am free:2
++now.and also:2
++now.at home:2
++now.i feel:2
++now.i'm going:2
++now.on bus:2
++now.only i:2
++now.waiting for:4
++now.you can:3
++np np:2
++nt really:2 yet:2
++number of:3
++nvm later:2
++nw your:2
++of the:44 you:16 your:15 a:10 course:10 my:9 them:9 us:8 me:7 things:6
++of.course i:2
++of.next month:2
++of.the train:2 way:2
++of.them are:2
++of.things to:3
++off to:4 at:2 class:2 my:2 today:2 work:2
++oh no:24 ya:14 my:13 i:9 right:9 oh:7 ok:7 okay:6 well:6 you:5
++oh.i dunno:2 know:2
++oh.no sorry:2 then:2
++ohh no:7 okay:4 i:3 can:2 omg:2 right:2 yeah:2
++ohh.no i:2
++ok i:16 ok:8 sure:8 then:7 thanks:5 i'll:4 but:3 for:3 with:3 you:3
++ok.for you:2
++ok.i coming:2 try:2
++ok.i'll have:2 send:2
++ok.ok i:2
++ok.then we:2
++okay okay:10 i:9 then:6 can:5 i'll:5 if:3 let's:3 thanks:3 bah:2 but:2
++okay.i ask:2
++okay.see you:2
++okie i:2
++old one:2
++omg i:7 i'm:7 so:6 wow:4 you:4 if:2 why:2
++omg.i'm so:4 the:2
++omg.so cute:2
++on the:51 my:28 a:13 sat:12 your:12 you:10 friday:7 it:7 time:7 bus:6
++on.how you:2
++on.my way:13
++on.next wed:2
++on.the way:12 bus:5 floor:4 car:2
++on.this coming:2
++on.to the:2
++on.you to:2
++once you:5 i:3 a:2 again:2
++one of:9 at:6 day:5 more:5 ah:4 i:4 can:3 for:3 in:3 is:3
++one.day we:2
++one.of the:5
++online now:2 to:2
++only a:3 in:3 at:2 for:2 got:2 i:2 one:2 the:2
++ooo haha:7 okay:7 i:3 what:2
++ooo.haha i:2 okay:2
++oops i:6
++open the:3 heart:2
++or not:21 you:12 the:8 something:5 anything:4 i:4 what:4 just:3 nt:3 sunday:3
++or.are you:2
++or.do you:2
++or.i just:2
++or.the day:2
++or.you can:2 want:2
++other things:6 people:4 day:3 is:2 ppl:2 sms:2 way:2
++our class:2 meeting:2 way:2
++out of:21 for:8 today:4 and:3 from:3 if:3 in:3 later:3 to:3 tomorrow:3
++out.how to:2
++out.of the:4
++over to:5 there:3 at:2 here:2 it:2 now:2 soon:2 the:2 when:2
++paper for:2 is:2
++parents will:2
++part of:8 time:3 by:2 you:2
++part.of the:3
++party at:2
++pass you:11 down:4 me:4 to:4 by:3 the:2 this:2
++pass.down the:2
++pass.to me:2 you:2
++pass.you the:5
++past few:2 year:2
++pay me:2 up:2 you:2
++people are:2 who:2
++person is:2 like:2 who:2
++person.like you:2
++phone is:3 number:3 to:2
++pick up:5 me:3 you:3
++pick.up the:2
++place to:4 for:2 i:2
++planning to:7
++play also:2 games:2 that:2
++playing with:3 some:2
++please call:9 don't:9 check:7 let:7 reply:6 come:5 send:5 tell:5 go:4 sms:4
++please.call me:5 the:2
++please.check your:3
++please.come to:2
++please.don't forget:2
++please.go ahead:3
++please.let me:3
++please.send me:3
++please.sms at:2 me:2
++please.tell me:2
++plus i:3 you:2
++pm at:6 so:2
++possible to:3
++possible.to meet:2
++ppl if:2 like:2 to:2 who:2
++practice room:2
++price for:2
++probably not:5 can:3 a:2
++problem with:2
++put on:5 a:4 in:3 the:3 more:2 up:2 your:2
++put.on your:2
++put.up with:2
++questions to:2
++quite late:5 a:4 nice:4 fast:3 near:3 easy:2 long:2 okay:2 short:2 some:2
++quite.a lot:3
++random ppl:2
++reach home:16 at:5 by:3 in:2 only:2 your:2
++reach.home safe:3
++reached home:7 already:2 office:2
++reached.home already:2
++read it:3 up:3 my:2
++ready to:4
++really ah:6 good:4 wanna:4 a:3 need:3 sorry:3 care:2 don't:2 got:2 have:2
++really.wanna go:2 play:2
++receive my:3 your:3
++remember to:7 my:2
++remember.to tell:2
++remind me:6 you:2
++replied you:2
++reply to:5 me:4 is:3 asap:2 for:2
++reply.for this:2
++rest well:5 for:2 of:2 too:2
++return you:4
++return.you the:2
++right now:13 haha:2
++ring me:2
++room and:2 now:2
++run out:3 now:2
++sad face:2 that:2
++said he:5 that:5 i:4 it:3 about:2 meet:2 not:2 to:2 you:2
++said.about the:2
++same time:6 thing:5 to:4 as:3 here:2 place:2
++same.to you:3
++sat night:3 i:2
++save money:3
++saw your:9 this:4 my:3 her:2 that:2 the:2
++saw.your message:3 sms:2
++say i:7 don't:5 anything:4 you:4 can:3 he:3 my:3 by:2 hi:2 it:2
++say.anything else:2
++say.don't want:2
++say.until like:2
++say.wait at:2
++says the:3 he:2 he'll:2 that:2
++says.he'll be:2
++school already:3
++seat for:2
++seat.for you:2
++second last:2
++see you:70 if:14 how:13 the:8 it:6 whether:6 ya:5 a:4 i:4 my:4
++see.each other:3
++see.if i:3 the:3 you:2
++see.this message:2
++see.what i:2
++see.whether if:2
++see.ya in:2
++see.you tomorrow:11 on:9 later:8 in:5 soon:5 there:2
++seeing you:2
++seem to:4
++seems like:4 to:2
++seen it:2
++send me:17 you:11 the:7 to:7 it:4 my:3 a:2 again:2 email:2 this:2
++send.it to:3
++send.me your:6 a:2 the:2
++send.to your:2
++sending you:2
++sent via:5 you:5 it:4 an:2
++set up:3
++shall we:6 i:5 be:3 keep:2
++shall.keep in:2
++shall.we meet:3 go:2
++share the:2
++she said:8 doesn't:4 don't:4 will:4 can't:3 has:3 is:3 can:2 did:2 going:2
++she.wanna go:2
++she.will be:2
++shirt and:2
++shop shop:2
++short hair:2
++should be:26 i:13 have:3 we:3 get:2 go:2
++should.be able:4 ok:3
++should.i take:3
++show you:8 in:2 it:2 the:2
++show.you the:2
++sick and:2
++sign up:5
++sign.up for:3
++signed up:2
++since i:5 when:4 you:2
++sitting within:2
++sitting.within the:2
++sleep early:6 tight:4 in:3 now:3 more:2 my:2 soon:2 too:2 until:2 well:2
++sleep.my dear:2
++sleeping now:2 on:2
++slot is:2
++slow haha:2
++sms me:9 to:7 my:3 about:2 at:2 from:2 is:2 you:2
++sms.me at:2
++sms.you when:2
++so i:39 you:29 much:23 late:16 fast:14 long:14 sad:12 early:10 we:9 many:8
++so.are you:3
++so.come to:2
++so.did you:2
++so.i don't:4 can:3 should:3 am:2 can't:2 didn't:2 guess:2 keep:2 think:2
++so.is it:2
++so.many ppl:2
++so.might as:2
++so.much for:4
++so.so so:3 sorry:2
++so.very much:3
++so.we meet:4
++so.you got:4 can:2 going:2 still:2
++sob sob:11 so:2
++sob.sob sob:11 so:2
++some time:8 more:4 of:4 other:4 job:2 rest:2 stuff:2 thing:2
++someone to:4 is:2 who:2
++something on:3 for:2 to:2
++somewhere else:3
++soon as:4 man:2 so:2 too:2
++soon.as i:2
++sorry i:22 for:9 about:5 i'm:5 sorry:4 but:2 if:2 just:2 late:2 love:2
++sorry.for the:2
++sorry.i just:5 didn't:3 am:2 forgot:2 missed:2
++sorry.i'm still:2
++sorry.late reply:2
++sounds good:5 like:3 better:2 great:2
++stand in:2
++start at:3 on:3 eating:2 to:2 up:2
++station at:2
++stay in:6 at:4 home:3 there:2 until:2
++stay.home rest:2
++stay.in hall:2 hostel:2
++staying at:3 in:3 for:2
++still got:16 have:9 in:7 can:5 not:5 at:4 don't:4 haven't:4 need:4 sleeping:4
++still.a little:2
++still.got chance:2
++still.need to:2
++still.trying to:3
++still.waiting for:3
++still.want to:2
++stop early:2
++stuck at:2 in:2
++study at:2 for:2
++study.for my:2
++stuff and:4 are:2 like:2
++such a:7
++such.a big:2
++sunday morning:3 is:2 night:2 then:2
++super busy:2
++supposed to:7
++sure you:7 sure:4 can:2 its:2 thing:2 yet:2
++sure.you don't:2
++sweet dreams:7
++take care:30 a:9 your:8 the:7 bus:6 it:4 to:4 good:3 my:3 any:2
++take.a look:2 while:2
++take.care of:5
++take.good care:3
++take.your time:8
++taking a:3 the:2
++talk to:19 about:6
++talk.about it:3
++talk.to you:10 her:3 him:2
++talked to:5
++talked.to me:2
++talking about:6 to:6
++talking.about my:2
++talking.to you:2
++teach you:4
++tell me:32 you:27 him:7 her:5 them:4 us:3 your:3 anything:2
++tell.anything to:2
++tell.me when:4 about:2 if:2 your:2
++tell.you about:3 to:2
++test paper:4 in:2 of:2
++text you:7 me:4 or:3
++text.me when:2
++than me:5 that:3 i:2 the:2
++thank you:21 me:2
++thank.you for:2 so:2
++thanks for:19 a:3 again:2 so:2 sorry:2 to:2
++thanks.a lot:3
++thanks.for the:7 your:4 coming:2
++thanks.so much:2
++that i:14 is:14 you:12 time:11 means:5 one:5 the:5 they:5 was:5 we:5
++that's why:8 good:4 a:3 great:3 really:3 true:3 not:2 ok:2 so:2
++that's.good to:2
++that's.why i:5
++that.i am:6
++that.means you:2
++that.one ah:2
++that.this is:3
++that.time lol:2
++that.will be:2
++the way:25 best:20 bus:19 other:17 time:17 same:16 rest:13 first:11 next:11 one:11
++the.best in:3 for:2 thing:2 to:2
++the.bus stop:3
++the.business office:2
++the.chance to:2
++the.email to:2
++the.first time:3
++the.last one:2
++the.late reply:4
++the.middle of:3
++the.name of:4 is:2
++the.next time:3
++the.night and:2
++the.number of:2
++the.old one:2
++the.one at:2 near:2 who:2
++the.other is:2
++the.practice room:2
++the.rest of:2 too:2
++the.same time:3
++the.things i:2
++the.time to:3 and:2
++the.way to:5 back:2 home:2 you:2
++the.whole day:2 night:2
++their own:3
++them to:9 but:3 haha:3 all:2 an:2 are:2 bah:2 lol:2 please:2
++them.but i:2
++then i:43 you:23 we:15 can:11 go:9 the:7 how:6 tell:5 nvm:4 ask:3
++then.ask me:2
++then.go down:2
++then.i can:4 come:4 go:4 buy:2 need:2 think:2 will:2
++then.if you:2
++then.like that:2
++then.next time:2
++then.tell me:3
++then.we go:5 can:2 see:2
++then.you all:2 don't:2 going:2
++there is:10 are:8 in:7 at:3 before:3 were:3 a:2 any:2 be:2 first:2
++there's a:3 no:2 still:2
++there.is no:3 a:2
++there.isn't a:2
++there.will be:2
++they all:8 are:8 will:7 were:5 have:4 say:4 don't:3 like:3 also:2 ask:2
++they.don't have:2
++they.will be:3
++thing is:3 in:2 on:2 that:2 to:2
++things to:5 i:4 and:2 for:2
++things.for me:2
++things.to do:3
++think i:30 so:17 we:11 you:11 of:8 can:6 got:5 its:5 about:4 it:4
++think.about it:2
++think.i will:4 have:3 can:2 might:2
++think.of me:3 you:2
++think.so but:3
++think.too much:2
++think.we can:5
++think.you can:4
++thinking of:11 about:3
++thinking.of me:2 that:2 you:2
++this is:25 week:12 time:7 message:6 morning:6 sms:5 sunday:5 weekend:4 friday:3 kind:3
++this.is my:3 so:2 the:2 weird:2
++this.kind of:2
++this.new year:2
++this.sunday night:2
++those who:2
++though i:2
++thought you:12 i:5 of:3 she:2 up:2
++thought.i told:2
++thought.you say:2 were:2
++through the:4
++throw away:4
++till now:4
++time to:23 you:21 i:18 and:5 is:5 then:5 will:5 with:5 also:4 lol:4
++time.and place:2
++time.are you:2
++time.i shall:2
++time.shall we:2
++time.we meet:2
++time.will you:2
++time.with you:2
++time.you all:4 coming:2 going:2 off:2
++tired of:3
++to do:60 go:60 you:58 be:42 get:41 the:39 come:31 meet:30 see:24 your:23
++to.ask for:2
++to.be a:3 done:2 good:2 here:2 so:2
++to.bring my:5 it:2 the:2
++to.buy for:2 new:2
++to.call you:2
++to.check with:3
++to.come down:3 up:3 along:2 for:2 my:2 on:2 out:2 over:2 to:2
++to.discuss the:2
++to.do it:4 and:2 some:2 the:2 tomorrow:2
++to.eat your:3
++to.fetch my:2
++to.find out:3 a:2
++to.get a:4 it:4 in:3 to:3 good:2 him:2 the:2
++to.go out:4 to:4 back:3 for:3 on:2 online:2 somewhere:2 then:2 tomorrow:2
++to.hand up:2
++to.have good:2 lunch:2
++to.help me:5 you:4
++to.hug you:2
++to.join us:2
++to.let you:4 me:2
++to.look at:4
++to.make it:7 the:4 you:3
++to.me and:2
++to.meet up:5 you:5 me:2 on:2
++to.message you:2
++to.my brother:2 home:2
++to.pass you:2
++to.pick up:2
++to.play also:2
++to.put the:3 on:2
++to.reach by:2
++to.return you:2
++to.say i:2
++to.see you:5 it:3 if:2
++to.send you:2
++to.show you:2
++to.sign up:2
++to.talk to:5 about:3
++to.tell you:4 me:3 her:2 him:2
++to.text or:2
++to.the practice:2
++to.use it:2 the:2
++to.wait for:6
++to.wake up:5
++to.watch also:2
++to.you too:5 for:3 later:3 again:2 on:2
++to.your email:2 house:2
++today i:8 is:5 got:4 at:3 and:2 but:2 can:2 haha:2 so:2 very:2
++today.your lesson:2
++together later:2
++told you:10 me:6 him:3 her:2
++told.you i:3
++tomorrow then:9 at:8 i:4 if:4 morning:4 afternoon:3 evening:3 how:3 what:3 ah:2
++tomorrow.i will:2
++tomorrow.if you:2
++tonight i:4 to:3 in:2 when:2
++too much:12 late:11 bad:9 long:5 fast:3 angry:2 far:2 many:2
++too.late to:5
++took a:2 off:2
++treat you:4 me:2
++tried to:3
++trip anyway:2 to:2
++true true:2
++try to:22 and:3 it:3 later:2 see:2 the:2 until:2
++try.see if:2
++try.to do:3 keep:2
++trying to:11
++tue and:2
++tuition to:2
++two days:2 more:2
++type of:4 it:2
++understand your:2
++until i:6 what:4 like:3 dinner:2 next:2 then:2 you:2
++until.i finish:2
++until.next year:2
++until.what time:4
++up to:19 for:9 with:9 now:5 at:4 late:4 on:4 the:4 a:3 first:3
++up.late and:2
++up.to you:8 the:3
++update later:2 me:2
++us to:6 know:4 later:4 about:3 after:3 at:2 going:2 is:2
++us.about it:2
++use it:7 the:4 in:2 of:2 that:2
++used to:8 for:2 like:2
++used.to be:2
++very good:7 much:6 nice:6 cute:4 happy:4 long:3 tired:3 busy:2 easy:2 hard:2
++very.hard to:2
++wait for:27 at:5 to:5 a:3 til:3 until:3 ah:2 i:2 near:2 till:2
++wait.a while:2
++wait.for you:6 my:3 me:2 your:2
++wait.to see:2
++waiting for:25
++waiting.for my:3 the:3 you:3 your:3 bus:2
++wake up:21
++wake.up late:2
++walk in:2
++walking back:2 in:2 over:2 that:2 to:2
++wanna go:20 meet:5 play:5 get:4 ask:3 chat:3 do:3 eat:3 join:3 stay:3
++wanna.meet up:2
++want to:78 me:19 go:5 it:5 a:4 anything:3 you:3 and:2 can:2 my:2
++want.anything from:2
++want.me to:13
++want.to go:6 do:5 meet:5 play:5 watch:5 eat:4 see:4 come:3 talk:3 chat:2
++want.you to:2
++wanted to:22
++wanted.to tell:3 buy:2 eat:2 say:2
++wants to:4
++wants.to do:2
++was in:8 just:5 sleeping:5 the:5 thinking:5 not:4 going:3 it:3 quite:3 taking:3
++was.able to:2
++was.going to:2
++was.in the:2
++was.not able:2
++was.quite okay:2
++was.thinking of:3
++wasn't even:2
++watch movie:3 that:3 the:3 you:3 also:2 before:2 tv:2
++watch.that show:2
++watch.you all:2
++watching the:6 tv:5 movie:2
++way to:13 home:5 you:4 of:3 back:2 down:2 it:2 we:2
++way.to get:2 office:2
++way.you can:2
++we can:32 meet:26 go:23 have:16 are:13 need:12 don't:11 will:11 meeting:10 going:7
++we'll be:2
++we're going:3 not:3 gonna:2
++we're.going to:3
++we.are going:5
++we.can go:7 get:3
++we.don't have:4
++we.go eat:2 out:2
++we.going for:2
++we.had to:2
++we.have to:4 a:2
++we.may have:2
++we.meet at:6 for:2 in:2 you:2
++we.meeting at:2 tomorrow:2
++we.need to:10
++we.see each:2 how:2
++we.want to:2
++we.will be:4 meet:2
++wear the:2
++weather for:2
++week i:5 no:2 tuition:2
++week.tuition to:2
++weird right:2
++well soon:5 at:3 and:2 got:2 i:2 you:2
++went to:17 out:7 gym:2
++went.out for:2
++were you:7
++were.you on:2
++what time:47 you:26 the:18 is:14 are:12 i:10 to:9 do:8 did:5 a:4
++what's the:7 up:6 your:4
++what's.the plan:2
++what.about you:2
++what.are you:10
++what.did you:4
++what.do you:8
++what.is it:3 the:2 this:2
++what.the you:2
++what.time you:12 will:3 are:2 did:2 do:2 i:2 shall:2 to:2
++what.to do:8
++what.would be:2
++what.you doing:5 want:5 said:2
++whatever you:2
++when you:68 i:42 are:9 is:9 we:8 do:7 the:6 will:6 you're:5 your:5
++when.are you:7
++when.did i:2
++when.do you:4 we:2
++when.i get:5 reach:3 was:3 can:2 finish:2
++when.is the:3 it:2 your:2
++when.we meet:2
++when.will you:5
++when.you are:9 get:8 reach:8 free:5 all:3 come:3 wake:3 called:2 going:2 have:2
++when.you're done:2
++where you:32 are:20 got:8 to:8 did:5 do:5 i:5 is:5 shall:3 the:3
++where.are you:18
++where.did you:4
++where.do you:4
++where.got so:2
++where.is your:2
++where.shall we:3
++where.to go:3 get:2 meet:2
++where.you want:3 at:2 going:2
++whether if:4 can:3 you:3 going:2 he:2 i:2 its:2
++whether.can make:2
++which is:6 part:3 i:2 lab:2 movie:2 one:2 side:2 slot:2
++which.part of:2
++while i:2 to:2
++who is:6 are:3 can:3 playing:2 will:2 would:2
++who.are you:2
++who.is the:3
++whole day:7 night:2
++why you:13 i:6 is:6 do:4 not:4 so:4 am:3 are:3 don't:3 he:3
++why.am i:3
++why.are you:2
++why.do you:3
++why.don't want:2
++why.he so:2
++why.i asked:2
++why.is it:2
++why.you wanna:2 want:2
++will be:73 you:24 call:10 do:10 reach:8 send:8 take:8 come:7 go:5 meet:5
++will.be late:10 there:5 on:3 a:2 able:2 at:2 busy:2 free:2 going:2 happy:2
++will.call you:5 when:2
++will.go back:2
++will.help you:2
++will.it be:3
++will.let you:3
++will.not be:3
++will.reach at:2
++will.see you:3
++will.send to:2 you:2
++will.sms you:2
++will.try and:2
++will.wait for:3
++will.you be:11 come:2 go:2 like:2 return:2
++wish you:15 i:2 to:2
++wish.you a:5 gd:2 happiness:2
++with you:25 me:24 your:16 my:14 the:13 a:8 her:7 it:6 them:6 him:4
++with.me and:2 now:2
++with.the dog:2
++with.what you:2
++within the:5
++without me:5 the:2
++woke up:19 me:4
++woke.me up:4
++won't be:19 get:4 late:2 see:2 show:2 stay:2 take:2 tell:2
++won't.be able:7 coming:3 free:2
++won't.get lost:2
++won't.tell anything:2
++wonderful day:2
++work already:3 on:3 to:3 today:3 ah:2 at:2 for:2 the:2 this:2
++work.to do:2
++working as:2 till:2
++worry too:2
++worry.too much:2
++would be:11 you:9 like:6 love:3 have:2
++would.be good:2
++would.like to:6
++would.love to:3
++would.you be:4 like:2
++wow haha:4 so:4 i:2 that's:2
++wow.haha i:3
++write a:2
++xd haha:4
++ya i:10 sure:6 ya:5 but:3 you:3 in:2 lol:2 soon:2 true:2
++yay thanks:2
++yea i:7 but:3
++yea.i know:2
++yeah i:37 haha:9 but:8 just:6 the:6 i'm:5 maybe:3 omg:3 sure:3 around:2
++yeah.around there:2
++yeah.i think:4 don't:3 was:3 am:2 know:2
++yeah.should be:2
++year old:2 paper:2 so:2 to:2
++yes i:7 yes:7 you:4 lol:2 sir:2
++yet to:3
++yo yo:5 i'm:2 what:2 you:2
++you can:100 want:78 all:76 have:53 are:51 know:46 got:45 going:35 don't:33 in:31
++you're so:4 the:3 done:2 having:2 not:2 ready:2
++you.a happy:3 lot:3 great:2
++you.about it:3
++you.again tomorrow:2
++you.all go:4 are:3 going:3 the:3 watching:3 confirm:2 don't:2 later:2 now:2
++you.are free:4 doing:3 gone:2 having:2 in:2 my:2
++you.ask her:2
++you.be free:3 able:2 at:2 going:2
++you.before i:2
++you.better not:2
++you.bring it:2
++you.call me:2
++you.called me:2
++you.can go:7 ask:5 help:4 make:4 come:3 find:3 take:3 call:2 check:2 do:2
++you.come to:3 back:2
++you.coming over:3 to:3 back:2
++you.didn't know:2
++you.do your:2
++you.doing now:5 today:2
++you.don't have:5 like:5 care:2 know:2 need:2 worry:2
++you.eat so:2
++you.enjoy your:2
++you.feeling okay:2
++you.find a:2
++you.finished your:2
++you.for one:2 your:2
++you.free this:3 tomorrow:2
++you.gd luck:2
++you.get a:4 home:2 paid:2
++you.give me:3
++you.go for:2 home:2
++you.going to:9 for:3 back:2 office:2
++you.gone for:2
++you.got the:4 receive:3 a:2 any:2 it:2
++you.guys are:2 i:2 leaving:2
++you.had a:3
++you.have a:10 to:8 the:7 any:3 never:2
++you.help me:4
++you.in a:4 the:3 town:2 your:2
++you.keep the:2
++you.know if:4 how:3 i:3 i'm:2 that:2 where:2 you:2
++you.later then:2
++you.like to:2
++you.make it:2
++you.mean the:3
++you.meet me:2
++you.meeting your:2
++you.message me:2 my:2
++you.must be:2 have:2
++you.need to:11 my:2 the:2
++you.not bad:2 to:2
++you.now at:2
++you.on sat:3 friday:2 sunday:2
++you.please ask:2 let:2
++you.reach home:4
++you.reached home:2
++you.read my:2
++you.ready to:2
++you.remind me:2
++you.said to:2
++you.saw my:2
++you.see my:2 the:2
++you.send me:5 the:2
++you.should be:2
++you.since i:2
++you.so much:9 very:3 free:2 late:2
++you.still have:4 want:3 at:2
++you.sure you:2
++you.tell me:2
++you.think i:2 you:2
++you.to help:4
++you.tomorrow then:3 at:2
++you.wait for:2
++you.wake up:7
++you.wanna go:6 meet:2 play:2
++you.want to:29 me:9 it:4 anything:3 a:2 and:2
++you.when i:3 we:3
++you.will be:4 find:2 have:2 reach:2
++you.won't be:3
++your email:15 house:11 time:11 day:10 mum:9 sms:9 help:8 lunch:8 message:8 friends:7
++your.email id:2
++your.last sms:3
++your.part by:2
++yours is:2
++yup i:7 ok:2
++yup.i know:2
+^a of:25 day:19 to:16 for:11 in:6 time:6 and:5 with:5 late:4 one:4
+^able make:5 get:2 go:2 start:2
+^about tomorrow:3 and:2 girl:2 later:2 stuff:2
+^add to:3
+^after lesson:3 meeting:2 movie:2 that:2 then:2 won't:2
+^again the:2
+^ahh i:2
+^all best:12 the:5 you:4 come:3 for:3 i:3 stuff:3 way:3 at:2 can:2
+^alright you:2
+^also to:4 you:3 back:2 close:2 go:2 have:2 that:2
+^am to:11 the:6 a:3 for:3 you:3 coming:2 from:2 of:2 on:2 right:2
+^an on:2
+^and you:18 to:10 will:10 of:8 a:7 for:6 i:6 the:6 can:4 have:4
+^another for:2
+^any in:3 today:3 from:2 you:2
+^anything me:2 you:2
+^anyway got:2 need:2
+^anywhere can:2
+^are to:12 doing:10 going:10 meeting:6 at:5 a:4 coming:4 for:4 free:4 guys:4
+^arent coming:2
+^around you:2
+^as as:12 i:3 a:2 be:2 can:2 get:2 is:2 just:2 need:2 the:2
+^ask to:9 ah:4 go:4 the:3 about:2 all:2 come:2 dad:2 help:2 i:2
+^asked to:5 i:2
+^asking the:2 you:2
+^at house:6 now:6 i:4 place:4 right:3 same:3 bus:2 class:2 for:2 haha:2
+^back you:7 the:4 i:2 school:2 work:2
+^bad i:2
+^be to:30 for:13 in:12 by:7 at:5 before:4 soon:4 this:4 you:4 about:3
+^because the:2
+^been on:2
+^before it:2 leave:2 reach:2
+^best you:3 your:3
+^better be:2
+^both us:4 them:2
+^bought me:2
+^bring to:3 laptop:2 pain:2 ring:2 the:2
+^btw you:4 can:2
+^bus right:2 there:2
+^but you:15 don't:12 think:9 can't:7 to:7 can:6 didn't:6 be:5 go:5 got:5
+^buy for:2 things:2
+^by time:6 way:4 business:2 you:2
+^call when:10 later:7 after:4 i:4 in:3 now:3 to:3 you:3 back:2 if:2
+^came from:2
+^can me:27 it:16 you:12 to:11 meet:8 the:8 your:8 get:7 do:6 make:6
+^can't to:8 it:7 you:4 any:3 i:3 out:3 anything:2 in:2 my:2 the:2
+^cannot out:3 you:3 it:2
+^car i:2
+^care yourself:2
+^change the:2
+^chat you:2
+^check email:7 food:2 phone:2 them:2 you:2
+^come for:5 my:5 house:4 me:4 first:3 now:3 to:3 and:2 at:2 fast:2
+^coming now:5 already:2 nw:2 school:2 tonight:2 too:2 you:2
+^copy the:2
+^could help:2
+^coz need:2 was:2
+^cya our:2
+^dad to:4
+^day work:3 the:2
+^days you:2
+^dear go:2 i:2 you:2
+^den go:3 me:2 one:2 you:2 your:2
+^depends how:3 where:2
+^did get:7 find:4 say:4 do:3 go:3 receive:3 call:2 had:2 see:2 start:2
+^didn't it:4 the:4 your:4 anything:3 my:3 that:3 this:3 you:3 a:2 about:2
+^dinner home:3
+^do want:17 have:15 need:10 a:8 think:8 know:6 like:4 me:4 the:4 work:4
+^does matter:2
+^doesn't to:2 up:2
+^don't to:31 i:12 me:12 the:11 so:10 any:8 too:8 you:7 how:6 if:6
+^done the:2
+^down message:3 be:2 the:2
+^drink water:5 and:2
+^drop a:4 an:3
+^dude you:2
+^dunno i:4 to:4 they:3 you:2
+^earlier see:2
+^early i:4
+^eat dinner:3 much:3 first:2 lol:2 me:2 then:2
+^eating head:2
+^eh you:3 don't:2
+^email my:2
+^end the:2
+^enjoy day:5
+^enough to:2
+^even i:3 it:2 my:2 the:2
+^everything be:2
+^feel to:3 a:2 going:2
+^fell again:2
+^file my:3
+^find job:3 more:3 way:3 for:2 i:2 place:2 to:2
+^finish stuff:2
+^finished work:2
+^first i:4 is:2
+^food you:3
+^for to:13 now:7 and:6 at:5 help:4 week:4 day:3 meeting:3 test:3 time:3
+^forget bring:2
+^forgot ask:2 bring:2 return:2
+^forward your:3
+^free me:3 sat:3 go:2 guess:2 if:2 sunday:2 weekend:2
+^friend have:2
+^from room:3 home:2 to:2
+^gd you:2
+^get to:6 chance:5 soon:5 the:5 safe:3 a:2 done:2 it:2 now:2 of:2
+^getting the:2
+^give a:9 the:3 all:2 ring:2 your:2
+^go the:10 to:8 first:6 my:6 you:6 a:5 and:5 i:3 more:3 now:3
+^going now:7 be:4 get:4 the:4 later:3 sleep:3 to:3 tomorrow:3 after:2 ah:2
+^gone your:2
+^gonna late:2 so:2
+^good and:7 for:7 my:6 you:6 hear:3 of:3 to:3 with:3 at:2 dear:2
+^got of:5 to:5 me:4 on:4 the:4 a:3 and:3 at:3 message:3 one:3
+^great ahead:2
+^had lunch:4 good:3 in:2 time:2
+^haha i:29 you:12 don't:10 just:9 no:9 not:8 okay:8 i'm:7 so:7 think:7
+^half hour:2
+^happy year:10 to:3 help:2
+^hard get:2
+^has to:2
+^have good:11 great:10 idea:8 nice:8 go:6 be:5 been:5 the:5 meet:4 of:4
+^haven't my:3 yet:3 it:2 up:2
+^having at:3 dinner:2 now:2
+^he to:6 me:5 a:4 his:4 it:4 be:3 anything:2 ask:2 back:2 don't:2
+^hear voice:3 i:2
+^help buy:8 ask:4 do:4 see:4 to:4 bring:3 with:3 call:2 check:2 get:2
+^her is:3 a:2 in:2 phone:2
+^here you:2
+^hey you:9 i:3 tomorrow:3 are:2 can't:2 got:2 meeting:2 problem:2 we:2
+^hi are:4 hi:2 i:2 to:2 you:2
+^him that:4 can:2 i:2
+^his and:2
+^hmm i:3 was:2
+^home you:3 a:2 but:2 haha:2
+^hope are:4 can:4 had:4 have:4 will:3 doing:2 enjoy:2 get:2 is:2 know:2
+^house the:2
+^how you:43 it:13 i:12 your:7 can:3 go:3 going:3 got:3 know:3 use:3
+^how's going:2
+^i you:145 to:105 be:50 know:42 i:40 have:30 the:30 got:27 it:27 a:26
+^i'll you:18 it:6 there:5 to:5 in:4 later:4 at:3 back:3 going:3 late:3
+^i'm to:14 my:10 the:8 for:7 in:5 sorry:5 you:5 a:3 down:3 home:3
+^i've it:2 to:2
+^id password:2
+^idea i:2
+^if can:22 want:16 have:13 don't:12 go:8 are:6 not:6 get:5 all:4 can't:4
+^in room:10 morning:7 of:7 life:6 end:5 for:5 middle:3 office:3 same:3 time:3
+^is a:11 the:7 with:6 i:5 next:5 to:5 for:4 good:4 in:4 number:4
+^it the:9 be:8 a:6 i:6 if:6 quite:5 you:5 not:4 that:4 time:4
+^it's to:6 the:4 good:2 i:2 like:2 same:2 there:2 you:2
+^its to:4 a:3 good:3 be:2 fast:2 if:2 just:2 no:2 over:2
+^join for:2 later:2
+^joining all:2
+^just to:14 your:12 my:11 me:10 up:10 in:9 the:7 a:5 for:5 out:5
+^keep away:2 of:2 posted:2
+^know you:13 i:7 to:7 it:4 don't:3 much:3 are:2 at:2 if:2 one:2
+^last i:3 but:2 got:2
+^late school:2 to:2 you:2
+^later go:4 ask:3 will:3 you:3 break:2 how:2 i:2 me:2 tell:2
+^leave alone:2
+^left a:2 already:2
+^let know:40 be:3
+^life a:2
+^like very:4 a:3 haha:3 don't:2 hour:2 kind:2 much:2 that:2
+^likely think:2
+^ll you:13 in:4 there:4 at:3 it:3 a:2 to:2 up:2
+^log to:2
+^lol you:13 don't:8 i:6 the:5 are:3 got:3 i'm:3 what:3 ate:2 be:2
+^long no:4 you:4 i:3 my:2
+^look to:4 her:2 the:2
+^looks i:3
+^lost my:2
+^lot time:3 ppl:2 the:2 things:2
+^lots fun:3 lots:2
+^love so:5 you:4 boy:2 dear:2 lots:2 much:2 too:2
+^luck your:4
+^make on:3 you:3 before:2 happy:2 in:2 next:2 tonight:2 way:2
+^many for:2
+^may to:3
+^maybe can:6 go:2 i:2 time:2 will:2
+^me you:20 i:16 my:7 your:7 the:5 to:5 when:5 a:4 get:4 go:4
+^means don't:2
+^meant be:2
+^meet at:13 in:6 on:3 to:3 tomorrow:3 can:2 dinner:2 first:2 if:2 lunch:2
+^meeting friend:2 then:2
+^message at:3 i:2 send:2 sent:2
+^middle the:2
+^might to:5 well:2
+^mind i:4
+^mine be:2
+^miss too:6 a:2 you:2
+^more to:3
+^morning night:2
+^most i:2
+^much the:4 to:4 all:2 i:2 you:2
+^must a:3 more:2 really:2 you:2
+^my is:17 to:10 for:5 and:4 at:4 back:4 end:4 now:4 will:4 with:4
+^name the:3 a:2
+^need go:10 help:7 to:6 buy:5 time:4 book:3 check:3 come:3 do:3 find:3
+^never me:2 your:2
+^new to:2
+^news the:2
+^next i:11 then:4 we:3 so:2
+^nice at:2
+^night sweet:2 you:2
+^no to:8 i:6 in:6 not:4 of:4 go:3 you:3 can:2 didn't:2 don't:2
+^nope didn't:3 not:3 i:2 that:2
+^not to:18 yet:8 you:7 home:6 i:5 about:4 bad:4 early:4 go:4 the:4
+^nothing do:4
+^now can:5 for:5 you:4 also:3 going:3 bus:2 feel:2 free:2 getting:2 home:2
+^nt to:2
+^number the:2
+^nw i:2
+^of to:5 got:4 and:3 are:3 at:3 for:3 i:3 month:3 as:2 family:2
+^off phone:2
+^oh i:7 you:7 sorry:4 then:4 know:3 my:3 came:2 dunno:2 good:2 i'm:2
+^ohh i:4 that's:2 the:2 then:2 you:2
+^ok you:6 i:5 we:4 come:2 coming:2 got:2 have:2 if:2 just:2 let:2
+^okay you:4 i:3 ask:2 meet:2 no:2 that:2 time:2
+^omg so:5 cute:2 just:2 the:2 you:2
+^on way:26 bus:7 floor:5 the:4 to:4 you:4 phone:3 ah:2 car:2 coming:2
+^one the:6 a:3 you:3 be:2 i:2 is:2 me:2 not:2 to:2 we:2
+^only home:2 i:2 of:2 one:2 your:2
+^ooo i:3 okay:2
+^open new:2
+^or you:4 a:3 just:3 can:2 day:2 go:2 is:2 other:2 want:2
+^other to:5
+^our to:2
+^out the:6 a:5 to:3 me:2 when:2
+^over you:2
+^part the:4
+^pass the:8 to:6 me:2 message:2 you:2
+^pay back:2
+^people my:3
+^person you:2
+^pick at:2 the:2 up:2
+^plan to:3
+^playing my:2
+^please me:20 the:5 your:4 ahead:3 at:3 to:3 forget:2 out:2
+^possible meet:2
+^ppl so:2 you:2
+^put your:3 with:2
+^quite lot:3 and:2
+^reach safe:3 about:2
+^reached already:2
+^read on:2
+^really and:3 the:3 to:3 a:2 but:2 go:2 play:2
+^receive sms:2
+^remember tell:2
+^reply this:2 you:2
+^rest your:2
+^return the:2
+^run the:2
+^said the:3 going:2 to:2 too:2 was:2 will:2
+^same you:4 in:2
+^saw message:6 sms:3
+^say i:3 at:2 else:2 like:2 not:2 the:2 want:2
+^says be:2 will:2
+^seat you:2
+^see tomorrow:12 on:11 later:8 in:7 i:6 soon:6 you:6 other:4 the:4 can:3
+^send your:8 to:6 the:4 a:3 mail:2 sms:2 you:2
+^sent to:2
+^set you:2
+^shall you:5 meet:3 a:2 go:2 in:2
+^she it:5 be:2 call:2 go:2 going:2 have:2 in:2 like:2 say:2 she:2
+^should able:4 ok:3 take:3 go:2
+^show the:4
+^sign for:3
+^since going:2
+^sitting the:3
+^sleep dear:2 really:2 too:2
+^sleeping your:2
+^sms when:3 at:2 her:2
+^so you:16 can:12 to:11 don't:7 i:7 got:6 have:6 meet:6 for:5 still:5
+^sob sob:11 so:2
+^some at:2 later:2 to:2
+^soon i:3
+^sorry i:5 just:5 didn't:3 the:3 you:3 am:2 forgot:2 missed:2 not:2 reply:2
+^start i:2 so:2
+^stay hall:2 hostel:2 rest:2 the:2
+^still to:8 the:5 for:4 little:3 you:3 another:2 chance:2 have:2 in:2 like:2
+^stuck the:2
+^study my:2
+^stuff me:2 you:2
+^such big:2
+^sure can:2 don't:2
+^take time:8 of:5 and:3 care:3 long:3 out:3 while:3 back:2 from:2 in:2
+^talk you:10 her:3 it:3 him:2
+^talked me:2
+^talking my:2 you:2
+^tell about:6 to:5 when:5 if:3 not:3 what:3 again:2 earlier:2 later:2 that:2
+^text when:3 after:2
+^thank for:2 so:2
+^thanks the:7 your:4 lot:3 coming:2 for:2 much:2
+^that is:7 am:6 the:5 will:5 i:4 you:4 don't:3 for:3 in:3 not:3
+^that's i:6 a:2 to:2 weird:2
+^the to:23 of:18 is:13 i:12 time:12 and:9 one:8 you:8 for:6 haha:6
+^them i:3 the:2 they:2
+^then go:13 you:11 can:9 me:7 come:5 to:5 say:4 all:3 buy:3 don't:3
+^there a:5 no:4 be:3 two:2 you:2
+^they to:8 me:4 be:3 it:3 have:2 i:2
+^they're ppl:2
+^thing me:2
+^things do:3 me:2
+^think can:11 will:5 have:4 but:3 go:3 i:3 me:3 might:3 much:3 too:3
+^thinking that:3 you:3 me:2
+^this i:4 my:3 night:3 of:3 the:3 to:3 as:2 be:2 before:2 is:2
+^thought were:5 say:2 told:2
+^time you:11 we:6 all:4 i:4 go:3 meet:3 back:2 coming:2 do:2 free:2
+^to you:53 the:31 for:30 it:27 me:23 up:23 to:20 my:19 a:17 on:16
+^today day:2 i:2 lesson:2
+^told i:4 she:2
+^tomorrow i:5 you:5 for:2 go:2 will:2
+^too to:7 i:2 of:2
+^try do:3 if:2 it:2 keep:2
+^until time:5 finish:2 late:2 year:2
+^up the:9 you:8 and:4 my:2 time:2 tomorrow:2 your:2
+^us it:2 the:2 what:2
+^used be:2 it:2
+^very and:2 to:2
+^wait you:7 my:3 bus:2 me:2 see:2 the:2 tomorrow:2 while:2 your:2
+^waiting the:5 my:3 you:3 your:3 bus:2
+^wake up:3 late:2
+^wanna out:5 me:3 a:2 that:2 too:2 up:2 with:2
+^want to:20 go:7 do:5 eat:5 meet:5 play:5 see:5 watch:5 come:4 talk:3
+^wanted tell:3 buy:2 eat:2 say:2
+^wants do:2
+^was the:6 to:5 a:4 for:3 of:3 able:2 day:2 haha:2 last:2 okay:2
+^watch all:2 movie:2 show:2
+^watching show:2
+^way can:3 the:3 get:2 office:2
+^we to:25 at:11 go:10 have:10 for:9 be:7 a:5 going:5 the:5 eat:4
+^we'll you:3 out:2
+^we're to:3
+^week to:2
+^well you:3 be:2 got:2 not:2
+^went and:2 for:2 the:2
+^were about:2 in:2 on:2 to:2
+^what you:42 do:11 i:7 doing:6 said:6 it:5 want:5 can:4 is:4 to:4
+^what's about:2 plan:2
+^when you:19 get:14 reach:11 are:9 come:5 free:5 done:4 i:4 was:4 we:4
+^where you:27 we:4 go:3 going:3 want:3 at:2 get:2 is:2 meet:2 so:2
+^whether can:2 make:2 wanna:2
+^which you:3 do:2 of:2
+^while go:2
+^who you:5 the:3
+^why you:8 i:6 so:5 it:4 want:4 asked:3 never:2 the:2 wanna:2 we:2
+^will you:28 be:19 late:10 a:5 at:5 it:5 there:5 to:5 for:4 go:4
+^wish a:5 gd:2 happiness:2 well:2
+^with and:3 now:3 after:2 at:2 dog:2 smile:2 then:2 you:2
+^woke up:4
+^won't able:7 coming:3 lost:3 anything:2 free:2 it:2 one:2 until:2 you:2
+^wonder you:2
+^work this:3 do:2 you:2
+^worry much:2
+^would to:9 be:5 it:3 good:2 like:2 the:2
+^wow i:3 so:2
+^ya i:2
+^yea know:2
+^yeah don't:4 i:4 think:4 be:3 there:3 was:3 am:2 finished:2 if:2 know:2
+^yes did:2 is:2
+^yo you:2
+^you to:85 the:51 me:49 a:35 my:26 your:26 it:24 i:23 for:22 go:22
+^you'll it:3
+^you're a:4 first:2 in:2
+^your is:8 and:7 sms:5 to:5 for:3 now:3 of:3 on:3 tomorrow:3 when:3
+^yup know:2
+a lot good bit little new great few nice while couple very long place big chance day not time message man bad small guy seat
 a.bad person thing guy
 a.bag of
 a.balance of
@@ -2396,7 +2541,7 @@ almost all every a always as certainly everything exclusively no anything done g
 almost.no sex
 alone in or is and with
 alone.in a
-along the with a to its
+along the too with a to its
 along.the way coast border ground
 along.to the
 along.with the a other
@@ -2762,7 +2907,7 @@ are.we meeting all the bound destined
 are.wild animals
 are.willing to
 are.working to on
-are.you going doing guys free coming sure still in at now a ready on trying willing always committed focused from looking really so talking
+are.you going doing guys free coming sure still in at feeling now a ready on trying willing always committed focused from looking really so talking
 area of in is and where
 area.in the
 area.of the
@@ -2864,7 +3009,7 @@ asked.about the
 asked.me to
 asked.to speak
 asked.you to
-asking for questions to
+asking for about questions to
 asleep at in
 asleep.at the
 aspect of
@@ -3153,7 +3298,7 @@ being.used to as
 beings have
 belay that
 belief that in
-believe that in it the they i it's what your deep his how is me there this
+believe you that in it the they i it's what your deep his how is me there this
 believe.deep down
 believe.in the
 believe.that the it learning
@@ -3400,6 +3545,7 @@ by.those who
 by.way of
 by.what he
 by.which the
+bye bye
 byproduct of
 cake is
 calcium carbonate
@@ -3430,7 +3576,7 @@ came.up with
 campaign to for on was
 campaigns for
 can you i go help make be get see only do we ask find take send come meet try tell call pass join watch have
-can't wait make go remember you believe afford be find get even do eat hurt stand think just keep stop tell buy trust always change
+can't wait make go believe remember you afford be find get even do eat hurt stand think just keep stop tell buy trust always change
 can't.afford to a
 can't.believe how
 can't.buy anything
@@ -3708,7 +3854,7 @@ colors of
 combat the
 combination of
 combined with the
-come to back down out in over up my home and for can from here along before on around by into with
+come to back down out in over up my home and along for can from here before on around by into with
 come.back from
 come.before the
 come.down from
@@ -3723,7 +3869,7 @@ comes.on the
 comets are in
 comfort and
 comfortable shoes
-coming back to over down home from up years in out on year
+coming back to over along down home from up years in out on year
 coming.out of
 coming.to the
 command of
@@ -3839,7 +3985,7 @@ construction.of the
 consumed by
 consumed.by the
 consumers and
-contact with
+contact you with
 contact.with the
 contain a the
 contained in
@@ -4080,7 +4226,7 @@ day.of the
 day.or another
 day.to day
 day.will come
-days of to in when after and are before a at later off the with
+days ago of to in when after and are before a at later off the with
 days.of the
 days.when the
 dead for and on
@@ -4211,7 +4357,7 @@ did you not i the it that he we they a this nothing all for in she everything on
 did.not have go always understand want
 did.nothing to
 did.the math company market mission revolutionaries
-did.you get find go see say just know hear do take
+did.you get find go receive see say just know hear do take
 didn't know get go see say reply send have you want tell do think break even make understand find believe care come deserve fit happen
 didn't.break everything anything
 didn't.do the anything
@@ -4492,7 +4638,7 @@ eat lunch dinner first so your the more out too and a it anything carrion them
 eat.a lot
 eat.and drink
 eaten the
-eating a meat the
+eating lunch a meat the
 echoed through
 echoed.through the
 economic growth crisis and system development stimulus policies reform
@@ -4875,7 +5021,7 @@ feel like free very the bad better that any safe so about hot this
 feel.better about
 feel.free to
 feel.this way
-feeling of the we're
+feeling better well of the we're
 feeling.we're not
 feelings of and
 feels that like
@@ -4891,9 +5037,10 @@ felt.so uncertain
 female and
 fend off
 festival in
+fetch you
 fetus is
 fever and
-few weeks people years days minutes believed things decades months understood have words dared moments feet hours hundred more opportunities times
+few weeks days people years minutes believed things decades months understood have words dared moments feet hours hundred more opportunities times
 few.believed it
 few.dared to
 few.have the
@@ -5291,7 +5438,7 @@ glimpse of
 global warming economy economic health pandemic vaccine recession
 global.warming and on
 glottal stop
-go to out back home for eat see and buy down ahead online watch on in over there check sleep then up find get play
+go to out back home for eat see and buy down shopping ahead online watch on in over there check sleep then up find get
 go.ahead and
 go.back to in
 go.for a
@@ -5332,7 +5479,7 @@ good.thing about
 good.this month
 good.to hear be
 goods and to
-got a it the your one to no free my so any more some out home off another something chance job lesson work into this
+got a it the your one to no free my so any more some out home off another something chance job lesson receive work into
 got.a bad good little
 got.broken into
 got.in a
@@ -5427,6 +5574,7 @@ haha.are you
 haha.don't have
 haha.i think don't just can thought also didn't
 haha.no no
+haha.so cute
 haha.what the
 haha.yeah i
 haha.you want
@@ -5441,7 +5589,7 @@ halfway through
 hall of was
 halt the
 hammer and
-hand in with and on for is of sanitizer
+hand in up with and on for is of sanitizer
 hand.in hand
 handed people
 handful of
@@ -5854,6 +6002,7 @@ how.should i
 how.to use do make take create grow live respond
 how.was it the
 how.would you
+hug you
 huge difference
 human rights beings right nature being body brain health life race mind speech activities and cells condition hands skin spirit trafficking
 human.beings have
@@ -5888,7 +6037,7 @@ i'll.have to
 i'll.let it
 i'll.text you
 i'll.try to
-i'm not going so in at sorry still on a just gonna really sure done having fine okay the getting back taking waiting working free
+i'm not going so in at sorry still on a just gonna really sure done having fine okay the feeling getting back taking waiting working
 i'm.a cat person man trans woman
 i'm.actually not
 i'm.allowed to
@@ -6113,7 +6262,7 @@ improve the their your my
 improved conditions
 improvement is comes
 improvement.is a the
-in the a your my town his case her school this front it time their an that love here class like which to and its
+in the a your my town his case hostel her school this front it time their hall an that love here class like which life
 in.a small new statement way cult while world long study bad country funk little remote space state time book few fight lot place recent series
 in.addition to
 in.all the of its
@@ -6203,7 +6352,7 @@ in.vain for to
 in.view of
 in.what is
 in.which the he they she a his
-in.your room country life head work
+in.your life room country head work
 inability to
 incapable of
 incidence of
@@ -6913,7 +7062,7 @@ light.of the
 light.on the
 lighter and
 lights are on of
-like that a to you the this i it an me one not so got in most my your all many him these those any
+like that a to you the this i it an me those one not so got in most my your all many him these any
 like.a duck man gentle little sport
 like.all the
 like.and subscribe
@@ -7299,7 +7448,7 @@ mimics the
 mind if is that and to of
 mind.if i we
 mindfulness in
-mine and
+mine is and
 mineral called
 minerals and
 mingled with
@@ -7313,7 +7462,7 @@ mirror and
 miss you me the
 miss.you too
 missed you a
-missing a
+missing you a
 mission to is in
 mission.is to
 mission.to the
@@ -7419,7 +7568,7 @@ must.be a
 must.have been
 must.learn to
 mutual aid respect
-my dad phone way dear house friend parents friends work room email girl family stuff lesson message brother mom boy place head love new laptop
+my mum dad phone way dear house friend parents friends work room email girl family stuff lesson message brother mom boy place head love new
 my.brain isn't
 my.cat doesn't is likes
 my.country is
@@ -7525,7 +7674,7 @@ new.ways to
 newly discovered
 newly.discovered species
 news conference media and is of for
-next time week year wed to step few three day generation month morning century humanitarian move
+next time week year wed to month step few three day generation morning century humanitarian move
 next.few decades
 next.three days
 next.time i we then
@@ -7639,7 +7788,7 @@ noticed that the
 notion that of
 notion.of a
 notion.that the
-now at i you i'm and in lol still waiting we on am got my only that a is the he would than has have
+now at i you i'm and in lol still waiting we on am eating got my only that a is the he would than has
 now.and then
 now.as i
 now.is a
@@ -7675,7 +7824,7 @@ occurs when
 ocean is water floor was
 odor of
 odour of
-of the a your you my them course his this us it our an her their that me things people its cos time all fun
+of the a your you my them course his this us it our an her their that me things life those people its cos time
 of.a new man small few good nation more number rare single better global group large long need sentence series very word bird giant kinsman major
 of.all the ages time its people
 of.an old hour important
@@ -8208,6 +8357,7 @@ pleasure in of
 pledge to
 pledged to
 plenty of
+plus i
 pm at
 pneumonia and
 poetry in
@@ -8550,6 +8700,7 @@ reason for to why that of the
 reason.for the
 reason.to believe
 reasons for
+receive my your
 received a the
 receiving the
 recent years weeks studies study events
@@ -8752,7 +8903,7 @@ retire.to the
 retirement community
 retroflex consonants
 retroflex.consonants are
-return to of from
+return you to of from
 return.of the
 return.to the their
 returned to as the
@@ -8842,7 +8993,7 @@ rule.of law
 ruled by that
 rules are and of to
 rumors about
-run for away a into out by off the
+run out for away a into by off the
 run.out of
 running a for around out into through
 running.for the
@@ -9036,7 +9187,7 @@ sensitive to
 sensors and
 sensory deprivation
 sensory.deprivation tank
-sent you it to a me the her
+sent you via it to a me the her
 sent.a letter
 sent.her a
 sent.me a an
@@ -9200,9 +9351,10 @@ sides of are
 sides.of the
 sight of
 sight.of a
-sign of a for that up
+sign up of a for that
 sign.for the
 sign.of the
+sign.up for
 signals that
 signed the up an a by
 signed.an agreement
@@ -9256,7 +9408,7 @@ skip the
 skunks are
 sky is was
 slavery and in is
-sleep early in now on and with
+sleep early tight in now on and with
 sleep.in my
 sleep.on the
 sleeping in sickness
@@ -9287,7 +9439,7 @@ sms me to my
 snow and can is
 snuff out
 snuff.out the
-so i you much late long fast early many we sorry far good no cool nice that how i'm what they the do is it's
+so i you much late long fast sad early many we random sorry cute far good no cool nice that how i'm what they the
 so.are you
 so.far as
 so.he took
@@ -9339,7 +9491,7 @@ something.that made
 something.to do
 sometimes i even the they
 sometimes.i think
-somewhere in
+somewhere else in
 somewhere.in the
 son of is and
 son.of a
@@ -9482,6 +9634,7 @@ stay.in the
 stay.on the
 stay.where you
 stayed loyal true longer with
+staying in at
 steady and
 steady.and sure
 steal from a
@@ -9497,7 +9650,7 @@ stepping up
 steps to toward
 steroids were
 stick to
-still got have in not can at don't need haven't waiting sleeping trying want go a alive be the going on there get has believe
+still got have in not can at don't need haven't waiting sleeping trying want go stuck a alive be the going on there get has
 still.at the
 still.going to
 still.have a
@@ -9683,6 +9836,7 @@ swear.not to
 swears in
 sweep of
 sweep.of the
+sweet dreams
 sweetness of
 swim in
 swimming in
@@ -9839,7 +9993,7 @@ thanks.a lot
 thanks.for the your
 thanks.to the
 that the is i you time was they we one he means this it to are much too i'm ok a day at depends could
-that's why a good not great really the what an just how going true been something my all because one pretty probably very
+that's why a good true not great really the what an just how going been something my all because one pretty probably very
 that's.a very bad pretty good great valid
 that's.going to
 that's.how it
@@ -10766,7 +10920,7 @@ through.life with
 through.the night canyon air trees years forest jungle palace world
 throughout the history its his
 throughout.the world body universe
-throw it up the
+throw away it up the
 throwing the
 thrown at
 thus far
@@ -11194,7 +11348,7 @@ travel.to the
 traveled to
 traveled.to the
 traveling to
-treat the it politics
+treat you the it politics
 treat.politics like
 treated as with for in
 treating a
@@ -11399,7 +11553,7 @@ verge of
 verge.of extinction
 version of
 version.of the a
-very good much nice happy long tired little small important old well common hard different large low popular affectionate easy high poor similar smart strong
+very good much nice cute happy long tired little small important old well common hard different large low popular affectionate easy high poor similar smart
 very.closely related
 very.common in
 very.easy to
@@ -12202,7 +12356,7 @@ you.from the
 you.get a the your older
 you.give me
 you.going to for
-you.got the
+you.got the receive
 you.gotta do
 you.guys are want
 you.had a to your
@@ -12275,7 +12429,7 @@ young man people men women age children and adults as boys to
 young.man is
 young.people who
 younger than and
-your email house time day sms help lunch message way friends room dinner name phone number class family last part birthday friend lesson file free
+your email house time day mum sms help lunch message way friends life room dinner name phone number class hand family last part trip birthday
 your.article into
 your.best work
 your.credit card

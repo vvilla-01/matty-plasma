@@ -18,6 +18,21 @@ For a shorter route to “testing”, press **83784** and then **\***. For “se
 
 After you use **\*** to pick an alternate spelling or try a next word, a digit from 2 through 9 can begin the following word immediately. **OK** or **Right** confirms the word and shows the next suggestions. Sending drops the last automatic space. Editing in the middle of a draft, searching, multi-tap, numeric mode and secret fields keep manual spacing.
 
+## Improvements in 0.19
+
+T9 combines the last pair of words, the last word alone and a continuation with one intervening word. For example, “see Taylor” can offer “tomorrow” even if the name is absent from the model. Pressing **8 6** keeps “tomorrow” available after “to”. For “call Taylor”, try **5 2** then **\*** to complete “later”. In Matty conversations, “are you still” leads with “there”, “share the” with “link” and “testing the” with “mic”.
+
+The generator now keeps up to ten repeated counts per conversational row from the same training partition. Its reviewed vocabulary covers more everyday topics. The index contains 10,377 general rows, 1,707 chat rankings and 366 rows with one intervening word. No raw messages or personal names were added to the conversational vocabulary. When two words are available, the three context weights are 1, 0.35 and 0.04 respectively. Each count is divided by the row total plus five to reduce the influence of sparse observations. General English rankings contribute more when conversational evidence is weak. Curated phrases keep priority. The development sample was used to compare settings before evaluation.
+
+| Measure | 0.18 | 0.19 |
+|---|---:|---:|
+| Next word first | 31,471 (8.29%) | 32,094 (8.46%) |
+| Within three | 54,218 (14.29%) | 55,230 (14.55%) |
+| Positions with suggestions | 333,636 | 334,513 |
+| First after all digits | 80.25% | 80.28% |
+
+The same 37,606 held-out messages give 379,485 next-word opportunities and 417,091 total words. The improvement is modest. Most next words still need typing. The last line measures complete digit sequences, including the first word of each message.
+
 ## Improvements in 0.18
 
 The next-word strip gives repeated chat phrases more weight. For example, “on our” now offers “meeting”. When fewer than three words fit the immediate context, the predictor looks one word farther back. The pattern “see … tomorrow” can work with an unfamiliar name in the middle. Explicit phrases like “see you later” keep their priority.

@@ -236,7 +236,10 @@ FocusScope {
         if (!chat.editing) client.draft(emojiEditor.message())
     }
     onVisibleChanged: {
-        if (!visible) motion.stop()
+        if (!visible) {
+            motion.stop()
+            remove.close()
+        }
         client.visibleState(visible,followingEnd)
         if (visible) schedulePosition()
     }
@@ -280,6 +283,7 @@ FocusScope {
         }
         function onTimeline() {
             motion.stop()
+            if (remove.pending && !remove.valid()) remove.close()
             if (delivery.visible && !client.posts.some(p=>p.id===chat.target.id && p.localOnly && p.sendError))
                 delivery.close()
             chat.schedulePosition()
@@ -709,16 +713,15 @@ FocusScope {
             C.ToolTip.visible: hovered && !!chat.editReason
             C.ToolTip.text: chat.editReason
              onTriggered: { chat.editing=chat.target.id; compose.text=chat.target.message; compose.forceActiveFocus() } }
-        WorkspaceAction { text: qsTr("Delete"); enabled: chat.target.user_id===client.myId; onTriggered: remove.open() }
+        WorkspaceAction {
+            objectName: "deleteMessageAction"
+            text: qsTr("Delete")
+            icon.name: "edit-delete"
+            enabled: chat.target.user_id===client.myId
+            onTriggered: remove.ask(chat.target)
+        }
     }
-    C.Dialog {
-        id: remove
-        title: qsTr("Delete this message?")
-        anchors.centerIn: parent
-        modal: true
-        standardButtons: C.Dialog.Yes|C.Dialog.Cancel
-        onAccepted: client.postAction(chat.target.id,"delete")
-    }
+    DeleteMessage { id: remove }
     Reactions {
         id: reactions
         onMore: postId=>expressions.pick(postId)

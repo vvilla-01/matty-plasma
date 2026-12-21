@@ -1130,6 +1130,26 @@ class Client(QObject):
 
         return markdown(text) if text else ""
 
+    @Slot(str, result=MAP)
+    def channelSections(self, cid):
+        """Render the active channel's details with the same link rules as a post."""
+        from .formatting import message_links
+
+        if not self._signedIn or not cid or cid != self._channelId:
+            return {}
+        sections = {}
+        for field in ("purpose", "header"):
+            text = self._channel.get(field)
+            if isinstance(text, str) and text.strip():
+                sections[field] = self.channelDescription(text)
+        links, _ = message_links([{"html": body} for body in sections.values()])
+        return dict(sections, links=links)
+
+    @Slot(str, str)
+    def copyChannelDestination(self, cid, target):
+        if target in self.channelSections(cid).get("links", []):
+            self._copy_destination(target)
+
     @Slot(str)
     def copyCode(self, text):
         QGuiApplication.clipboard().setText(text)
@@ -1140,6 +1160,9 @@ class Client(QObject):
         row = next((p for p in self._posts if p.get("id") == post), None)
         if not self._signedIn or not row or target not in row.get("links", []):
             return
+        self._copy_destination(target)
+
+    def _copy_destination(self, target):
         if target.startswith("matty:"):
             target = target[6:]
         elif target.startswith("/") and not self._demo:
@@ -1721,27 +1744,34 @@ class Client(QObject):
 
     @Slot()
     def inspectChannel(self):
-        cid, gen = self._channelId, self._gen
-        if not cid or not self._signedIn:
+        cid, gen, account = self._channelId, self._gen, self._active
+        if not conv.valid_id(cid) or not self._signedIn:
             return
-        self._channelInfo = {}
+        snapshot = self._channelInfo = {}
         if self._demo:
-            self._channelInfo = {"member_count": len(self._members)}
+            snapshot["member_count"] = len(self._members)
+            snapshot["pinnedpost_count"] = sum(
+                bool(p.get("is_pinned")) for p in self._demoPosts.get(cid, [])
+            )
         self.navigation.emit()
         if self._demo:
             return
 
         def got(data, error, *_):
-            if gen != self._gen or error or not isinstance(data, dict):
+            if account is not self._active or gen != self._gen or snapshot is not self._channelInfo:
                 return
-            self._channelInfo = {"member_count": conv.number(data.get("member_count"))}
+            if error or not isinstance(data, dict) or data.get("channel_id", cid) != cid:
+                return
+            for key in ("member_count", "guest_count", "pinnedpost_count"):
+                if type(data.get(key)) is int and data[key] >= 0:
+                    snapshot[key] = data[key]
             self.navigation.emit()
 
         self.req("GET", f"/channels/{cid}/stats", got)
 
     @Slot(bool)
     def muteChannel(self, muted):
-        cid, uid, gen = self._channelId, self._myId, self._gen
+        cid, uid, gen, account = self._channelId, self._myId, self._gen, self._active
         if not self._signedIn or not conv.valid_id(cid) or self._channelBusy:
             return
         self._channelBusy = True
@@ -1749,6 +1779,8 @@ class Client(QObject):
         mark = "mention" if muted else "all"
 
         def done(data, error, *_):
+            if self._active is not account or uid != self._myId:
+                return
             if self._gen == gen:
                 self._channelBusy = False
             if error:
@@ -1819,11 +1851,13 @@ class Client(QObject):
             or self._channel.get("name") == "town-square"
         ):
             return
-        tid, gen = self._teamId, self._gen
+        tid, gen, account = self._teamId, self._gen, self._active
         self._channelBusy = True
         self.navigation.emit()
 
         def done(data, error, *_):
+            if self._active is not account:
+                return
             if gen == self._gen:
                 self._channelBusy = False
             if error:
@@ -1903,8 +1937,9 @@ class Client(QObject):
             self.showPanel.emit("", "")
         if self._demo:
             self._channel.update(unread=False, mentions=0)
-            self._memberIds = (
-                list(self.users) if not self._channel.get("peer") else ["leo", self._channel["peer"]]
+            peer = self._channel.get("peer")
+            self._memberIds = self._channel.get("participants") or (
+                list(dict.fromkeys([self._myId, peer])) if peer else list(self.users)
             )
             self._people()
             self.navigation.emit()
@@ -2968,6 +3003,8 @@ class Client(QObject):
     def search(self, mode, query):
         # A new workspace must never reuse the previous one's search token.
         gen = self._search = object()
+        scope = self._channelId if mode == "channelSearch" else ""
+        generation = self._gen
         self._searchError = ""
         self._results = []
         self._searching = True
@@ -2977,6 +3014,9 @@ class Client(QObject):
             if gen is not self._search:
                 return
             self._searching = False
+            if scope and (scope != self._channelId or generation != self._gen):
+                self.resultsChanged.emit()
+                return
             if error:
                 self._searchError = error
                 self.feedback.emit(error)
@@ -3032,12 +3072,21 @@ class Client(QObject):
                 self._results = postlist(data)
                 if mode in ("mentions", "saved", "pinned"):
                     self._results.sort(key=lambda p: conv.number(p.get("create_at")), reverse=True)
-            if mode in ("mentions", "threads", "unreadThreads", "saved", "pinned", "search"):
+            if mode in (
+                "mentions",
+                "threads",
+                "unreadThreads",
+                "saved",
+                "pinned",
+                "search",
+                "channelSearch",
+            ):
                 self._results = [
                     p
                     for p in self._results
                     if conv.valid_id(p.get("id"))
                     and conv.valid_id(p.get("channel_id"))
+                    and (not scope or p["channel_id"] == scope)
                     and (not p.get("root_id") or conv.valid_id(p["root_id"]))
                     and not p.get("delete_at")
                 ]
@@ -3061,6 +3110,24 @@ class Client(QObject):
                 got({}, "Select a team to see your mentions.")
                 return
             query = "@" + name
+        elif mode == "channelSearch":
+            # Keep raw DM and group slugs out of the editable text, and never
+            # let an extra search operator broaden the displayed conversation.
+            name = self._channel.get("name")
+            if not (
+                self._signedIn
+                and conv.valid_id(scope)
+                and conv.valid_id(self._teamId)
+                and conv.valid_id(name)
+            ):
+                got({}, "Select a conversation to search.")
+                return
+            query = query.strip()
+            if not query:
+                got({}, "")
+                return
+            if not self._demo:
+                query = f"in:{name} {query}"
 
         if mode == "direct":
             got([c for c in self._channels if conv.is_direct(c)], "")
@@ -3251,7 +3318,16 @@ class Client(QObject):
                 self.req("POST", "/channels/direct", done, [self._myId, uid])
         elif self._demo:
             names = ", ".join(self.resultAuthor(uid) for uid in uids)
-            done(dict(id=secrets.token_hex(8), name="group", display_name=names, type="G"), "")
+            done(
+                dict(
+                    id=secrets.token_hex(8),
+                    name="group",
+                    display_name=names,
+                    type="G",
+                    participants=[self._myId, *uids],
+                ),
+                "",
+            )
         else:
             self.req("POST", "/channels/group", done, [self._myId, *uids])
 

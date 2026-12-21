@@ -167,6 +167,12 @@ Item {
     }
     function handle(action,repeat) {
         const button=action.length===1
+        const searchField=ui.activeFocusItem?.emojiSearch
+        if (searchField && (action==="search" || (preference!=="Off" && /^[2-9]$/.test(action)))) {
+            if (repeat) return true
+            searchField.forceActiveFocus(Qt.TabFocusReason)
+            if (action==="search") return true
+        }
         if (button && preference!=="Off" && chat.onTimeline && chat.visible && !ui.popupFocused && !repeat) {
             if (!chat.remoteWrite()) return false
         }
