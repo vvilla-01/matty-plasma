@@ -107,6 +107,7 @@ def run(*_):
             QTest.qWait(260)
             assert focus() == "channel-lounge", focus()
             qml("ui.activeFocusItem.parent.forceActiveFocus()")
+            QTest.qWait(120)
             assert focus() == "channel-lounge", focus()
             qml("sidebar.switchServer()")
             QTest.qWait(240)

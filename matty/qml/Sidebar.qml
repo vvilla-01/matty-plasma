@@ -367,9 +367,15 @@ Rectangle {
                         readonly property bool dm: ["D","G"].includes(modelData.type)
                         width: channelList.width-(channelList.contentHeight>channelList.height ? 13 : 0)
                         function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
-                        // Qt can restore focus to the delegate itself after a popup
-                        // or resize. The inner button owns the D-pad and highlight.
-                        onActiveFocusChanged: if (nav.tv && activeFocus) focusEntry()
+                        // Qt can focus a container after a popup or model reset.
+                        // Wait for the list to settle before restoring the last
+                        // button. The first delegate can be a category heading.
+                        function restoreButton() {
+                            if (!activeFocus || !nav.visible || !nav.tv) return
+                            if (channelList.focusedRow) channelList.restoreRow()
+                            else nav.focusActive()
+                        }
+                        onActiveFocusChanged: if (nav.tv && activeFocus) Qt.callLater(restoreButton)
                         RowLayout {
                             width: parent.width
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
