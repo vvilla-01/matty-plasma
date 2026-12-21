@@ -145,6 +145,69 @@ class RemoteInput(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
+    def test_t9_accept_space_next_and_send(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            for ok in (Qt.Key_Right, Qt.Key_Select, Qt.Key_Return, (360, 0x10081160)):
+                field.selectAll()
+                sequence(win, "733")
+                press(win, ok)
+                self.assertEqual(c.currentDraft(), "see ")
+                self.assertTrue(pad.property("offering") and field.hasActiveFocus())
+                press(win, ok, repeat=True)
+                self.assertTrue(field.hasActiveFocus())
+                press(win, "*")
+                press(win, ok)
+                self.assertEqual(c.currentDraft(), "see you ")
+                press(win, "*")
+                self.assertEqual(c.currentDraft(), "see you later")
+            press(win, Qt.Key_Return)
+            self.assertEqual(c.currentDraft(), "see you later ")
+            press(win, Qt.Key_Return)
+            QTest.qWait(240)
+            self.assertEqual(c.posts[-1]["message"], "see you later")
+            self.assertFalse(c.currentDraft())
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_t9_zero_punctuation_undo_and_switching(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            sequence(win, "43556")
+            press(win, Qt.Key_Select)
+            sequence(win, "096753")
+            self.assertEqual(c.currentDraft(), "hello world")
+            press(win, Qt.Key_Right)
+            sequence(win, "111")
+            self.assertEqual(c.currentDraft(), "hello world?")
+            press(win, Qt.Key_Select)
+            self.assertEqual(c.currentDraft(), "hello world?")
+            field.selectAll()
+            sequence(win, "7330*8378464")
+            self.assertEqual(c.currentDraft(), "see you testing")
+            press(win, Qt.Key_Select)
+            self.assertEqual(c.currentDraft(), "see you testing ")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(c.currentDraft(), "see you testing")
+            field.selectAll()
+            sequence(win, "4663*6659")
+            self.assertEqual(c.currentDraft(), "home only")
+            field.selectAll()
+            sequence(win, "83784*6659")
+            self.assertEqual(c.currentDraft(), "testing only")
+            field.select(0, 7)
+            sequence(win, "8378")
+            press(win, Qt.Key_Select)
+            self.assertEqual(c.currentDraft(), "test only")
+            field.selectAll()
+            sequence(win, "43556")
+            press(win, Qt.Key_Select)
+            press(win, (411, 0))
+            QTest.qWait(180)
+            self.assertFalse(pad.property("spaced"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_chat_context_and_prefix_completion(self):
         pad = Keypad()
         for context, expected in (
@@ -185,8 +248,22 @@ class RemoteInput(unittest.TestCase):
             ]
         )
         self.assertEqual(counts["i.don't"]["know"], 2)
+        self.assertEqual(counts["^i"]["know"], 2)
+        self.assertFalse(counts["^you"])
+        self.assertFalse(counts["^chat"])
         self.assertFalse(counts["you"])
         self.assertFalse(counts["chat"])
+
+    def test_chat_continuations_and_intervening_words(self):
+        pad = Keypad()
+        self.assertIn("meeting", pad.nextWords("on our"))
+        self.assertIn("later", pad.nextWords("call taylor"))
+        self.assertIn("tomorrow", pad.nextWords("see taylor"))
+        self.assertEqual(pad.nextWords("see you"), ["later", "soon", "at"])
+        self.assertEqual(pad.nextWords("call. taylor"), [])
+        self.assertEqual(pad.nextWords("call @taylor"), [])
+        self.assertEqual(pad.nextWords("call 123"), [])
+        self.assertEqual(pad._context, sorted(pad._context))
 
     def test_contextual_completion_and_digit_undo_in_draft(self):
         def probe(win, c):
@@ -272,14 +349,14 @@ class RemoteInput(unittest.TestCase):
             press(win, Qt.Key_Return)
             press(win, Qt.Key_Return, repeat=True)
             self.assertFalse(pad.property("pending"))
-            self.assertEqual(c.currentDraft(), "hello good")
+            self.assertEqual(c.currentDraft(), "hello good ")
             field.select(0, 5)
             sequence(win, "96753")
-            self.assertEqual(c.currentDraft(), "world good")
+            self.assertEqual(c.currentDraft(), "world good ")
             field.setProperty("cursorPosition", 0)
             self.assertFalse(pad.property("pending"))
             press(win, "4")
-            self.assertEqual(c.currentDraft(), "iworld good")
+            self.assertEqual(c.currentDraft(), "iworld good ")
             old = c.channelId
             press(win, (411, 0))
             QTest.qWait(180)
@@ -289,7 +366,7 @@ class RemoteInput(unittest.TestCase):
             press(win, (410, 0))
             QTest.qWait(180)
             self.assertEqual(c.channelId, old)
-            self.assertEqual(c.currentDraft(), "iworld good")
+            self.assertEqual(c.currentDraft(), "iworld good ")
             press(win, (407, 0))
             self.assertTrue(field.hasActiveFocus())
             press(win, (408, 0))
@@ -329,7 +406,7 @@ class RemoteInput(unittest.TestCase):
             self.assertTrue(choices.isVisible())
             self.assertLess(choices.y() + choices.height(), win.height() - field.property("draftSpace"))
             press(win, Qt.Key_Return)
-            self.assertEqual(c.currentDraft(), "hello")
+            self.assertEqual(c.currentDraft(), "hello ")
             self.assertFalse(keyboard.property("visible"))
             # The custom mapping may have no Menu key available.
             press(win, Qt.Key_Right)
@@ -339,7 +416,7 @@ class RemoteInput(unittest.TestCase):
             self.assertEqual(win.activeFocusItem().objectName(), "tvKeyboardKeys")
             press(win, Qt.Key_Return)
             sequence(win, "096753")
-            self.assertEqual(c.currentDraft(), "helloq world")
+            self.assertEqual(c.currentDraft(), "hello q world")
             for w, h in ((960, 540), (1280, 720), (1920, 1080)):
                 win.resize(w, h)
                 QTest.qWait(120)
@@ -352,7 +429,7 @@ class RemoteInput(unittest.TestCase):
             press(win, Qt.Key_Escape)
             QTest.qWait(190)
             self.assertTrue(field.hasActiveFocus())
-            self.assertEqual(c.currentDraft(), "helloq world")
+            self.assertEqual(c.currentDraft(), "hello q world")
             # Qt toggles input-method support itself when a send temporarily
             # makes a TextArea read-only. Remote entry must stay in effect.
             for busy in (True, False):

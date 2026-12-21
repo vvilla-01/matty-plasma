@@ -149,6 +149,9 @@ something start stay still stop study stuff such sunday supposed take taking tal
 thing things thinking though thought through till together told took town train understand until use
 used usual very wake wanted wants was water week weeks went were whether which while whole will wish
 with within without woke wonder worries worry write wrong year yet
+absolutely anywhere awake broke busy catch custom den dog drive due earlier eh either favorite
+finally gave gimme honestly hours ideas job loves man outside paid ppl reading reason results
+somebody stories tmrw totally weather yourself zoo
 """.split()
     if len(word) > 1 or word in {"a", "i"}
 }
@@ -169,6 +172,7 @@ def conversation_counts(messages):
                 observed.add((prior[-1], word))
                 if len(prior) == 2:
                     observed.add((".".join(prior), word))
+                    observed.add(("^" + prior[0], word))
             prior = [*prior[-1:], word]
         for key, word in observed:
             counts[key][word] += 1
@@ -197,17 +201,28 @@ def build_context(folder, vocabulary, conversations):
             prior = [*prior[-1:], word]
     # Give conversational usage precedence over textbook English. Never
     # include a pair or triple on the strength of isolated observations.
+    # Keep the short conversational lists separate from the broader dictionary.
+    # A ^ row predicts across exactly one intervening reviewed word.
+    lines = []
     for key, options in conversation_counts(conversations).items():
+        repeated = sorted(
+            (word for word, n in options.items() if n >= 2 and word in vocabulary),
+            key=lambda word: (-options[word], word),
+        )
+        if repeated:
+            label = key if key.startswith("^") else "+" + key
+            lines.append(f"{label} {' '.join(repeated[:3])}\n")
+        if key.startswith("^"):
+            continue
         for word, n in options.items():
             if n >= 3 and word in vocabulary:
                 counts[key][word] += 20 * n
-    lines = []
-    for key in sorted(counts):
+    for key in counts:
         order = sorted(counts[key].items(), key=lambda pair: (-pair[1], pair[0]))
         options = [word for word, n in order[:24] if n >= 3]
         if options:
             lines.append(f"{key} {' '.join(options)}\n")
-    return "".join(lines)
+    return "".join(sorted(lines))
 
 
 if __name__ == "__main__":

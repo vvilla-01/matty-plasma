@@ -67,6 +67,7 @@ python3 tools/check_shared_posts.py
 python3 tools/check_shared_posts.py --bigscreen
 python3 tools/check_launcher.py
 python3 tools/check_gifs.py
+python3 tools/check_gifs.py --bigscreen
 python3 tools/check_timeline.py
 python3 tools/check_timeline.py --bigscreen
 python3 tools/check_profile.py

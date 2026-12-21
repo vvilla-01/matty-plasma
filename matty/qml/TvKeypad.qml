@@ -44,6 +44,10 @@ Item {
     readonly property string current: choices[index] || ""
     readonly property bool predicting: mode==="T9" && sequence!=="" && sequence!=="1"
     readonly property bool pending: end>=0 && current.length>0
+    readonly property bool atChatEnd: mode==="T9" && !literal && field?.objectName==="composer"
+                                      && field.selectionStart===field.length
+    readonly property bool spaced: atChatEnd && field.t9Space
+    readonly property bool word: pending && mode==="T9" && sequence!=="1" && /^[a-z]+('[a-z]+)?$/.test(current)
     readonly property bool shown: !!field && !literal && (pending || linger.running)
     Timer { id: cycle; interval: 1100; onTriggered: pad.finish() }
     Timer { id: linger; interval: pad.nextChoices.length ? 5500 : 2600; onTriggered: pad.nextChoices=[] }
@@ -98,7 +102,8 @@ Item {
         } finally { editing=false }
     }
     function apply(digits, options, selected=0) {
-        const previous=pending ? current.length : 0
+        // Replace an automatic separator when the next key is punctuation.
+        const previous=pending ? current.length : digits==="1" && spaced ? 1 : 0
         finish()
         if (!put(options[selected],previous) || !field || !options[selected]) return
         sequence=digits
@@ -129,13 +134,27 @@ Item {
         if (selected>0) options.unshift(options.splice(selected,1)[0])
         return options
     }
+    function separate(automatic) {
+        const existing=spaced
+        accept()
+        if (!existing && !put(" ",0)) return
+        if (atChatEnd) {
+            field.t9Space=automatic
+            nextChoices=remotePad.nextWords(context())
+        }
+        linger.restart()
+    }
     function tap(digit) {
-        if (mode==="123" || digit==="0") {
+        if (mode==="123") {
             accept()
-            if (put(mode==="123" ? digit : " ",0) && mode==="T9" && field.cursorPosition===field.length)
-                nextChoices=remotePad.nextWords(context())
+            put(digit,0)
             linger.restart()
+        } else if (digit==="0") {
+            separate(false)
         } else if (mode==="T9" && digit!=="1") {
+            // Only a whole suggestion or an explicit alternate picked with *
+            // starts a fresh word. A first guess can still grow with each digit.
+            if (atChatEnd && word && (!sequence || index>0)) separate(true)
             if (!predicting || sequence.length>=20) finish()
             const next=sequence+digit
             apply(next,ranked(next))
@@ -183,8 +202,12 @@ Item {
                 return true
             }
             if (action==="accept" || action==="right") {
-                if (pending) { accept(); linger.stop(); return true }
-                if (repeat && action==="accept") return true
+                if (repeat && (pending || action==="accept" || spaced)) return true
+                if (pending) {
+                    if (word && atChatEnd) separate(true)
+                    else { accept(); linger.stop() }
+                    return true
+                }
             } else if (pending) {
                 if (predicting && sequence.length>1) {
                     const shorter=sequence.slice(0,-1)
@@ -298,7 +321,7 @@ Item {
                 Item { Layout.fillWidth: true }
                 TvHint { button: "0"; action: qsTr("Space"); visible: pad.mode!=="123" }
                 Item { Layout.fillWidth: true }
-                TvHint { button: qsTr("OK"); action: qsTr("Accept"); visible: pad.pending }
+                TvHint { button: qsTr("OK"); action: pad.word && pad.atChatEnd ? qsTr("Accept + space") : qsTr("Accept"); visible: pad.pending }
             }
         }
     }

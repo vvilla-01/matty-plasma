@@ -96,6 +96,47 @@ def run(*_):
         client.raw = {p["id"]: p for p in posts}
         client._render()
 
+    def direction(arrow):
+        hint = window.findChild(QObject, "scrollDirection")
+        assert hint.property("opacity") > 0 and hint.property("text").startswith(arrow)
+
+    def tall_post():
+        # Simulate a media preview expanding after its initial layout. Sample
+        # scene positions, since Qt can shift contentY when wrapped rows load.
+        qml("itemAtIndex(count-2).height=height*2.35", timeline)
+        latest("oversized preview at end")
+        QTest.keyClick(window, Qt.Key_Up)
+        QTest.qWait(230)
+        assert qml(
+            "currentIndex===count-2 && Math.abs(currentItem.y+currentItem.height-contentY-height)<2",
+            timeline,
+        ), snapshot()
+        direction("↑")
+
+        def position():
+            return qml("currentItem.y-contentY", timeline)
+
+        positions = [position()]
+        QTest.keyClick(window, Qt.Key_Up)
+        for _ in range(14):
+            QTest.qWait(16)
+            positions.append(position())
+        assert all(b >= a - 1 for a, b in zip(positions, positions[1:])), positions
+        assert timeline.height() * 0.5 < positions[-1] - positions[0] < timeline.height(), positions
+        if qml("K.Units.shortDuration", timeline) > 0:
+            assert len(set(positions)) >= 3, positions
+        QTest.keyClick(window, Qt.Key_Up)
+        QTest.qWait(230)
+        assert abs(position()) < 2, snapshot()
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.qWait(230)
+        direction("↓")
+        assert position() < -timeline.height() * 0.5 and snapshot()["index"] == len(client.posts) - 2
+        # Restore implicit sizing before ListView recycles this delegate.
+        qml("currentItem.height=undefined", timeline)
+        QTest.keyClick(window, Qt.Key_End)
+        latest("smooth bidirectional traversal of a tall preview")
+
     def execute():
         try:
             window.setVisibility(QQuickWindow.Visibility.Windowed)
@@ -112,7 +153,11 @@ def run(*_):
             # variable-height delegates takes more than one frame.
             for _ in range(60):
                 QTest.qWait(50)
-                if not timeline.property("moving") and not client.atEnd:
+                if (
+                    not timeline.property("moving")
+                    and not qml("motion.running", timeline)
+                    and not client.atEnd
+                ):
                     break
             QTest.qWait(100)
             wheel = snapshot()
@@ -122,6 +167,7 @@ def run(*_):
                 qml("chat.scrollOffset"),
                 timeline.property("moving"),
             )
+            direction("↑")
             client.updatePost(post("lounge", 84))
             same("mouse wheel reading position", wheel)
             client.selectChannel("gaming")
@@ -146,6 +192,7 @@ def run(*_):
             latest("same-size cache refresh")
             qml("itemAtIndex(count-1).height+=650", timeline)
             latest("late media layout")
+            qml("itemAtIndex(count-1).height=undefined", timeline)
             window.resize(970, 580)
             latest("reflow after resize")
             anchor = history()
@@ -188,10 +235,20 @@ def run(*_):
             client.thread("")
             latest("linked reply and return to newest messages")
             if tv:
+                tall_post()
                 for _ in range(6):
                     QTest.keyClick(window, Qt.Key_Up)
                     QTest.qWait(45)
+                for _ in range(2):
+                    QTest.keyClick(window, Qt.Key_Down)
+                    QTest.qWait(35)
                 QTest.qWait(200)
+                direction("↓")
+                assert snapshot()["index"] == len(client.posts) - 5, snapshot()
+                assert qml(
+                    "currentItem.y>=contentY-1 && currentItem.y+currentItem.height<=contentY+height+1",
+                    timeline,
+                ), snapshot()
                 assert not client.atEnd, snapshot()
                 anchor = snapshot()
                 client.updatePost(post("lounge", 162))

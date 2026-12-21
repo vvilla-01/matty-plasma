@@ -129,6 +129,41 @@ def run(*_):
             assert any(not item for item in state())
             client.api.demo = client._demo = True
             print("PASS — animated GIF uploads and proxy links, label removal, pause and opt-out")
+
+            uploads = [
+                dict(id="pic", name="Camera.png", mime_type="image/png"),
+                dict(id="film", name="Video.mp4", mime_type="video/mp4"),
+                dict(id="song", name="Recording.ogg", mime_type="audio/ogg", size=32000),
+                dict(id="doc", name="Schedule.pdf", mime_type="application/pdf"),
+            ]
+            client.raw = {
+                "mixed": dict(
+                    id="mixed",
+                    user_id="mara",
+                    channel_id=client.channelId,
+                    create_at=int(time.time() * 1000),
+                    message="Keep the caption",
+                    metadata={"files": uploads},
+                )
+            }
+            client._render()
+            QTest.qWait(420)
+
+            def walk(item):
+                if item.isVisible():
+                    yield item
+                    for child in item.childItems():
+                        yield from walk(child)
+
+            post = next(card for card in cards(win.contentItem()) if card.property("galleryFiles"))
+            items = list(walk(post))
+            labels = " ".join(str(item.property("text") or "") for item in items)
+            assert "Keep the caption" in labels and "Schedule.pdf" in labels and "Audio ·" in labels
+            assert all(f["name"] not in labels for f in uploads[:3])
+            tiles = [item for item in items if item.objectName().startswith("mediaTile-")]
+            assert len(tiles) == 2
+            assert [item.property("file")["name"] for item in tiles] == ["Camera.png", "Video.mp4"]
+            print("PASS — caption, document and original file metadata retained, media labels hidden")
         except Exception as e:
             import traceback
 

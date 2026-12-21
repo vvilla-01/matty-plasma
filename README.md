@@ -68,7 +68,7 @@ Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a clic
 
 **Testing** is **8 3 7 8 4 6 4**. Matty suggests “testing” first. Press **\*** once for “vesting” and **Left** to step back. You can also type **8 3 7 8 4** and press **\*** to complete “testing” early. In chat, try **5 6** then **\*** after “I don’t ” to complete “know”. The predictor recognizes casual spellings such as “dont” without editing them.
 
-After a word, press **0** for a space. In chat the strip can offer up to three next words. Press **\*** to insert the first one or press it again to cycle. Keep typing digits to ignore the suggestions. Try **7 3 3 → 0 → \* → 0 → \*** for “see you later”. **Clear** removes a selected next word in one press before acceptance.
+In chat, **OK** or **Right** accepts the selected T9 word and adds a space at the end of the draft. Use **1** to replace the automatic space with punctuation. **0** still works and won’t double the automatic space. Press **\*** to try the first next word, press again to cycle or use **Clear** to undo it. Try **7 3 3 → OK → \* → OK → \*** for “see you later”. After choosing an alternative or next word with **\*** you can also start the next word with a digit. To ignore the strip, just keep typing.
 
 In chat the last two words of the draft help rank matches. For example, **4663** usually means “good” but follows “going” with “home”. Matty remembers a different spelling you explicitly choose and accept while editing this field. Changing chat, focus or server clears those choices. See [how prediction works and what we measured](docs/prediction.md).
 
@@ -116,7 +116,11 @@ Before uploading supported photos and videos, Matty removes common embedded loca
 
 The sidebar follows the server's channel categories. Fold a category to keep the current chat, mentions and unmuted unread channels in view. The envelope in the team rail opens direct and group conversations. Open channel details for the member count, full topic, channel search, mute and leave actions. On TV, press Menu from the message list or move up to the header, then move right to the information button.
 
-Channels and threads open at the latest message. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
+In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
+
+Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
+
+Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. The header briefly indicates **↑ Older** or **↓ Newer**. On narrow windows the arrow alone shows direction. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
@@ -170,7 +174,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.17.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.17.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.18.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.18.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

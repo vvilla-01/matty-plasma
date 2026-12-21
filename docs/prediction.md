@@ -9,18 +9,34 @@ On the standard telephone layout, **8378464** can spell both **testing** and **v
 | 2–9 | Enter one digit per letter. The highlighted guess is already in the draft. |
 | * | Cycle alternatives. After a space, insert the first next-word suggestion if one is showing. Press again to cycle. |
 | Left | Step back through alternatives after cycling in the message field. |
-| OK or Right | Accept a pending choice. On a receiver mapped to Enter, another OK can send the finished draft if Enter to send is enabled. |
-| 0 | Finish the current word and add a space. Type digits immediately to ignore the next-word suggestions. |
+| OK or Right | Accept a pending choice. At the end of a chat draft a T9 word gets a space automatically. On a receiver mapped to Enter, another OK can send the finished draft if Enter to send is enabled. |
+| 0 | Finish the current word and add a space. An automatic space is reused. Type digits immediately to ignore the next-word suggestions. |
 | Clear | Remove one digit from a typed word. Undo a whole next-word suggestion before accepting it. |
-| 1 or # | Cycle punctuation or switch input mode. Multi-tap is useful for uncommon names. |
+| 1 or # | Cycle punctuation in place of an automatic space, or switch input mode. Multi-tap is useful for uncommon names. |
 
-For a shorter route to “testing”, press **83784** and then **\***. For “see you later”, press **733 → 0 → \* → 0 → \***. Pressing a space never inserts a suggested word on its own.
+For a shorter route to “testing”, press **83784** and then **\***. For “see you later”, press **733 → OK → \* → OK → \***. Pressing a space never inserts a suggested word on its own.
+
+After you use **\*** to pick an alternate spelling or try a next word, a digit from 2 through 9 can begin the following word immediately. **OK** or **Right** confirms the word and shows the next suggestions. Sending drops the last automatic space. Editing in the middle of a draft, searching, multi-tap, numeric mode and secret fields keep manual spacing.
+
+## Improvements in 0.18
+
+The next-word strip gives repeated chat phrases more weight. For example, “on our” now offers “meeting”. When fewer than three words fit the immediate context, the predictor looks one word farther back. The pattern “see … tomorrow” can work with an unfamiliar name in the middle. Explicit phrases like “see you later” keep their priority.
+
+The offline index has 10,368 general rows, 1,583 chat rankings and 345 rows that allow one intervening word. The last two lists rank up to three words seen in at least two distinct normalized training messages. They only affect next-word predictions. Training stops at excluded words and punctuation. The general model retains the three-observation threshold described below. The dictionary of telephone spellings is unchanged.
+
+| Before pressing any digits for the next word | 0.17 | 0.18 |
+|---|---:|---:|
+| Correct first | 29,414 (7.75%) | 31,471 (8.29%) |
+| Correct within three | 48,863 (12.88%) | 54,218 (14.29%) |
+| Positions with suggestions | 286,271 | 333,636 |
+
+The same 37,606 held-out messages include 379,485 prediction opportunities, including positions where the strip stayed empty. This gives 5,355 more matches in the first three. More frequent suggestions can also be distracting. On this sample, most next words still need typing. After entering all digits, first-choice accuracy stayed at 80.25% and top-three accuracy at 88.14% over 417,091 words. These are simulated results on the public SMS sample, not measurements of personal typing speed.
 
 ## Research and choices
 
 - **Context and ambiguity.** [Gong, Tarasewich and MacKenzie](https://www.yorku.ca/mack/Nordichi2008-p152.pdf) studied how contextual ordering affects the number of presses needed on ambiguous keypads. Matty uses a compact word-pair and three-word model with a few conversational preferences. It uses two preceding words when available, then one, then the default ranking. “Going” promotes “home” for 4663, while “sounds” favors “good”.
 - **Frequency and coverage.** [wordfreq](https://pypi.org/project/wordfreq/3.1.1/) brings modern usage and inflected forms. [Moby](https://www.gutenberg.org/ebooks/3201) preserves less common words. The combined index covers 77,333 vocabulary entries, plus partial spellings. Word forms compete by frequency and conversational priority. Early prototypes placed completions before many full matches and cost more button presses. The final index keeps full matches ahead of longer completions.
-- **Whole-word predictions.** The [Tatoeba CC0 export](https://tatoeba.org/en/downloads) supplied 41,516 English sentences. Only repeated continuations with at least three observations are kept, with bounded lists and some local chat phrases. Version 0.16 had 10,150 indexed contexts. Version 0.17 combines these counts with repeated short conversational phrases for a total of 10,366 contexts. A [study of the attention cost of suggestions](https://research.google/pubs/a-costbenefit-study-of-text-entry-suggestion-interaction/) informed the decision to offer three next words briefly after a space. They never take focus or obscure the draft. [Traditional T9](https://ddimo.eu/tt9/manual/) also supports stepping backward through candidates, useful when overshooting with a remote.
+- **Whole-word predictions.** The [Tatoeba CC0 export](https://tatoeba.org/en/downloads) supplied 41,516 English sentences. The general model keeps repeated continuations with at least three observations, with bounded lists and some local chat phrases. Version 0.16 had 10,150 indexed contexts. Version 0.17 combines these counts with repeated short conversational phrases for a total of 10,366 contexts. A [study of the attention cost of suggestions](https://research.google/pubs/a-costbenefit-study-of-text-entry-suggestion-interaction/) informed the decision to offer three next words briefly after a space. They never take focus or obscure the draft. [Traditional T9](https://ddimo.eu/tt9/manual/) also supports stepping backward through candidates, useful when overshooting with a remote.
 - **Offline operation.** Prediction uses two sorted read-only indexes, loaded on first use. Matty reads at most 43 characters before the current word in the chat editor to extract two words. Explicit alternate choices are held in a bounded map for the current editing session. Focus loss, channel change, account change and mode preference changes clear the map. No message history, contacts, private vocabulary file, global keyboard hooks, model downloads or network service are used. Passwords and one-time codes stay literal. Search uses the word list without chat context.
 - **Alternatives.** A generic spelling corrector can change the typed number sequence. A speech model would add a large dependency and solves a different task. The [Android LatinIME English word list](https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/main/dictionaries/en_US_wordlist.combined.gz) was useful for comparison but lacked the conversational word pairs needed here. The data sources and reproduction instructions are in the [index notice](../matty/keypad-NOTICE.md).
 

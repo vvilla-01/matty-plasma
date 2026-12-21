@@ -56,6 +56,7 @@ class Client(QObject):
     roster = Signal()
     emojiChanged = Signal()
     resultsChanged = Signal()
+    finderFinished = Signal(str)
     feedback = Signal(str)
     focusComposer = Signal(str)
     tvKeyboard = Signal(QObject)
@@ -2937,6 +2938,32 @@ class Client(QObject):
     def resultAuthor(self, uid):
         return display(self.users[uid]) if uid in self.users else ""
 
+    @Slot(str, result=str)
+    def resultPresence(self, uid):
+        return self.users.get(uid, {}).get("status") or ""
+
+    def _directory_presence(self, gen):
+        people = {u["id"]: u for u in self._results[:60]}
+        if self._demo or not people:
+            return
+        for uid, user in people.items():
+            self.users.setdefault(uid, {}).update(user)
+
+        def loaded(rows, error, *_):
+            if gen is not self._search or error or not isinstance(rows, list):
+                return
+            for entry in rows:
+                uid = entry.get("user_id") if isinstance(entry, dict) else None
+                if not conv.valid_id(uid) or uid not in people or uid not in self.users:
+                    continue
+                if entry.get("status") in ("online", "away", "dnd", "offline"):
+                    self.users[uid]["status"] = entry["status"]
+            # Keep the focused recipient in place when presence arrives.
+            self._sort_members()
+            self.roster.emit()
+
+        self.req("POST", "/users/status/ids", loaded, list(people))
+
     @Slot(str, str)
     def search(self, mode, query):
         # A new workspace must never reuse the previous one's search token.
@@ -2953,13 +2980,39 @@ class Client(QObject):
             if error:
                 self._searchError = error
                 self.feedback.emit(error)
-            elif mode in ("people", "channels", "teams", "direct"):
-                self._results = [
-                    p
-                    for p in (data or [])
-                    if query.lower()
-                    in (p.get("display_name", "") + " " + p.get("username", "") + " " + display(p)).lower()
-                ]
+            elif mode == "channels":
+                # The public directory omits private channels we already belong to.
+                rooms = {c["id"]: c for c in self._channels if c.get("type") == "P"}
+                for room in data or []:
+                    if isinstance(room, dict) and conv.valid_id(room.get("id")):
+                        rooms[room["id"]] = room
+                term = query.strip().casefold()
+                for room in rooms.values():
+                    if room.get("delete_at") or room.get("type") not in ("P", "O"):
+                        continue
+                    if room.get("team_id", self._teamId) != self._teamId:
+                        continue
+                    if not isinstance(room.get("display_name"), str):
+                        continue
+                    labels = (str(room.get(k) or "") for k in ("display_name", "name", "purpose"))
+                    if term in " ".join(labels).casefold():
+                        self._results.append(room)
+                self._results.sort(key=lambda c: str(c.get("display_name") or c.get("name")).casefold())
+            elif mode in ("people", "teams", "direct"):
+                term = query.strip().casefold()
+                for p in data or []:
+                    if not isinstance(p, dict) or not conv.valid_id(p.get("id")) or p.get("delete_at"):
+                        continue
+                    fields = ("display_name", "username", "first_name", "last_name", "nickname", "status")
+                    if any(not isinstance(p.get(k, ""), str) for k in fields):
+                        continue
+                    if mode == "people" and not p.get("username"):
+                        continue
+                    labels = (p.get("display_name", ""), p.get("username", ""), display(p))
+                    if term in " ".join(labels).casefold():
+                        self._results.append(p)
+                if mode == "people":
+                    self._directory_presence(gen)
             elif mode in ("threads", "unreadThreads"):
                 self._results = [
                     dict(
@@ -3074,16 +3127,18 @@ class Client(QObject):
         if kind == "direct":
             self._open(key)
         elif kind == "people":
-            self.users[key] = row
-            self.showProfile.emit(row)
+            self.users.setdefault(key, {}).update(row)
+            self.showProfile.emit(self.users[key])
         elif kind == "channels":
             if any(c["id"] == key for c in self._channels):
+                self.finderFinished.emit("")
                 self._open(key)
             else:
+                done = self._finder_callback()
                 self.req(
                     "POST",
                     f"/channels/{key}/members",
-                    lambda d, e, *_: self.feedback.emit(e) if e else self._addChannel(row, ""),
+                    lambda d, e, *_: done(row, e),
                     {"user_id": self._myId},
                 )
         elif kind == "teams":
@@ -3111,21 +3166,63 @@ class Client(QObject):
             self._open(data["id"])
             self._sync()
 
+    @Slot()
+    def cancelFinder(self):
+        # A submitted POST may still succeed, but it must not navigate away
+        # from a newer search, channel, account or team.
+        self._search = object()
+        self._searching = False
+
+    def _finder_callback(self):
+        search, generation = self._search, self._gen
+
+        def done(data, error, *_):
+            if search is not self._search:
+                return
+            if generation != self._gen:
+                self.finderFinished.emit("Your conversation changed. Reopen this list to refresh it.")
+            elif (
+                error
+                or not isinstance(data, dict)
+                or not conv.valid_id(data.get("id"))
+                or data.get("type") not in ("D", "G", "O", "P")
+                or not isinstance(data.get("display_name"), str)
+                or data.get("team_id") not in ("", None, self._teamId)
+                or data.get("delete_at")
+            ):
+                self.finderFinished.emit(error or "Invalid conversation returned by the server.")
+            else:
+                self.finderFinished.emit("")
+                self._addChannel(data, "")
+
+        return done
+
     @Slot(str, bool)
-    def createChannel(self, title, private):
-        name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    @Slot(str, bool, str)
+    def createChannel(self, title, private, purpose=""):
+        title, purpose = title.strip(), purpose.strip()
+        if not self._signedIn or not conv.valid_id(self._teamId):
+            return self.finderFinished.emit("Select a team to create a channel.")
+        if not title or len(title) > 64 or len(purpose) > 250:
+            return self.finderFinished.emit("Enter a name of 1–64 characters and a purpose of up to 250.")
+        name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].rstrip("-")
+        # Keep the display name intact for scripts without an ASCII slug.
+        if len(name) < 2:
+            name = "channel-" + secrets.token_hex(5)
         payload = {
             "team_id": self._teamId,
             "name": name,
             "display_name": title,
+            "purpose": purpose,
             "type": "P" if private else "O",
         }
-        if not name or len(name) > 64:
-            self.feedback.emit("Enter a channel name with 1 to 64 letters or digits.")
-        elif self._demo:
-            self._addChannel(dict(payload, id=name), "")
+        done = self._finder_callback()
+        if self._demo:
+            if any(c["id"] == name for c in self._channels):
+                return self.finderFinished.emit("That channel name is already in use.")
+            done(dict(payload, id=name), "")
         else:
-            self.req("POST", "/channels", self._addChannel, payload)
+            self.req("POST", "/channels", done, payload)
 
     @Slot(str)
     def direct(self, uid):
@@ -3141,12 +3238,22 @@ class Client(QObject):
 
     @Slot(LIST)
     def group(self, uids):
-        if self._demo:
-            self._addChannel(
-                dict(id=secrets.token_hex(8), name="group", display_name=", ".join(uids), type="G"), ""
-            )
+        uids = list(dict.fromkeys(uid for uid in uids if conv.valid_id(uid) and uid != self._myId))
+        if not self._signedIn or not uids or (self._demo and any(uid not in self.users for uid in uids)):
+            return self.finderFinished.emit("Choose a recipient.")
+        done = self._finder_callback()
+        if len(uids) == 1:
+            uid = uids[0]
+            if self._demo or any(c.get("peer") == uid for c in self._channels):
+                self.finderFinished.emit("")
+                self.direct(uid)
+            else:
+                self.req("POST", "/channels/direct", done, [self._myId, uid])
+        elif self._demo:
+            names = ", ".join(self.resultAuthor(uid) for uid in uids)
+            done(dict(id=secrets.token_hex(8), name="group", display_name=names, type="G"), "")
         else:
-            self.req("POST", "/channels/group", self._addChannel, list(dict.fromkeys([self._myId] + uids)))
+            self.req("POST", "/channels/group", done, [self._myId, *uids])
 
     @Slot(str)
     def mention(self, name):

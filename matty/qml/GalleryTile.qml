@@ -8,7 +8,8 @@ Item {
     readonly property bool gifReady: !!file.gif && still.gifReady
     signal openRequested()
     signal saveRequested()
-    implicitHeight: preview.height + caption.height
+    implicitHeight: preview.height
+    objectName: "mediaTile-"+file.id
 
     C.AbstractButton {
         id: preview
@@ -61,24 +62,22 @@ Item {
             }
         }
     }
-    Item {
-        id: caption
-        width: parent.width
-        height: save.implicitHeight
-        anchors.top: preview.bottom
-        C.Label {
-            anchors { left: parent.left; right: save.left; verticalCenter: parent.verticalCenter }
-            text: tile.file.name
-            textFormat: Text.PlainText
-            color: ui.muted
-            font.pixelSize: 13*ui.scale
-            elide: Text.ElideMiddle
-        }
+    // Reveal the shortcut over the preview without growing the message.
+    // The full gallery always offers Save, including on touch and TV.
+    HoverHandler { id: pointer }
+    Rectangle {
+        anchors { right: parent.right; top: parent.top; margins: 7*ui.scale }
+        width: save.implicitWidth
+        height: width
+        radius: 7*ui.scale
+        color: Qt.alpha(ui.panel,.96)
+        visible: pointer.hovered || preview.activeFocus || save.activeFocus
         ActionIcon {
             id: save
-            anchors.right: parent.right
+            anchors.fill: parent
             glyph: "document-save"
             tip: qsTr("Save file")
+            Accessible.name: qsTr("Save %1").arg(tile.file.name)
             onClicked: tile.saveRequested()
         }
     }

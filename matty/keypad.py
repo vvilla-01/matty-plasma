@@ -243,7 +243,14 @@ class Keypad(QObject):
         if remote and field.hasActiveFocus():
             QGuiApplication.inputMethod().hide()
 
-    def _suggestions(self, preceding):
+    def _row(self, key):
+        prefix = key + " "
+        start = bisect_left(self._context, prefix)
+        if start < len(self._context) and self._context[start].startswith(prefix):
+            return self._context[start].split()[1:]
+        return []
+
+    def _suggestions(self, preceding, *, next_word=False):
         context = preceding[-42:].lower().replace("’", "'").split()[-2:]
         if not context or any(not re.fullmatch("[a-z]+(?:'[a-z]+)?", w) for w in context):
             return []
@@ -260,15 +267,25 @@ class Keypad(QObject):
         options = []
         for i in range(len(context)):
             key = ".".join(context[i:])
-            options.extend(_CHAT.get(key, "").split())
-            start = bisect_left(self._context, key + " ")
-            if start < len(self._context) and self._context[start].startswith(key + " "):
-                options.extend(self._context[start].split()[1:])
+            preferred = _CHAT.get(key, "").split()
+            if next_word:
+                # Preserve specific phrases like "see you later". For a single
+                # word, leave room for frequent conversational continuations.
+                keep = len(preferred) if "." in key else 1
+                options.extend(preferred[:keep])
+                options.extend(self._row("+" + key))
+                preferred = preferred[keep:]
+            options.extend(preferred)
+            options.extend(self._row(key))
+            if next_word and len(set(options)) >= 3:
+                break
+        if next_word and len(context) == 2 and len(set(options)) < 3:
+            options.extend(self._row("^" + context[0]))
         return list(dict.fromkeys(options))
 
     @Slot(str, result="QStringList")
     def nextWords(self, preceding):
-        return self._suggestions(preceding)[:3]
+        return self._suggestions(preceding, next_word=True)[:3]
 
     @Slot(str, result="QStringList")
     @Slot(str, str, result="QStringList")

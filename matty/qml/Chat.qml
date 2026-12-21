@@ -39,7 +39,7 @@ FocusScope {
     }
     function moveButton(button, event) {
         if (!tv) return
-        const header=[backButton,follow,pins,find,members,infoButton]
+        const header=[backButton,jumpButton,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
         const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
         const index=buttons.indexOf(button)
@@ -91,6 +91,7 @@ FocusScope {
         schedulePosition()
     }
     function jump() {
+        motion.stop()
         restoring=true
         messages.cancelFlick()
         anchorPost=""
@@ -104,7 +105,7 @@ FocusScope {
         schedulePosition()
     }
     function schedulePosition() {
-        if (restoring || !visible || !messages || messages.interacting) return
+        if (restoring || !visible || !messages || motion.running || messages.interacting) return
         // Coalesce model notifications and use current state, never a captured
         // offset from the previously selected conversation.
         Qt.callLater(chat.positionTimeline)
@@ -116,7 +117,7 @@ FocusScope {
         onTriggered: chat.positionTimeline()
     }
     function positionTimeline() {
-        if (!visible || !messages.count || messages.height<=0 || messages.interacting || restoring) return
+        if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring) return
         restoring=true
         messages.forceLayout()
         if (followingEnd) {
@@ -203,7 +204,12 @@ FocusScope {
         if (!keepPicker) compose.forceActiveFocus()
         if (!chat.editing) client.draft(emojiEditor.message())
     }
-    function submit() { if (compose.text.trim() || client.attachments.length) client.send(emojiEditor.message(),chat.editing) }
+    function submit() {
+        if (!compose.text.trim() && !client.attachments.length) return
+        const message=emojiEditor.message()
+        // Keep intentional whitespace (including Markdown line breaks).
+        client.send(compose.t9Space && message.endsWith(" ") ? message.slice(0,-1) : message,chat.editing)
+    }
     function suggest() {
         if (!compose.activeFocus || !compose.text) { chat.options=[]; return }
         const value = compose.text.slice(0,compose.cursorPosition)
@@ -230,6 +236,7 @@ FocusScope {
         if (!chat.editing) client.draft(emojiEditor.message())
     }
     onVisibleChanged: {
+        if (!visible) motion.stop()
         client.visibleState(visible,followingEnd)
         if (visible) schedulePosition()
     }
@@ -251,6 +258,7 @@ FocusScope {
             chat.jump()
         }
         function onFocusPost(id) {
+            motion.stop()
             chat.linkedPost=id
             linkHighlight.restart()
             if (client.posts[client.posts.length-1]?.id===id) {
@@ -271,6 +279,7 @@ FocusScope {
             }
         }
         function onTimeline() {
+            motion.stop()
             if (delivery.visible && !client.posts.some(p=>p.id===chat.target.id && p.localOnly && p.sendError))
                 delivery.close()
             chat.schedulePosition()
@@ -287,6 +296,7 @@ FocusScope {
         }
         function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
         function onSessionEnded() {
+            motion.stop()
             layoutPass.stop()
             chat.editing=chat.editReason=""
             chat.anchorPost=chat.selectedPost=""
@@ -352,6 +362,26 @@ FocusScope {
                     onLinkActivated: link=>client.openLink(link)
                 }
             }
+            Item {
+                id: jumpHost
+                visible: chat.tv && chat.width>830*chat.u && jumpButton.wanted
+                implicitWidth: jumpButton.implicitWidth
+                implicitHeight: jumpButton.implicitHeight
+            }
+            C.Label {
+                objectName: "scrollDirection"
+                readonly property bool compact: chat.width<600*chat.u
+                Layout.preferredWidth: (compact ? 36 : 94)*chat.u
+                horizontalAlignment: Text.AlignHCenter
+                opacity: motion.hintVisible ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Math.min(90,K.Units.shortDuration) } }
+                text: motion.direction<0 ? (compact ? "↑" : qsTr("↑ Older")) : (compact ? "↓" : qsTr("↓ Newer"))
+                font.pixelSize: Math.round((chat.tv ? 16 : 13)*chat.u)
+                font.weight: Font.DemiBold
+                color: ui.accent
+                topPadding: 5*chat.u; bottomPadding: topPadding
+                background: Rectangle { radius: height/2; color: ui.panel; border.color: ui.line }
+            }
             C.Button {
                 id: follow
                 readonly property bool nativeKeys: chat.tv
@@ -370,6 +400,7 @@ FocusScope {
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
         Item {
+            id: history
             Layout.fillHeight: true; Layout.fillWidth: true
             ListView {
                 id: messages
@@ -381,7 +412,7 @@ FocusScope {
                 // Keep animated media scoped to visible posts.
                 cacheBuffer: 0
                 readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
-                highlightMoveDuration: 0
+                highlightFollowsCurrentItem: false
                 onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
@@ -414,17 +445,28 @@ FocusScope {
                     post: modelData
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(client.posts[index-1]?.create_at).toDateString()
                     selected: chat.linkedPost===modelData?.id ||
-                              (messages.activeFocus && messages.currentIndex===index && client.bigscreen)
+                              (messages.activeFocus && messages.currentIndex===index && (client.bigscreen || motion.keyed))
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id)
                 }
+                property real previousY
+                onInteractingChanged: if (interacting) {
+                    motion.stop()
+                    previousY=contentY
+                }
                 onMovementEnded: {
                     forceLayout()
                     chat.keepPlace()
                 }
-                onContentYChanged: if (interacting) chat.keepPlace()
+                onContentYChanged: {
+                    if (interacting) {
+                        if (Math.abs(contentY-previousY)>1) motion.cue(contentY-previousY)
+                        previousY=contentY
+                        chat.keepPlace()
+                    } else if (motion.running) chat.keepPlace(motion.keyed)
+                }
                 Keys.onSpacePressed: if (currentItem?.galleryFiles.length) galleryView.present(currentItem.galleryFiles, 0, currentItem.modelData.id)
                 Keys.onLeftPressed: chat.tv && !client.rootId ? ui.openChannels() : ui.back()
                 Keys.onRightPressed: if (compose.visible) compose.forceActiveFocus(Qt.TabFocusReason)
@@ -441,26 +483,28 @@ FocusScope {
                         event.accepted=true
                     }
                     else if (event.key===Qt.Key_Select && currentItem) { chat.menu(currentItem.modelData,currentItem);event.accepted=true }
-                    else if (event.key===Qt.Key_Down && currentIndex===count-1) {compose.forceActiveFocus(Qt.TabFocusReason);event.accepted=true}
-                    else if (chat.tv && event.key===Qt.Key_Up && currentIndex<=0) {
-                        if (headerItem?.olderButton?.visible) {
+                    else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
+                        event.accepted=true
+                        const down=event.key===Qt.Key_Down
+                        if (motion.step(down ? 1 : -1)) return
+                        if (down) compose.forceActiveFocus(Qt.TabFocusReason)
+                        else if (chat.tv && headerItem?.olderButton?.visible) {
+                            motion.stop()
                             positionViewAtBeginning()
+                            chat.keepPlace(true)
                             headerItem.olderButton.forceActiveFocus(Qt.TabFocusReason)
-                        } else pins.forceActiveFocus(Qt.TabFocusReason)
-                        event.accepted=true
-                    }
-                    else if (count && (event.key===Qt.Key_Up || event.key===Qt.Key_Down)) {
-                        currentIndex=Math.max(0, Math.min(count-1, currentIndex+(event.key===Qt.Key_Up ? -1 : 1)))
-                        positionViewAtIndex(currentIndex,ListView.Contain)
-                        chat.keepPlace(true)
-                        event.accepted=true
+                        } else if (chat.tv) pins.forceActiveFocus(Qt.TabFocusReason)
                     }
                 }
             }
-            C.Button {
-                anchors { bottom: parent.bottom; bottomMargin: 7; horizontalCenter: parent.horizontalCenter }
+            TimelineScroll { id: motion; anchors.fill: parent; view: messages }
+            PanelButton {
+                id: jumpButton
+                parent: jumpHost.visible ? jumpHost : history
+                anchors { bottom: parent.bottom; bottomMargin: jumpHost.visible ? 0 : 7; horizontalCenter: parent.horizontalCenter }
                 objectName: "jumpToPresent"
-                visible: chat.scrollOffset>150 || chat.unread>0
+                readonly property bool wanted: chat.scrollOffset>150 || chat.unread>0
+                visible: wanted
                 readonly property string amount: chat.unread>99 ? qsTr("99+") : String(chat.unread)
                 text: !chat.unread ? qsTr("Jump to present") : client.rootId
                       ? (chat.unread===1 ? qsTr("1 new reply") : qsTr("%1 new replies").arg(amount))
@@ -468,7 +512,8 @@ FocusScope {
                 Accessible.description: client.rootId ? qsTr("Jump to the newest reply") : qsTr("Jump to the newest message")
                 onTextChanged: if (chat.visible && chat.unread>0) Accessible.announce(text)
                 icon.name: "go-down"
-                onClicked: chat.jump()
+                Keys.onPressed: event=>chat.moveButton(jumpButton,event)
+                onClicked: { chat.jump(); if (chat.tv) chat.focusMessages() }
             }
             C.BusyIndicator { anchors.centerIn: parent; running: client.loading && !messages.count; visible: running }
             K.PlaceholderMessage {
@@ -524,6 +569,7 @@ FocusScope {
                         clip: true
                         C.TextArea {
                             id: compose
+                            property bool t9Space: false
                             implicitWidth: 1
                             objectName: "composer"
                             readonly property bool remoteEntry: chat.tv && client.settings.tvKeypad!=="Off"
@@ -545,6 +591,7 @@ FocusScope {
                             onReadOnlyChanged: remotePad.remoteEditor(compose,remoteEntry)
                             onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
                             onTextChanged: {
+                                t9Space=false
                                 emojiEditor.schedule()
                                 if ((activeFocus || ui.tvEditing(compose)) && !chat.editing) {
                                     const source=emojiEditor.message()

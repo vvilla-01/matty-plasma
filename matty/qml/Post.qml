@@ -260,10 +260,19 @@ Item {
                     RowLayout {
                         id: file
                         required property var modelData
+                        readonly property bool audio: /^audio\//i.test(modelData.mime_type || "")
                         Layout.fillWidth: true
-                        K.Icon { source: "mail-attachment"; implicitWidth: 16*row.u; implicitHeight: implicitWidth }
-                        C.Label { text: file.modelData.name || qsTr("Attachment"); textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                        ActionIcon { glyph: "document-save"; tip: qsTr("Save file"); onClicked: row.saveRequested(file.modelData) }
+                        K.Icon { source: file.audio ? "audio-x-generic" : "mail-attachment"; implicitWidth: 16*row.u; implicitHeight: implicitWidth }
+                        C.Label {
+                            text: file.audio ? (file.modelData.size>0 ? qsTr("Audio · %1").arg(Qt.locale().formattedDataSize(file.modelData.size)) : qsTr("Audio"))
+                                             : file.modelData.name || qsTr("Attachment")
+                            textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true
+                        }
+                        ActionIcon {
+                            glyph: "document-save"; tip: qsTr("Save file")
+                            Accessible.name: file.modelData.name ? qsTr("Save %1").arg(file.modelData.name) : tip
+                            onClicked: row.saveRequested(file.modelData)
+                        }
                     }
                 }
                 RowLayout {
@@ -322,11 +331,34 @@ Item {
                         model: row.post.faces || []
                         Avatar { required property var modelData; user: modelData; size: 23*row.u; presence: false }
                     }
-                    C.ToolButton {
+                    C.AbstractButton {
+                        id: replies
                         visible: row.post.reply_count>0 && !client.rootId
-                        font.pixelSize: row.tv ? 14*row.u : ui.font.pixelSize
-                        implicitHeight: 27*row.u; text: row.post.reply_count===1 ? qsTr("1 reply") : qsTr("%1 replies").arg(row.post.reply_count)
-                        icon.name: "mail-reply-sender"; onClicked: client.thread(row.post.id)
+                        implicitWidth: replyLabel.implicitWidth+20*row.u
+                        implicitHeight: 27*row.u
+                        text: row.post.reply_count===1 ? qsTr("1 reply") : qsTr("%1 replies").arg(row.post.reply_count)
+                        onClicked: client.thread(row.post.id)
+                        background: Rectangle {
+                            radius: height/2
+                            color: replies.hovered || replies.down || replies.visualFocus ? ui.tint : ui.subtle
+                            border.width: replies.visualFocus ? 2 : 0
+                            border.color: ui.accent
+                        }
+                        Row {
+                            id: replyLabel
+                            anchors.centerIn: parent
+                            spacing: 5*row.u
+                            K.Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16*row.u; height: width
+                                source: "mail-reply-sender"; isMask: true; color: ui.accent
+                            }
+                            C.Label {
+                                text: replies.text
+                                color: ui.fg
+                                font.pixelSize: (row.tv ? 15 : 13)*row.u
+                            }
+                        }
                     }
                 }
             }
