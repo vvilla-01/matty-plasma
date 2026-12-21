@@ -92,6 +92,7 @@ def verify(policy):
     require(APP, "user_fonts_cache_t", "file", "open read map")
     require(APP, "udev_var_run_t", "file", "open read")
     require(APP, "cgroup_t", "dir", "search")
+    require(SSO, "cgroup_t", "dir", "search")
     require(APP, "sysctl_net_t", "file", "open read")
     require(APP, "syslogd_var_run_t", "sock_file", "write")
     require(APP, "unreserved_port_t", "udp_socket", "name_bind")
