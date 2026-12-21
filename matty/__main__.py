@@ -13,6 +13,8 @@ from .config import Config, read
 from .desktop import APP_ID, application_icon
 from .process_security import disable_dumping
 
+_PORTAL_TIMEOUT_MS = 500
+
 
 def arguments():
     parser = argparse.ArgumentParser(prog="matty-plasma", description="Native Mattermost client for Plasma")
@@ -45,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.21.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.22.0")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -108,6 +110,7 @@ def _application():
     from PySide6.QtWidgets import QApplication
 
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    portal_deadline = _start_desktop_portal()
     # argv[0] supplies the X11 instance, which otherwise comes out as __main__.py.
     app = QApplication([APP_ID])
     if not QIcon.themeName():
@@ -116,27 +119,58 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.21.0")
+    app.setApplicationVersion("0.22.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
             "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
         )
-    protect_session(app)
+    protect_session(app, portal_deadline)
     return app
 
 
-def protect_session(app):
+def _start_desktop_portal():
+    # Qt 6.12 registers both at startup and when the portal acquires its bus
+    # name. Until the first reply arrives those two triggers can race. Ask
+    # the bus to activate the service before Qt installs its name watcher.
+    # Only Qt should ever call Registry.Register on this connection.
+    env = os.environ
+    if (
+        not env.get("DBUS_SESSION_BUS_ADDRESS")
+        or not (env.get("XDG_CURRENT_DESKTOP") or env.get("KDE_FULL_SESSION"))
+        or not (env.get("WAYLAND_DISPLAY") or env.get("DISPLAY"))
+        or env.get("QT_QPA_PLATFORM", "").split(":")[0] not in ("", "xcb", "wayland", "wayland-egl")
+        or env.get("QT_NO_XDG_DESKTOP_PORTAL", "") not in ("", "0")
+    ):
+        return None
+
+    from PySide6.QtCore import QDeadlineTimer, Qt
+    from PySide6.QtDBus import QDBusConnection
+
+    deadline = QDeadlineTimer(_PORTAL_TIMEOUT_MS, Qt.PreciseTimer)
+    bus = QDBusConnection.sessionBus().interface()
+    if bus is not None:
+        previous = bus.timeout()
+        try:
+            # Reserve some of the original wait budget for Qt's own reply.
+            bus.setTimeout(350)
+            bus.startService("org.freedesktop.portal.Desktop")
+        finally:
+            bus.setTimeout(previous)
+    return deadline
+
+
+def protect_session(app, portal_deadline=None):
     # The portal checks /proc/<pid>/root. Finish startup registration before
     # PR_SET_DUMPABLE changes its ownership, always before loading user data.
     try:
         if app.platformName() in ("wayland", "xcb") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-            _wait_for_portal(app)
+            _wait_for_portal(app, portal_deadline)
     finally:
         disable_dumping()
 
 
-def _wait_for_portal(app):
+def _wait_for_portal(app, deadline):
     from PySide6.QtCore import QEvent, QEventLoop, Qt, QTimer
     from PySide6.QtDBus import QDBusPendingCallWatcher
 
@@ -149,7 +183,8 @@ def _wait_for_portal(app):
         for watcher in app.findChildren(QDBusPendingCallWatcher, options=Qt.FindDirectChildrenOnly)
         if not watcher.isFinished()
     ]
-    if not pending:
+    timeout = _PORTAL_TIMEOUT_MS if deadline is None else deadline.remainingTime()
+    if not pending or timeout <= 0:
         return
 
     # No Matty requests exist yet. Bound all startup watchers together, even
@@ -165,7 +200,7 @@ def _wait_for_portal(app):
 
     for watcher in pending:
         watcher.finished.connect(finished)
-    timer = QTimer(singleShot=True, interval=500, timerType=Qt.PreciseTimer)
+    timer = QTimer(singleShot=True, interval=timeout, timerType=Qt.PreciseTimer)
     timer.timeout.connect(loop.quit)
     timer.start()
     loop.exec(QEventLoop.ExcludeUserInputEvents)
@@ -274,7 +309,12 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     menu.addAction("Show Matty", show)
     background = Background(client, routing, win, menu, inactive=demo or probe is not None)
     connectivity = Connectivity(client, routing, inactive=demo or probe is not None)
-    menu.addAction("Quit Matty", app.quit)
+
+    def quit_matty():
+        win.setProperty("quitting", True)
+        app.quit()
+
+    menu.addAction("Quit Matty", quit_matty)
     tray.setContextMenu(menu)
     tray.activated.connect(
         lambda reason: show() if reason == QSystemTrayIcon.ActivationReason.Trigger else None

@@ -88,6 +88,7 @@ ExtraSheet {
                 text: field.initial
             }
             TextArea {
+                Kirigami.SpellCheck.enabled: false
                 id: area
                 Layout.fillWidth: true
                 Layout.minimumHeight: 80

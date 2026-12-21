@@ -5,61 +5,74 @@ import org.kde.kirigami as K
 Item {
     id: tile
     required property var file
+    property bool inView: true
     readonly property bool gifReady: !!file.gif && still.gifReady
+    // Reserve the server's dimensions before decoding. A rotated photo or
+    // video still can have a different shape than its file metadata.
+    readonly property real aspect: {
+        const frame = still.status === Image.Ready ? still : file.hasDimensions ? null : thumbnail
+        if (frame && frame.sourceSize.width > 0 && frame.sourceSize.height > 0)
+            return frame.sourceSize.width / frame.sourceSize.height
+        return file.aspect
+    }
     signal openRequested()
     signal saveRequested()
-    implicitHeight: preview.height
     objectName: "mediaTile-"+file.id
 
     C.AbstractButton {
         id: preview
-        width: parent.width
-        height: Math.round(Math.max(80*ui.scale, Math.min(300*ui.scale, width/tile.file.aspect)))
+        anchors.fill: parent
         onClicked: tile.openRequested()
         Accessible.name: (tile.file.video ? qsTr("Play %1") : qsTr("View %1")).arg(tile.file.name)
         background: Rectangle {
             radius: 8*ui.scale
-            color: ui.subtle
-            border.width: preview.visualFocus || preview.hovered ? 2 : 0
-            border.color: ui.accent
+            color: still.status === Image.Ready || thumbnail.status === Image.Ready ? "transparent" : ui.subtle
         }
         Image {
+            id: thumbnail
             anchors.fill: parent
-            anchors.margins: 3
             source: still.opacity<1 ? tile.file.miniature : ""
+            fillMode: Image.PreserveAspectFit
             cache: false
         }
         K.Icon {
-            visible: !tile.file.video && !tile.file.miniature && still.status!==Image.Ready
+            visible: !tile.file.video && thumbnail.status!==Image.Ready && still.status!==Image.Ready
             anchors.centerIn: parent
             source: "image-x-generic"
-            width: 34*ui.scale
+            width: Math.min(34*ui.scale, tile.width, tile.height)
             height: width
         }
         Picture {
             id: still
             anchors.fill: parent
-            anchors.margins: 3
             path: tile.file.preview
-            playing: visible && (!tile.file.gif || client.settings.autoplayGifs !== false)
+            playing: !tile.file.gif || client.settings.autoplayGifs !== false
+            paused: !!tile.file.gif && !tile.inView
             opacity: status===Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 170 } }
         }
         Rectangle {
             visible: !!tile.file.video
             anchors.centerIn: parent
-            width: 46*ui.scale
+            width: Math.min(46*ui.scale, tile.width, tile.height)
             height: width
             radius: width/2
             color: "#b0000000"
             K.Icon {
                 anchors.centerIn: parent
-                width: 24*ui.scale
+                width: parent.width * .52
                 height: width
                 source: "media-playback-start"
                 isMask: true
                 color: "white"
             }
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: preview.visualFocus || preview.hovered
+            color: "transparent"
+            border.width: 2
+            border.color: ui.accent
         }
     }
     // Reveal the shortcut over the preview without growing the message.
@@ -71,7 +84,8 @@ Item {
         height: width
         radius: 7*ui.scale
         color: Qt.alpha(ui.panel,.96)
-        visible: pointer.hovered || preview.activeFocus || save.activeFocus
+        visible: Math.min(tile.width, tile.height) >= width + 14*ui.scale &&
+                 (pointer.hovered || preview.activeFocus || save.activeFocus)
         ActionIcon {
             id: save
             anchors.fill: parent

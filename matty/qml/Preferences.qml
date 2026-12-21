@@ -16,10 +16,11 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions,keypadMode]}
     ]
     function selectSection(index, dir) {
+        revealMotion.stop()
         section = index
         viewport.contentItem.contentY = 0
         if (!dir) {
@@ -45,12 +46,29 @@ C.Dialog {
             const y = item.mapToItem(options, 0, 0).y
             const margin = 12 * ui.scale
             const bound = Math.max(0, options.implicitHeight - viewport.availableHeight)
-            if (y - margin < view.contentY)
-                view.contentY = item === mode ? 0 : Math.max(0, y - margin)
-            else if (y + item.height + margin > view.contentY + viewport.availableHeight)
-                view.contentY = Math.min(bound, y + item.height + margin - viewport.availableHeight)
+            const last = item===useVacuumTube ? tubeHint : item
+            const bottom = last.mapToItem(options,0,last.height).y + margin
+            let target = revealMotion.running ? revealMotion.to : view.contentY
+            if (y - margin < target)
+                target = item === mode ? 0 : Math.max(0, y - margin)
+            else if (bottom > target + viewport.availableHeight)
+                target = Math.min(bound, bottom - viewport.availableHeight, Math.max(0,y-margin))
+            if (revealMotion.running && Math.abs(revealMotion.to-target)<1) return
+            revealMotion.stop()
+            if (tv && K.Units.shortDuration>0 && Math.abs(view.contentY-target)>1) {
+                revealMotion.from=view.contentY
+                revealMotion.to=target
+                revealMotion.start()
+            } else view.contentY=target
             return
         }
+    }
+    NumberAnimation {
+        id: revealMotion
+        target: viewport.contentItem
+        property: "contentY"
+        duration: Math.min(140,K.Units.shortDuration)
+        easing.type: Easing.OutQuad
     }
     Connections {
         target: ui
@@ -104,6 +122,7 @@ C.Dialog {
     onAboutToShow: {
         restoreItem=ui.activeFocusItem
         channel=client.channelId
+        if (!tv) client.checkVacuumTube()
     }
     onOpened: {
         section = 0
@@ -111,6 +130,7 @@ C.Dialog {
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: {
+        revealMotion.stop()
         const origin=restoreItem
         restoreItem=null
         channel=""
@@ -254,6 +274,8 @@ C.Dialog {
             color: ui.bg
         }
         RowLayout {
+            id: settingsPages
+            transform: ViewMotion { page: settingsPages; scene: String(prefs.section) }
             anchors.fill: parent
             spacing: prefs.tv ? 30*ui.scale : 0
             ColumnLayout {
@@ -472,6 +494,26 @@ C.Dialog {
                     }
                     Option { id: embedTwitch; visible: !prefs.tv || prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Opening the player connects to Twitch. Disposable links always open outside Matty.") }
+                    Option {
+                        id: useVacuumTube
+                        visible: !prefs.tv || prefs.section===4
+                        key: "useVacuumTube"
+                        enabled: !client.settings.disposableLinks
+                        text: qsTr("Open YouTube videos in VacuumTube")
+                        Accessible.description: tubeHint.text
+                        onVisibleChanged: if (visible && prefs.tv) client.checkVacuumTube()
+                    }
+                    Hint {
+                        id: tubeHint
+                        objectName: "vacuumTubeHint"
+                        visible: !prefs.tv || prefs.section===4
+                        onHeightChanged: if (useVacuumTube.activeFocus) Qt.callLater(prefs.reveal)
+                        text: client.settings.disposableLinks ? qsTr("YouTube links open in a disposable qube.") :
+                              client.template || client.isDemo ? qsTr("For TV playback, install VacuumTube from Flathub in the viewing environment.") :
+                              client.vacuumTubeStatus==="installed" ? qsTr("VacuumTube is installed. Turn this off to use your browser.") :
+                              client.vacuumTubeStatus==="missing" ? qsTr("For TV playback, install VacuumTube from Flathub in Discover. Until then, YouTube opens in your browser.") :
+                              qsTr("Checking for VacuumTube…")
+                    }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
                     Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
                     Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }

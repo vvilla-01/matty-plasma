@@ -9,7 +9,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QInputMethodEvent, QKeyEvent
 from PySide6.QtQuick import QQuickItem
 
-from .keypad_words import KEYS, SHORT_FORMS, TOPICS
+from .keypad_words import CHAT_EXPANSIONS, KEYS, SHORT_FORMS, SHORT_PRONOUNS, SMS_STYLE, TOPICS
 
 # Qt may leave the RC-6 special buttons unmapped. Scan codes below are XKB
 # keycodes (Linux input-event codes plus eight), not infrared scan codes.
@@ -420,7 +420,174 @@ _CONTINUATIONS = {
     "i.am.free": "now tomorrow tonight",
     "i'm.free": "now tomorrow tonight",
     "see.you.later": "tonight today then",
+    "how.are.we": "doing getting meeting",
+    "are.you.doing": "now tonight later",
+    "are.you.playing": "tonight now with",
+    "when.are.we": "playing meeting leaving",
+    "where.are.we": "meeting going playing",
+    "where.can.i": "find get see",
+    "where.can.we": "meet find play",
+    "how.can.i": "help join get",
+    "how.can.we": "join get fix",
+    "how.do.i": "join get find",
+    "who.wants.to": "play join watch",
+    "anyone.want.to": "play join watch",
+    "does.anyone.have": "a the time",
+    "have.you": "seen tried heard",
+    "have.you.tried": "the restarting it",
+    "want.to.play": "a tonight now",
+    "i'm.about.to": "leave join start",
+    "we.need.to": "get go check",
+    "do.you.need": "a help me",
+    "can.you.help": "me us with",
+    "will.you": "be join come",
+    "should.be": "there able fine",
+    "should.we": "meet play start",
+    "let's.go": "to home now",
+    "can.we.play": "tonight now later",
+    "i'll.call": "you back later",
+    "i'll.send": "you it the",
+    "send.me.a": "link clip message",
+    "share.the.clip": "with in here",
+    "the.clip.is": "ready saved up",
+    "post.the": "link clip file",
+    "i'll.let": "you them everyone",
+    "i'll.let.you": "know in go",
+    "let.me.know": "when if what",
+    "me.know.when": "you we it's",
+    "be.right.back": "in just after",
+    "be.right.there": "in just after",
+    "good.morning": "everyone how all",
+    "good.night": "everyone see sleep",
+    "good.evening": "everyone how all",
+    "can't.wait": "to for until",
+    "can't.wait.to": "see play join",
+    "i'm.sorry": "for about i",
+    "sorry.for": "the being missing",
+    "sorry.i": "was missed can't",
+    "thank.you.so": "much for very",
+    "happy.birthday": "to my bro",
+    "take.care": "of and see",
+    "see.you.next": "week time weekend",
+    "see.you.this": "weekend evening afternoon",
+    "i'm.almost": "there ready done",
+    "i'm.running": "late out to",
+    "i.am.running": "late out to",
+    "i'll.be.there": "in soon at",
+    "running.a": "little bit test",
+    "a.little": "late bit more",
+    "a.bit": "late later more",
+    "i'll.be.home": "soon in late",
+    "what.time.should": "we i you",
+    "is.everyone": "ready online here",
+    "can't.connect": "to right again",
+    "connect.to.the": "server call channel",
+    "the.voice.channel": "is now for",
+    "the.voice.chat": "is now for",
+    "i.can.hear": "you it the",
+    "my.headphones": "are stopped work",
+    "your.headphones": "are working still",
+    "keep.getting": "the an a",
+    "add.me.to": "the your this",
+    "the.group": "chat call is",
+    "invite.me": "to please when",
+    "to.the.voice": "channel chat room",
+    "in.this": "channel chat group",
+    "this.channel": "is for has",
+    "join.this": "channel call game",
+    "can.we.move": "to the this",
+    "send.a": "message clip link",
+    "got.to.go": "now to home",
+    "going.to.the": "store office gym",
+    "i.think.we": "should can need",
+    "are.you.going": "to home out",
+    "see.you.soon": "at in then",
+    "what.are.the": "plans rules chances",
+    "what.channel.is": "the it this",
+    "your.mic.sounds": "good better quiet",
+    "is.anyone.else": "having getting playing",
+    "can.someone": "help send check",
+    "can.someone.send": "me the a",
+    "thanks.so": "much for again",
+    "thanks.so.much": "for everyone again",
+    "turn.your": "mic camera volume",
+    "let's.play.a": "game round match",
+    "see.you.after": "work lunch class",
+    "want.to.watch": "the a it",
+    "good.to": "know hear see",
+    "nice.to": "meet see hear",
+    "i'm.trying.to": "join get find",
+    "i'm.having": "trouble a the",
+    "trouble.with": "the my audio",
+    "having.trouble": "with joining connecting",
+    "wifi.is": "down slow working",
+    "you're.on": "mute the my",
+    "you.are.on": "mute the my",
+    "you.can.join": "us the now",
+    "the.private": "channel group message",
+    "the.public": "channel server group",
+    "this.server": "is has was",
+    "the.room": "is name now",
+    "the.invite": "link is to",
+    "the.invite.link": "is for in",
+    "the.chat": "is room window",
+    "voice.is": "working lagging back",
+    "the.category": "is for name",
+    "your.camera": "is looks works",
+    "my.camera": "is stopped works",
+    "can't.join": "the voice right",
+    "join.the.channel": "now later again",
+    "add.a": "reaction channel member",
+    "new.message": "from in is",
+    "that.was": "fun great close",
+    "right.after": "the lunch work",
+    "that.sounds": "good great like",
+    "let's.do": "it that this",
+    "we.should": "meet play go",
+    "we.should.be": "able there ready",
+    "we.should.play": "tonight again together",
+    "i'm.busy": "right now today",
+    "i.am.busy": "right now today",
+    "heading.to": "the work bed",
+    "heading.home": "now soon after",
+    "what.time.does": "it the your",
+    "all.the": "best time way",
+    "good.luck.with": "the your that",
+    "i.love": "you it this",
+    "i.love.you": "too so more",
+    "my.audio": "is keeps works",
+    "the.mic.is": "muted working off",
+    "have.you.seen": "the this my",
+    "how.about.you": "tonight tomorrow then",
+    "no.problem": "at see thanks",
+    "by.the.way": "i did are",
+    "you.should": "try join come",
+    "have.to.go": "now to back",
+    "on.the.way": "home to back",
+    "are.you.at": "home work the",
+    "i.am.at": "home work the",
+    "i'm.at": "home work the",
 }
+
+# Let the wider model choose the second and third alternatives for broad
+# grammatical prompts. Keep the specific voice and playback suggestions.
+_FLEXIBLE = frozenset(
+    "i.was i.have i.need i.want i.think i.would i.just i.don't i'm.not "
+    "i'm.going we.can you.want want.to need.to have.to have.a get.back be.there will.be "
+    "are.going is.it it.is do.you do.we did.you could.you are.we how.do would.you "
+    "on.the at.the in.the in.a me.a thanks.for thank.you you.for know.if get.the".split()
+)
+
+
+def _chat_words(context):
+    expanded = []
+    for word in context:
+        if word in CHAT_EXPANSIONS:
+            expanded.extend(CHAT_EXPANSIONS[word])
+        else:
+            expanded.append(SHORT_FORMS.get(word, word))
+    return expanded[-3:]
+
 
 _WORD = re.compile("[a-z]+(?:'[a-z]+)?")
 
@@ -432,7 +599,8 @@ def _weights(payload):
     pairs = (x.partition(":") for x in payload.split())
     counts = [(word, int(value)) for word, _, value in pairs if value.isdigit()]
     total = 8 + sum(count for _, count in counts)
-    return total, tuple((w, n / total) for w, n in counts)
+    # Discount sparse repeats before blending them with general English.
+    return total, tuple((w, (n - 0.5) / total) for w, n in counts)
 
 
 def translated(event):
@@ -503,10 +671,14 @@ class Keypad(QObject):
             return self._context[start].split()[1:]
         return []
 
-    def _prior(self, preceding):
+    @staticmethod
+    def _prior(preceding):
         context = preceding[-63:].lower().replace("’", "'").split()[-3:]
         if not context or any(not _WORD.fullmatch(w) for w in context):
             return []
+        return context
+
+    def _load_context(self):
         if self._context is None:
             try:
                 self._context = (
@@ -521,9 +693,8 @@ class Keypad(QObject):
                 if line.startswith(("+", "!", "^", "@")):
                     key, _, payload = line.partition(" ")
                     self._counts[key] = payload
-        return [SHORT_FORMS.get(w, w) for w in context]
 
-    def _continuations(self, context):
+    def _continuations(self, context, *, strip=False):
         # Each key type contributes aggregate evidence. An opening phrase
         # can differ from one in mid-sentence. Use the topic across related
         # devices, weekdays or other words with little direct evidence.
@@ -531,6 +702,12 @@ class Keypad(QObject):
         if len(context) == 3 and phrase in _CONTINUATIONS:
             return _CONTINUATIONS[phrase].split()
         pair = ".".join(context[-2:])
+        preferred = _CONTINUATIONS.get(pair, "").split()
+        lead = preferred[:1] if len(context) == 1 or pair in _FLEXIBLE else preferred
+        # A complete curated strip never needs the statistical index.
+        if strip and len(lead) == 3:
+            return lead
+        self._load_context()
         last = context[-1]
         keys = [("+" + pair, 1.0)]
         if len(context) < 3:
@@ -569,14 +746,19 @@ class Keypad(QObject):
             if len(word.replace("'", "")) >= 4:
                 scores[word] *= 1.25
 
-        preferred = _CONTINUATIONS.get(pair, "").split()
-        lead = preferred if len(context) > 1 else preferred[:1]
         return list(dict.fromkeys(lead + sorted(scores, key=scores.get, reverse=True)))
 
     @Slot(str, result="QStringList")
     def nextWords(self, preceding):
         context = self._prior(preceding)
-        return self._continuations(context)[:3] if context else []
+        if not context:
+            return []
+        words = self._continuations(_chat_words(context), strip=True)[:3]
+        # Mirror short pronouns only with recent shorthand. Spelling one
+        # of them out immediately restores ordinary suggestions.
+        if "you" not in context and "your" not in context and not SMS_STYLE.isdisjoint(context):
+            words = [SHORT_PRONOUNS.get(w, w) for w in words]
+        return words
 
     @Slot(str, result="QStringList")
     @Slot(str, str, result="QStringList")
@@ -585,9 +767,11 @@ class Keypad(QObject):
         if not 1 <= len(digits) <= 20 or any(d not in "23456789" for d in digits):
             return []
         matches = self._spellings(digits)
-        context = self._prior(preceding) if preceding and matches else []
-        if not context:
+        raw = self._prior(preceding) if preceding and matches else []
+        if not raw:
             return matches + [digits]
+        self._load_context()
+        context = [SHORT_FORMS.get(w, w) for w in raw]
 
         # Exact spellings keep the established ordering for the typed digits.
         options = []
@@ -596,7 +780,7 @@ class Keypad(QObject):
             options.extend(_CHAT.get(key, "").split())
             options.extend(self._row(key))
 
-        prior = preceding.lower().split()[-1]
+        prior = raw[-1]
 
         def score(word):
             if len(word.replace("'", "")) != len(digits):
@@ -608,16 +792,19 @@ class Keypad(QObject):
         matches.sort(key=score)
         if len(digits) >= 2:
             # First try the visible strip, then contextual alternatives.
-            # Only fall back to common chat completions for an unmatched
-            # pair of digits, outside of a specific conversation prompt.
-            possible = dict.fromkeys([*self._continuations(context), *options[:20]])
+            # Fill gaps with common two-digit completions. A specific prompt
+            # still takes priority over a generic completion like "today".
+            chat = _chat_words(raw)
+            possible = dict.fromkeys([*self._continuations(chat), *options[:20]])
             more = [
                 word
                 for word in possible
                 if len(word.replace("'", "")) >= len(digits) + 2 and word.translate(KEYS).startswith(digits)
             ]
-            if not more and len(digits) == 2 and ".".join(context) not in _CONTINUATIONS:
-                more = self._row("#" + digits)
+            if len(digits) == 2 and len(more) < 2:
+                prompt = ".".join(chat)
+                if prompt not in _CONTINUATIONS or (not more and prompt in _FLEXIBLE):
+                    more.extend(w for w in self._row("#" + digits) if w not in more)
             if more:
                 exact = [word for word in matches if len(word.replace("'", "")) == len(digits)]
                 matches = list(dict.fromkeys([*exact, *more[:2], *matches]))

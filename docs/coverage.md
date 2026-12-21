@@ -1,6 +1,13 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.21.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.22.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.22
+
+- Mixed photo and video previews use each file's proportions. The timeline reuses text documents, prepares nearby posts ahead of the remote and pauses offscreen GIFs. Home, chat, the guide, search, settings and the plugin panel animate without delaying remote input.
+- Supported YouTube links prefer VacuumTube on Fedora. The browser remains available and disposable qubes retain priority. See [chat and media](../README.md#chat-and-media).
+- [Offline T9](prediction.md#improvements-in-022) recognizes additional chat shorthand and improves next-word and two-digit predictions.
+- Cold-start portal registration, quitting while the tray is enabled and a KDE dictionary lookup under SELinux have targeted fixes. See [confinement](selinux.md).
 
 ## Changes in 0.21
 

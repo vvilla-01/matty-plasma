@@ -382,6 +382,46 @@ class RemoteInput(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
+    def test_chat_shortcuts_keep_the_draft_style_local(self):
+        pad = Keypad()
+        for context, expected in (
+            ("how r", "u"),
+            ("when r u", "free"),
+            ("wat r u", "doing"),
+            ("c u", "later"),
+            ("omw", "home"),
+            ("idk", "if"),
+            ("lmk", "when"),
+            ("anyone wanna", "play"),
+            ("you are on", "mute"),
+            ("the invite", "link"),
+            ("having trouble", "with"),
+            ("how are", "you"),
+        ):
+            choices = pad.nextWords(context)
+            self.assertEqual(choices[0], expected, context)
+            self.assertEqual(len(set(choices)), len(choices))
+        # A complete curated strip should not load either word file.
+        self.assertIsNone(pad._context)
+        self.assertIsNone(pad._index)
+        self.assertNotIn("u", pad.nextWords("you r"))
+        self.assertEqual(pad.nextWords("@name lmk"), [])
+        self.assertEqual(pad.nextWords("idk 123"), [])
+        self.assertEqual(pad.words("86", "see Taylor")[:3], ["to", "tomorrow", "today"])
+        self.assertEqual(pad.words("8378464", "omw")[:2], ["testing", "vesting"])
+
+    def test_remote_accepts_consecutive_shortcut_suggestions_and_undo(self):
+        def probe(win, c):
+            field, _ = self.chat(win, c)
+            field.insert(0, "how r")
+            sequence(win, "0*0*")
+            self.assertEqual(c.currentDraft(), "how r u doing")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(c.currentDraft(), "how r u ")
+            self.assertTrue(field.hasActiveFocus())
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_remote_completes_different_questions_without_crossing_punctuation(self):
         def probe(win, c):
             field, _ = self.chat(win, c)

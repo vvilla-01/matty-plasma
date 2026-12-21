@@ -10,7 +10,8 @@ from pathlib import Path
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_FORCE_STDERR_LOGGING="1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, QTimer
+from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -18,9 +19,19 @@ from PySide6.QtWidgets import QApplication
 from test_banner import GIF
 
 from matty.__main__ import main
+from matty.media import image_source
 
 real = QApplication.exec
 errors = []
+
+
+def picture(width, height):
+    image = QImage(width, height, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.blue)
+    buffer = QBuffer()
+    assert buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "PNG")
+    return image_source(bytes(buffer.data()))
 
 
 def run(*_):
@@ -118,6 +129,18 @@ def run(*_):
             assert len([x for x in calls if "url=" in x]) == 1
             assert len([x for x in calls if "/files/xyz" in x]) == 1
             assert all(i.property("frameCount") > 1 for i in active)
+            rows = list(cards(win.contentItem()))
+            for row in rows:
+                row.setProperty("pooled", True)
+            QTest.qWait(40)
+            assert all(i.property("paused") for i in active)
+            frames = [(i.property("currentFrame"), i.height()) for i in active]
+            QTest.qWait(180)
+            assert frames == [(i.property("currentFrame"), i.height()) for i in active]
+            for row in rows:
+                row.setProperty("pooled", False)
+            QTest.qWait(40)
+            assert any(not i.property("paused") for i in active)
             client.config.settings["autoplayGifs"] = False
             client._preferences()
             QTest.qWait(250)
@@ -131,8 +154,14 @@ def run(*_):
             print("PASS — animated GIF uploads and proxy links, label removal, pause and opt-out")
 
             uploads = [
-                dict(id="pic", name="Camera.png", mime_type="image/png"),
-                dict(id="film", name="Video.mp4", mime_type="video/mp4"),
+                dict(id="pic", name="Camera.png", mime_type="image/png", width=140, height=70),
+                dict(
+                    id="film",
+                    name="Video.mp4",
+                    mime_type="video/mp4",
+                    mini_preview=picture(20, 12).split(",")[1],
+                ),
+                dict(id="wide", name="Panorama.png", mime_type="image/png", width=400, height=20),
                 dict(id="song", name="Recording.ogg", mime_type="audio/ogg", size=32000),
                 dict(id="doc", name="Schedule.pdf", mime_type="application/pdf"),
             ]
@@ -159,11 +188,37 @@ def run(*_):
             items = list(walk(post))
             labels = " ".join(str(item.property("text") or "") for item in items)
             assert "Keep the caption" in labels and "Schedule.pdf" in labels and "Audio ·" in labels
-            assert all(f["name"] not in labels for f in uploads[:3])
+            assert all(f["name"] not in labels for f in uploads[:4])
             tiles = [item for item in items if item.objectName().startswith("mediaTile-")]
-            assert len(tiles) == 2
-            assert [item.property("file")["name"] for item in tiles] == ["Camera.png", "Video.mp4"]
+            assert len(tiles) == 3
+            assert [item.property("file")["name"] for item in tiles] == [
+                "Camera.png",
+                "Video.mp4",
+                "Panorama.png",
+            ]
             print("PASS — caption, document and original file metadata retained, media labels hidden")
+
+            # The photo's dimensions are reversed and the video has none.
+            # Check actual painted content, not just the layout's size hints.
+            sizes = [(70, 140), (160, 90), (400, 20)]
+            assert abs(tiles[1].width() / tiles[1].height() - 20 / 12) < 0.01
+            initial_height = tiles[2].height()
+            for tile, size in zip(tiles, sizes, strict=True):
+                media.ready.emit(tile.property("file")["preview"], picture(*size))
+            QTest.qWait(260)
+            for tile, (w, h) in zip(tiles, sizes, strict=True):
+                still = next(child for child in walk(tile) if child.property("path"))
+                assert abs(tile.width() / tile.height() - w / h) < 0.01
+                assert abs(still.property("paintedWidth") - tile.width()) < 1
+                assert abs(still.property("paintedHeight") - tile.height()) < 1
+            assert abs(tiles[0].height() - tiles[1].height()) < 1
+            assert 0 < tiles[1].x() - tiles[0].width() < 15 * win.property("scale")
+            assert abs(tiles[2].height() - initial_height) < 1
+            tiles[2].openRequested.emit()
+            QTest.qWait(80)
+            gallery = win.findChild(QObject, "attachmentGallery")
+            assert gallery and gallery.property("visible") and gallery.property("position") == 2
+            print("PASS — uncropped portrait, video still and panorama fit their chat tiles")
         except Exception as e:
             import traceback
 

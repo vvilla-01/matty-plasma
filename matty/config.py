@@ -23,6 +23,7 @@ DEFAULTS = {
     "stayOpen": False,
     "confirmLinks": True,
     "disposableLinks": QUBES,
+    "useVacuumTube": True,
     "allowWebRTC": not QUBES,
     "voiceSounds": True,
     "normalizeMedia": True,

@@ -171,7 +171,19 @@ def run(*_):
             client.updatePost(post("lounge", 84))
             same("mouse wheel reading position", wheel)
             client.selectChannel("gaming")
+            if qml("K.Units.shortDuration>0 && K.Units.longDuration>0", timeline):
+                assert qml("chatMotion.running"), "channel did not animate"
             latest("switch from older messages")
+            # A headless software renderer may not present a frame until
+            # after a large channel's initial layout. Allow that frame to run.
+            for _ in range(24):
+                if not qml("chatMotion.running"):
+                    break
+                QTest.qWait(20)
+            assert qml("!chatMotion.running && chatMotion.x===0"), qml(
+                "JSON.stringify([chatMotion.running,chatMotion.x,chatMotion.scene])"
+            )
+            assert qml("cacheBuffer>0 && reuseItems", timeline)
             QTest.wheelEvent(window, point, QPoint(0, 960))
             QTest.qWait(20)
             client.selectChannel("lounge")

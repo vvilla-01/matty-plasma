@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.21.0
+Version:        0.22.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
@@ -66,6 +66,8 @@ PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
 install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
+install -Dm0644 data/ceo.villa.MattyPlasma.VacuumTube.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
+install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
 install -Dm0755 selinux/sso.py %{buildroot}%{_libexecdir}/matty-plasma-sso
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
 install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
@@ -96,8 +98,10 @@ fi
 %{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
+%{_libexecdir}/matty-plasma-vacuumtube
 %{_datadir}/matty-plasma
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
+%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
 %{_datadir}/kio/servicemenus/matty-plasma-share.desktop
 %{_datadir}/applications/ceo.villa.MattyPlasma.desktop
 %{_datadir}/icons/hicolor/*x*/apps/ceo.villa.MattyPlasma.png

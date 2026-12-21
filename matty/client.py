@@ -12,7 +12,7 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import conversations as conv
-from . import reactions
+from . import reactions, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
@@ -53,6 +53,7 @@ def postlist(doc):
 class Client(QObject):
     changed = Signal()
     prefs = Signal()
+    vacuumTubeChanged = Signal()
     userData = Signal()
     navigation = Signal()
     timeline = Signal()
@@ -258,6 +259,7 @@ class Client(QObject):
         self.config, self.api, self.plugin, self.voice, self.extras = config, api, plugin, voice, extras
         self.mode = mode
         self._template = config.template
+        self._tube_status = ""
         self._error = config.warning
         self.window = None
         self.sso = None
@@ -532,6 +534,8 @@ class Client(QObject):
                 for pid in list(account.alerts):
                     account.dismiss(pid)
         self.config.settings[key] = value
+        if key == "disposableLinks" and not value:
+            self.checkVacuumTube()
         if key == "remember" and value:
             self.config.settings["autoConnect"] = True
         if key == "mode":
@@ -3510,10 +3514,61 @@ class Client(QObject):
             if match:
                 self.showPanel.emit(*match.groups())
                 return
+        if self._tube_target(text):
+            # Defer the first prompt until it can name the actual destination.
+            # Closing the workspace or clicking a newer link cancels the old one.
+            lookup = self._link_lookup = object()
+
+            def resolved():
+                self._tube_checked()
+                if self._link_lookup is lookup:
+                    self._link_lookup = None
+                    self._external_link(text)
+
+            vacuumtube.available(resolved)
+            if self._link_lookup is lookup and not vacuumtube.checking():
+                resolved()
+            return
+        self._external_link(text)
+
+    def _external_link(self, text):
         if self._settings["confirmLinks"]:
             self.linkRequest.emit(text)
         else:
             self.launch(text)
+
+    @Property(str, notify=vacuumTubeChanged)
+    def vacuumTubeStatus(self):
+        return self._tube_status
+
+    def _tube_checked(self):
+        status = "installed" if vacuumtube.available() else "missing"
+        if self._tube_status != status:
+            self._tube_status = status
+            self.vacuumTubeChanged.emit()
+
+    @Slot()
+    def checkVacuumTube(self):
+        if not (self._template or self._demo or self._settings["disposableLinks"]):
+            vacuumtube.available(self._tube_checked, refresh=True)
+
+    def _tube_target(self, text):
+        return (
+            not self._template
+            and not self._demo
+            and not self._settings["disposableLinks"]
+            and self._settings["useVacuumTube"]
+            and vacuumtube.destination(QUrl(text, QUrl.ParsingMode.StrictMode))
+        )
+
+    @Slot(str, result=bool)
+    def usesVacuumTube(self, text):
+        return self._tube_status == "installed" and bool(self._tube_target(text))
+
+    def _tube_result(self, ok):
+        if not ok:
+            self._tube_checked()
+            self.feedback.emit("VacuumTube could not open this link. Check Voice and video in Settings.")
 
     @Slot(str)
     def launch(self, text):
@@ -3535,6 +3590,9 @@ class Client(QObject):
                 )
             except OSError:
                 self.feedback.emit("Cannot launch qvm-open-in-dvm. Link kept closed.")
+        elif self.usesVacuumTube(text):
+            if not vacuumtube.launch(url, self._tube_result):
+                self._tube_result(False)
         elif not QDesktopServices.openUrl(url):
             self.feedback.emit("No web browser found.")
 

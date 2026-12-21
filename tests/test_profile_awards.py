@@ -127,7 +127,12 @@ class AwardSheet(unittest.TestCase):
                 property color fg: "white"
                 property color muted: "silver"
                 QtObject { id: client; property bool bigscreen: true }
-                BannerPicture { objectName: "picture"; width: 360; height: 120 }
+                BannerPicture {
+                    objectName: "picture"; width: 360; height: 120
+                    // Keep the private AnimatedImage in QML. A recycled
+                    // PySide wrapper can expose QMetaObject.property instead.
+                    readonly property int shownFrame: children[0]?.currentFrame ?? -1
+                }
                 ProfileAwards {
                     objectName: "awards"
                     y: 120
@@ -195,15 +200,15 @@ class AwardSheet(unittest.TestCase):
         picture.setProperty("covered", True)
         QTest.qWait(1100)
         self.assertTrue(picture.property("paused"))
-        frame = picture.childItems()[0]
-        held = frame.property("currentFrame")
+        held = picture.property("shownFrame")
+        self.assertIn(held, (0, 1))
         QTest.qWait(115)
-        self.assertEqual(frame.property("currentFrame"), held)
+        self.assertEqual(picture.property("shownFrame"), held)
         picture.setProperty("covered", False)
         self.assertFalse(picture.property("paused"))
         self.assertEqual(picture.property("picture"), source)
         seen = set()
         for _ in range(12):
             QTest.qWait(39)
-            seen.add(frame.property("currentFrame"))
-        self.assertEqual(len(seen), 2)
+            seen.add(picture.property("shownFrame"))
+        self.assertEqual(seen, {0, 1})

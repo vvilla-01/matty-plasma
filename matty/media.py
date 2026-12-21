@@ -234,7 +234,7 @@ class Media(QObject):
             elif mime != "image/gif":
                 path += "/preview"
             w, h = f.get("width"), f.get("height")
-            aspect = w / h if all(type(n) is int and 0 < n <= 100000 for n in (w, h)) else 16 / 9
+            has_dimensions = all(type(n) is int and 0 < n <= 100000 for n in (w, h))
             size = f.get("size")
             result.append(
                 dict(
@@ -243,7 +243,8 @@ class Media(QObject):
                     video=video,
                     gif=mime == "image/gif",
                     preview=path,
-                    aspect=aspect,
+                    hasDimensions=has_dimensions,
+                    aspect=w / h if has_dimensions else 16 / 9,
                     size=size if type(size) is int and 0 < size < 2**53 else 0,
                     miniature=miniature(f.get("mini_preview")),
                 )

@@ -240,6 +240,61 @@ class SessionTests(unittest.TestCase):
             self.client.login(self.server.url, "password", "iris", "for-test-only", "123456")
         self.until(lambda: self.client.online and self.client.posts and not self.client.api.replies)
 
+    def test_youtube_confirmation_destination_and_disposable_precedence(self):
+        client = self.client
+        url = "https://youtu.be/fjEtMxir3xI?t=90&si=tracking"
+        prompts = []
+        client.linkRequest.connect(prompts.append)
+        client.config.settings.update(disposableLinks=False, confirmLinks=True)
+        with (
+            patch("matty.vacuumtube.available", return_value=True) as installed,
+            patch("matty.vacuumtube.launch", return_value=True) as launch,
+            patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser,
+            patch("matty.client.subprocess.Popen") as qube,
+        ):
+            client.openLink(url)
+            self.assertEqual(prompts, [url])
+            self.assertTrue(client.usesVacuumTube(url))
+            launch.assert_not_called()
+            client.launch(url)
+            self.assertEqual(launch.call_args.args[0], QUrl(url))
+            client.config.settings.update(disposableLinks=True, confirmLinks=False)
+            installed.reset_mock()
+            client.openLink(url)
+            qube.assert_called_once_with(["/usr/bin/qvm-open-in-dvm", url], close_fds=True)
+            client.config.settings.update(disposableLinks=False, useVacuumTube=False)
+            client.openLink(url)
+            installed.assert_not_called()
+            client.config.settings["useVacuumTube"] = True
+            installed.return_value = False
+            client.openLink(url)
+            self.assertEqual(client.vacuumTubeStatus, "missing")
+            client.openLink("https://www.youtube.com.example.org/watch?v=fjEtMxir3xI")
+            self.assertEqual(browser.call_count, 3)
+            launch.assert_called_once()
+
+    def test_youtube_probe_cannot_open_stale_links_or_run_in_template(self):
+        client = self.client
+        client.config.settings.update(disposableLinks=False, confirmLinks=False)
+        url = "https://www.youtube.com/watch?v=fjEtMxir3xI"
+        with (
+            patch("matty.vacuumtube.available", return_value=False) as installed,
+            patch("matty.vacuumtube.checking", return_value=True),
+            patch("matty.vacuumtube.launch") as launch,
+            patch("matty.client.QDesktopServices.openUrl") as browser,
+        ):
+            template = self.make_client(template=True)
+            template.checkVacuumTube()
+            template.openLink(url)
+            installed.assert_not_called()
+            client.openLink(url)
+            reply = installed.call_args.args[0]
+            client.openLink("matty:@here")
+            installed.return_value = True
+            reply()
+            launch.assert_not_called()
+            browser.assert_not_called()
+
     def test_local_permalinks_use_own_authenticated_ids_and_focus_linked_reply(self):
         self.login()
         client = self.client

@@ -82,3 +82,88 @@ TOPICS = {
     )
     for word in words.split()
 }
+
+# Expand shorthand only for the next-word model. A draft keeps its exact
+# spelling and a complete number sequence keeps its normal dictionary ranking.
+CHAT_EXPANSIONS = {
+    alias: tuple(phrase.split())
+    for names, phrase in (
+        ("ty", "thank you"),
+        ("otw", "on the way"),
+        ("bbl", "be back later"),
+        ("ily", "i love you"),
+        ("hbu", "how about you"),
+        ("wbu", "what about you"),
+        ("np", "no problem"),
+        ("r", "are"),
+        ("b", "be"),
+        ("c", "see"),
+        ("y", "why"),
+        ("n", "and"),
+        ("k kk", "ok"),
+        ("okie", "okay"),
+        ("yeap", "yeah"),
+        ("wht wat", "what"),
+        ("dat", "that"),
+        ("nite", "night"),
+        ("tmrw tmw tml", "tomorrow"),
+        ("shld", "should"),
+        ("cld", "could"),
+        ("wld", "would"),
+        ("goin", "going"),
+        ("gud gd", "good"),
+        ("frm", "from"),
+        ("sch", "school"),
+        ("nxt", "next"),
+        ("thru", "through"),
+        ("wif", "with"),
+        ("ppl", "people"),
+        ("msgs", "messages"),
+        ("txt", "text"),
+        ("sry srry", "sorry"),
+        ("thnx thanx tks", "thanks"),
+        ("nvr", "never"),
+        ("cuz coz cos bc", "because"),
+        ("wk", "week"),
+        ("wks", "weeks"),
+        ("hr", "hour"),
+        ("hrs", "hours"),
+        ("mins", "minutes"),
+        ("rlly", "really"),
+        ("bday", "birthday"),
+        ("thk tink", "think"),
+        ("juz jus", "just"),
+        ("gonna", "going to"),
+        ("wanna", "want to"),
+        ("gotta", "have to"),
+        ("omw", "on my way"),
+        ("lmk", "let me know"),
+        ("idk", "i don't know"),
+        ("dunno", "don't know"),
+        ("brb", "be right back"),
+        ("gm", "good morning"),
+        ("gn", "good night"),
+        ("gtg", "got to go"),
+        ("btw", "by the way"),
+        ("rn", "right now"),
+        ("nvm", "never mind"),
+        ("arent", "aren't"),
+        ("werent", "weren't"),
+        ("wasnt", "wasn't"),
+        ("wouldnt", "wouldn't"),
+        ("youll", "you'll"),
+        ("youve", "you've"),
+        ("hasnt", "hasn't"),
+        ("hadnt", "hadn't"),
+        ("shouldnt", "shouldn't"),
+        ("theyre", "they're"),
+        ("whos", "who's"),
+        ("hahaha hahahaha hehe", "haha"),
+        ("lols", "lol"),
+    )
+    for alias in names.split()
+}
+SMS_STYLE = frozenset(
+    "u ur r y n c b wat wht dat tmr tml tmrw goin ppl nxt frm thru wif msg dun pls shld cld wld thx".split()
+)
+SHORT_PRONOUNS = {"you": "u", "your": "ur"}

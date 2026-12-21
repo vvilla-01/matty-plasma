@@ -84,7 +84,12 @@ C.ApplicationWindow {
             color: "transparent"; border.color: ui.accent; border.width: Math.ceil(2*ui.scale)
         }
     }
-    onClosing: event => { if (canHide) { event.accepted = false; hide() } }
+    property bool quitting: false
+    function quitMatty() {
+        quitting=true
+        Qt.quit()
+    }
+    onClosing: event => { if (canHide && !quitting) { event.accepted = false; hide() } }
     readonly property bool tv: client.bigscreen
     readonly property real scale: tv ? Math.max(.85, Math.min(4.5, width / 1024, height / 570)) : 1
     readonly property real tvSafe: tv ? Math.round(32*scale) : 0
@@ -260,7 +265,7 @@ C.ApplicationWindow {
         enabled: client.signedIn && !client.isDemo && !ui.popupFocused
         onActivated: sidebar.switchServer()
     }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: ui.quitMatty() }
     readonly property bool popupFocused: {
         const overlay = C.Overlay.overlay
         for (let item = activeFocusItem; item; item = item.parent)
@@ -476,11 +481,16 @@ C.ApplicationWindow {
         AttachmentPlayer { id: attachmentPlayback; Layout.fillWidth: true; viewer: chat.viewer }
         TvHome {
             id: home
+            transform: ViewMotion { page: home; backwards: true }
             objectName: "tvHome"
             Layout.fillWidth: true; Layout.fillHeight: true
             visible: ui.tv && client.signedIn && ui.tvLanding
         }
-        Setup { id: setup; Layout.fillWidth: true; Layout.fillHeight: true; visible: !client.signedIn }
+        Setup {
+            id: setup
+            transform: ViewMotion { page: setup; backwards: true }
+            Layout.fillWidth: true; Layout.fillHeight: true; visible: !client.signedIn
+        }
         RowLayout {
             visible: client.signedIn && !home.visible
             Layout.fillHeight: true
@@ -488,6 +498,7 @@ C.ApplicationWindow {
             spacing: 0
             Sidebar {
                 id: sidebar
+                transform: ViewMotion { page: sidebar; backwards: true }
                 Layout.fillHeight: true
                 Layout.preferredWidth: ui.narrow ? ui.width : Math.round(300 * ui.scale)
                 visible: !ui.narrow || ui.showNav
@@ -498,8 +509,17 @@ C.ApplicationWindow {
                 Layout.fillHeight: true
                 visible: !ui.narrow || !ui.showNav
                 spacing: 0
-                Chat { id: chat; Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin }
-                PluginPanel { id: pluginPanel; Layout.fillWidth: true; Layout.fillHeight: true; visible: ui.showingPlugin; onCloseRequested: ui.back() }
+                Chat {
+                    id: chat
+                    transform: ViewMotion { id: chatMotion; page: chat; scene: client.channelId+"/"+client.rootId }
+                    Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin
+                }
+                PluginPanel {
+                    id: pluginPanel
+                    transform: ViewMotion { page: pluginPanel }
+                    Layout.fillWidth: true; Layout.fillHeight: true; visible: ui.showingPlugin
+                    onCloseRequested: ui.back()
+                }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: ui.showPeople }
             People { Layout.preferredWidth: 228*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
@@ -575,7 +595,8 @@ C.ApplicationWindow {
     ConfirmAction {
         id: openLink
         objectName: "confirmLink"
-        title: client.settings.disposableLinks ? qsTr("Open in a disposable qube?") : qsTr("Open in the browser?")
+        title: client.settings.disposableLinks ? qsTr("Open in a disposable qube?") :
+               client.usesVacuumTube(message) ? qsTr("Open in VacuumTube?") : qsTr("Open in the browser?")
         message: ""
         action: qsTr("Open")
         onAccepted: client.launch(message)

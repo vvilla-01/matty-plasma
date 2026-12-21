@@ -110,6 +110,8 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 ## Chat and media
 
+**YouTube on TV.** Matty prefers the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube) for supported videos and playlists. To use the browser instead, switch off **Settings → Voice and video → Open YouTube videos in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority.
+
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, press **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
@@ -132,7 +134,7 @@ Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a pl
 
 Before uploading supported photos and videos, Matty removes common embedded location and camera metadata from an in-memory copy. Originals stay unchanged. JPEG, PNG, GIF, WebP and MP4-family containers have dedicated handlers. Some other camera images convert to PNG. An unreadable recognized format may be rejected. Check filenames, visible or audible content and timed data tracks yourself. Documents, WebM and unrelated formats pass through unchanged.
 
-Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
+Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
 
 ### Organize conversations
 
@@ -157,6 +159,8 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 ### Reading messages
 
 Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
+
+Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings. The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
@@ -214,7 +218,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.21.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.21.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.22.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.22.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

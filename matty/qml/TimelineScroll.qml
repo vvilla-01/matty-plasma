@@ -48,7 +48,10 @@ MouseArea {
             correction=0
             // Shorten consecutive steps so a held direction cannot leave
             // the selected post trailing a full animation behind the remote.
-            travel.duration=Math.min(repeat ? 96 : 148,K.Units.longDuration)
+            // Carry momentum on held keys. Replaying a steep ease-out at
+            // each repeat looks like a sequence of stops and starts.
+            travel.easing.type=repeat ? Easing.Linear : Easing.OutQuad
+            travel.duration=Math.min(repeat ? 76 : 162,K.Units.longDuration)
             travel.from=view.contentY
             travel.to=destination
             travel.start()
@@ -63,7 +66,7 @@ MouseArea {
         onFinished: { motion.anchor=null; chat.keepPlace(motion.keyed) }
     }
     property real animatedY
-    onAnimatedYChanged: if (travel.running) view.contentY=bounded(animatedY+correction)
+    onAnimatedYChanged: if (travel.running) view.contentY=bounded(Math.round(animatedY+correction))
     Connections {
         target: motion.anchor
         function onYChanged() {

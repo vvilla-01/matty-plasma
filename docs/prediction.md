@@ -18,6 +18,38 @@ For a shorter route to “testing”, press **83784** and then **\***. For “se
 
 After you use **\*** to pick an alternate spelling or try a next word, a digit from 2 through 9 can begin the following word immediately. **OK** or **Right** confirms the word and shows the next suggestions. Sending drops the last automatic space. Editing in the middle of a draft, searching, multi-tap, numeric mode and secret fields keep manual spacing.
 
+## Improvements in 0.22
+
+The predictor recognizes 87 more shorthand forms and 147 new conversation prompts. It expands abbreviations only to look up likely continuations. Your draft keeps the text you typed. Short forms like “r” can make the strip offer “u” and “ur”. Spelling out “you” or “your” in the recent context restores those forms immediately.
+
+| At the end of a draft, after a space | First suggestion with **\*** |
+|---|---|
+| how r | u |
+| how r u | doing |
+| how are | you |
+| omw | home |
+| idk | if |
+| lmk | when |
+| anyone wanna | play |
+| the invite | link |
+| you are on | mute |
+
+Broad prompts such as “do you” keep a preferred first choice and let the offline model rank the alternatives. Rare repeated continuations receive a smaller weight. Two matching digits can offer a second common completion when the context leaves a slot open. Complete dictionary spellings still come first.
+
+| Same held-out messages | 0.21 | 0.22 |
+|---|---:|---:|
+| Correct next word first, before digits | 33,678 (8.87%) | 34,867 (9.19%) |
+| Correct next word among three, before digits | 58,090 (15.31%) | 60,078 (15.83%) |
+| Positions with suggestions | 375,391 (98.92%) | 377,290 (99.42%) |
+| Correct among three when shown | 15.47% | 15.92% |
+| At least four digits, correct among three before digits | 13,737 (7.22%) | 14,266 (7.50%) |
+| At least four digits, correct among three after two digits | 55,776 (29.33%) | 57,569 (30.27%) |
+| Correct first spelling after entering all digits | 80.28% | 80.28% |
+
+Across 379,485 prediction opportunities in 37,606 held-out [NUS English SMS](https://github.com/kite1988/nus-sms-corpus) messages, the correct next word appeared 1,988 more times among the first three. Of those gains, 529 involved words requiring at least four digits. The two-digit test used the same 190,180 longer words, including positions where the strip stayed empty. Shorthand is common in this historical sample, so results will vary with writing style. The evaluation counts matches and does not measure typing speed or distraction.
+
+The two packaged indexes are unchanged. When a phrase has a complete set of suggestions, Matty skips loading and scoring the statistical index for that lookup. The predictor uses only the last three words up to the cursor and forgets the shorthand style as soon as the relevant words fall out of that context. Nothing is learned from stored chat or shared across users.
+
 ## Improvements in 0.21
 
 After “talk to you ” press **\*** for “later”. Try “push to ” for “talk”, “my mic is ” for “muted” or “the new ” for “channel”. If the next word you want is missing, type its first two digits. After “good luck ”, press **8 6 → \*** for “tomorrow” or **8 6 → \* → \*** for “today”. Press **OK** to accept and add a space.

@@ -18,6 +18,8 @@ APP = "ceo.villa.MattyPlasma"
 AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
 NAME = "matty-plasma"
 SSO = Path("/usr/libexec/matty-plasma-sso")
+VIDEO_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".VacuumTube.service")
+VIDEO_HELPER = Path("/usr/libexec/matty-plasma-vacuumtube")
 FLAGS = os.O_PATH | os.O_NOFOLLOW
 ICONS = (16, 22, 24, 32, 48, 64, 96, 128, 256, 512)
 
@@ -143,6 +145,8 @@ class Check:
         self.path(self.prefix / "bin" / NAME, owner, "launcher")
         if self.prefix == Path("/usr"):
             self.path(SSO, owner, "sso")
+            self.path(VIDEO_SERVICE, owner)
+            self.path(VIDEO_HELPER, owner)
             self.path(AUTOSTART, owner)
         self.path(self.tree, owner, tree=True)
         for missing in sorted(self.required):
@@ -176,6 +180,7 @@ class Check:
         """Look up deployed paths without accessing the installed files or staging directory."""
         self.required.add(Path("/usr/bin") / NAME)
         self.required.add(SSO)
+        self.required.update((VIDEO_SERVICE, VIDEO_HELPER))
         self.required.add(AUTOSTART)
         for line in sys.stdin:
             mode, name = line.rstrip("\n").split("\t", 1)

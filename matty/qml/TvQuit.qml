@@ -16,7 +16,9 @@ C.Dialog {
     header: null
     footer: null
     closePolicy: C.Popup.CloseOnEscape
-    // Let the destination take focus after the dialog has released it.
+    // Transfer focus synchronously. An animated Popup.enter defers onOpened
+    // and can swallow a quick Right press or reset the selected button.
+    enter: Transition {}
     exit: Transition {}
     C.Overlay.modal: Rectangle { color: "#99040b16" }
     background: Rectangle {
@@ -26,13 +28,15 @@ C.Dialog {
         border.width: Math.ceil(prompt.u)
     }
     onOpened: stay.takeFocus()
-    onAccepted: Qt.quit()
+    onAccepted: ui.quitMatty()
     onRejected: {
         if (home.visible) Qt.callLater(home.enter)
         else if (sidebar.visible) Qt.callLater(sidebar.focusActive)
         else Qt.callLater(setup.initialFocus)
     }
     contentItem: ColumnLayout {
+        id: quitBody
+        transform: ViewMotion { page: quitBody }
         spacing: 20*prompt.u
         RowLayout {
             spacing: 15*prompt.u

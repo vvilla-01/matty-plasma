@@ -258,6 +258,8 @@ C.Dialog {
         }
     }
     contentItem: ColumnLayout {
+        id: finderBody
+        transform: ViewMotion { page: finderBody; scene: finder.mode }
         Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onEscapePressed: event=>{ event.accepted=finder.backToMessages; if (event.accepted) finder.goBack() }
         spacing: 9*ui.scale

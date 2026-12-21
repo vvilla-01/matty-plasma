@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import org.kde.kirigami as K
 
 C.Popup {
     id: sheet
@@ -265,6 +266,7 @@ C.Popup {
                 Layout.minimumHeight: 55*sheet.u
                 clip: true
                 C.TextArea {
+                    K.SpellCheck.enabled: false
                     id: editor
                     objectName: "channelAdminEdit"
                     readonly property Item tvUp: back

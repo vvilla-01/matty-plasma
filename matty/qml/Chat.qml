@@ -162,6 +162,12 @@ FocusScope {
         const row=last && last.y+last.height<=bottom ? last : messages.itemAt(2,bottom-1)
         unread=client.unreadBelow(row?.index ?? -1,row?.modelData?.id || "")
     }
+    function rememberAnchor(remote=false) {
+        const top=messages.itemAt(2,messages.contentY+1) || messages.itemAtIndex(0)
+        anchorPost=top?.modelData?.id || ""
+        anchorOffset=top ? messages.contentY-top.y : 0
+        selectedPost=remote ? messages.currentItem?.modelData?.id || "" : ""
+    }
     function keepPlace(remote=false) {
         if (restoring || !messages.count) return
         layoutPass.stop()
@@ -171,11 +177,11 @@ FocusScope {
             Math.max(20,messages.originY+messages.contentHeight-bottom)
         scrollOffset=Math.max(0,remaining)
         // The Earlier messages header can occupy the top pixel.
-        const top=messages.itemAt(2,messages.contentY+1) || messages.itemAtIndex(0)
-        anchorPost=top?.modelData?.id || ""
-        anchorOffset=top ? messages.contentY-top.y : 0
-        selectedPost=remote ? messages.currentItem?.modelData?.id || "" : ""
-        followingEnd=scrollOffset<20 && (!remote || messages.currentIndex===messages.count-1)
+        rememberAnchor(remote)
+        // Moving away from the latest post must disarm read receipts even
+        // before the first frame of a wheel animation.
+        followingEnd=scrollOffset<20 && (!remote || messages.currentIndex===messages.count-1) &&
+                     !(motion.running && motion.direction<0)
         refreshUnread()
         client.visibleState(visible,followingEnd)
         if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
@@ -246,7 +252,10 @@ FocusScope {
         // Incoming messages and edits keep the selected delegate and its glide.
         // Stop only when the view is about to throw its delegates away.
         target: client.timelineModel
-        function onModelAboutToBeReset() { motion.stop() }
+        function onModelAboutToBeReset() {
+            if (motion.running && !chat.followingEnd) chat.rememberAnchor(motion.keyed)
+            motion.stop()
+        }
     }
     Connections {
         target: extras
@@ -403,8 +412,9 @@ FocusScope {
                 property bool nativeKeys: true
                 model: client.timelineModel
                 clip: true
-                // Keep animated media scoped to visible posts.
-                cacheBuffer: 0
+                // Incubate a few rows ahead of the remote, off the critical
+                // path of the next key event. Post pauses buffered media.
+                cacheBuffer: visible ? Math.round(Math.min(height*.76,440*chat.u)) : 0
                 readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
                 highlightFollowsCurrentItem: false
                 onHeightChanged: chat.schedulePosition()
@@ -451,10 +461,9 @@ FocusScope {
                     forceLayout()
                     chat.keepPlace()
                 }
-                onContentYChanged: {
-                    if (interacting) chat.keepPlace()
-                    else if (motion.running) chat.keepPlace(motion.keyed)
-                }
+                // Discrete steps record at key/wheel input and at rest.
+                // Never re-enter Python for every animation frame.
+                onContentYChanged: if (interacting && !motion.running) chat.keepPlace()
                 Keys.onSpacePressed: if (currentItem?.galleryFiles.length) galleryView.present(currentItem.galleryFiles, 0, currentItem.modelData.id)
                 Keys.onLeftPressed: chat.tv && !client.rootId ? ui.openChannels() : ui.back()
                 Keys.onRightPressed: if (compose.visible) compose.forceActiveFocus(Qt.TabFocusReason)
@@ -556,6 +565,9 @@ FocusScope {
                         Layout.fillWidth: true; Layout.preferredHeight: Math.min(140,Math.max(38*chat.u,compose.implicitHeight))
                         clip: true
                         C.TextArea {
+                            // Sonnet also enumerates the system's Flatpak
+                            // runtimes. Keep draft suggestions local to Matty.
+                            K.SpellCheck.enabled: false
                             id: compose
                             property bool t9Space: false
                             implicitWidth: 1

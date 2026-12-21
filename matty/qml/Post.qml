@@ -28,7 +28,15 @@ Item {
     signal menuRequested(var button)
     signal reactionRequested()
     signal saveRequested(var file)
-    readonly property var galleryFiles: media.galleryFiles(post.files || [])
+    readonly property var galleryFiles: post.files?.length ? media.galleryFiles(post.files) : []
+    // Buffered delegates can already have decoded frames. Only track the
+    // viewport for animated content, and pause when pooled or minimized.
+    property bool pooled: false
+    ListView.onPooled: pooled=true
+    ListView.onReused: pooled=false
+    readonly property bool inView: !!(post.inlineGifs?.length || post.files?.length || post.clip || post.plan) &&
+        !pooled && visible && ui.visible && ui.visibility!==Window.Minimized &&
+        !!ListView.view && (y+height>ListView.view.contentY && y<ListView.view.contentY+ListView.view.height)
     property var readyGifs: []
     // Defer a media update until the delegates exist, cancel it when the
     // post is discarded, and avoid scheduling work on text-only posts.
@@ -133,10 +141,14 @@ Item {
                     TapHandler { onTapped: client.thread(row.post.root_id) }
                 }
                 Repeater {
-                    model: row.post.parts || []
+                    // Retain editors across recycled rows. A list of JS
+                    // objects would recreate each rich text document on
+                    // every change, including reactions on the same post.
+                    model: row.post.parts?.length || 0
                     Loader {
                         id: segment
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: row.post.parts?.[index] || ({})
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
                         visible: !item?.emptyText
@@ -156,6 +168,10 @@ Item {
                                 readonly property bool emptyText: !rendered
                                 font.pixelSize: (row.post.largeEmoji ? 32 : row.tv ? 20 : 15)*row.u
                                 readOnly: true; selectByMouse: true
+                                Connections {
+                                    target: row
+                                    function onPostChanged() { bodyText.deselect() }
+                                }
                                 textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
                                 text: {
                                     const rev=revision
@@ -191,10 +207,11 @@ Item {
                         onDecodedChanged: row.scheduleGifUpdate()
                         onTileIndexChanged: row.scheduleGifUpdate()
                         visible: decoded
-                        playing: visible && client.settings.autoplayGifs !== false
-                        Layout.preferredHeight: Math.round(Math.max(80 * row.u, Math.min(290 * row.u,
-                            width * implicitHeight / Math.max(1, implicitWidth))))
-                        Layout.maximumWidth: 380 * row.u
+                        playing: decoded && client.settings.autoplayGifs !== false
+                        paused: decoded && !row.inView
+                        readonly property real aspect: Math.max(1, sourceSize.width) / Math.max(1, sourceSize.height)
+                        Layout.preferredHeight: Math.max(1, Math.min(290 * row.u, width / aspect))
+                        Layout.maximumWidth: Math.max(1, Math.min(380, 290 * aspect) * row.u)
                         Layout.minimumWidth: 0
                         Layout.fillWidth: true
                         horizontalAlignment: Image.AlignLeft
@@ -208,10 +225,7 @@ Item {
                     Layout.maximumWidth: (row.tv ? 600 : 445)*row.u
                     sourceComponent: SharedPostCard {
                         post: row.post
-                        inView: ui.visible && ui.visibility !== Window.Minimized &&
-                                row.visible && !!row.ListView.view &&
-                                row.y+row.height>=row.ListView.view.contentY &&
-                                row.y<row.ListView.view.contentY+row.ListView.view.height
+                        inView: row.inView
                     }
                 }
                 Loader {
@@ -230,29 +244,21 @@ Item {
                     model: row.post.attachments
                     AttachmentCard { required property var modelData; Layout.fillWidth: true; attachment: modelData; postId: row.post.id }
                 }
-                GridLayout {
-                    id: grid
-                    visible: row.galleryFiles.length>0
+                Loader {
+                    id: galleryTiles
+                    active: row.galleryFiles.length > 0
+                    visible: active
                     Layout.fillWidth: true
-                    Layout.maximumWidth: (columns===1 ? 360 : 570)*row.u
-                    columns: row.galleryFiles.length>1 ? 2 : 1
-                    columnSpacing: 8*row.u
-                    rowSpacing: 6*row.u
-                    Repeater {
-                        id: galleryTiles
-                        model: row.galleryFiles
-                        onCountChanged: row.scheduleGifUpdate()
-                        GalleryTile {
-                            onGifReadyChanged: row.scheduleGifUpdate()
-                            required property int index
-                            required property var modelData
-                            file: modelData
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.alignment: Qt.AlignTop
-                            onOpenRequested: row.viewRequested(row.galleryFiles, index)
-                            onSaveRequested: row.saveRequested(modelData)
-                        }
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: (row.galleryFiles.length === 1 ? 360 : 570)*row.u
+                    function itemAt(index) { return item?.itemAt(index) }
+                    onLoaded: row.scheduleGifUpdate()
+                    sourceComponent: GalleryStrip {
+                        files: row.galleryFiles
+                        inView: row.inView
+                        onGifStateChanged: row.scheduleGifUpdate()
+                        onOpenRequested: position => row.viewRequested(row.galleryFiles, position)
+                        onSaveRequested: file => row.saveRequested(file)
                     }
                 }
                 Repeater {

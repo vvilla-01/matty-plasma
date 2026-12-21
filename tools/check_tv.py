@@ -147,6 +147,15 @@ def run(*_):
             key(Qt.Key_Back)
             QTest.qWait(240)
             assert not qml("finder.visible")
+            # Closing the window can hide it. Confirmed Quit must still exit.
+            win.setProperty("canHide", True)
+            qml("ui.openHome()")
+            QTest.qWait(210)
+            key(Qt.Key_Back)
+            key(Qt.Key_Right)
+            assert focus() == "tvLeaveButton", focus()
+            key("ok")
+            assert win.property("quitting"), "confirmed Quit was treated as a tray close"
             print(
                 "PASS — Fedora TV auto mode, application icon, remote typing, masked credentials and chat draft"
             )

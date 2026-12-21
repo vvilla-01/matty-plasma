@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_FORCE_STDERR_LOGGING="1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -68,7 +68,7 @@ def run(*_):
             for name in (
                 "normalizeMedia",
                 "lockControls",
-                *([] if client.settings["disposableLinks"] else ["embedTwitch"]),
+                *([] if client.settings["disposableLinks"] else ["embedTwitch", "useVacuumTube"]),
                 "compactMessages",
                 "linkPreviews",
                 "showTyping",
@@ -78,6 +78,9 @@ def run(*_):
             ):
                 key(Qt.Key_Down, 90)
                 focused("option_" + name)
+                if name == "useVacuumTube":
+                    hint = window.findChild(QObject, "vacuumTubeHint")
+                    assert hint.isVisible() and "VacuumTube" in hint.property("text")
                 previous = client.settings[name]
                 key(Qt.Key_Select)
                 assert client.settings[name] != previous
