@@ -240,6 +240,61 @@ class SessionTests(unittest.TestCase):
             self.client.login(self.server.url, "password", "iris", "for-test-only", "123456")
         self.until(lambda: self.client.online and self.client.posts and not self.client.api.replies)
 
+    def test_recent_page_precedes_full_refresh_and_clears_on_denial(self):
+        self.login()
+        c = self.client
+        self.assertFalse(c.history)
+        c.selectChannel("direct")
+        self.server.messages["hello"] = dict(HELLO, message="Replaced")
+        c.selectChannel("town")
+        self.assertEqual(c.raw["hello"]["message"], HELLO["message"])
+        self.assertIn("Iris", c.posts[0]["body"])
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.raw["hello"]["message"], "Replaced")
+        c.selectChannel("direct")
+        self.server.overrides["GET", "/channels/town/posts"] = (403, {"message": "Gone"})
+        c.selectChannel("town")
+        self.assertIn("Replaced", c.posts[0]["body"])
+        self.until(lambda: not c.api.replies)
+        self.assertFalse(c.posts)
+        c.selectChannel("direct")
+        c.selectChannel("town")
+        self.assertFalse(c.posts)
+        self.until(lambda: not c.api.replies)
+
+    def test_recent_page_invalidated_on_remote_edit_and_disconnect(self):
+        self.login()
+        c = self.client
+        for action in ("edit", "disconnect"):
+            c.selectChannel("direct")
+            if action == "edit":
+                c.receive("post_edited", {"post": json.dumps(dict(HELLO, message="Edited"))})
+            else:
+                c._connection(False)
+            self.assertIsNone(c._recent_pages.take("town"))
+            c.selectChannel("town")
+            self.assertFalse(c.posts)
+            self.until(lambda: not c.api.replies)
+
+    def test_youtube_post_activation_only_bypasses_prompt_for_fixed_player(self):
+        c = self.client
+        url = "https://youtu.be/fjEtMxir3xI?t=90"
+        prompts = []
+        c.linkRequest.connect(prompts.append)
+        c.config.settings.update(disposableLinks=False, confirmLinks=True)
+        with (
+            patch("matty.vacuumtube.available", return_value=True),
+            patch("matty.vacuumtube.launch", return_value=True) as launch,
+        ):
+            c.openPostLink(url)
+            self.assertEqual(prompts, [])
+            c.config.settings["disposableLinks"] = True
+            c.openPostLink(url)
+            c.config.settings.update(disposableLinks=False, useVacuumTube=False)
+            c.openPostLink(url)
+            self.assertEqual(prompts, [url, url])
+            launch.assert_called_once()
+
     def test_youtube_confirmation_destination_and_disposable_precedence(self):
         client = self.client
         url = "https://youtu.be/fjEtMxir3xI?t=90&si=tracking"

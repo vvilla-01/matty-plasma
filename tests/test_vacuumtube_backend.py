@@ -23,6 +23,9 @@ class VacuumTube(unittest.TestCase):
             ("https://m.youtube.com/live/" + VIDEO, WATCH),
             ("https://music.youtube.com/watch?v=" + VIDEO, WATCH),
             (PLAYLIST + "&utm=tracking", PLAYLIST),
+            ("https://www.youtu.be/" + VIDEO, WATCH),
+            ("https://m.youtube.com/@matty/videos?si=ref", "https://www.youtube.com/@matty/videos"),
+            ("https://youtube.com/", "https://www.youtube.com/"),
         ):
             self.assertEqual(tube.destination(QUrl(source)), expected)
         for source in (
@@ -31,6 +34,8 @@ class VacuumTube(unittest.TestCase):
             WATCH.replace(".com/", ".com:8443/"),
             WATCH + "&v=" + VIDEO,
             WATCH[:-1],
+            "https://youtube.com/@test/redirect",
+            "https://youtube.com:1234/@test",
             "https://youtube.com/redirect?q=" + WATCH,
             "file:///tmp/clip",
         ):
@@ -101,9 +106,15 @@ class VacuumTube(unittest.TestCase):
             run.assert_not_called()
             query.return_value.stdout = b"app/rocks.shy.VacuumTube/x86_64/stable"
             run.return_value.wait.return_value = 0
-            for target in (WATCH, WATCH + "&t=86400s", PLAYLIST):
+            for target in (
+                WATCH,
+                WATCH + "&t=86400s",
+                PLAYLIST,
+                "https://www.youtube.com/@matty/videos",
+                "https://www.youtube.com/",
+            ):
                 self.assertTrue(broker.launch(target))
                 self.assertEqual(
-                    run.call_args.args[0], ["/usr/bin/flatpak", "run", "rocks.shy.VacuumTube", target]
+                    run.call_args.args[0], ["/usr/bin/flatpak", "run", "rocks.shy.VacuumTube", "--", target]
                 )
                 self.assertFalse(run.call_args.kwargs.get("shell"))

@@ -23,12 +23,12 @@ C.ItemDelegate {
     Accessible.name: [card.title, card.kind, card.domain].filter(Boolean).join(" · ")
     onPressed: held = false
     onPressAndHold: { held = true; menuRequested() }
-    onClicked: if (!held) client.openLink(card.url)
-    Keys.onReturnPressed: client.openLink(card.url)
-    Keys.onEnterPressed: client.openLink(card.url)
+    onClicked: if (!held) client.openPostLink(card.url)
+    Keys.onReturnPressed: client.openPostLink(card.url)
+    Keys.onEnterPressed: client.openPostLink(card.url)
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Select) {
-            client.openLink(card.url)
+            client.openPostLink(card.url)
             event.accepted = true
         }
     }

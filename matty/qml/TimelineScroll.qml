@@ -9,7 +9,7 @@ MouseArea {
     property int direction: 0
     property bool keyed: false
     readonly property bool running: travel.running
-    property Item anchor
+    property string anchorPost
     property int anchorIndex
     property real anchorY
     property real correction
@@ -18,7 +18,7 @@ MouseArea {
 
     function stop() {
         travel.stop()
-        anchor=null
+        anchorPost=""
         keyed=false
     }
     function bounded(y) {
@@ -33,16 +33,21 @@ MouseArea {
     function glide(y,delta,fromKey) {
         const repeat=running && keyed===fromKey && direction===delta
         travel.stop()
-        anchor=null
+        anchorPost=""
         if (view.flicking) view.cancelFlick()
         keyed=fromKey
         const destination=bounded(y)
         const distance=destination-view.contentY
         direction=delta
-        if (distance*delta>1 && K.Units.shortDuration>0) {
+        // A backlog of key repeats can outrun the delegate cache. Catch up
+        // once the requested move spans a full screen instead of animating
+        // through a long series of estimated, not yet laid out positions.
+        const behind=fromKey && Math.abs(distance)>view.height
+        if (distance*delta>1 && K.Units.shortDuration>0 && !behind) {
             // A wrapped delegate added above us can move every visible row by
             // a line or more during layout. Animate relative to a real post.
-            anchor=fromKey ? view.currentItem : view.itemAt(2,view.contentY+view.height*(delta<0 ? .15 : .85))
+            const anchor=fromKey ? view.currentItem : view.itemAt(2,view.contentY+view.height*(delta<0 ? .15 : .85))
+            anchorPost=anchor?.modelData?.id || ""
             anchorIndex=anchor?.index ?? -1
             anchorY=anchor?.y ?? 0
             correction=0
@@ -51,7 +56,8 @@ MouseArea {
             // Carry momentum on held keys. Replaying a steep ease-out at
             // each repeat looks like a sequence of stops and starts.
             travel.easing.type=repeat ? Easing.Linear : Easing.OutQuad
-            travel.duration=Math.min(repeat ? 76 : 162,K.Units.longDuration)
+            const duration=repeat && fromKey ? Math.min(76,Math.round(30*view.height/Math.abs(distance))) : repeat ? 76 : 162
+            travel.duration=Math.min(duration,K.Units.longDuration)
             travel.from=view.contentY
             travel.to=destination
             travel.start()
@@ -63,20 +69,23 @@ MouseArea {
         target: motion
         property: "animatedY"
         easing.type: Easing.OutQuad
-        onFinished: { motion.anchor=null; chat.keepPlace(motion.keyed) }
+        onFinished: { motion.anchorPost=""; chat.keepPlace(motion.keyed) }
     }
     property real animatedY
-    onAnimatedYChanged: if (travel.running) view.contentY=bounded(Math.round(animatedY+correction))
-    Connections {
-        target: motion.anchor
-        function onYChanged() {
-            if (!motion.running || motion.anchor.index!==motion.anchorIndex) return
-            motion.correction=motion.anchor.y-motion.anchorY
-            view.contentY=motion.bounded(motion.animatedY+motion.correction)
-        }
+    onAnimatedYChanged: {
+        if (!travel.running) return
+        // Never set contentY from a delegate's yChanged. That signal fires
+        // inside ListView layout, while Qt may be recycling the same row.
+        // Sample a live row on each animation tick instead.
+        const row=keyed ? view.currentItem : view.itemAtIndex(anchorIndex)
+        if (anchorPost && row?.modelData?.id===anchorPost) correction=row.y-anchorY
+        view.contentY=bounded(Math.round(animatedY+correction))
     }
 
     function step(delta) {
+        // A history insertion and the next key can arrive before Qt's next
+        // frame. Resolve pending row indices before computing the step.
+        view.forceLayout()
         if (!view.count) return false
         const y=running && keyed ? travel.to+correction : view.contentY
         const h=view.height
@@ -96,7 +105,7 @@ MouseArea {
         if (outside)
             index=view.itemAt(2,y+h/2)?.index ?? index
         if (index<0 || index>=view.count) return false
-        anchor=null
+        anchorPost=""
         view.currentIndex=index
         const target=view.currentItem
         if (!target) return false

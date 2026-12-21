@@ -62,6 +62,37 @@ FocusScope {
         readonly property bool nativeKeys: chat.tv
         Keys.onPressed: event=>chat.moveButton(action,event)
     }
+    component ChannelTool: ChatButton {
+        id: tool
+        required property string label
+        readonly property bool labelled: chat.tv && (activeFocus || (chat.width>845*chat.u && !client.rootId && !jumpHost.visible))
+        readonly property color foreground: tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : ink
+        implicitWidth: labelled ? toolRow.implicitWidth+22*chat.u : (chat.tv ? 38 : 34)*chat.u
+        implicitHeight: (chat.tv ? 38 : 34)*chat.u
+        C.ToolTip.visible: !chat.tv && hovered
+        contentItem: Item {
+            Row {
+                id: toolRow
+                anchors.centerIn: parent
+                spacing: 6*chat.u
+                K.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: tool.glyph
+                    width: 19*chat.u; height: width
+                    isMask: true
+                    color: tool.foreground
+                }
+                C.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: tool.labelled
+                    text: tool.label
+                    font.pixelSize: 15*chat.u
+                    font.weight: Font.DemiBold
+                    color: tool.foreground
+                }
+            }
+        }
+    }
     property string editing: ""
     property string editReason: ""
     property var target: ({})
@@ -395,13 +426,14 @@ FocusScope {
                 onClicked: client.follow()
                 Keys.onPressed: event=>chat.moveButton(follow,event)
             }
-            ChatButton { id: pins; objectName: "chat-pins"; glyph: "pin"; tip: qsTr("Pinned messages"); onClicked: ui.search("pinned") }
-            ChatButton { id: find; objectName: "chat-find"; glyph: "search"; tip: qsTr("Search"); onClicked: ui.search("search") }
-            ChatButton { id: members; objectName: "chat-members"; glyph: "group"; tip: qsTr("Members"); selected: ui.showPeople; onClicked: {
+            TvHint { visible: chat.tv && chat.width>740*chat.u && !client.rootId; button: qsTr("Info"); action: qsTr("Tools") }
+            ChannelTool { id: pins; label: qsTr("Pins"); objectName: "chat-pins"; glyph: "pin"; tip: qsTr("Pinned messages"); onClicked: ui.search("pinned") }
+            ChannelTool { id: find; label: qsTr("Search"); objectName: "chat-find"; glyph: "search"; tip: qsTr("Search"); onClicked: ui.search("search") }
+            ChannelTool { id: members; label: qsTr("Members"); objectName: "chat-members"; glyph: "group"; tip: qsTr("Members"); selected: ui.showPeople; onClicked: {
                 if (!client.bigscreen && ui.width>=1080*ui.scale) client.setting("members",!ui.membersVisible)
                 else extraUI.members()
             } }
-            ChatButton { id: infoButton; objectName: "chat-details"; glyph: "documentinfo"; tip: qsTr("Channel details"); onClicked: details.inspect() }
+            ChannelTool { id: infoButton; label: qsTr("Channel info"); objectName: "chat-details"; glyph: "documentinfo"; tip: qsTr("Channel details"); onClicked: details.inspect() }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
         Item {
@@ -418,6 +450,8 @@ FocusScope {
                         && (ui.activeFocusItem===messages || ui.activeFocusItem===currentItem)
                     ? currentItem?.modelData?.id || "" : ""
                 property bool secondTap: false
+                readonly property var destinations: activeFocus && chat.tv
+                    ? (currentItem?.modelData.links || []).filter(url=>!url.startsWith("matty:")) : []
                 onOkTargetChanged: cancelOk()
                 function cancelOk() {
                     tapDelay.stop()
@@ -449,8 +483,12 @@ FocusScope {
                         const item=messages.currentItem
                         const pictures=item.viewerFiles()
                         const first=pictures.findIndex(file=>!file.video)
-                        if (first>=0 && !item.modelData.localOnly)
-                            galleryView.present(pictures,first,messages.okTarget,true)
+                        if (item.modelData.localOnly) chat.menu(item.modelData,item)
+                        else if (pictures.length)
+                            galleryView.present(pictures,Math.max(first,0),messages.okTarget,true)
+                        else if (messages.destinations.length===1)
+                            client.openPostLink(messages.destinations[0])
+                        else if (messages.destinations.length>1) links.show(messages.okTarget)
                         else chat.menu(item.modelData,item)
                     }
                 }
@@ -498,7 +536,7 @@ FocusScope {
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
-                    onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id)
+                    onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id, !!files[position]?.video || chat.tv)
                 }
                 onInteractingChanged: if (interacting) motion.stop()
                 onMovementEnded: {
@@ -528,6 +566,9 @@ FocusScope {
                         event.accepted=true
                         const down=event.key===Qt.Key_Down
                         if (motion.step(down ? 1 : -1)) return
+                        // A held arrow should stop at the edge, never repeat
+                        // into the composer, its buttons or the channel tools.
+                        if (event.isAutoRepeat) return
                         if (down) compose.forceActiveFocus(Qt.TabFocusReason)
                         else if (chat.tv && headerItem?.olderButton?.visible) {
                             motion.stop()
@@ -694,13 +735,17 @@ FocusScope {
                 readonly property bool typing: compose.activeFocus && client.settings.tvKeypad!=="Off"
                 readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
                                                    messages.currentItem?.readyGifs.length)
+                readonly property bool movie: !picture && !!messages.currentItem?.galleryFiles.length
+                readonly property bool shortcut: picture || movie || messages.destinations.length>0
+                readonly property string tapAction: picture ? qsTr("View") : movie ? qsTr("Play")
+                    : messages.destinations.length>1 ? qsTr("Links") : shortcut ? qsTr("Open link") : qsTr("Actions")
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
-                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.picture ? qsTr("View") : qsTr("Actions") }
-                TvHint { button: qsTr("Hold OK"); action: qsTr("Actions"); visible: !parent.typing && parent.picture && chat.width>750*chat.u }
+                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
+                TvHint { button: qsTr("Hold OK"); action: qsTr("Actions"); visible: !parent.typing && parent.shortcut && chat.width>750*chat.u }
                 TvHint { button: qsTr("OK ×2"); action: qsTr("React"); visible: !parent.typing && chat.width>700*chat.u }
                 TvHint { button: parent.typing ? (remoteTyping.mode || "#") : "→"; action: parent.typing ? qsTr("Mode") : qsTr("Write") }
-                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>(parent.picture ? 1040 : 870)*chat.u }
-                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>(parent.picture ? 1200 : 1040)*chat.u }
+                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>(parent.shortcut ? 1040 : 870)*chat.u }
+                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>(parent.shortcut ? 1200 : 1040)*chat.u }
                 Item { Layout.fillWidth: true }
                 TvHint { button: qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
             }

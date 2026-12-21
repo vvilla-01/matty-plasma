@@ -20,6 +20,7 @@ from shiboken6 import isValid
 from .emoji import EMOJI
 
 ALIAS = int(QTextFormat.Property.UserProperty) + 21
+INSTANCE = ALIAS + 1
 POST_PATH = r"/[A-Za-z0-9_-]{1,64}/pl/[a-z0-9]{26}"
 TAG_NAME = r"[^\W\d_][\w.-]{1,126}\w"
 # Keep links, escapes and code literal, even if they contain complete shortcodes.
@@ -70,6 +71,7 @@ class EmojiEditor(QObject):
         self.client = media.client
         self.wrapper = self.doc = None
         self.px = 20
+        self._instance = 0
         self.thumbs = OrderedDict()
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self.refresh)
@@ -114,7 +116,12 @@ class EmojiEditor(QObject):
             return self.thumbs[ident]
         if not re.fullmatch(r"[a-zA-Z0-9]+", ident):
             return None
-        src = self.media.image("emoji/" + ident + "/image")
+        key = "emoji/" + ident + "/image"
+        src = self.media.image(key)
+        if src.startswith("file:///proc/self/fd/"):
+            # The animated picker gets a seekable descriptor. The text
+            # document needs only the first frame from the cached bytes.
+            src = self.media.cache.get(key, "")
         if not src or len(src) > 3 * 1024 * 1024:
             return None
         image = QImage.fromData(base64.b64decode(src.partition(",")[2]))
@@ -206,6 +213,11 @@ class EmojiEditor(QObject):
             fmt.setWidth(self.px)
             fmt.setHeight(self.px)
             fmt.setProperty(ALIAS, token)
+            # Qt Quick paints just the first image when adjacent identical
+            # formats merge into one text fragment. Keep a single resource
+            # per glyph but separate each occurrence, even after deletions.
+            self._instance += 1
+            fmt.setProperty(INSTANCE, self._instance)
             fmt.setToolTip(token)
             fmt.setVerticalAlignment(QTextImageFormat.AlignMiddle)
             cur.insertImage(fmt)

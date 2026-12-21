@@ -112,9 +112,14 @@ class CategoryRules(unittest.TestCase):
         self.assertTrue(rows[1]["grouped"])
         _, _, _, updated = change(updated, "custom", "delete", "", fixture.CHANNELS)
         rows = grouped_channels(fixture.CHANNELS, updated, {}, "")
-        self.assertEqual(
-            [r.get("id") or r["category"] for r in rows], ["channels_iris_dev", "town", "dm", "direct"]
-        )
+        self.assertEqual([r.get("id") or r["category"] for r in rows], ["channels_iris_dev", "town"])
+
+    def test_inbox_stays_separate_during_refresh_and_while_reading_a_dm(self):
+        channels = fixture.CHANNELS + [dict(id="group", type="G", unread=True)]
+        for groups in ([], parse(snapshot(), "iris", "dev")):
+            rows = grouped_channels(channels, groups, {}, "direct")
+            self.assertEqual([r["id"] for r in rows if r.get("id")], ["town"])
+            self.assertFalse(any(r.get("kind") == "direct_messages" for r in rows))
 
 
 class CategoryServer(unittest.TestCase):

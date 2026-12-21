@@ -186,9 +186,15 @@ class GalleryTests(unittest.TestCase):
             check=True,
             timeout=10,
         )
+        # A previous bounded poster request could not read this container.
+        self.media.no_still["files/a2/still"] = None
         self.win.present(2)
         self.client.pending[-1][1](movie.read_bytes(), "", 200, {})
         self.until(lambda: self.win.property("seekable") and self.win.property("at") > 100)
+        self.until(lambda: "files/a2/still" in self.media.cache)
+        self.assertNotIn("files/a2/still", self.media.no_still)
+        self.assertTrue(self.media.image("files/a2/still").startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(self.client.pending), 1)
         idle = self.win.findChild(QObject, "galleryVideoIdle")
         self.assertEqual(idle.property("interval"), 4000)
         idle.setProperty("interval", 180)

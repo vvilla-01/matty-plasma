@@ -47,7 +47,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.23.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.24.0")
     args = parser.parse_args()
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
@@ -119,7 +119,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.23.0")
+    app.setApplicationVersion("0.24.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(

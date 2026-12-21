@@ -41,7 +41,7 @@ C.Popup {
         close()
         if (!allowed) return
         if (forChannel) channelChosen(target)
-        else client.openLink(target)
+        else client.openPostLink(target)
     }
     Connections {
         target: client

@@ -11,7 +11,8 @@ from unittest.mock import patch
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -136,6 +137,51 @@ def run(*_):
         qml("currentItem.height=undefined", timeline)
         QTest.keyClick(window, Qt.Key_End)
         latest("smooth bidirectional traversal of a tall preview")
+
+    def held_return():
+        # Mix cached and newly created delegate types. Prepend history in
+        # the middle of a repeat burst, before Qt presents its next frame.
+        def mixed(i):
+            item = post("lounge", i)
+            if i % 5 == 0:
+                photo = dict(id=f"pic{i}", name="pic.png", mime_type="image/png", width=500, height=230)
+                item["metadata"] = {"files": [photo]}
+                item["message"] = "Picture"
+            elif i % 5 == 1:
+                item["message"] = ":heart:"
+            elif i % 5 == 2:
+                item["message"] = "Short example\n```python\nhello()\n```"
+            return item
+
+        def repeat(key):
+            QCoreApplication.sendEvent(window, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier, "", True))
+
+        replace([mixed(i) for i in range(24, 84)])
+        latest("mixed history for held keys")
+        QTest.keyPress(window, Qt.Key_Up)
+        for i in range(54):
+            repeat(Qt.Key_Up)
+            if i % 4 == 0:
+                QTest.qWait(9)
+        QTest.keyRelease(window, Qt.Key_Up)
+        QTest.qWait(240)
+        assert qml("currentItem.modelData.id", timeline) == "lounge28", snapshot()
+        QTest.keyPress(window, Qt.Key_Down)
+        for i in range(68):
+            if i == 1:
+                replace([mixed(n) for n in range(84)])
+            elif i == 36:
+                client.updatePost(mixed(84))
+            repeat(Qt.Key_Down)
+            if i == 1:
+                assert qml("currentItem.modelData.id", timeline) == "lounge31", snapshot()
+            if i % 3 == 2:
+                QTest.qWait(9)
+        QTest.keyRelease(window, Qt.Key_Down)
+        latest("held Down across a history page, live arrival and repeated keys at the end")
+        assert qml("chat.onTimeline"), window.activeFocusItem()
+        QTest.keyClick(window, Qt.Key_Down)
+        assert window.activeFocusItem().objectName() == "composer"
 
     def execute():
         try:
@@ -279,6 +325,7 @@ def run(*_):
                 assert snapshot()["index"] == anchor["index"], snapshot()
                 QTest.keyClick(window, Qt.Key_End)
                 latest("remote return to latest")
+                held_return()
         except Exception as exc:
             import traceback
 

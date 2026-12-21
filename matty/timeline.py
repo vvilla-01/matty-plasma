@@ -35,23 +35,33 @@ class TimelineModel(QAbstractListModel):
     def sync(self):
         rows = self.parent().posts
         old = self._rows
-        self._indices = {row["id"]: i for i, row in enumerate(rows)}
-        # Keep visible delegates alive as messages arrive. A channel switch,
-        # page replacement or deletion is restored by ID in Chat.qml.
+        indices = {row["id"]: i for i, row in enumerate(rows)}
+        # Preserve the selected row while paging in history or appending
+        # arrivals. A reset would temporarily move the cursor to index 0,
+        # where a queued key repeat could select an unrelated post.
         kept = len(old)
-        if not kept or len(rows) < kept or any(a["id"] != b["id"] for a, b in zip(old, rows)):
+        added = len(rows) - kept
+        offset = indices.get(old[0]["id"], -1) if old else -1
+        if (
+            not kept
+            or added < 0
+            or offset not in (0, added)
+            or any(indices.get(row["id"]) != i + offset for i, row in enumerate(old))
+        ):
             self.beginResetModel()
-            self._rows = rows
+            self._rows, self._indices = rows, indices
             self.endResetModel()
             return
-        if len(rows) > kept:
-            self.beginInsertRows(QModelIndex(), kept, len(rows) - 1)
-        self._rows = rows
-        if len(rows) > kept:
+        if added:
+            first = 0 if offset else kept
+            self.beginInsertRows(QModelIndex(), first, first + added - 1)
+        self._rows, self._indices = rows, indices
+        if added:
             self.endInsertRows()
 
-        prior_changed = False
-        for i, (a, b) in enumerate(zip(old, rows)):
+        prior_changed = bool(offset)
+        for i, a in enumerate(old, offset):
+            b = rows[i]
             if a != b or prior_changed:
                 idx = self.index(i)
                 self.dataChanged.emit(idx, idx, [self.POST])

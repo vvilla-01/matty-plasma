@@ -30,7 +30,7 @@ Item {
     signal saveRequested(var file)
     readonly property var galleryFiles: post.files?.length ? media.galleryFiles(post.files) : []
     function viewerFiles() {
-        if (galleryFiles.some(file=>!file.video)) return galleryFiles
+        if (galleryFiles.length) return galleryFiles
         // Reuse only already decoded inline GIFs and their approved cache
         // keys. Opening the viewer must never fetch an arbitrary chat URL.
         const files=[]
@@ -192,7 +192,7 @@ Item {
                                     return row.post.custom.length ? emojiEditor.inlineBody(content,row.post.custom,Math.round(1.3*font.pixelSize)) : content
                                 }
                                 color: ui.fg; selectionColor: ui.accent
-                                onLinkActivated: link=>{if (!link.startsWith("matty-emoji:")) client.openLink(link)}
+                                onLinkActivated: link=>{if (!link.startsWith("matty-emoji:")) client.openPostLink(link)}
                                 Connections {
                                     target: emojiEditor
                                     enabled: !!row.post.custom.length

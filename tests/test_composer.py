@@ -1,5 +1,6 @@
 """Round-trip emoji through Qt's real document, selection and editing APIs."""
 
+import base64
 import os
 import unittest
 from unittest.mock import Mock
@@ -180,6 +181,25 @@ class ComposerTests(unittest.TestCase):
         self.assertEqual(result.count(":partyblob:"), 1)
         self.assertNotIn("matty-emoji:", result)
         self.assertNotIn("https:", result)
+        self.client.req.assert_called_once()
+
+    def test_adjacent_gif_emoji_share_an_image_but_have_separate_fragments(self):
+        self.client._custom = CUSTOM.copy()
+        token = ":partyblob:"
+        self.compose(token * 3, token * 3)
+        gif = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+        self.client.req.call_args.args[2](gif, "", 200, {})
+        self.app.processEvents()
+        self.assertEqual(self.doc.toPlainText(), OBJECT * 3)
+        self.assertEqual(self.editor.message(), token * 3)
+        self.assertEqual(len({self.image_at(i).name() for i in range(3)}), 1)
+        self.assertEqual(self.doc.firstBlock().begin().fragment().length(), 1)
+        self.assertEqual(
+            self.editor.inlineBody(
+                markdown(token * 3, CUSTOM), [{"id": "blob01", "name": "partyblob"}], 22
+            ).count("<img "),
+            3,
+        )
         self.client.req.assert_called_once()
 
     def test_invalid_custom_id_and_unreadable_data_stay_literal(self):

@@ -1,6 +1,7 @@
 """Use the optional VacuumTube broker without exposing Matty data or blocking Qt."""
 
 import os
+import re
 import time
 from urllib.parse import parse_qs
 
@@ -28,6 +29,16 @@ def destination(url: QUrl) -> str:
     query = parse_qs(parts.query, keep_blank_values=True)
     if any(len(query.get(key, ())) > 1 for key in ("v", "list")):
         return ""
+    if parts.hostname in ("youtube.com", "www.youtube.com", "m.youtube.com") and parts.port in (
+        None,
+        443 if parts.scheme == "https" else 80,
+    ):
+        path = parts.path.rstrip("/")
+        if not path or re.fullmatch(
+            r"/(?:@[A-Za-z0-9._-]{1,30}|channel/UC[A-Za-z0-9_-]{22})(?:/(?:videos|shorts|streams|playlists))?",
+            path,
+        ):
+            return "https://www.youtube.com" + (path or "/")
     media = _media_link(parts)
     if not media or media[0] != "YouTube":
         return ""

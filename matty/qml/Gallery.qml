@@ -299,7 +299,11 @@ C.Popup {
                 videoOutput: display
                 audioOutput: AudioOutput { id: sound }
                 onPlaybackStateChanged: {
-                    if (gallery.visible && gallery.movie && playbackState!==MediaPlayer.PlayingState)
+                    if (gallery.visible && gallery.movie && playbackState===MediaPlayer.PausedState)
+                        gallery.reveal()
+                }
+                onMediaStatusChanged: {
+                    if (gallery.visible && gallery.movie && mediaStatus===MediaPlayer.EndOfMedia)
                         gallery.reveal()
                 }
                 onErrorOccurred: (code, message)=>{ if (gallery.movie) gallery.problem=message || qsTr("Can't play this video.") }
@@ -389,7 +393,7 @@ C.Popup {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: gallery.problem || (gallery.loaded || gallery.progress<0 ? "" : qsTr("Loading video · %1%").arg(Math.round(gallery.progress*100)))
-                visible: !!text
+                visible: !!text && (gallery.chrome || !!gallery.problem)
                 color: "white"
                 font.pixelSize: 16*gallery.u
                 textFormat: Text.PlainText

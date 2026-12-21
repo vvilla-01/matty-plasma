@@ -81,7 +81,17 @@ def run(*_):
             QTest.qWait(430)
             if qml("home.visible"):
                 key("ok")
-            obj("chat-members").forceActiveFocus()
+            for edge in (QEvent.KeyPress, QEvent.KeyRelease):
+                QCoreApplication.sendEvent(
+                    win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 366, 0x10081166, 0)
+                )
+            QTest.qWait(120)
+            assert focus() == "chat-pins", focus()
+            for step in ("chat-find", "chat-members", "chat-details"):
+                key(Qt.Key_Right)
+                assert focus() == step and obj(step).property("labelled"), focus()
+            key(Qt.Key_Left)
+            assert focus() == "chat-members"
             key("ok")
             popup("memberPane")
             assert focus().startswith("memberEntry-"), focus()

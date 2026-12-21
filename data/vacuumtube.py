@@ -50,13 +50,16 @@ def launch(target):
     # Matty's link parser. No general URLs, command options or extra arguments.
     match = re.fullmatch(
         r"https://www\.youtube\.com/(?:watch\?v=[A-Za-z0-9_-]{11}(?:&t=([1-9][0-9]{0,4})s)?"
-        r"|playlist\?list=[A-Za-z0-9_-]{13,64})",
+        r"|playlist\?list=[A-Za-z0-9_-]{13,64}"
+        r"|(?:(?:@[A-Za-z0-9._-]{1,30}|channel/UC[A-Za-z0-9_-]{22})(?:/(?:videos|shorts|streams|playlists))?)?)",
         target,
     )
     if not match or int(match[1] or "0") > 86400 or not installed():
         return False
+    # VacuumTube's Flatpak wrapper adds Electron flags. Terminate option
+    # parsing explicitly so the URL cannot be consumed as a flag value.
     child = subprocess.Popen(
-        [FLATPAK, "run", APP, target], stdout=subprocess.DEVNULL, start_new_session=True, **QUIET
+        [FLATPAK, "run", APP, "--", target], stdout=subprocess.DEVNULL, start_new_session=True, **QUIET
     )
     try:
         return child.wait(timeout=0.2) == 0

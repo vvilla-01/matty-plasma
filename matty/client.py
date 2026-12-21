@@ -27,6 +27,7 @@ from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, uplo
 from .plugin import looks_like_token
 from .preload import PAGE, LoadAhead, merge_changes, watermark
 from .reading import ReadingPosition, counts_for, system_notice
+from .recent import RecentPages
 from .sample import sample
 from .storage import History
 from .timeline import TimelineModel
@@ -520,6 +521,8 @@ class Client(QObject):
         self._pat = False
         self._requestedUsers = set()
         self._html = {}
+        self._recent_pages = RecentPages()
+        self._fresh_page = False
         self._custom = {}
         self._reached_start = False
         self._viewed = ""
@@ -584,6 +587,9 @@ class Client(QObject):
                 for pid in list(account.alerts):
                     account.dismiss(pid)
         self.config.settings[key] = value
+        if key in ("cache", "remember", "collapsed"):
+            self._recent_pages.clear()
+            self._fresh_page = False
         if key == "doubleTapReaction":
             if self._demo:
                 self._demo_favorite = ""
@@ -1211,6 +1217,7 @@ class Client(QObject):
         if fresh:
             self._emoji.extend(fresh)
             self._html.clear()
+            self._recent_pages.clear()
             self._render()
             self.emojiChanged.emit()
         if fresh and len(data) == 200 and page < 99:
@@ -1497,6 +1504,9 @@ class Client(QObject):
         return self.api.request(method, API + path, cb, body, **kw)
 
     def _connection(self, online):
+        if not online:
+            self._recent_pages.clear()
+            self._fresh_page = False
         self._online = online
         self.changed.emit()
         if online and self._synced:
@@ -1564,6 +1574,8 @@ class Client(QObject):
             return
         self._gen += 1
         self._member_fetch += 1
+        self._recent_pages.clear()
+        self._fresh_page = False
         self._categories = []
         self._categoryEditor.reset()
         self._channelInfo, self._channelBusy = {}, False
@@ -2010,6 +2022,18 @@ class Client(QObject):
     def _open(self, cid, root="", focus=""):
         if not cid:
             return
+        # No additional persistence or requests. A previously authorized
+        # page is only a placeholder until the normal full refresh returns.
+        warm = self._signedIn and self._online and not (self.history or self._demo or self.api.offline)
+        if (
+            warm
+            and self._fresh_page
+            and self._channelId
+            and not self._rootId
+            and (cid != self._channelId or root)
+        ):
+            self._recent_pages.remember(self._channelId, self._posts, self.raw)
+        self._fresh_page = False
         self._gen += 1
         gen = self._gen
         self._channel = next(
@@ -2068,6 +2092,11 @@ class Client(QObject):
                     self.users.setdefault(uid, user)
                 self._render()
                 self._fetchUsers(missing, refresh=True)
+            elif warm and not root and any(row["id"] == cid for row in self._channels):
+                recent = self._recent_pages.take(cid)
+                if recent:
+                    self.raw, self._html = recent
+                    self._render()
             if different or not self._members:
                 self._loadMembers(cid)
             if root:
@@ -2127,6 +2156,9 @@ class Client(QObject):
             self.load()
 
     def _drop_history(self, cid, deleted=None):
+        self._recent_pages.drop(cid)
+        if self._channelId == cid:
+            self._fresh_page = False
         if self.history and cid:
             try:
                 self.history.remove(cid, deleted)
@@ -2244,6 +2276,7 @@ class Client(QObject):
             else:
                 self._reached_start = False
                 self.raw = fresh
+                self._fresh_page = not root and not history and not self._demo
                 self._retry_step = 0
                 if history and not root:
                     self._cursor = max(since, watermark(records.values()))
@@ -3067,6 +3100,7 @@ class Client(QObject):
             )
 
     def _reaction(self, r, add):
+        self._recent_pages.reaction(r.get("post_id"))
         p = self.raw.get(r.get("post_id"))
         if not p:
             return
@@ -3517,7 +3551,12 @@ class Client(QObject):
         self.req("GET", f"/posts/{pid}", received)
 
     @Slot(str)
-    def openLink(self, text):
+    def openPostLink(self, text):
+        """A user activated a displayed destination in a post."""
+        self.openLink(text, direct_player=True)
+
+    @Slot(str)
+    def openLink(self, text, *, direct_player=False):
         if self._template:
             return
         self._link_lookup = None
@@ -3579,7 +3618,12 @@ class Client(QObject):
                 self._tube_checked()
                 if self._link_lookup is lookup:
                     self._link_lookup = None
-                    self._external_link(text)
+                    # The fixed player accepts only canonical YouTube destinations.
+                    # Browser and disposable-qube requests keep their confirmation.
+                    if direct_player and self.usesVacuumTube(text):
+                        self.launch(text)
+                    else:
+                        self._external_link(text)
 
             vacuumtube.available(resolved)
             if self._link_lookup is lookup and not vacuumtube.checking():

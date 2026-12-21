@@ -21,10 +21,7 @@ Rectangle {
     readonly property var conversations: {
         // A hidden TV guide needs no Python list conversion or delegate rebuild.
         if (!visible) return []
-        const channels=client.sidebarRows
-        const direct=channels.findIndex(c=>c.kind==="direct_messages" || (!c.grouped && ["D","G"].includes(c.type)))
-        const place=direct<0 ? channels.length : direct
-        return channels.slice(0,place).concat(rooms.map(r=>({type:"V",room:r})), channels.slice(place))
+        return client.sidebarRows.concat(rooms.map(r=>({type:"V",room:r})))
     }
     function switchServer() {
         if (client.isDemo) account.open()
@@ -93,6 +90,7 @@ Rectangle {
     function focusActive() {
         const index=nav.conversations.findIndex(c=>c.id===client.channelId)
         if (index>=0) moveFocus(index)
+        else if (tv && nav.conversations.length) moveFocus(0)
         else focusItem(search)
     }
     function railItems() {
@@ -415,7 +413,6 @@ Rectangle {
                         readonly property var room: modelData.room || ({})
                         readonly property var call: routing.direct ? mumble : voice
                         readonly property bool here: audio && !routing.mismatch && call.connected && call.channel===room.number
-                        readonly property bool dm: ["D","G"].includes(modelData.type)
                         width: channelList.width-(channelList.contentHeight>channelList.height ? 13 : 0)
                         function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
                         // Qt can focus a container after a popup or model reset.
@@ -430,16 +427,15 @@ Rectangle {
                         RowLayout {
                             width: parent.width
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
-                                || (entry.dm && !entry.modelData.grouped && !["D","G"].includes(nav.conversations[entry.index-1]?.type))
                             C.Label {
                                 Layout.fillWidth: true; Layout.leftMargin: 9
                                 font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: 13*nav.u
-                                text: entry.audio ? qsTr("Voice channels") : entry.dm ? qsTr("Direct messages") : qsTr("Channels")
+                                text: entry.audio ? qsTr("Voice channels") : qsTr("Channels")
                             }
                             ActionIcon {
                                 glyph: entry.audio ? "go-next" : "list-add"
-                                tip: entry.audio ? qsTr("Open voice panel") : entry.dm ? qsTr("New message") : qsTr("Browse channels")
-                                onClicked: entry.audio ? ui.panelVoice() : ui.search(entry.dm ? "people" : "channels")
+                                tip: entry.audio ? qsTr("Open voice panel") : qsTr("Browse channels")
+                                onClicked: entry.audio ? ui.panelVoice() : ui.search("channels")
                             }
                         }
                         NavItem {

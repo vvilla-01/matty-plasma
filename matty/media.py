@@ -12,6 +12,8 @@ from weakref import WeakMethod
 
 from PySide6.QtCore import (
     QBuffer,
+    QFile,
+    QFileDevice,
     QIODevice,
     QObject,
     QStandardPaths,
@@ -62,6 +64,8 @@ def anonymous_request(url):
 MIB = 1024 * 1024
 VIDEO_LIMIT = 128 * MIB
 STILL_LIMIT = 2 * MIB
+INDEX_LIMIT = MIB // 2
+IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
 
 
 def filename(name):
@@ -115,6 +119,63 @@ def video_format(header):
     return ""
 
 
+def _mp4_index(data, content_range):
+    """Find a bounded missing MP4 index after the first media-data box."""
+    header = re.fullmatch(r"bytes 0-(\d{1,10})/(\d{1,10})", content_range)
+    if not header or int(header[1]) + 1 != len(data):
+        return None
+    size = int(header[2])
+    if not len(data) < size <= VIDEO_LIMIT:
+        return None
+    pos = 0
+    for _ in range(64):
+        if pos + 8 > len(data):
+            break
+        length = int.from_bytes(data[pos : pos + 4])
+        tag = data[pos + 4 : pos + 8]
+        if length == 1 and pos + 16 <= len(data):
+            length = int.from_bytes(data[pos + 8 : pos + 16])
+            if length < 16:
+                break
+        if tag == b"moov" or length < 8:
+            break
+        pos += length
+        if tag == b"mdat" and pos + 8 <= size and size - pos <= INDEX_LIMIT:
+            # The beginning of the moov box may be in the first response.
+            return max(pos, len(data)), size
+    return None
+
+
+def _preview_source(player, data, tail, size):
+    # Give FFmpeg native seeks, including for a trailing MP4 index. Sparse
+    # memory files retain the exact sample offsets without downloading or
+    # allocating the intervening movie bytes. The parent owns the descriptor.
+    handle = QFile(player)
+    fd = os.memfd_create("matty-poster")
+    try:
+        if os.pwrite(fd, data, 0) != len(data) or (
+            tail and os.pwrite(fd, tail, size - len(tail)) != len(tail)
+        ):
+            raise OSError("Incomplete video probe")
+        if not handle.open(fd, QIODevice.ReadOnly, QFileDevice.AutoCloseHandle):
+            raise OSError("Cannot read video probe")
+    except OSError:
+        os.close(fd)
+        raise
+    return QUrl.fromLocalFile(f"/proc/self/fd/{fd}")
+
+
+def _poster_jpeg(frame):
+    if not frame.isValid() or not 0 < frame.width() * frame.height() <= 16_777_216:
+        return b""
+    image = frame.toImage()
+    if max(image.width(), image.height()) > 720:
+        image = image.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    return bytes(buffer.data()) if image.save(buffer, "JPEG", 82) else b""
+
+
 def bound_reply(reply, limit):
     """Stop a server ignoring Range or sending an oversized file, including chunked replies."""
     if reply is None:
@@ -134,6 +195,7 @@ def bound_reply(reply, limit):
 class Media(QObject):
     ready = Signal(str, str)
     imageFailed = Signal(str, str)
+    previewMissing = Signal(str)
     video = Signal(str)
     videoFailed = Signal(str)
     videoEnded = Signal()
@@ -143,7 +205,9 @@ class Media(QObject):
     def __init__(self, client):
         super().__init__()
         self.client = client
-        self.cache = OrderedDict()
+        self.cache = {}
+        self._recent = (OrderedDict(), OrderedDict())
+        self._usage = [0, 0]
         self.writer = QThreadPool(self)
         self.writer.setMaxThreadCount(1)
         self._queued = 0
@@ -151,7 +215,7 @@ class Media(QObject):
         if hasattr(client, "_ahead"):
             client._ahead.writer = WeakMethod(self._enqueue)
         self.pending = set()
-        self.animations = {}
+        self.animations = OrderedDict()
         self.external = set()
         self.external_epoch = 0
         if hasattr(client, "prefs"):
@@ -166,6 +230,7 @@ class Media(QObject):
         self.still_target = None
         self.decoder = self.sink = None
         self._normalizer = None
+        self._player = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
         self.timeout.timeout.connect(self._finish_still)
         client.sessionEnded.connect(self._switch)
@@ -200,6 +265,9 @@ class Media(QObject):
             movie.clear()
         self.animations.clear()
         self.cache.clear()
+        for index in self._recent:
+            index.clear()
+        self._usage = [0, 0]
         self.pending.clear()
         self.stills.clear()
         self.no_still.clear()
@@ -229,7 +297,7 @@ class Media(QObject):
             key = str(f["id"])
             video = mime.startswith("video/")
             path = "files/" + key
-            if video and not f.get("has_preview_image"):
+            if video and (not f.get("has_preview_image") or path + "/still" in self.cache):
                 path += "/still"
             elif mime != "image/gif":
                 path += "/preview"
@@ -292,6 +360,7 @@ class Media(QObject):
 
     @Slot(QObject)
     def watchPlayback(self, player):
+        self._player = player
         self._normalizer = QtNormalizer(
             player, getattr(self.client, "settings", {}).get("normalizeMedia", True)
         )
@@ -299,6 +368,7 @@ class Media(QObject):
 
     @Slot()
     def _forget_player(self):
+        self._player = None
         self._normalizer = None
 
     def detachPlayback(self):
@@ -315,10 +385,7 @@ class Media(QObject):
             # Drop remote URLs and seekable animation handles on opt-out.
             for key in list(self.cache):
                 if key.startswith(("public:", "proxy:")):
-                    self.cache.pop(key)
-                    movie = self.animations.pop(key, None)
-                    if movie:
-                        movie.clear()
+                    self._drop(key)
             self.gifs.emit([])
 
     def _external_gif(self, key, got):
@@ -342,21 +409,44 @@ class Media(QObject):
         return reply
 
     def _cached_source(self, key):
+        for index in self._recent:
+            if key in index:
+                index.move_to_end(key)
+                break
         src = self.cache[key]
         if src.startswith("data:image/gif;base64,"):
             # AnimatedImage with cache disabled needs a seekable stream to repeat frames.
             if key not in self.animations:
+                if len(self.animations) >= 64:
+                    self._drop(next(iter(self.animations)))
                 self.animations[key] = GifPreview()
+            self.animations.move_to_end(key)
             return self.animations[key].show(src)
         return src
 
+    def _drop(self, key):
+        self.cache.pop(key, None)
+        for group, index in enumerate(self._recent):
+            self._usage[group] -= index.pop(key, 0)
+        movie = self.animations.pop(key, None)
+        if movie:
+            movie.clear()
+
     def _remember(self, key, src):
+        # A few full-size photos should not evict every avatar, emoji and
+        # poster. Maintain independent byte and entry limits in constant time.
+        if key in self.cache:
+            self._drop(key)
+        small = key.startswith(("users/", "emoji/", "teams/")) or key.endswith(
+            ("/preview", "/thumbnail", "/still")
+        )
+        group = int(small and len(src) <= MIB)
+        index = self._recent[group]
         self.cache[key] = src
-        while sum(map(len, self.cache.values())) > 40 * MIB or len(self.animations) >= 64:
-            oldest, _ = self.cache.popitem(last=False)
-            movie = self.animations.pop(oldest, None)
-            if movie:
-                movie.clear()
+        index[key] = len(src)
+        self._usage[group] += len(src)
+        while self._usage[group] > IMAGE_BUDGETS[group] or len(index) > 1024:
+            self._drop(next(iter(index)))
         return self._cached_source(key)
 
     def _target(self, key):
@@ -408,7 +498,6 @@ class Media(QObject):
         if external and self.gifKey(key.split(":", 1)[1]) != key:
             return ""
         if key in self.cache:
-            self.cache.move_to_end(key)
             return self._cached_source(key)
         if key in self.pending:
             return ""
@@ -419,8 +508,13 @@ class Media(QObject):
             if src:
                 return self._remember(key, src)
         if re.fullmatch(r"files/[a-zA-Z0-9]+/still", key):
-            if key != self.still_key and key not in self.no_still and len(self.stills) < 32:
+            if key != self.still_key and key not in self.no_still:
+                # Fast scrolling can outpace a single decoder. Favor newly
+                # displayed or revisited tiles over work for old delegates.
                 self.stills[key] = target
+                self.stills.move_to_end(key)
+                if len(self.stills) > 32:
+                    self.stills.popitem(last=False)
                 self._next_still()
             return ""
         if not external and not re.fullmatch(
@@ -447,6 +541,8 @@ class Media(QObject):
                 keep = status == 200 and "no-store" not in (headers or {}).get("cache-control", "").lower()
                 self._received(key, src, data, target if keep else None)
             else:
+                if key.endswith("/preview") and status in (200, 204, 404, 410, 415):
+                    self.previewMissing.emit(key)
                 self.imageFailed.emit(
                     key, error or "Picture unavailable or too large. Try saving the file."
                 )
@@ -460,12 +556,27 @@ class Media(QObject):
         return ""
 
     def _next_still(self):
-        """One short, silent decode at a time. Never pass a URL or credentials to a decoder."""
+        """One short, silent decode at a time. Never pass network URLs or credentials to a decoder."""
         if self.still_key or not self.stills:
             return
-        key, target = self.stills.popitem(last=False)
+        key, target = self.stills.popitem()
         self.still_key = key
         session = self.session
+
+        def request(first, end, callback):
+            reply = self.client.req(
+                "GET",
+                "/" + key.removesuffix("/still"),
+                callback,
+                raw=True,
+                media=True,
+                headers={"Range": f"bytes={first}-{end - 1}", "Accept-Encoding": "identity"},
+            )
+            bound_reply(reply, end - first)
+            if reply is not None:
+                stop = QTimer(reply, singleShot=True, interval=12000)
+                stop.timeout.connect(reply.abort)
+                stop.start()
 
         def got(data, error, status, headers):
             if session != self.session or key != self.still_key:
@@ -479,31 +590,48 @@ class Media(QObject):
                 return
             if "no-store" not in (headers or {}).get("cache-control", "").lower():
                 self.still_target = target
-            self.decoder = player = QMediaPlayer(self)
-            self.sink = QVideoSink(player)
-            player.setVideoSink(self.sink)
-            self.sink.videoFrameChanged.connect(self._frame, Qt.QueuedConnection)
-            player.errorOccurred.connect(self._decoder_error, Qt.QueuedConnection)
-            buffer = QBuffer(player)
-            buffer.setData(data)
-            buffer.open(QIODevice.ReadOnly)
-            self.timeout.start()
-            player.setSourceDevice(buffer, QUrl("frame." + kind))
-            player.play()
+            if kind == "mp4" and status == 206:
+                bounds = _mp4_index(data, (headers or {}).get("content-range", ""))
+                if bounds:
+                    first, size = bounds
 
-        reply = self.client.req(
-            "GET",
-            "/" + key.removesuffix("/still"),
-            got,
-            raw=True,
-            media=True,
-            headers={"Range": f"bytes=0-{STILL_LIMIT - 1}", "Accept-Encoding": "identity"},
-        )
-        bound_reply(reply, STILL_LIMIT)
-        if reply is not None:
-            stop = QTimer(reply, singleShot=True, interval=12000)
-            stop.timeout.connect(reply.abort)
-            stop.start()
+                    def got_index(tail, error, status, headers):
+                        if session != self.session or key != self.still_key:
+                            return
+                        expected = f"bytes {first}-{size - 1}/{size}"
+                        if (
+                            error
+                            or status != 206
+                            or not tail
+                            or len(tail) != size - first
+                            or (headers or {}).get("content-range") != expected
+                        ):
+                            self._finish_still(remember=status in (200, 403, 404, 416))
+                            return
+                        if "no-store" in headers.get("cache-control", "").lower():
+                            self.still_target = None
+                        self._decode_still(data, tail, size)
+
+                    request(first, size, got_index)
+                    return
+            self._decode_still(data)
+
+        request(0, STILL_LIMIT, got)
+
+    def _decode_still(self, data, tail=b"", size=0):
+        self.decoder = player = QMediaPlayer(self)
+        try:
+            source = _preview_source(player, data, tail, size)
+        except OSError:
+            self._finish_still(remember=False)
+            return
+        self.sink = QVideoSink(player)
+        player.setVideoSink(self.sink)
+        self.sink.videoFrameChanged.connect(self._frame, Qt.QueuedConnection)
+        player.errorOccurred.connect(self._decoder_error, Qt.QueuedConnection)
+        self.timeout.start()
+        player.setSource(source)
+        player.play()
 
     @Slot()
     def _decoder_error(self):
@@ -514,13 +642,7 @@ class Media(QObject):
     def _frame(self, frame):
         if not self.sink or self.sender() is not self.sink or not frame.isValid():
             return
-        image = frame.toImage().scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        buffer = QBuffer()
-        buffer.open(QIODevice.WriteOnly)
-        if image.save(buffer, "JPEG", 82):
-            self._finish_still(bytes(buffer.data()))
-        else:
-            self._finish_still()
+        self._finish_still(_poster_jpeg(frame))
 
     def _stop_decoder(self):
         self.timeout.stop()
@@ -538,11 +660,39 @@ class Media(QObject):
         src = image_source(data)
         if src:
             self._received(key, src, data, target)
-        elif remember and key:
+        elif remember and key and key not in self.cache:
             self.no_still[key] = None
             if len(self.no_still) > 400:
                 self.no_still.popitem(last=False)
         self._next_still()
+
+    def _playback_still(self, key, serial, session, target, attempt=0):
+        # A server may ignore byte ranges or use an index bigger than our
+        # probe budget. Reuse an actual frame when the user plays that file.
+        player = self._player
+        if (
+            self.session != session
+            or self.play_serial != serial
+            or not player
+            or self.fd is None
+            or key in self.cache
+            or key.removesuffix("/still") + "/preview" in self.cache
+            or player.source().toLocalFile() != f"/proc/self/fd/{self.fd}"
+        ):
+            return
+        sink = player.videoSink()
+        frame = sink.videoFrame() if sink else None
+        if frame and frame.isValid():
+            data = _poster_jpeg(frame)
+            src = image_source(data)
+            if src:
+                self.no_still.pop(key, None)
+                self.stills.pop(key, None)
+                self._received(key, src, data, target)
+        elif attempt < 8:
+            QTimer.singleShot(
+                250, self, lambda: self._playback_still(key, serial, session, target, attempt + 1)
+            )
 
     @Slot()
     def closeVideo(self):
@@ -572,6 +722,9 @@ class Media(QObject):
             self.videoFailed.emit(str(exc))
             return
         serial = self.play_serial
+        session = self.session
+        poster = f"files/{key}/still"
+        target = self._target(poster)
         written = 0
 
         def failed(message):
@@ -607,7 +760,7 @@ class Media(QObject):
             if serial == self.play_serial and total > 0:
                 self.videoProgress.emit(done / total)
 
-        def got(data, error, status, *_):
+        def got(data, error, status, headers=None):
             if serial != self.play_serial:
                 return
             self.play_reply = None
@@ -620,6 +773,13 @@ class Media(QObject):
                 failed("Unsupported video format. Try saving the file.")
                 return
             self.video.emit(f"file:///proc/self/fd/{self.fd}")
+            if self._player and session == self.session and serial == self.play_serial:
+                keep = "no-store" not in (headers or {}).get("cache-control", "").lower()
+                QTimer.singleShot(
+                    250,
+                    self,
+                    lambda: self._playback_still(poster, serial, session, target if keep else None),
+                )
 
         # Drain the authenticated reply incrementally into a private, seekable file in memory.
         account = getattr(self.client, "_active", None)

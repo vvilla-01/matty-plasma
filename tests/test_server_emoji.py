@@ -5,14 +5,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QObject, Qt
+from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
 from matty.config import Config
+from matty.media import image_source
 
 
 class ServerEmojiTests(unittest.TestCase):
@@ -86,6 +87,66 @@ class ServerEmojiTests(unittest.TestCase):
             self.assertEqual(picker.property("section"), 0)
             self.assertTrue(picker.findChild(QObject, "expressionGrid").property("activeFocus"))
             press(Qt.Key_Close)
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_repeat_custom_emoji_in_composer(self):
+        def probe(win, client):
+            client.demo()
+            win.requestActivate()
+            QTest.qWait(240)
+            QTest.keyClick(win, Qt.Key_Select)
+            QTest.qWait(240)
+            ctx = QQmlEngine.contextForObject(win)
+            editor = ctx.contextProperty("emojiEditor")
+            media = ctx.contextProperty("media")
+            field = win.findChild(QObject, "composer")
+            picker = win.findChild(QObject, "chatExpressions")
+
+            # A solid color lets us check the actual rendered glyph at each
+            # cursor position. Document text and width alone hide this bug.
+            mark = QImage(24, 24, QImage.Format_ARGB32)
+            mark.fill(Qt.magenta)
+            buf = QBuffer()
+            self.assertTrue(buf.open(QIODevice.WriteOnly) and mark.save(buf, "PNG"))
+            media.cache["emoji/marker/image"] = image_source(bytes(buf.data()))
+            client._got_emoji([dict(name="partyblob", id="marker")], "")
+            with (
+                patch.object(client.api, "demo", False),
+                patch.object(client.api, "request", return_value=None),
+            ):
+                QTest.keyClick(win, Qt.Key_E, Qt.ControlModifier)
+                self.wait_picker(picker, True)
+                for _ in range(4):
+                    for edge in QEvent.KeyPress, QEvent.KeyRelease:
+                        event = QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
+                        QCoreApplication.sendEvent(win, event)
+                    QTest.qWait(100)
+                QTest.keyClick(win, Qt.Key_Back)
+                self.wait_picker(picker, False)
+                QTest.qWait(100)
+
+            token = ":partyblob:"
+            self.assertEqual(client.currentDraft(), token * 4)
+            self.assertEqual(editor.message(), token * 4)
+            self.assertEqual(field.property("length"), 4)
+            frame = win.grabWindow()
+            for i in range(4):
+                a, b = field.positionToRectangle(i), field.positionToRectangle(i + 1)
+                center = field.mapToScene((a.center() + b.center()) / 2)
+                color = frame.pixelColor((center * win.devicePixelRatio()).toPoint())
+                self.assertEqual(color, Qt.magenta, f"Missing glyph at {i}")
+
+            field.forceActiveFocus(Qt.TabFocusReason)
+            QTest.keyClick(win, Qt.Key_Clear)
+            self.assertEqual(client.currentDraft(), token * 3)
+            for digit in "4663":
+                QTest.keyClick(win, Qt.Key(ord(digit)))
+            QTest.keyClick(win, Qt.Key_Select)
+            self.assertEqual(client.currentDraft(), token * 3 + "good ")
+            QTest.keyClick(win, Qt.Key_Return)
+            self.assertEqual(client.posts[-1]["message"], token * 3 + "good")
+            self.assertEqual(client.currentDraft(), "")
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 

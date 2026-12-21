@@ -483,7 +483,7 @@ C.Dialog {
                             qsTr("Load ahead runs while Matty is active. After restart, check unsent posts before retrying. Turning off storage clears the saved outbox, messages and pictures.")
                     }
                     Section { visible: !prefs.tv || prefs.section===3; text: prefs.categories[3].title }
-                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening web links") }
+                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm browser and disposable qube links") }
                     Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
                     Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
                     Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
@@ -522,7 +522,7 @@ C.Dialog {
                         visible: !prefs.tv || prefs.section===4
                         key: "useVacuumTube"
                         enabled: !client.settings.disposableLinks
-                        text: qsTr("Open YouTube videos in VacuumTube")
+                        text: qsTr("Open YouTube links directly in VacuumTube")
                         Accessible.description: tubeHint.text
                         onVisibleChanged: if (visible && prefs.tv) client.checkVacuumTube()
                     }

@@ -62,8 +62,9 @@ When the TV home first opens, **Open conversation** has focus. Press **OK** to r
 | Left from messages | Focus the channel list. Left again reaches the team rail |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
-| OK on a post | Open the first picture full screen with controls hidden. Other posts open the actions menu |
-| Hold OK on a post | Show the message actions, including on picture posts |
+| Info or Menu in chat | Focus **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
+| OK on a post | View a picture or play an uploaded video full screen without controls. Otherwise open a single link, choose between multiple links or show message actions |
+| Hold OK on a post | Show the message actions, including on media and link posts |
 | Double-press OK on a post | Toggle the reaction chosen under **Settings → Chat → Double OK reaction** |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
@@ -72,6 +73,8 @@ When the TV home first opens, **Open conversation** has focus. Press **OK** to r
 | Info in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
 ### Activity and TV navigation
+
+Open **Home → Messages** for direct and group messages. The channel list omits the automatic Direct Messages dropdown. Favorites and conversations you place in a custom category stay there.
 
 On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Mentions** in the sidebar. Use the tabs to switch between personal mentions in this team, followed threads and saved posts. Choose the active tab again to refresh it. Open a result to read it in context.
 
@@ -113,7 +116,7 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 ## Chat and media
 
-**YouTube on TV.** Matty prefers the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube) for supported videos and playlists. To use the browser instead, switch off **Settings → Voice and video → Open YouTube videos in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority.
+**YouTube on TV.** Press **OK** on a YouTube post or click its preview to send a supported video, playlist or channel directly to the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube). To use the browser instead, switch off **Settings → Voice and video → Open YouTube links directly in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority. Browser and disposable qube links still follow the confirmation preference in **Privacy and Qubes OS**.
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
@@ -149,7 +152,7 @@ On desktop choose **Edit categories** beside the team name. On Bigscreen open **
 
 ### Channel details and administration
 
-Open **Channel details** from the chat header. On TV press **Menu** from the messages, move right to the information button and press **OK**. **Search here** restricts results to the current conversation. **Links** lists links in the purpose and header. Move up from **Mute channel** to read a long description.
+Open **Channel details** from the chat header. On TV press **Info** or **Menu** from the messages, move right to **Channel info** and press **OK**. **Search here** restricts results to the current conversation. **Links** lists links in the purpose and header. Move up from **Mute channel** to read a long description.
 
 Choose **Manage** in a public or private channel. Matty checks your current roles and offers the actions they allow. The server makes the final decision.
 
@@ -221,7 +224,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.23.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.23.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.24.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.24.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

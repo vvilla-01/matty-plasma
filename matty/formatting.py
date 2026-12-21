@@ -146,6 +146,7 @@ YOUTUBE = {
     "m.youtube.com",
     "music.youtube.com",
     "youtu.be",
+    "www.youtu.be",
     "youtube-nocookie.com",
     "www.youtube-nocookie.com",
 }
@@ -215,9 +216,9 @@ def _media_link(parts):
     site = "https://music.youtube.com" if host == "music.youtube.com" else "https://www.youtube.com"
     query = parse_qs(parts.query, keep_blank_values=True)
     kind = "Video"
-    if host == "youtu.be" and len(path) == 1:
+    if host in ("youtu.be", "www.youtu.be") and len(path) == 1:
         ident = path[0]
-    elif host == "youtu.be":
+    elif host in ("youtu.be", "www.youtu.be"):
         return None
     elif path == ["playlist"]:
         ident = query.get("list", [""])[0]
@@ -579,6 +580,15 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 p["clipDuration"] = int(ms) if re.fullmatch("[0-9]{1,10}", ms) else 0
             break
     p["links"], p["mentionNames"] = message_links(p["parts"])
+    # The card replaces its matching bare address in the rendered prose.
+    # Keep that destination available to remote users, without duplicating
+    # a short link or a Markdown link already represented by the same card.
+    card = p["linkCard"]
+    if card and len(p["links"]) < 64 and card["url"] not in p["links"]:
+        if not card.get("provider") or not any(
+            (media := _media_link(_web(link))) and media[2] == card["url"] for link in p["links"]
+        ):
+            p["links"].append(card["url"])
     reactions = {}
     for r in meta.get("reactions") or []:
         name = r.get("emoji_name", "")

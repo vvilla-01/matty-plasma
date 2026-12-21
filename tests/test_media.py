@@ -4,9 +4,11 @@ import base64
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
@@ -17,7 +19,16 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.media import STILL_LIMIT, VIDEO_LIMIT, Media, filename, image_source, video_format
+from matty.media import (
+    INDEX_LIMIT,
+    STILL_LIMIT,
+    VIDEO_LIMIT,
+    Media,
+    _mp4_index,
+    filename,
+    image_source,
+    video_format,
+)
 from matty.network import Transport
 from matty.whep import SoftwareVideoFrame  # noqa: F401 - registers the software video output with QML
 
@@ -114,6 +125,26 @@ class MediaTests(unittest.TestCase):
         self.client.sessionEnded.emit()
         self.assertFalse(m.cache)
 
+    def test_hot_thumbnails_survive_large_attachments_and_evict_in_usage_order(self):
+        sample = png()
+        source = image_source(sample)
+        size = len(source)
+        with patch("matty.media.IMAGE_BUDGETS", (size, size * 2)):
+            for key in ("users/user/image?_=1", "files/pic/preview", "files/large", "files/bigger"):
+                self.media.image(key)
+                self.client.pending[-1][1](sample, "", 200, {})
+            self.assertNotIn("files/large", self.media.cache)
+            self.assertEqual(self.media.image("users/user/image?_=1"), source)
+            self.media.image("emoji/custom/image")
+            self.client.pending[-1][1](sample, "", 200, {})
+            self.assertNotIn("files/pic/preview", self.media.cache)
+            self.assertEqual(self.media.image("users/user/image?_=1"), source)
+            self.assertEqual(len(self.client.pending), 5)
+        self.client.sessionEnded.emit()
+        self.assertFalse(self.media.cache)
+        self.assertFalse(self.media.image("users/user/image?_=1"))
+        self.assertEqual(len(self.client.pending), 6)
+
     def test_playback_cancel_oversize_and_invalid_bytes(self):
         m = self.media
         played = []
@@ -148,6 +179,121 @@ class MediaTests(unittest.TestCase):
         m.image("files/a/still")
         m.image("files/b/still")
         self.assertEqual([r[0] for r in self.client.pending], ["/files/a", "/files/b", "/files/b"])
+
+    def test_video_tile_recovers_missing_server_preview(self):
+        engine = QQmlApplicationEngine()
+        engine.rootContext().setContextProperty("client", self.client)
+        engine.rootContext().setContextProperty("media", self.media)
+        qml = Path(__file__).resolve().parents[1] / "matty/qml/TileHarness.qml"
+        engine.loadData(
+            b"""
+            import QtQuick
+            Item {
+                id: ui
+                property real scale: 1
+                property color accent: "blue"
+                property color panel: "black"
+                property color fg: "white"
+                property color subtle: "gray"
+                GalleryTile {
+                    width: 180; height: 110
+                    file: media.galleryFiles([{id:"a", name:"A", mime_type:"video/mp4",has_preview_image:true}])[0]
+                }
+            }
+            """,
+            QUrl.fromLocalFile(str(qml)),
+        )
+        self.assertTrue(engine.rootObjects())
+        try:
+            self.assertEqual(self.client.pending[0][0], "/files/a/preview")
+            self.client.pending[0][1](None, "Unavailable", 404, {})
+            self.assertEqual(self.client.pending[1][0], "/files/a")
+            self.assertEqual(self.media.still_key, "files/a/still")
+            self.assertEqual(self.client.pending[1][2]["headers"]["Range"], f"bytes=0-{STILL_LIMIT - 1}")
+        finally:
+            engine.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_scrolling_prefers_recent_and_revisited_tiles_with_a_bounded_queue(self):
+        for i in range(50):
+            self.media.image(f"files/tile{i}/still")
+        self.assertEqual(len(self.media.stills), 32)
+        self.assertEqual(len(self.client.pending), 1)
+        self.media.image("files/tile30/still")
+        self.client.pending[0][1](None, "Not found", 404, {})
+        self.assertEqual(self.client.pending[1][0], "/files/tile30")
+        self.client.pending[1][1](None, "Not found", 404, {})
+        self.assertEqual(self.client.pending[2][0], "/files/tile49")
+
+    def test_mp4_tail_limits_range_validation_and_stale_session(self):
+        data = b"\x00\x00\x00\x0cftypisom" + STILL_LIMIT.to_bytes(4) + b"mdat"
+        offset = 12 + STILL_LIMIT
+        size = offset + 10
+        head = f"bytes 0-{len(data) - 1}/"
+        self.assertEqual(_mp4_index(data, head + str(size)), (offset, size))
+        for bad in ("", "bytes 1-19/500", head + str(offset + INDEX_LIMIT + 1), head + str(offset)):
+            self.assertIsNone(_mp4_index(data, bad))
+        for stale in (False, True):
+            self.media.image("files/movie/still")
+            self.client.pending[-1][1](data, "", 206, {"content-range": head + str(size)})
+            path, respond, options = self.client.pending[-1]
+            self.assertEqual(path, "/files/movie")
+            self.assertEqual(options["headers"]["Range"], f"bytes={offset}-{size - 1}")
+            if stale:
+                self.client.sessionEnded.emit()
+                self.media.image("files/movie/still")
+            respond(
+                b"0123456789",
+                "",
+                206,
+                {"content-range": f"bytes {offset if stale else 0}-{size - 1}/{size}"},
+            )
+            self.assertIsNone(self.media.decoder)
+            self.assertEqual(bool(self.media.still_key), stale)
+            self.assertFalse(self.media.cache)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Optional test fixture generation requires ffmpeg")
+    def test_mp4_trailing_index_decodes_without_fetching_the_middle(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "tail.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:size=160x90:rate=5",
+                "-frames:v",
+                "8",
+                "-c:v",
+                "libvpx-vp9",
+                "-threads",
+                "1",
+                str(path),
+            ],
+            check=True,
+            timeout=10,
+        )
+        clip = path.read_bytes()
+        start, end = clip.index(b"mdat") - 4, clip.index(b"moov") - 4
+        self.assertEqual(int.from_bytes(clip[start : start + 4]), end - start)
+        # Inflate the media box without changing any of its sample offsets.
+        offset = 3 * STILL_LIMIT
+        head = (clip[:start] + (offset - start).to_bytes(4) + clip[start + 4 : end]).ljust(
+            STILL_LIMIT, b"\0"
+        )
+        tail = clip[end:]
+        size = offset + len(tail)
+        key = "files/movie/still"
+        self.media.image(key)
+        self.client.pending[0][1](head, "", 206, {"content-range": f"bytes 0-{len(head) - 1}/{size}"})
+        _, respond, options = self.client.pending[1]
+        self.assertEqual(options["headers"]["Range"], f"bytes={offset}-{size - 1}")
+        respond(tail, "", 206, {"content-range": f"bytes {offset}-{size - 1}/{size}"})
+        self.until(lambda: not self.media.still_key)
+        self.assertTrue(self.media.image(key).startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(self.client.pending), 2)
 
     def test_loopback_incremental_and_oversize(self):
         """Test the real transport. An ignored Range with a huge Content-Length must abort early."""

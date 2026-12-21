@@ -45,7 +45,14 @@ Item {
         Picture {
             id: still
             anchors.fill: parent
-            path: tile.file.preview
+            property string missing: ""
+            path: tile.file.video && missing===tile.file.preview ? "files/"+tile.file.id+"/still" : tile.file.preview
+            onStatusChanged: if (status===Image.Error && tile.file.video && path===tile.file.preview) missing=path
+            Connections {
+                target: media
+                enabled: !!tile.file.video
+                function onPreviewMissing(key) { if (key===still.path) still.missing=key }
+            }
             playing: !tile.file.gif || client.settings.autoplayGifs !== false
             paused: !!tile.file.gif && !tile.inView
             opacity: status===Image.Ready ? 1 : 0

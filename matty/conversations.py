@@ -45,28 +45,25 @@ def categories(payload):
 
 
 def grouped_channels(channels, groups, folds, current):
-    """Keep unknown channels reachable even if the category response was stale."""
+    """Keep the default DM inbox separate. Honor explicitly organized DMs."""
     if not groups:
-        return channels
+        return [c for c in channels if not is_direct(c)]
     rest = {c["id"]: c for c in channels}
     assigned = {i for g in groups for i in g["channel_ids"] if isinstance(i, str)}
     rows = []
     for group in groups:
         ids = dict.fromkeys(i for i in group["channel_ids"] if isinstance(i, str))
         kind = group.get("type", "custom")
-        if kind in ("channels", "direct_messages"):
-            # The server doesn't store unassigned DMs explicitly.
-            ids.update(
-                (i, None)
-                for i, c in rest.items()
-                if i not in assigned and is_direct(c) == (kind == "direct_messages")
-            )
+        if kind == "direct_messages":
+            continue
+        if kind == "channels":
+            ids.update((i, None) for i, c in rest.items() if i not in assigned and not is_direct(c))
         items = [rest.pop(i) for i in ids if i in rest]
         if not items:
             continue
         if group.get("sorting") == "alpha":
             items.sort(key=lambda c: (c.get("display_name") or "").casefold())
-        if group.get("sorting") == "recent" or (not group.get("sorting") and kind == "direct_messages"):
+        if group.get("sorting") == "recent":
             items.sort(key=lambda c: number(c.get("last_post_at")), reverse=True)
         folded = folds.get(group["id"], bool(group.get("collapsed")))
         rows.append(
@@ -86,7 +83,6 @@ def grouped_channels(channels, groups, folds, current):
                 or (channel.get("unread") and not channel.get("muted"))
             ):
                 rows.append(dict(channel, grouped=True) if is_direct(channel) else channel)
-    direct = [c for c in rest.values() if is_direct(c)]
     rest = {i: c for i, c in rest.items() if not is_direct(c)}
     if rows and rest:
         folded = folds.get(OTHER, False)
@@ -97,7 +93,7 @@ def grouped_channels(channels, groups, folds, current):
                 for k, c in rest.items()
                 if k == current or c.get("mentions") or (c.get("unread") and not c.get("muted"))
             }
-    return rows + list(rest.values()) + direct
+    return rows + list(rest.values())
 
 
 def mentioned(value, uid):

@@ -2,6 +2,12 @@
 
 On Plasma Desktop or Bigscreen, open **Settings → Sessions and storage**. Enable the wallet, then enable encrypted recent messages. **Load ahead** is a separate choice. Both cache settings default to off. A Qubes TemplateVM can set these preferences offline. Writing chat history requires a signed-in account and a saved wallet key in the running qube.
 
+## Returning to a conversation
+
+When encrypted history is off, an online session can reuse the most recent page and its formatted message text while a fresh page loads. Matty holds up to six conversations in RAM, up to 60 messages per conversation and 4 MiB of serialized data in total. Pages older than 90 seconds are ineligible. Only a successful refresh can make a page eligible again.
+
+Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. A server response denying access clears the displayed page. This feature adds no disk storage, background fetches or TemplateVM requests.
+
 ## What stays on disk
 
 | Per account | Limit |
@@ -16,6 +22,12 @@ Matty encrypts each file with AES-GCM using the wallet-backed key. The server, u
 Opening a conversation shows its saved messages while Matty checks for changes. The server supplies the update time for the next check. Edits and deletions update the saved conversation. A full change page triggers a fresh read to avoid a gap. Loading older pages extends the saved window. Switching between inline and collapsed replies requires a matching snapshot. The application still needs an authenticated session to open a workspace.
 
 The display-name index omits email addresses, roles, status messages and presence. Matty fetches current profiles again. For boards and banner listings, the plugin must grant current access and confirm the saved version before use. The plugin cache excludes banner image bytes, live activity, last seen, linked accounts and playback tickets.
+
+## What stays in memory
+
+Matty reserves a separate 16 MiB budget for small avatars, custom emoji, team icons and attachment previews. Full photos, GIFs and larger images share another 40 MiB. Each group holds at most 1,024 entries and evicts the least recently used first. Switching workspaces or ending a session clears these images. This works even when disk storage is off.
+
+For videos without a usable server preview, Matty requests up to 2 MiB from the beginning. An MP4 with its index at the end can use one more range of up to 512 KiB. If the server ignores ranges or Matty cannot decode a frame, playing the video can supply the missing thumbnail. The encrypted picture cache stores only the resulting JPEG when permitted. Full video playback uses a separate temporary memory file.
 
 ## What loads ahead
 

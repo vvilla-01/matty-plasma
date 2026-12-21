@@ -136,7 +136,14 @@ class MessageLinks(unittest.TestCase):
             self.assertTrue(change("@channel"))
             self.assertTrue(change("@LEO. #try-me #日本語 " + PATH))
             sheet = win.findChild(QObject, "messageLinks")
-            press(Qt.Key_Select, Qt.Key_Down, Qt.Key_Down, Qt.Key_Select)
+
+            def hold_actions():
+                QTest.keyPress(win, Qt.Key_Select)
+                QTest.qWait(820)
+                QTest.keyRelease(win, Qt.Key_Select)
+                press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Select)
+
+            hold_actions()
             self.assertTrue(sheet.property("visible"))
             with patch("matty.client.QGuiApplication.clipboard") as clipboard:
                 press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Right)
@@ -146,7 +153,8 @@ class MessageLinks(unittest.TestCase):
             press(Qt.Key_Select)
             self.assertEqual(win.activeFocusItem().objectName(), "finderQuery")
             self.assertEqual(win.activeFocusItem().property("text"), "#日本語")
-            press(Qt.Key_Escape, Qt.Key_Select, Qt.Key_Down, Qt.Key_Down, Qt.Key_Select)
+            press(Qt.Key_Escape)
+            hold_actions()
             self.assertTrue(sheet.property("visible"))
             change("removed the links")
             QTest.qWait(230)
