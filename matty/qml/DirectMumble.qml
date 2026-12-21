@@ -149,7 +149,7 @@ C.Dialog {
                 Field { id: user }
                 Field { id: password; placeholderText: qsTr("Mumble password, if required"); echoMode: TextInput.Password }
                 Copy { text: qsTr("Server certificate SHA-256 (optional)") }
-                Field { id: pin; placeholderText: qsTr("Fingerprint from your administrator") }
+                Field { id: pin; inputMethodHints: Qt.ImhNoPredictiveText; placeholderText: qsTr("Fingerprint from your administrator") }
                 Copy {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: .8
                     text: qsTr("For a self-signed certificate, verify the fingerprint with the server owner. Leave blank for system trust.")

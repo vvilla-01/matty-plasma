@@ -42,7 +42,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.13.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.14.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -104,7 +104,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.13.0")
+    app.setApplicationVersion("0.14.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -136,7 +136,6 @@ def protect_session(app):
 
 def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, QUrl
-    from PySide6.QtGui import QKeyEvent
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -147,6 +146,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .composer import EmojiEditor
     from .connectivity import Connectivity
     from .extras import Extras
+    from .keypad import Keypad
     from .lock_controls import CallControls
     from .media import Media
     from .mumble import Mumble
@@ -173,6 +173,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     plugin.notice.connect(client.feedback)
     media = Media(client)
     editor = EmojiEditor(media)
+    keypad = Keypad()
     mumble = Mumble(api, voice)
     mumble.notice.connect(client.feedback)
     routing = PanelVoice(client, mumble)
@@ -194,6 +195,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         audioRoutes=routes,
         callControls=controls,
         emojiEditor=editor,
+        remotePad=keypad,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
 
@@ -255,30 +257,23 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
                 return True
             if not client.bigscreen or target is not win or event.type() != QEvent.Type.KeyPress:
                 return False
+            if keypad.filter(win, event):
+                return True
             key = event.key()
-            # A Media Center remote can report XF86OK as Return, Select, or an unknown key.
+            # The custom HP keymap sends regular Enter for OK. With an empty
+            # editor, offer the D-pad keyboard instead of submitting a blank field.
             item = win.activeFocusItem()
-            remote_ok = event.nativeVirtualKey() == 0x10081160 or event.nativeScanCode() == 360
+            enter = key in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() == Qt.NoModifier
             if (
-                (remote_ok or key == Qt.Key_Select)
-                and item
+                item
                 and item.property("cursorPosition") is not None
+                and (key in (Qt.Key_Select, Qt.Key_Menu) or (enter and not item.property("length")))
                 and not (
                     item.property("nativeKeys") or item.property("handlesDpad") or item.property("readOnly")
                 )
             ):
                 if not event.isAutoRepeat():
                     client.tvKeyboard.emit(item)
-                return True
-            if remote_ok and key not in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select):
-                QCoreApplication.postEvent(
-                    win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Return, Qt.NoModifier)
-                )
-                return True
-            if key in (Qt.Key_Back, Qt.Key_Cancel, Qt.Key_Close):
-                QCoreApplication.postEvent(
-                    win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.NoModifier)
-                )
                 return True
             if key not in (
                 Qt.Key_Up,

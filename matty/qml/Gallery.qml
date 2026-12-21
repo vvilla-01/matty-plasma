@@ -73,22 +73,48 @@ C.Popup {
     property real progress: -1
     readonly property bool loaded: movie ? !!player.source.toString() : photo.status===Image.Ready
     readonly property real u: ui.scale
+    readonly property bool canHide: visible && movie && chrome && !problem && surface.activeFocus
+                                    && !drag.active && !seek.pressed
+                                    && player.playbackState===MediaPlayer.PlayingState
+    Timer {
+        id: idle
+        objectName: "galleryVideoIdle"
+        interval: 4000
+        running: gallery.canHide
+        onTriggered: if (gallery.canHide) gallery.chrome=false
+    }
+    onProblemChanged: if (problem) chrome=true
+
+    function reveal() {
+        chrome=true
+        if (canHide) idle.restart()
+    }
+    function toggleChrome() {
+        if (problem) return
+        chrome=!chrome
+        surface.forceActiveFocus()
+    }
+    function skip(seconds) {
+        if (!movie || !player.seekable || !loaded || problem) return
+        player.position=Math.min(player.duration, Math.max(0,player.position+seconds*1000))
+        reveal()
+    }
 
     function present(list, index, post="") {
         if (!list.length || index<0 || index>=list.length) return
         docked=false
         ownerSite=workspace
         postId=post
+        chrome=true
         if (!visible) priorVisibility=ui.visibility
         files=list.slice()
         open()
         show(index)
     }
     function show(index) {
-        if (index<0 || index>=files.length) return
+        if (!ownWorkspace || index<0 || index>=files.length) return
         release()
         position=index
-        chrome=true
         surface.forceActiveFocus()
         if (movie) media.play(current.id, current.size || 0, postId)
         else photo.path="files/"+current.id
@@ -150,7 +176,7 @@ C.Popup {
     }
     function controls(forward) {
         chrome=true
-        const buttons=[surface, save, minimizeButton, expand, closeButton, previous, next, minus, fit, plus, pause, seek, mute]
+        const buttons=[surface, save, minimizeButton, expand, closeButton, previous, next, pager, minus, fit, plus, pause, seek, mute]
             .filter(item=>item.visible && item.enabled)
         const index=buttons.findIndex(item=>item.activeFocus)
         buttons[(index+(forward ? 1 : -1)+buttons.length)%buttons.length].forceActiveFocus(Qt.TabFocusReason)
@@ -164,15 +190,22 @@ C.Popup {
             minimize()
             switchRequested()
         }
+        else if ([Qt.Key_Info,Qt.Key_I,Qt.Key_Menu].includes(key)) {
+            if (!event.isAutoRepeat) toggleChrome()
+        }
         else if (key===Qt.Key_S && event.modifiers & Qt.ControlModifier && ownWorkspace) saveRequested(current)
         else if (key===Qt.Key_Plus || key===Qt.Key_Equal) magnify(zoom*1.5)
         else if (key===Qt.Key_Minus) magnify(zoom/1.5)
         else if (key===Qt.Key_0) magnify(1)
         else if (key===Qt.Key_F) fullscreen()
-        else if ([Qt.Key_MediaNext, Qt.Key_PageDown].includes(key)) show(position+1)
-        else if ([Qt.Key_MediaPrevious, Qt.Key_PageUp].includes(key)) show(position-1)
+        else if ([Qt.Key_MediaNext, Qt.Key_PageDown, Qt.Key_ChannelDown].includes(key)) show(position+1)
+        else if ([Qt.Key_MediaPrevious, Qt.Key_PageUp, Qt.Key_ChannelUp].includes(key)) show(position-1)
+        else if (key===Qt.Key_AudioForward && movie) skip(10)
+        else if (key===Qt.Key_AudioRewind && movie) skip(-10)
         else if (key===Qt.Key_Left || right) {
             if (zoom>1 && surface.activeFocus) pan(offsetX+(right ? -1 : 1)*stage.width/6, offsetY)
+            else if (movie && surface.activeFocus && (files.length===1 || (event.modifiers & Qt.ShiftModifier)))
+                skip(right ? 10 : -10)
             else show(position+(right ? 1 : -1))
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
             if (zoom>1 && surface.activeFocus) pan(offsetX, offsetY+(key===Qt.Key_Down ? -1 : 1)*stage.height/6)
@@ -216,8 +249,22 @@ C.Popup {
             border.color: "white"
         }
     }
+    component PageLabel: C.Label {
+        required property int page
+        width: Math.min(implicitWidth, gallery.width*.7)
+        anchors.horizontalCenter: parent.horizontalCenter
+        padding: 10*gallery.u
+        font.pixelSize: 16*gallery.u
+        color: "white"
+        textFormat: Text.PlainText
+        text: visible ? qsTr("%1 of %2 · %3").arg(page+1).arg(gallery.files.length)
+                        .arg(gallery.files[page]?.name || "") : ""
+        elide: Text.ElideMiddle
+        background: Rectangle { radius: 8*gallery.u; color: "#e0080a0e" }
+    }
     contentItem: Item {
         id: surface
+        objectName: "gallerySurface"
         readonly property bool nativeKeys: true
         focus: true
         Keys.onPressed: event=>gallery.handle(event)
@@ -229,7 +276,7 @@ C.Popup {
             onHeightChanged: gallery.pan(gallery.offsetX, gallery.offsetY)
             Picture {
                 id: photo
-                x: gallery.offsetX
+                x: gallery.offsetX+drag.slide
                 y: gallery.offsetY
                 width: stage.width
                 height: stage.height
@@ -241,6 +288,7 @@ C.Popup {
                 parent: gallery.docked && gallery.previewHost ? gallery.previewHost : stage
                 anchors.fill: parent
                 visible: gallery.movie
+                transform: Translate { x: gallery.docked ? 0 : drag.slide }
                 VideoOutput { id: display; anchors.fill: parent }
                 PlayerFallback { anchors.fill: parent; sink: display.videoSink }
             }
@@ -248,11 +296,16 @@ C.Popup {
                 id: player
                 videoOutput: display
                 audioOutput: AudioOutput { id: sound }
+                onPlaybackStateChanged: {
+                    if (gallery.visible && gallery.movie && playbackState!==MediaPlayer.PlayingState)
+                        gallery.reveal()
+                }
                 onErrorOccurred: (code, message)=>{ if (gallery.movie) gallery.problem=message || qsTr("Can't play this video.") }
             }
             PinchHandler {
                 enabled: !gallery.movie
                 target: null
+                onActiveChanged: if (active) drag.swipe=false
                 onScaleChanged: delta=>{
                     if (active) gallery.magnify(gallery.zoom*delta, centroid.position.x, centroid.position.y)
                 }
@@ -264,14 +317,15 @@ C.Popup {
             }
             TapHandler {
                 exclusiveSignals: TapHandler.SingleTap | TapHandler.DoubleTap
-                onSingleTapped: {
-                    gallery.chrome=!gallery.chrome
-                    surface.forceActiveFocus()
-                }
+                onSingleTapped: gallery.toggleChrome()
                 onDoubleTapped: point=>{
                     if (gallery.movie) gallery.toggle()
                     else gallery.magnify(gallery.zoom>1 ? 1 : 2, point.position.x, point.position.y)
                 }
+            }
+            HoverHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onPointChanged: if (hovered && gallery.movie && !drag.active) gallery.reveal()
             }
             DragHandler {
                 id: drag
@@ -279,12 +333,21 @@ C.Popup {
                 property bool swipe: false
                 property real dx: 0
                 property real dy: 0
+                readonly property int targetPage: gallery.position+(dx<0 ? 1 : -1)
+                readonly property bool available: targetPage>=0 && targetPage<gallery.files.length
+                property real slide: 0
+                Behavior on slide {
+                    enabled: !drag.active
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
                 onActiveChanged: {
                     if (active) {
                         swipe=gallery.zoom===1
                         dx=dy=0
-                    } else if (swipe && Math.abs(dx)>Math.max(45*gallery.u, Math.abs(dy)*1.5)) {
-                        gallery.show(gallery.position+(dx<0 ? 1 : -1))
+                    } else {
+                        if (gallery.visible && swipe && available && Math.abs(dx)>Math.max(45*gallery.u, Math.abs(dy)*1.5))
+                            gallery.show(targetPage)
+                        slide=0
                     }
                 }
                 onTranslationChanged: delta=>{
@@ -292,7 +355,16 @@ C.Popup {
                     dx+=delta.x
                     dy+=delta.y
                     if (!swipe) gallery.pan(gallery.offsetX+delta.x, gallery.offsetY+delta.y)
+                    else if (Math.abs(dx)>Math.abs(dy))
+                        slide=Math.max(-stage.width*.36,Math.min(stage.width*.36,dx*(available ? 1 : .15)))
                 }
+            }
+            // Preview the destination using only its name. A drag must not
+            // start another authenticated request, movie or audio output.
+            PageLabel {
+                visible: drag.active && drag.swipe && drag.available && Math.abs(drag.slide)>32*gallery.u
+                page: drag.targetPage
+                anchors.verticalCenter: parent.verticalCenter
             }
         }
         Column {
@@ -378,6 +450,85 @@ C.Popup {
             onClicked: gallery.show(gallery.position+1)
         }
         Rectangle {
+            id: pager
+            objectName: "galleryPager"
+            readonly property bool nativeKeys: true
+            readonly property real step: Math.round((client.bigscreen ? 34 : 28)*gallery.u)
+            readonly property int count: Math.max(1,Math.min(9, gallery.files.length, Math.floor((surface.width-40)/step)))
+            property int cursor: 0
+            readonly property int targetPage: activeFocus ? cursor : gallery.position
+            readonly property int first: Math.max(0, Math.min(gallery.files.length-count, targetPage-Math.floor(count/2)))
+            visible: gallery.chrome && !gallery.movie && gallery.files.length>1 && gallery.ownWorkspace
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: actionStrip.top
+            anchors.bottomMargin: 7*gallery.u
+            width: step*count+12*gallery.u
+            height: step+4*gallery.u
+            color: "#cc080a0e"
+            radius: height/2
+            border.width: activeFocus ? 2 : 0
+            border.color: "white"
+            activeFocusOnTab: true
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: qsTr("Attachment %1 of %2").arg(targetPage+1).arg(gallery.files.length)
+            onActiveFocusChanged: if (activeFocus) cursor=gallery.position
+            PageLabel {
+                objectName: "galleryPageTitle"
+                visible: pager.activeFocus
+                page: pager.cursor
+                anchors.bottom: parent.top
+                anchors.bottomMargin: 6*gallery.u
+            }
+            function selectPage(index) {
+                if (index!==gallery.position) gallery.show(index)
+                else surface.forceActiveFocus(Qt.TabFocusReason)
+            }
+            Keys.onPressed: event=>{
+                if (event.key===Qt.Key_Left) cursor=Math.max(0,cursor-1)
+                else if (event.key===Qt.Key_Right) cursor=Math.min(gallery.files.length-1,cursor+1)
+                else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select, Qt.Key_Space].includes(event.key))
+                    selectPage(cursor)
+                else return
+                event.accepted=true
+            }
+            Row {
+                anchors.centerIn: parent
+                Repeater {
+                    model: pager.count
+                    delegate: Item {
+                        id: dot
+                        required property int index
+                        readonly property int page: pager.first+index
+                        readonly property bool current: gallery.position===page
+                        readonly property bool highlighted: mouse.hovered || (pager.activeFocus && pager.cursor===page)
+                        width: pager.step
+                        height: width
+                        Accessible.role: Accessible.PageTab
+                        Accessible.selected: current
+                        Accessible.name: gallery.files[page]?.name || ""
+                        Accessible.onPressAction: pager.selectPage(page)
+                        HoverHandler { id: mouse; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            // Claim the press so the underlying picture's delayed
+                            // single-tap handler cannot subsequently hide the bar.
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: pager.selectPage(dot.page)
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: (dot.current ? 19 : dot.highlighted ? 11 : 7)*gallery.u
+                            height: (dot.highlighted ? 11 : 7)*gallery.u
+                            radius: height/2
+                            color: dot.highlighted ? "#80caff" : dot.current ? "white" : "#91a0b3"
+                            Behavior on width { NumberAnimation { duration: 130 } }
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            id: actionStrip
             visible: gallery.chrome && gallery.loaded && !gallery.problem
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16*gallery.u }
             height: 52*gallery.u
@@ -401,6 +552,7 @@ C.Popup {
                 }
                 C.Slider {
                     id: seek
+                    objectName: "gallerySeek"
                     readonly property bool nativeKeys: true
                     Layout.fillWidth: true
                     visible: gallery.movie
@@ -410,6 +562,12 @@ C.Popup {
                     value: player.position
                     stepSize: 1000
                     onMoved: player.position=value
+                    Keys.onPressed: event=>{
+                        if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
+                            gallery.controls(event.key===Qt.Key_Down)
+                            event.accepted=true
+                        }
+                    }
                 }
                 C.Label {
                     visible: gallery.movie

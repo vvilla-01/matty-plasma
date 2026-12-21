@@ -8,6 +8,14 @@ FocusScope {
     id: chat
     property real u: ui.scale
     readonly property bool tv: client.bigscreen
+    readonly property bool onTimeline: messages.activeFocus
+    function remoteWrite() {
+        if (!compose.visible || !compose.enabled || compose.readOnly) return false
+        compose.forceActiveFocus(Qt.TabFocusReason)
+        return compose.activeFocus
+    }
+    function remoteEmoji() { if (emotes.enabled && emotes.visible) emotes.click() }
+    function remoteInfo() { pins.forceActiveFocus(Qt.TabFocusReason) }
     Keys.onShortcutOverride: event=>{
         if (client.bigscreen && event.key===Qt.Key_Escape) event.accepted=true
     }
@@ -138,6 +146,19 @@ FocusScope {
             }
         }
         restoring=false
+        refreshUnread()
+    }
+    function refreshUnread() {
+        if (followingEnd || !messages.count) {
+            unread=0
+            return
+        }
+        // Inspect the restored viewport, never the transient position just
+        // after a model reset. The last row may end above the bottom pixel.
+        const bottom=messages.contentY+messages.height
+        const last=messages.itemAtIndex(messages.count-1)
+        const row=last && last.y+last.height<=bottom ? last : messages.itemAt(2,bottom-1)
+        unread=client.unreadBelow(row?.index ?? -1,row?.modelData?.id || "")
     }
     function keepPlace(remote=false) {
         if (restoring || !messages.count) return
@@ -153,11 +174,7 @@ FocusScope {
         anchorOffset=top ? messages.contentY-top.y : 0
         selectedPost=remote ? messages.currentItem?.modelData?.id || "" : ""
         followingEnd=scrollOffset<20 && (!remote || messages.currentIndex===messages.count-1)
-        if (followingEnd) unread=0
-        else if (unread>0) {
-            const index=messages.indexAt(2,bottom-1)
-            if (index>=0) unread=Math.min(unread,messages.count-1-index)
-        }
+        refreshUnread()
         client.visibleState(visible,followingEnd)
         if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
             client.nearStart()
@@ -247,8 +264,7 @@ FocusScope {
             jump()
         }
         function onNewPost(mine) {
-            if (mine) chat.jump()
-            else if (!chat.followingEnd) chat.unread++
+            if (mine && !messages.interacting) chat.jump()
         }
         function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
         function onSessionEnded() {
@@ -349,7 +365,10 @@ FocusScope {
                 onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
-                onCountChanged: chat.schedulePosition()
+                onCountChanged: {
+                    if (!count) chat.unread=0
+                    chat.schedulePosition()
+                }
                 reuseItems: true
                 C.ScrollBar.vertical: C.ScrollBar { policy: chat.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
                 header: Item {
@@ -421,9 +440,12 @@ FocusScope {
                 anchors { bottom: parent.bottom; bottomMargin: 7; horizontalCenter: parent.horizontalCenter }
                 objectName: "jumpToPresent"
                 visible: chat.scrollOffset>150 || chat.unread>0
+                readonly property string amount: chat.unread>99 ? qsTr("99+") : String(chat.unread)
                 text: !chat.unread ? qsTr("Jump to present") : client.rootId
-                      ? (chat.unread===1 ? qsTr("1 new reply") : qsTr("%1 new replies").arg(chat.unread))
-                      : (chat.unread===1 ? qsTr("1 new message") : qsTr("%1 new messages").arg(chat.unread))
+                      ? (chat.unread===1 ? qsTr("1 new reply") : qsTr("%1 new replies").arg(amount))
+                      : (chat.unread===1 ? qsTr("1 new message") : qsTr("%1 new messages").arg(amount))
+                Accessible.description: client.rootId ? qsTr("Jump to the newest reply") : qsTr("Jump to the newest message")
+                onTextChanged: if (chat.visible && chat.unread>0) Accessible.announce(text)
                 icon.name: "go-down"
                 onClicked: chat.jump()
             }
@@ -537,12 +559,14 @@ FocusScope {
                 visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
                 Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
                 spacing: 17*chat.u
-                TvHint { button: "←"; action: qsTr("Channels") }
-                TvHint { button: qsTr("OK"); action: qsTr("Actions") }
-                TvHint { button: "→"; action: qsTr("Write") }
-                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: chat.width>710*chat.u }
+                readonly property bool typing: compose.activeFocus && client.settings.tvKeypad!=="Off"
+                TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
+                TvHint { button: parent.typing ? "Clear" : qsTr("OK"); action: parent.typing ? qsTr("Erase") : qsTr("Actions") }
+                TvHint { button: parent.typing ? (remoteTyping.mode || "#") : "→"; action: parent.typing ? qsTr("Mode") : qsTr("Write") }
+                TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && client.settings.tvKeypad!=="Off" && chat.width>710*chat.u }
+                TvHint { button: qsTr("Menu"); action: qsTr("Tools"); visible: !parent.typing && chat.width>820*chat.u }
                 Item { Layout.fillWidth: true }
-                TvHint { button: qsTr("Back"); action: client.rootId ? qsTr("Channel") : qsTr("Home") }
+                TvHint { button: qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
             }
         }
     }

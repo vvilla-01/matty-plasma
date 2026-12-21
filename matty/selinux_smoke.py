@@ -71,6 +71,7 @@ def _template(win, client):
     win.findChild(QObject, "mainActionButton").click()
     client.setting("allowWebRTC", False)
     client.setting("sendTyping", False)
+    client.setting("tvKeypad", "Predictive")
     client.setting("doubleTapReaction", "rocket")
     client.setting("disposableLinks", True)
     client.setting("remember", False)
@@ -121,6 +122,21 @@ def _remote(win):
         and timeline.property("currentIndex") == timeline.property("count") - 1,
         "The TV timeline did not select the newest message.",
     )
+    composer = win.findChild(QObject, "composer")
+    for digit in "4663":
+        QTest.keyClick(win, Qt.Key(ord(digit)))
+    _require(composer.property("text") == "good", "TV predictive input failed.")
+    QCoreApplication.sendEvent(
+        win, QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, 530, 0x1008120A, 0)
+    )
+    _require(composer.property("text") == "home", "Remote star did not change the suggestion.")
+    QTest.keyClick(win, Qt.Key_Right)
+    QTest.keyClick(win, Qt.Key_A, Qt.ControlModifier)
+    QTest.keyClick(win, Qt.Key_Backspace)
+    QTest.keyClick(win, Qt.Key_Escape)
+    QTest.qWait(120)
+    _require(not composer.property("text") and timeline.hasActiveFocus(), "TV keypad lost focus.")
+    print("PASS HP MCE number pad, offline prediction, star and Back")
     for key in (Qt.Key_Select, Qt.Key_Down, Qt.Key_Select):
         QTest.keyClick(win, key)
         QTest.qWait(250)

@@ -570,7 +570,8 @@ Rectangle {
         }
         onAccepted: client.signOutServer(setup.selected)
         onClosed: Qt.callLater(setup.initialFocus)
-        contentItem: C.Label {
+        C.Label {
+            width: Math.max(1, Math.min(440*ui.scale,ui.width-44)-signOut.leftPadding-signOut.rightPadding)
             textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
             text: qsTr("Notifications from %1 will stop. Other servers stay connected.").arg(setup.selected)
         }
@@ -578,9 +579,10 @@ Rectangle {
     C.Dialog {
         id: remove
         anchors.centerIn: parent; modal: true
+        implicitWidth: Math.min(410*ui.scale,ui.width-44)
         title: qsTr("Remove server?")
         standardButtons: C.Dialog.Yes|C.Dialog.Cancel
         onAccepted: { client.removeServer(setup.selected); setup.reset() }
-        C.Label { textFormat: Text.PlainText; text: setup.selected; elide: Text.ElideMiddle; width: Math.min(350,ui.width-80) }
+        C.Label { textFormat: Text.PlainText; text: setup.selected; elide: Text.ElideMiddle; width: Math.max(1,remove.width-remove.leftPadding-remove.rightPadding) }
     }
 }

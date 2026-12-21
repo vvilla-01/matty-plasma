@@ -16,7 +16,7 @@ C.Dialog {
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,lockControls,lockMic,embedTwitch]},
-        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite]}
+        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,keypadMode]}
     ]
     function selectSection(index, dir) {
         section = index
@@ -459,6 +459,14 @@ C.Dialog {
                         onClicked: favoritePicker.pick()
                     }
                     Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Ctrl+Enter sends. Shift+Enter starts a new line. The double-click reaction also appears first in the reactions menu.") }
+                    RowLayout {
+                        visible: !prefs.tv || prefs.section===5
+                        Layout.fillWidth: true
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Bigscreen number pad") }
+                        Choice { id: keypadMode; key: "tvKeypad"; model: ["Predictive","Multi-tap","Digits","Off"] }
+                    }
+                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("HP MCE remote • Press # for T9, abc, ABC or 123. Press * for another word, 0 for space and 1 for punctuation. English predictions work offline. Select Off for a physical keyboard.") }
+                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Guide opens channels. CH +/− moves between chats. Red opens Home, Green writes, Yellow opens emoji and Blue searches.") }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
                     C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
                 }

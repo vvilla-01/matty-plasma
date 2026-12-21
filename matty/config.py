@@ -13,6 +13,7 @@ from .emoji import EMOJI
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
 DEFAULTS = {
     "mode": "Auto",
+    "tvKeypad": "Predictive",
     "theme": "System",
     "accent": "System",
     "notifications": True,
@@ -44,6 +45,7 @@ DEFAULTS = {
     "collapsed": True,
 }
 CHOICES = {
+    "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
     "mode": ("Auto", "Desktop", "Bigscreen"),
     "theme": ("System", "Light", "Dim", "OLED"),
     "accent": ("System", "Blue", "Red"),

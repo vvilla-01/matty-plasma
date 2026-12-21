@@ -229,6 +229,7 @@ C.ApplicationWindow {
         setup.back()
     }
     function tvEditing(field) { return keyboard.visible && keyboard.field===field }
+    function tvKey(action: string, repeat: bool): bool { return remoteTyping.handle(action,repeat) }
     onActiveChanged: if (active) client.markViewed()
     onNarrowChanged: showNav = !narrow || !client.channelId
     Shortcut { sequence: "Ctrl+,"; onActivated: ui.settings() }
@@ -317,6 +318,7 @@ C.ApplicationWindow {
         onRejected: { if (home.visible) Qt.callLater(home.enter); else Qt.callLater(setup.initialFocus) }
     }
     TvKeyboard { id: keyboard }
+    TvKeypad { id: remoteTyping }
     Notices {}
     ColumnLayout {
         anchors.fill: parent

@@ -1,0 +1,233 @@
+"""RC-6 keys delivered by Qt, including remapped regular keyboard events."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.__main__ import _window
+from matty.config import Config, validate
+from matty.keypad import Keypad, translated
+
+
+def press(win, key, *, repeat=False):
+    if isinstance(key, tuple):
+        scan, symbol = key
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, scan, symbol, 0, "", repeat)
+    else:
+        text = key if isinstance(key, str) else ""
+        event = QKeyEvent(QEvent.KeyPress, ord(key) if text else key, Qt.NoModifier, text, repeat)
+    QCoreApplication.sendEvent(win, event)
+    QTest.qWait(8)
+
+
+def sequence(win, keys):
+    for key in keys:
+        press(win, key)
+
+
+class RemoteInput(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                HOME=str(self.home),
+                XDG_CONFIG_HOME=str(self.home),
+                XDG_CACHE_HOME=str(self.home),
+            )
+        )
+
+    def test_dictionary_and_fallback(self):
+        pad = Keypad()
+        self.assertEqual(pad.words("43556")[0], "hello")
+        self.assertEqual(pad.words("62889")[0], "matty")
+        self.assertEqual(pad.words("4663")[:3], ["good", "home", "gone"])
+        self.assertEqual(pad.words("96753")[0], "world")
+        for value in ("", "1", "2" * 21, "98/8"):
+            self.assertFalse(pad.words(value))
+        self.assertEqual(pad.words("9" * 18), ["9" * 18])
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertEqual(Keypad().words("222"), ["222"])
+
+    def test_native_scan_and_symbol_normalization(self):
+        for scan, symbol, key in [
+            (360, 0, Qt.Key_Select),
+            (0, 0x10081160, Qt.Key_Select),
+            (182, 0, Qt.Key_Escape),
+            (0, 0x10081200, Qt.Key_0),
+            (529, 0, Qt.Key_9),
+            (530, 0, Qt.Key_Asterisk),
+            (0, 0x1008120B, Qt.Key_NumberSign),
+            (410, 0, Qt.Key_ChannelUp),
+            (0, 0x10081193, Qt.Key_ChannelDown),
+            (0, 0x1008116A, Qt.Key_Guide),
+            (0, 0x10081166, Qt.Key_Info),
+            (0, 0x1008FFA5, Qt.Key_Yellow),
+            (176, 0, Qt.Key_AudioRewind),
+        ]:
+            event = QKeyEvent(QEvent.KeyPress, Qt.Key_unknown, Qt.NoModifier, scan, symbol, 0)
+            self.assertEqual(translated(event), key)
+
+    def test_offline_defaults_are_validated_and_exported(self):
+        path = self.home / "offline.json"
+        cfg = Config(template=True)
+        for choice in ("Multi-tap", "Predictive", "Digits", "Off"):
+            cfg.settings["tvKeypad"] = choice
+            cfg.save(path)
+            self.assertEqual(Config(path, True).settings["tvKeypad"], choice)
+        with self.assertRaises(ValueError):
+            validate({"settings": {"tvKeypad": "custom"}})
+
+    def chat(self, win, c):
+        win.showNormal()
+        win.resize(1280, 720)
+        win.requestActivate()
+        c.demo()
+        QTest.qWait(250)
+        if c.bigscreen:
+            press(win, Qt.Key_Return)
+            QTest.qWait(200)
+        return win.findChild(QObject, "composer"), win.findChild(QObject, "tvKeypad")
+
+    def test_predictive_selection_and_changing_workspace(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            sequence(win, "4355604663")
+            self.assertEqual(c.currentDraft(), "hello good")
+            self.assertTrue(field.hasActiveFocus() and pad.property("shown"))
+            press(win, (0, 0x1008120A))
+            self.assertEqual(c.currentDraft(), "hello home")
+            press(win, Qt.Key_Backspace)
+            self.assertEqual(pad.property("sequence"), "466")
+            press(win, (523, 0))
+            press(win, (523, 0), repeat=True)
+            self.assertEqual(c.currentDraft(), "hello good")
+            press(win, Qt.Key_Return)
+            press(win, Qt.Key_Return, repeat=True)
+            self.assertFalse(pad.property("pending"))
+            self.assertEqual(c.currentDraft(), "hello good")
+            field.select(0, 5)
+            sequence(win, "96753")
+            self.assertEqual(c.currentDraft(), "world good")
+            field.setProperty("cursorPosition", 0)
+            self.assertFalse(pad.property("pending"))
+            press(win, "4")
+            self.assertEqual(c.currentDraft(), "iworld good")
+            old = c.channelId
+            press(win, (411, 0))
+            QTest.qWait(180)
+            self.assertNotEqual(c.channelId, old)
+            self.assertFalse(pad.property("shown"))
+            self.assertEqual(c.currentDraft(), "")
+            press(win, (410, 0))
+            QTest.qWait(180)
+            self.assertEqual(c.channelId, old)
+            self.assertEqual(c.currentDraft(), "iworld good")
+            press(win, (407, 0))
+            self.assertTrue(field.hasActiveFocus())
+            press(win, (408, 0))
+            QTest.qWait(180)
+            self.assertTrue(win.findChild(QObject, "chatExpressions").property("visible"))
+            press(win, (411, 0))
+            self.assertEqual(c.channelId, old)
+            press(win, Qt.Key_Close)
+            QTest.qWait(240)
+            press(win, (409, 0))
+            QTest.qWait(200)
+            self.assertTrue(win.findChild(QObject, "finderQuery").hasActiveFocus())
+            sequence(win, "43556")
+            self.assertEqual(win.findChild(QObject, "finderQuery").property("text"), "hello")
+            press(win, Qt.Key_Escape)
+            QTest.qWait(180)
+            press(win, (406, 0))
+            self.assertTrue(win.property("tvLanding"))
+            press(win, (373, 0))
+            self.assertTrue(win.property("showNav") and not win.property("tvLanding"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_multi_tap_timeout_and_editor_safety(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            sequence(win, [(0, 0x1008120B), "2", "2", Qt.Key_Right, "2", "8"])
+            self.assertEqual(c.currentDraft(), "bat")
+            QTest.qWait(1210)
+            press(win, "8")
+            self.assertEqual(c.currentDraft(), "batt")
+            sequence(win, "#999011")
+            self.assertEqual(c.currentDraft(), "battY ,")
+            sequence(win, "#12300")
+            self.assertEqual(c.currentDraft(), "battY ,12300")
+            press(win, Qt.Key_Clear)
+            self.assertEqual(c.currentDraft(), "battY ,1230")
+            c.setting("tvKeypad", "Off")
+            sequence(win, "2244")
+            self.assertEqual(c.currentDraft(), "battY ,12302244")
+            self.assertFalse(pad.property("shown"))
+            c.setting("tvKeypad", "Multi-tap")
+            press(win, Qt.Key_Menu)
+            QTest.qWait(190)
+            self.assertEqual(win.activeFocusItem().objectName(), "tvKeyboardKeys")
+            sequence(win, "22")
+            self.assertTrue(c.currentDraft().endswith("44b"))
+            press(win, Qt.Key_Escape)
+            QTest.qWait(200)
+            self.assertTrue(field.hasActiveFocus())
+            self.assertFalse(pad.property("shown"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_literal_secret_pin_and_mfa_and_masked_keyboard(self):
+        def probe(win, c):
+            win.requestActivate()
+            QTest.qWait(180)
+            expr = QQmlExpression(
+                QQmlEngine.contextForObject(win),
+                win,
+                'setup.login(client.saveServer("Home","chat.example.org",""))',
+            )
+            expr.evaluate()
+            self.assertFalse(expr.hasError())
+            QTest.qWait(190)
+            pad = win.findChild(QObject, "tvKeypad")
+            for name in ("loginMfa", "loginSecret"):
+                field = win.findChild(QObject, name)
+                field.forceActiveFocus()
+                sequence(win, ["4", "4", "5", (520, 0)])
+                self.assertEqual(field.property("text"), "4450")
+                self.assertFalse(pad.property("shown"))
+                press(win, (360, 0x10081160))
+                QTest.qWait(210)
+                sequence(win, "23")
+                self.assertEqual(field.property("text"), "445023")
+                self.assertEqual(win.findChild(QObject, "keyboardPreview").property("text"), "••••••")
+                self.assertFalse(pad.property("shown"))
+                press(win, Qt.Key_Escape)
+                QTest.qWait(190)
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_desktop_numeric_keys_are_literal(self):
+        def probe(win, c):
+            field, pad = self.chat(win, c)
+            field.forceActiveFocus()
+            sequence(win, "43556#*")
+            self.assertEqual(c.currentDraft(), "43556#*")
+            self.assertFalse(pad.property("shown"))
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)

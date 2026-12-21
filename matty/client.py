@@ -23,6 +23,7 @@ from .outgoing import sanitize
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
 from .plugin import looks_like_token
 from .preload import PAGE, LoadAhead, merge_changes, watermark
+from .reading import ReadingPosition, counts_for, system_notice
 from .sample import sample
 from .storage import History
 from .upload_previews import UploadPreviews
@@ -402,6 +403,7 @@ class Client(QObject):
         self._count_revision = {}
         self._last_seen = {}
         self._unread_since = 0
+        self._reading = ReadingPosition()
         self._last_alert = {}
         self._recent_events = {}
         self._destination = self._landing = None
@@ -1420,6 +1422,7 @@ class Client(QObject):
         self._members = []
         self._memberIds = []
         self._posts = []
+        self._reading = ReadingPosition()
         self.navigation.emit()
         self.timeline.emit()
         self.roster.emit()
@@ -1754,6 +1757,7 @@ class Client(QObject):
         self._channel, self._channelInfo = {}, {}
         self._channelBusy = self._loading = False
         self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
+        self._reading = ReadingPosition()
         self.timeline.emit()
         self.roster.emit()
         self.navigation.emit()
@@ -1843,6 +1847,7 @@ class Client(QObject):
         self._destination = None
         self._channelInfo, self._channelBusy = {}, False
         self._unread_since = self._last_seen.get(cid, 0) if not root and self._channel.get("unread") else 0
+        self._reading = ReadingPosition()
         self._last_channel[self._teamId] = cid
         different = cid != self._channelId
         self._channelId = self.api.channel_id = cid
@@ -2108,7 +2113,7 @@ class Client(QObject):
             )
             self.req("GET", path, got)
 
-    def _render(self):
+    def _render(self, arrival=""):
         items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
         if self._settings["collapsed"] and not self._rootId:
             items = [p for p in items if not p.get("root_id")]
@@ -2145,7 +2150,7 @@ class Client(QObject):
             row["newDivider"] = bool(
                 self._unread_since
                 and p.get("create_at", 0) > self._unread_since
-                and p["user_id"] != self._myId
+                and counts_for(p, self._myId)
                 and not divider
             )
             divider = divider or row["newDivider"]
@@ -2165,10 +2170,20 @@ class Client(QObject):
             out.append(row)
         if self._posts != out:
             self._posts = out
+            if self.atEnd:
+                self._reading.follow(out)
+            else:
+                self._reading.refresh(out, self._myId, self._rootId, arrival)
             self.timeline.emit()
+
+    @Slot(int, str, result=int)
+    def unreadBelow(self, index, key):
+        return self._reading.below(self._posts, index, key)
 
     @Slot(bool, bool)
     def visibleState(self, chat, end):
+        if end and not self.atEnd:
+            self._reading.follow(self._posts)
         self.visibleChat, self.atEnd = chat, end
         self.markViewed()
 
@@ -2190,22 +2205,25 @@ class Client(QObject):
         if not newest:
             return
         latest = newest["id"]
-        if latest == self._viewed:
+        stamp = conv.number(newest.get("create_at"))
+        if latest == self._viewed or (self._rootId and not stamp):
             return
         self._viewed = latest
         cid = self._channelId
         account = self._active
         root = self._rootId
-        stamp = conv.number(newest.get("create_at"))
         if self._rootId:
             # Never mark replies newer than the visible snapshot as read.
-            shown = stamp or clock()
+            generation = self._gen
 
             def read_thread(data, error, *_):
-                if not error and account:
-                    account.seen(cid, root, shown)
+                if error:
+                    if self._active is account and self._gen == generation and self._viewed == latest:
+                        self._viewed = ""
+                elif account:
+                    account.seen(cid, root, stamp)
 
-            self.req("PUT", self._thread_path() + "/read/" + str(shown), read_thread)
+            self.req("PUT", self._thread_path() + "/read/" + str(stamp), read_thread)
         else:
 
             def done(data, err, *_):
@@ -2542,7 +2560,10 @@ class Client(QObject):
                 self._demoPosts.setdefault(self._channelId, []).append(p)
             self.raw[pid] = p
             self._fetchUsers([p["user_id"]])
-        self._render()
+        # A pending send already triggered its jump when it was queued.
+        pending = p.get("pending_post_id")
+        replacement = pending and any(row["id"] == pending and row.get("localOnly") for row in self._posts)
+        self._render(pid if new else "")
         if self._rootId and self.history:
             self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
@@ -2552,7 +2573,8 @@ class Client(QObject):
             and pid in self.raw
             and (self._rootId or not p.get("root_id") or not self._settings["collapsed"])
         ):
-            self.newPost.emit(p.get("user_id") == self._myId)
+            if not replacement and not system_notice(p) and self._posts and self._posts[-1]["id"] == pid:
+                self.newPost.emit(p.get("user_id") == self._myId)
             self.markViewed()
 
     @Slot(str)

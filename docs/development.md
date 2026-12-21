@@ -26,6 +26,8 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 ## Code map
 
 - `matty/__main__.py` initializes Qt, QML, tray integration and remote navigation. `matty/qml` contains the workspace, TV controls, dialogs and views.
+- `matty/keypad.py` normalizes native XKB codes and reads the [packaged English index](../matty/keypad-NOTICE.md) lazily. `TvKeypad.qml` handles pending input within the current editor. Check both stock RC-6 codes and a receiver mapped to ordinary digits, Enter, Escape and Backspace. Test a masked editor, moving the cursor and switching workspaces. The keypad needs no device permissions.
+- `reading.py` tracks visible replies independently of remote read receipts. Test deletes, updates, delayed delivery and history loads while partway up a thread. For the gallery, test media-key seeking, photo indicators, overlay visibility, touch paging and restoring focus.
 - `client.py` manages application and conversation state. `network.py` scopes authentication to a selected server and invalidates outstanding callbacks when switching. `config.py` and `storage.py` separate public config, wallet entries and encrypted snapshots.
 - `extras.py` and `extra_admin.py` handle interactive integrations, profiles and admin workflows. `plugin.py`, `release.py` and `whep.py` implement the Matty Plugin panel and player.
 - `composer.py` preserves emoji shortcodes in Qt text documents. `formatting.py` renders message parts, code and link cards. `paste.py`, `media.py` and `banner.py` handle clipboard review, the attachment gallery and profile banners.

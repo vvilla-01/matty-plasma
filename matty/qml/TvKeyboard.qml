@@ -35,7 +35,8 @@ C.Popup {
         (punctuation ? "\\;'\"<>,.?`" : upper ? "ZXCVBNM./@" : "zxcvbnm./@").split(""),
         [upper ? "abc" : "ABC", punctuation ? "a…z" : "#+=", qsTr("Space"), "⌫", qsTr("Done")]
     ]
-    readonly property bool secret: field && field.echoMode !== undefined && field.echoMode !== TextInput.Normal
+    readonly property bool secret: !!field && ((field.echoMode !== undefined && field.echoMode !== TextInput.Normal)
+        || !!(field.inputMethodHints & (Qt.ImhSensitiveData | Qt.ImhHiddenText)) || field.objectName==="loginMfa")
     focus: true
     modal: true
     C.Overlay.modal: Rectangle { color: Qt.alpha(ui.bg,.88) }

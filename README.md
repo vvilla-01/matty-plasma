@@ -54,6 +54,19 @@ After the first connection, **Open conversation** resumes the current channel. *
 | OK or Select | Open the focused item or a message’s actions. In an editable field, Select or Media Center OK opens the on-screen keyboard |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
+| Guide and CH +/− | Open the channel list or move between visible text conversations |
+| Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
+| Info in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
+
+### HP Media Center number pad
+
+On Bigscreen, start typing from the timeline or focus the message box. Press **4 3 5 5 6** for “hello”, **0** for a space and **9 6 7 5 3** for “world”. One press represents each letter. The highlighted guess is already in your draft. Press **\*** to cycle through alternatives. For example, **4 6 6 3** offers “good” and then “home”. **Clear** removes a digit. **OK** or **Right** accepts the word without sending. **1** cycles punctuation. To send, select the Send button or use Enter when enabled.
+
+Press **#** to switch between predictive English, **abc**, **ABC** and **123** for the current field. In multi-tap mode press **2** once for A, twice for B or three times for C. Pause for a little over a second or press Right between letters on the same button. Use multi-tap for names and words outside the [local vocabulary](matty/keypad-NOTICE.md). Use **Settings → Chat → Bigscreen number pad** to set the default, including **Off** for a physical keyboard. In TV mode an ordinary number row and a remote mapped to those keys behave alike.
+
+Prediction is available for chat, thread replies, search and emoji search. Other text fields start in multi-tap or digits. Sensitive fields, two-factor codes and certificate fingerprints use literal digits. Matty listens only in its TV window. It does not remap system keys or open input devices. Plasma may reserve Home and Menu. A receiver that maps OK to Enter can open the keyboard on an empty field or send a finished draft with Enter enabled. Select or Menu in a field opens the D-pad keyboard.
+
+In a thread, the new reply count falls as you read. Edits, deletions and system messages do not add to the count. In the attachment gallery, use Left and Right on photos, Info to switch to an unobstructed view, and OK on a photo indicator to jump directly to it. Video controls hide during playback.
 
 The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
 
@@ -139,7 +152,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.13.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.13.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.14.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.14.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
