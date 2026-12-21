@@ -36,7 +36,13 @@ def png(width=600, height=240, animated=False, payload=None, blocksize=32768):
     # Fine opaque strokes, semitransparent edges, and invisible pixels.
     row = b"\x00" + bytes.fromhex("fffeff00 0f1226ff b49f837f") * 200
     raw = zlib.compress(row * 240, 0) if payload is None else payload
-    extra = chunk(b"eXIf", ROTATE + PRIVATE) + chunk(b"tEXt", PRIVATE) + chunk(b"sRGB", b"\0")
+    extra = (
+        chunk(b"eXIf", ROTATE + PRIVATE)
+        + chunk(b"tEXt", PRIVATE)
+        + chunk(b"iCCP", b"private\0\0" + zlib.compress(PRIVATE))
+        + chunk(b"pHYs", bytes(9))
+        + chunk(b"sRGB", b"\0")
+    )
     frame = struct.pack(">IIIIHHBB", width, height, 0, 0, 1, 10, 0, 0)
     if animated:
         extra += chunk(b"acTL", struct.pack(">II", 2, 0)) + chunk(b"fcTL", bytes(4) + frame)
@@ -57,6 +63,7 @@ class ImageCompression(unittest.TestCase):
         self.assertLessEqual(len(data) * 8, len(clean[2]) * 7)
         self.assertNotIn(PRIVATE, data)
         self.assertNotIn(EXIF, data)
+        self.assertNotIn(b"JFIF", data)
         self.assertEqual(sanitize(name, data)[2], data)
         image = QImage.fromData(data)
         self.assertEqual(image.size().toTuple(), (960, 2560))
@@ -78,6 +85,8 @@ class ImageCompression(unittest.TestCase):
         self.assertEqual((name, mime), clean[:2])
         self.assertLess(len(data), len(clean[2]) // 2)
         self.assertNotIn(PRIVATE, data)
+        self.assertNotIn(b"iCCP", data)
+        self.assertNotIn(b"pHYs", data)
         self.assertIn(chunk(b"sRGB", b"\0"), data)
         self.assertIn(b"eXIf", data)
         self.assertEqual(sanitize(name, data)[2], data)
@@ -95,6 +104,10 @@ class ImageCompression(unittest.TestCase):
 
     def test_animated_and_unsupported_formats_pass_through(self):
         clean = sanitize("motion.png", png(animated=True))
+        self.assertNotIn(b"iCCP", clean[2])
+        self.assertNotIn(b"pHYs", clean[2])
+        self.assertIn(b"eXIf", clean[2])
+        self.assertEqual(clean[2].count(b"fcTL"), 2)
         self.assertTrue(compression_candidate(*clean[1:]))
         self.assertIs(compress_image(*clean)[2], clean[2])
         for mime, data in (

@@ -123,14 +123,15 @@ class UploadTiles(unittest.TestCase):
         c = self.client
         self.assertFalse(picture(b"<svg></svg>"))
         with patch("matty.upload_previews.QMediaPlayer") as decoder:
-            c._upload_bytes("video.webm", b"#EXTM3U\nhttps://example.invalid/stream")
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                c._upload_bytes("video.webm", b"#EXTM3U\nhttps://example.invalid/stream")
             c._upload_bytes("notes.txt", b"local")
             QTest.qWait(20)
             decoder.assert_not_called()
-        self.assertTrue(c.attachments[0]["video"])
+        self.assertEqual(c.attachments[0]["name"], "notes.txt")
         self.assertFalse(c.attachments[0].get("preview"))
         self.replies[0].complete("../invalid")
-        self.assertEqual(len(c.attachments), 1)
+        self.assertFalse(c.attachments)
 
     def test_encrypted_outbox_contains_only_server_id_and_name(self):
         c = self.client
@@ -141,7 +142,9 @@ class UploadTiles(unittest.TestCase):
         box.attach(history, self.fail)
         box.add("room", "", "alice", "text", c.attachments, 1)
         rows = json.loads(history._read(box.path, box.context, 1024 * 1024))
-        self.assertEqual(rows[0]["uploads"], [{"id": "uploaded", "name": "photo.png"}])
+        name = c.attachments[0]["name"]
+        self.assertRegex(name, r"^[a-f0-9]{32}\.png$")
+        self.assertEqual(rows[0]["uploads"], [{"id": "uploaded", "name": name}])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "Optional video fixture generator requires ffmpeg")
     def test_video_frame_stays_with_original_draft_and_cancel_stops_decoder(self):
@@ -170,6 +173,8 @@ class UploadTiles(unittest.TestCase):
         ).stdout
         c = self.client
         c._upload_bytes("synthetic.webm", video)
+        self.assertTrue(c._upload_previews.worker.waitForDone(10000))
+        self.app.processEvents()
         self.replies[-1].complete("file")
         original = c.attachments[0]
         c._channelId = "another"
@@ -183,6 +188,8 @@ class UploadTiles(unittest.TestCase):
         self.assertGreater(frame.pixelColor(20, 20).red(), 220)
         self.assertFalse(c.attachments or c._upload_previews.jobs)
         c._upload_bytes("again.webm", video)
+        self.assertTrue(c._upload_previews.worker.waitForDone(10000))
+        self.app.processEvents()
         c._upload_previews._next_frame()
         self.assertIsNotNone(c._upload_previews.player)
         c.removeUpload(0)
@@ -215,7 +222,7 @@ class UploadTiles(unittest.TestCase):
             self.replies[0].uploadProgress.emit(50, 100)
             QTest.qWait(30)
             self.assertEqual(button, window.activeFocusItem())
-            self.assertIn("photo.png", button.property("tip"))
+            self.assertRegex(button.property("tip"), r"[0-9a-f]{32}\.png")
             press(Qt.Key_Right, "removeUpload1")
             press(Qt.Key_Down, "composer")
             press(Qt.Key_Up, "removeUpload1")

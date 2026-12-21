@@ -11,17 +11,19 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage, QImageReader, QPixmap
 
+from .upload_limits import MAX_RECORDING, MAX_UPLOAD, over_limit
+
 MAX_FILES = 10
 MAX_BYTES = 64 * 1024 * 1024
 WORKER_THRESHOLD = 128 * 1024
 RECORDINGS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".wav", ".flac", ".ogg", ".ogv"}
-LIMIT_MESSAGE = "Select up to 10 files. Each must fit in 64 MiB after compression."
+LIMIT_MESSAGE = "Select up to 10 files per message."
 INVALID = "Choose local files only. Links and private application folders cannot be shared."
 
 
 def input_limit(path):
     # This only admits a recording for inspection. Its bytes must match a supported container.
-    return 1024**3 if path.suffix.lower() in RECORDINGS else MAX_BYTES
+    return MAX_RECORDING if path.suffix.lower() in RECORDINGS else MAX_UPLOAD
 
 
 def upload_name(name):
@@ -85,7 +87,7 @@ def identity(info, limit=MAX_BYTES):
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("Select local files only. Folders cannot be uploaded.")
     if info.st_size > limit:
-        raise ValueError(LIMIT_MESSAGE)
+        raise ValueError(over_limit(limit))
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
@@ -105,10 +107,10 @@ def checked_file(path, expected=None, limit=MAX_BYTES):
             raise ValueError("A file changed while reading it. Paste it again to review it.")
 
 
-def read_snapshot(src):
+def read_snapshot(src, limit=MAX_BYTES):
     size = os.fstat(src.fileno()).st_size
-    if size > MAX_BYTES:
-        raise ValueError(LIMIT_MESSAGE)
+    if size > limit:
+        raise ValueError(over_limit(limit))
     src.seek(0)
     data = src.read(size)
     if len(data) != size:
@@ -144,7 +146,7 @@ def encode_png(image):
     if not image.save(buffer, "PNG"):
         raise ValueError("Could not encode the pasted image.")
     if buffer.size() > MAX_BYTES:
-        raise ValueError(LIMIT_MESSAGE)
+        raise ValueError("The clipboard image exceeds 64 MiB.")
     return bytes(buffer.data())
 
 
@@ -160,7 +162,7 @@ def clipboard_image(mime):
         if mime.hasFormat(kind):
             raw = mime.data(kind)
             if raw.size() > MAX_BYTES:
-                raise ValueError(LIMIT_MESSAGE)
+                raise ValueError("The clipboard image exceeds 64 MiB.")
             buffer = QBuffer(raw)
             buffer.open(QIODevice.ReadOnly)
             reader = QImageReader(buffer, kind.split("/")[1].encode())

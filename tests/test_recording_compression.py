@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from matty.recording_compression import compress_recording
+from matty import recording_compression
 
 FFMPEG = "/usr/bin/ffmpeg"
 FFPROBE = "/usr/bin/ffprobe"
@@ -48,15 +48,16 @@ def fixture(source, *encoding):
         return dest.read()
 
 
-def compress(name, data, cancelled=None):
+def compress(name, data, cancelled=None, **options):
     with memory_file() as src:
         src.write(data)
         src.seek(0)
-        result = compress_recording(name, src, cancelled or Event())
-        src.seek(0)
-        if src.read() != data:
-            raise AssertionError("The original recording was modified")
-        return result
+        try:
+            return recording_compression.compress_recording(name, src, cancelled or Event(), **options)
+        finally:
+            src.seek(0)
+            if src.read() != data:
+                raise AssertionError("The original recording was modified")
 
 
 class RecordingSafetyTests(unittest.TestCase):
@@ -187,9 +188,38 @@ class RecordingCompressionTests(unittest.TestCase):
         )
 
     def test_oversize_conversion_is_never_sent_truncated(self):
-        with patch("matty.recording_compression.MAX_BYTES", 32768):
-            with self.assertRaisesRegex(ValueError, "64 MiB"):
-                compress("large.mkv", self.screen)
+        with self.assertRaisesRegex(ValueError, "32 KiB upload limit"):
+            compress("large.mkv", self.screen, limit=32768)
+
+    def test_second_attempt_discards_the_oversized_first_output(self):
+        encode = recording_compression._encode
+        updates = []
+        attempts = []
+
+        def overflow_once(src, kind, video, bitrate, dest, cancelled, **options):
+            attempts.append(bitrate)
+            if len(attempts) == 1:
+                # Model a size guard firing with a partial file and consumed input.
+                src.seek(0, os.SEEK_END)
+                dest.write(b"discarded first attempt")
+                dest.truncate(MIB + 1)
+                return False
+            return encode(src, kind, video, bitrate, dest, cancelled, **options)
+
+        with patch.object(recording_compression, "_encode", side_effect=overflow_once):
+            result = compress(
+                "desk.mkv",
+                self.screen,
+                limit=MIB,
+                progress=lambda attempt, percent: updates.append((attempt, percent)),
+            )
+        self.assertEqual(len(attempts), 2)
+        self.assertLess(attempts[1], attempts[0])
+        output = self.assert_recording(result, self.screen, "desk.webm", "video/webm", ["vp9", "opus"], 3)
+        self.assertLessEqual(len(output), MIB)
+        self.assertNotIn(b"discarded first attempt", output)
+        self.assertEqual({attempt for attempt, _ in updates}, {1, 2})
+        self.assertTrue(all(-1 <= percent <= 100 for _, percent in updates))
 
     def test_low_bitrate_video_and_alpha_pass_through(self):
         for attrs in ({"pix_fmt": "rgba"}, {"tags": {"ALPHA_MODE": "1"}}, {"codec_name": "vp9"}):
@@ -208,7 +238,7 @@ class RecordingCompressionTests(unittest.TestCase):
                 self.assertIsNone(compress("sample.mkv", self.screen))
                 encoder.assert_not_called()
 
-    def test_large_opus_is_not_compressed_again(self):
+    def test_efficient_opus_is_reencoded_only_if_the_server_limit_requires_it(self):
         opus = fixture(
             "sine=frequency=110:sample_rate=48000:duration=34",
             "-c:a",
@@ -221,7 +251,12 @@ class RecordingCompressionTests(unittest.TestCase):
             "ogg",
         )
         self.assertGreater(len(opus), MIB)
-        self.assertIsNone(compress("already.ogg", opus))
+        with patch.object(recording_compression, "_encode") as encoder:
+            self.assertIsNone(compress("already.ogg", opus, limit=2 * MIB))
+            encoder.assert_not_called()
+        result = compress("already.ogg", opus, limit=MIB)
+        output = self.assert_recording(result, opus, "already.ogg", "audio/ogg", ["opus"], 34)
+        self.assertLessEqual(len(output), MIB)
 
     def test_encoder_failure_cannot_silently_send_original(self):
         launch = subprocess.Popen
@@ -244,3 +279,15 @@ class RecordingCompressionTests(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError("Cancelled work started a codec")):
             with self.assertRaises(ValueError):
                 compress("desk.mkv", self.screen, cancelled)
+
+    def test_cancel_during_progress_never_retries_or_returns_a_partial_file(self):
+        cancelled = Event()
+        attempts = set()
+
+        def stop(attempt, percent):
+            attempts.add(attempt)
+            cancelled.set()
+
+        with self.assertRaises(ValueError):
+            compress("desk.mkv", self.screen, cancelled, limit=MIB, progress=stop)
+        self.assertEqual(attempts, {1})

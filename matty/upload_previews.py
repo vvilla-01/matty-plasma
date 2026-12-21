@@ -11,6 +11,7 @@ from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 
 from .media import STILL_LIMIT, video_format
 from .paste import MAX_BYTES, MAX_FILES
+from .upload_limits import LARGE_FILE, effective_limit, over_limit
 from .upload_preparation import prepare_upload
 
 TILE = QSize(192, 192)
@@ -73,14 +74,18 @@ class UploadPreviews(QObject):
     """Track requests independently of the visible draft. Decode one silent movie at a time."""
 
     prepared = Signal(str, object, str)
+    encoding = Signal(str, int, int)
 
     def __init__(self, client):
         super().__init__(client)
         self.client = weakref.proxy(client)
         self.jobs = {}
+        self.waiting = {}
+        self.preparing = ""
         self.worker = QThreadPool(self)
         self.worker.setMaxThreadCount(1)
         self.prepared.connect(self._prepared, Qt.QueuedConnection)
+        self.encoding.connect(self._progress, Qt.QueuedConnection)
         self.current = ""
         self.player = self.sink = None
         self.timeout = QTimer(self, singleShot=True, interval=5000)
@@ -96,7 +101,7 @@ class UploadPreviews(QObject):
         client = self.client
         return client.api.epoch, client._site, client._myId
 
-    def prepare(self, items, item, source):
+    def prepare(self, items, item, source, limit):
         key, name = item["pending"], item["name"]
         stop = Event()
         self.jobs[key] = _Upload(self.client.channelId, items, item, cancelled=stop, owner=self._owner())
@@ -106,7 +111,13 @@ class UploadPreviews(QObject):
                 return
             result, error = None, ""
             try:
-                result = prepare_upload(name, source, stop)
+                result = prepare_upload(
+                    name,
+                    source,
+                    stop,
+                    limit,
+                    lambda attempt, percent: self.encoding.emit(key, attempt, percent),
+                )
             except ValueError as exc:
                 error = str(exc)
             except Exception:
@@ -115,7 +126,30 @@ class UploadPreviews(QObject):
             if not stop.is_set():
                 self.prepared.emit(key, result, error)
 
-        self.worker.start(work)
+        self.waiting[key] = work
+        self._pump()
+
+    def _pump(self):
+        # Large bodies remain owned by Qt until completion. Limit the number
+        # of those in flight as well as running a single encoder at a time.
+        if self.preparing or not self.waiting:
+            return
+        self.preparing = next(iter(self.waiting))
+        self.worker.start(self.waiting.pop(self.preparing))
+
+    def _release(self, key):
+        self.waiting.pop(key, None)
+        if self.preparing == key:
+            self.preparing = ""
+            self._pump()
+
+    @Slot(str, int, int)
+    def _progress(self, key, attempt, percent):
+        job = self.jobs.get(key)
+        if job and job.cancelled is not None:
+            job.item.update(attempt=attempt, progress=percent)
+            if job.items is self.client.attachments:
+                self.client.changed.emit()
 
     @Slot(str, object, str)
     def _prepared(self, key, result, error):
@@ -126,13 +160,17 @@ class UploadPreviews(QObject):
             self.cancel(key)
             self.client.changed.emit()
             return
-        if not result or len(result[2]) > MAX_BYTES:
+        limit = effective_limit(self.client._server_file_limit)
+        if not result or len(result[2]) > limit:
             self.cancel(key)
-            self.client.feedback.emit(error or "This attachment cannot fit in 64 MiB.")
+            self.client.feedback.emit(error or over_limit(limit))
             self.client.changed.emit()
             return
         job.cancelled = None
+        job.item["progress"] = -1
         self.client._post_upload(job.channel, job.items, job.item, *result)
+        if len(result[2]) < LARGE_FILE:
+            self._release(key)
 
     def add(self, items, item, mime, data):
         key = item["pending"]
@@ -173,6 +211,7 @@ class UploadPreviews(QObject):
         reply.uploadProgress.connect(progress)
 
     def completed(self, key):
+        self._release(key)
         job = self.jobs.get(key)
         if job:
             job.reply = None
@@ -187,6 +226,7 @@ class UploadPreviews(QObject):
             job.cancelled.set()
             if job.item in job.items:
                 job.items.remove(job.item)
+        self._release(key)
         job.data = b""
         reply, job.reply = job.reply, None
         if reply is not None and reply.isRunning():
@@ -195,6 +235,7 @@ class UploadPreviews(QObject):
             self._finish_frame()
 
     def clear(self):
+        self.waiting.clear()
         for key in list(self.jobs):
             self.cancel(key)
         self.worker.clear()

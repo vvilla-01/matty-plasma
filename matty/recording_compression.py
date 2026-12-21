@@ -3,16 +3,25 @@
 import json
 import math
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
 
 from .outgoing import IMAGE_BRANDS
-from .paste import MAX_BYTES
+from .upload_limits import DEFAULT_TARGET, MAX_UPLOAD, MIB, size_text
 
-MIN_RECORDING = 1024 * 1024
+MIN_RECORDING = MIB
 ERROR = "Could not compress this recording safely. Try exporting a smaller WebM or MP4."
-TOO_BIG = "This recording still exceeds 64 MiB. Trim it or export a smaller copy."
+
+
+class RecordingTooLarge(ValueError):
+    def __init__(self, limit):
+        super().__init__(
+            f"The recording could not fit the {size_text(limit)} upload limit. Trim it and retry."
+        )
+
+
 RAW = {"rawvideo", "ffv1", "huffyuv", "utvideo", "qtrle", "png", "prores", "mjpeg", "zmbv", "tscc"}
 
 
@@ -34,19 +43,35 @@ def memory_file():
     return os.fdopen(os.memfd_create("matty-media"), "w+b", buffering=0)
 
 
-def _run(command, src, dest, cancelled, timeout, limit):
+def _run(command, src, dest, cancelled, timeout, limit, report=None):
     if cancelled.is_set():
         raise ValueError("Cancelled")
     start = time.monotonic()
     src.seek(0)
     # No paths, shell, ambient credentials, FFREPORT, GPU or network protocols.
-    with subprocess.Popen(
-        command, stdin=src, stdout=dest, stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, close_fds=True
-    ) as process:
+    with (
+        memory_file() as stats,
+        subprocess.Popen(
+            command,
+            stdin=src,
+            stdout=dest,
+            stderr=stats if report else subprocess.DEVNULL,
+            env={"LC_ALL": "C"},
+            close_fds=True,
+        ) as process,
+    ):
+        offset = 0
         try:
             while process.poll() is None:
                 if cancelled.wait(0.1) or time.monotonic() - start > timeout:
                     raise ValueError(ERROR)
+                if report:
+                    block = os.pread(stats.fileno(), 8192, offset)
+                    if block:
+                        offset += len(block)
+                        times = re.findall(rb"^out_time_us=(\d{1,15})$", block, re.MULTILINE)
+                        if times:
+                            report(int(times[-1]) / 1_000_000)
                 if os.fstat(dest.fileno()).st_size > limit:
                     return False
             if process.returncode:
@@ -94,12 +119,15 @@ def _probe(src, kind, cancelled):
     return streams, duration
 
 
-def _encode(src, kind, video, bitrate, dest, cancelled):
+def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, retry, report):
     command = [
         "/usr/bin/ffmpeg",
         "-nostdin",
         "-v",
-        "error",
+        "quiet",
+        "-nostats",
+        "-progress",
+        "pipe:2",
         "-xerror",
         "-max_alloc",
         "134217728",
@@ -112,29 +140,28 @@ def _encode(src, kind, video, bitrate, dest, cancelled):
         command += ["-hwaccel", "none"]
     command += _input(kind)
     if video:
-        # Apply the phone rotation first. Bound both axes without enlarging small recordings.
+        # Apply the phone rotation first. Avoid upscaling or duplicating slow captures.
+        long, short, fps = (1280, 720, 24) if retry else (1920, 1080, 30)
         scale = (
-            "scale=w='min(iw,if(gte(iw,ih),1920,1080))':h='min(ih,if(gte(iw,ih),1080,1920))':"
+            f"scale=w='min(iw,if(gte(iw,ih),{long},{short}))':h='min(ih,if(gte(iw,ih),{short},{long}))':"
             "force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
         )
         num, den = map(int, video.get("avg_frame_rate", "0/0").split("/"))
-        if den > 0 and num > 30 * den:
-            scale = "fps=30," + scale
+        if den > 0 and num > fps * den:
+            scale = f"fps={fps}," + scale
         command += [
             "-map",
             "0:V:0",
             "-vf",
             scale,
             "-fpsmax",
-            "30",
+            str(fps),
             "-pix_fmt",
             "yuv420p",
             "-c:v",
             "libvpx-vp9",
             "-b:v",
             str(bitrate),
-            "-crf",
-            "30",
             "-deadline",
             "realtime",
             "-cpu-used",
@@ -144,8 +171,13 @@ def _encode(src, kind, video, bitrate, dest, cancelled):
             "-row-mt",
             "1",
             "-threads:v",
-            "2",
+            "3",
         ]
+        if retry and bitrate:
+            # Switch from constrained quality to rate control after a real overshoot.
+            command += ["-minrate", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(2 * bitrate)]
+        else:
+            command += ["-crf", "35" if retry else "30"]
     command += [
         "-map",
         "0:a?",
@@ -155,30 +187,44 @@ def _encode(src, kind, video, bitrate, dest, cancelled):
         "-1",
         "-map_metadata:s",
         "-1",
+        "-bitexact",
         "-map_chapters",
         "-1",
         "-c:a",
         "libopus",
         "-b:a",
-        "112k",
+        str(audio_rate),
         "-threads:a",
         "1",
-        # Never accept a stream cut short by -fs. The guard lies beyond the acceptance limit.
+        # -fs can return success on a partial file. Keep its threshold above our acceptance limit.
         "-fs",
-        str(MAX_BYTES + MIN_RECORDING),
+        str(limit + MIB),
         "-f",
         "webm" if video else "ogg",
         "fd:",
     ]
-    return _run(command, src, dest, cancelled, 900, MAX_BYTES)
+    return _run(command, src, dest, cancelled, 900, limit, report)
 
 
-def compress_recording(name, src, cancelled):
+def _rates(size, limit, duration, audio_count, retry):
+    # Budget for all tracks and WebM overhead. A generous server limit must not
+    # inflate a recording or prevent a large but already encoded capture shrinking.
+    target = min(limit, DEFAULT_TARGET, size)
+    if not duration:
+        return 0, 64000 if retry else 112000
+    total = int(8 * target * (0.73 if retry else 0.88) / duration)
+    audio_rate = min(64000 if retry else 112000, max(24000, total // max(1, audio_count)))
+    if not retry and duration <= 60 and size <= limit:
+        return 0, audio_rate
+    return max(120000, min(1600000 if retry else 3000000, total - audio_count * audio_rate)), audio_rate
+
+
+def compress_recording(name, src, cancelled, limit=MAX_UPLOAD, progress=None):
     """Return a smaller complete recording, or None to use the ordinary sanitizer."""
     if cancelled.is_set():
         raise ValueError("Cancelled")
     size = os.fstat(src.fileno()).st_size
-    if size < MIN_RECORDING:
+    if size < MIN_RECORDING and size <= limit:
         return None
     kind = container(os.pread(src.fileno(), 16, 0))
     if not kind:
@@ -187,7 +233,6 @@ def compress_recording(name, src, cancelled):
         streams, duration = _probe(src, kind, cancelled)
         videos = [s for s in streams if s["codec_type"] == "video"]
         audio = [s for s in streams if s["codec_type"] == "audio"]
-        bitrate = 0
         # Editing projects, captions, HDR and alpha need a different export workflow.
         if (
             len(videos) > 1
@@ -213,40 +258,66 @@ def compress_recording(name, src, cancelled):
             raw = video.get("codec_name") in RAW
             # Leave already efficient streams alone. Resolution matters more than file size alone.
             floor = max(768000, min(5000000, pixels * 2.5)) + len(audio) * 112000
-            if not raw and size <= MAX_BYTES and size * 8 <= duration * floor:
+            if not raw and size <= min(limit, 32 * MIB) and size * 8 <= duration * floor:
                 return None
-            # Keep short clips at constant quality. For longer recordings leave room for
-            # audio, variable bit rate peaks and container overhead under the upload cap.
-            if duration > 60:
-                bitrate = max(400000, int(MAX_BYTES * 8 * 0.88 / duration) - 128000 * len(audio))
         else:
             video = None
             if len(audio) != 1:
                 return None
             raw = audio[0].get("codec_name", "").startswith(("pcm_", "flac", "alac"))
-            if not raw and size <= MAX_BYTES:
+            if not raw and size <= limit:
                 return None
 
-        with memory_file() as out:
-            fits = _encode(src, kind, video, bitrate, out, cancelled)
-            if not fits and (raw or size > MAX_BYTES):
-                raise ValueError(TOO_BIG)
-            if size <= MAX_BYTES and (not fits or os.fstat(out.fileno()).st_size * 8 > size * 7):
-                if raw:
+        for attempt in (1, 2):
+            if cancelled.is_set():
+                raise ValueError("Cancelled")
+            retry = attempt == 2
+            bitrate, audio_rate = _rates(size, limit, duration, len(audio), retry)
+            last = -2
+
+            def report(seconds):
+                nonlocal last
+                percent = min(99, int(seconds * 100 / duration)) if duration else -1
+                if progress and percent > last:
+                    last = percent
+                    progress(attempt, percent)
+
+            report(0)
+            with memory_file() as out:
+                fits = _encode(
+                    src,
+                    kind,
+                    video,
+                    bitrate,
+                    out,
+                    cancelled,
+                    limit=limit,
+                    audio_rate=audio_rate,
+                    retry=retry,
+                    report=report if progress else None,
+                )
+                output_size = os.fstat(out.fileno()).st_size
+                if not fits or output_size > limit:
+                    if not raw and size <= limit:
+                        return None
+                    continue
+                if size <= limit and output_size * 8 > size * 7:
+                    if raw:
+                        continue
+                    return None
+                result, length = _probe(out, "matroska" if videos else "ogg", cancelled)
+                codecs = [s.get("codec_name") for s in result]
+                if (
+                    length <= 0
+                    or (duration and abs(duration - length) > 0.25)
+                    or codecs != ["vp9"] * len(videos) + ["opus"] * len(audio)
+                ):
                     raise ValueError(ERROR)
-                return None
-            result, length = _probe(out, "matroska" if videos else "ogg", cancelled)
-            codecs = [s.get("codec_name") for s in result]
-            if (
-                length <= 0
-                or (duration and abs(duration - length) > 0.25)
-                or codecs != ["vp9"] * len(videos) + ["opus"] * len(audio)
-            ):
-                raise ValueError(ERROR)
-            out.seek(0)
-            suffix, mime = (".webm", "video/webm") if videos else (".ogg", "audio/ogg")
-            return Path(name).stem + suffix, mime, out.read()
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        if str(exc) == TOO_BIG:
-            raise
+                out.seek(0)
+                suffix, mime = (".webm", "video/webm") if videos else (".ogg", "audio/ogg")
+                return Path(name).stem + suffix, mime, out.read()
+        raise RecordingTooLarge(limit)
+    except RecordingTooLarge:
+        raise
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError(ERROR) from exc

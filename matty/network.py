@@ -5,7 +5,7 @@ import re
 from urllib.parse import parse_qsl, unquote
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtNetwork import QHttpMultiPart, QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebSockets import QWebSocket
 
 from .config import normalize
@@ -132,7 +132,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.28.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.28.1 (Linux; KDE)")
         if token:
             req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
@@ -155,7 +155,10 @@ class Transport(QObject):
             ):
                 if isinstance(body.get(name), str):
                     credentials.append(body[name])
-        if body is not None and not isinstance(body, bytes):
+        multipart = isinstance(body, QHttpMultiPart)
+        if multipart and (method != "POST" or path != "/api/v4/files"):
+            return fail("Invalid multipart request.")
+        if body is not None and not multipart and not isinstance(body, bytes):
             body = json.dumps(body).encode()
             req.setRawHeader(b"Content-Type", b"application/json")
         for key, val in (headers or {}).items():
@@ -170,6 +173,8 @@ class Transport(QObject):
         # Bound Qt's own receive buffer in addition to the size guard. Allow
         # one extra byte so a response right at the limit can still finish.
         reply = self.http.sendCustomRequest(req, method.encode(), body or b"")
+        if multipart:
+            body.setParent(reply)
         self.replies.add(reply)
         limit = (128 if raw else 16) * 1024 * 1024
         reply.setReadBufferSize(limit + 1)

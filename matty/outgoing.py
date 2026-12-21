@@ -75,39 +75,43 @@ def _jpeg_header(marker, p):
 def _jpeg(raw):
     pos = 2
     body = bytearray()
-    jfif = orientation = b""
-    frame = scanned = False
+    orientation = b""
+    channels = 0
+    transform = None
+    scanned = False
     for _ in range(MAX_PARTS):
         match = JPEG_MARKER.match(raw, pos)
         _require(match)
         marker = match[1][0]
         pos = match.end()
         if marker == 0xD9:
-            _require(frame and scanned)
-            return b"".join((b"\xff\xd8", jfif, orientation, body, b"\xff\xd9"))
+            _require(channels and scanned)
+            # Some RGB and four-component JPEGs depend on the Adobe color
+            # transform. Regenerate just this hint, never its source fields.
+            adobe = b""
+            if (channels, transform) in ((3, 0), (4, 0), (4, 2)):
+                adobe = b"\xff\xee\x00\x0eAdobe\x00\x64\0\0\0\0" + bytes([transform])
+            return b"".join((b"\xff\xd8", orientation, adobe, body, b"\xff\xd9"))
         size = int.from_bytes(raw[pos : pos + 2], "big")
         end = pos + size
         _require(size >= 2 and end <= len(raw))
         p = raw[pos + 2 : end]
-        if marker == 0xE0 and p.startswith(b"JFIF\0") and len(p) >= 14:
-            # Drop the embedded thumbnail, which may be the uncropped photo.
-            jfif = b"\xff\xe0\x00\x10" + p[:12] + b"\0\0"
-        elif marker == 0xE1 and p.startswith(EXIF) and not orientation:
+        # Drop all application segments and comments, including JFIF density,
+        # thumbnails, ICC profiles (which can carry text) and motion photos.
+        if marker == 0xE1 and p.startswith(EXIF) and not orientation:
             rotation = _rotation(p[6:])
             if rotation:
                 orientation = b"\xff\xe1" + struct.pack(">H", len(rotation) + 8) + EXIF + rotation
-        elif (marker == 0xE2 and p.startswith(b"ICC_PROFILE\0")) or (
-            marker == 0xEE and p.startswith(b"Adobe") and len(p) == 12
-        ):
-            body += raw[pos - 2 : end]
+        elif marker == 0xEE and p.startswith(b"Adobe") and len(p) == 12:
+            transform = p[-1]
         elif not (0xE0 <= marker <= 0xEF or marker == 0xFE):
             _require(_jpeg_header(marker, p))
             if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xCC):
-                frame = True
+                channels = p[5]
             if marker == 0xDA:
                 # Stuffed bytes and restart markers belong to the scan.
                 stop = SCAN_END.search(raw, end)
-                _require(frame and stop and stop.start() > end)
+                _require(channels and stop and stop.start() > end)
                 end = stop.start()
                 scanned = True
             body += memoryview(raw)[pos - 2 : end]
@@ -116,9 +120,12 @@ def _jpeg(raw):
 
 
 def _png(raw):
-    keep = set(
-        b"PLTE IDAT IEND tRNS gAMA cHRM sRGB iCCP cICP mDCV cLLI sBIT bKGD pHYs acTL fcTL fdAT".split()
-    )
+    # Keep only pixel data, transparency, animation and a validated sRGB
+    # rendering intent. A profile, even a compressed one, can identify a device.
+    keep = {b"IDAT", b"IEND", b"tRNS", b"acTL", b"fcTL", b"fdAT"}
+    kind = None
+    colors = 0
+    srgb = False
     out = bytearray(PNG)
     pos = 8
     rotation = b""
@@ -130,7 +137,25 @@ def _png(raw):
         _require(tag.isalpha() and end <= len(raw))
         if pos == 8:
             _require(tag == b"IHDR" and size == 13 and all(struct.unpack_from(">II", raw, pos + 8)))
-        if pos == 8 or tag in keep:
+            kind = raw[pos + 17]
+        if tag == b"PLTE":
+            # A suggested palette for a true-color image is optional.
+            if kind != 3:
+                pos = end
+                continue
+            _require(not colors and 0 < size <= 768 and size % 3 == 0)
+            colors = size // 3
+        elif tag == b"tRNS":
+            _require((kind == 3 and 0 < size <= colors) or (kind, size) in ((0, 2), (2, 6)))
+        elif tag == b"acTL":
+            _require(size == 8)
+        elif tag == b"fcTL":
+            _require(size == 26)
+        elif tag == b"fdAT":
+            _require(size >= 4)
+        intent = tag == b"sRGB" and not srgb and size == 1 and raw[pos + 8] <= 3
+        if pos == 8 or tag in keep or tag == b"PLTE" or intent:
+            srgb |= intent
             checksum = zlib.crc32(memoryview(raw)[pos + 4 : end - 4])
             _require(checksum == int.from_bytes(raw[end - 4 : end], "big"))
             out += memoryview(raw)[pos:end]
@@ -141,7 +166,7 @@ def _png(raw):
         if tag == b"IDAT" and size:
             pixels = True
         if tag == b"IEND":
-            _require(pixels and not size)
+            _require(pixels and not size and (kind != 3 or colors))
             if rotation:
                 data = b"eXIf" + rotation
                 out[33:33] = struct.pack(">I", len(rotation)) + data + struct.pack(">I", zlib.crc32(data))
@@ -181,26 +206,32 @@ def _webp(raw):
             extended = True
         if tag == b"ANIM":
             _require(size == 6)
+        if tag in (b"VP8X", b"VP8 ", b"VP8L", b"ANIM", b"ANMF", b"ALPH"):
+            start = len(out)
+            out += memoryview(raw)[pos:next_pos]
+            if size % 2:
+                out[-1] = 0
         if tag == b"ANMF":
             # The frame is another container. Only alpha and picture data belong inside it.
+            _require(size >= 16)
+            out[start + 23] &= 3  # Clear reserved bits without changing blending or disposal.
             frame = False
-            for _, inner, _, _ in _webp_chunks(raw, pos + 24, pos + 8 + size):
+            for _, inner, length, stop in _webp_chunks(raw, pos + 24, pos + 8 + size):
                 _require(not frame and inner in (b"ALPH", b"VP8 ", b"VP8L"))
+                if length % 2:
+                    out[start + stop - pos - 1] = 0
                 frame = inner != b"ALPH"
             _require(frame)
         if tag in (b"VP8 ", b"VP8L", b"ANMF"):
             pixels = True
-        if tag in (b"VP8X", b"VP8 ", b"VP8L", b"ICCP", b"ANIM", b"ANMF", b"ALPH"):
-            out += memoryview(raw)[pos:next_pos]
-            if size % 2:
-                out[-1] = 0
         elif tag == b"EXIF" and not rotation and size <= 256 * 1024:
             rotation = _rotation(raw[pos + 8 : pos + 8 + size].removeprefix(EXIF))
         if pixels and not extended:
             break
     _require(pixels)
     if extended:
-        out[20] &= ~0x0C  # Clear XMP and EXIF flags.
+        out[20] &= 0x12  # Keep only alpha and animation. Drop ICC, XMP and original EXIF.
+        out[21:24] = bytes(3)
         if rotation:
             out[20] |= 8
             out += b"EXIF" + struct.pack("<I", len(rotation)) + rotation
@@ -278,7 +309,7 @@ def _redraw(raw):
     pixels.fill(Qt.transparent)
     with QPainter(pixels) as painter:
         painter.drawImage(pixels.rect(), image)
-    return encode_png(pixels)
+    return _png(encode_png(pixels))
 
 
 def _other_image(raw):

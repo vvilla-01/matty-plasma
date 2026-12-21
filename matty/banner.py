@@ -73,6 +73,7 @@ def clean_gif(raw, *, banner=True):
     output = bytearray(raw[:pos])
     frames = pixels = 0
     looped = False
+    control = b""
     while pos < len(raw):
         start, block = pos, raw[pos]
         if block == 0x3B and frames:
@@ -91,15 +92,21 @@ def clean_gif(raw, *, banner=True):
             pos += 11 + palette(flags)  # Image descriptor, palette and LZW code size.
             if pos >= len(raw) or not 2 <= raw[pos - 1] <= 8 or not raw[pos]:
                 raise ValueError(BAD_IMAGE)
-            keep = True
+            output += control
+            control = b""
         elif block == 0x21 and pos + 3 <= len(raw):
             label = raw[pos + 1]
             pos += 2
-            keep = label in (0xF9, 0x01)
-            if label == 0xF9 and (raw[pos] != 4 or raw[pos + 5 : pos + 6] != b"\x00"):
-                raise ValueError(BAD_IMAGE)
-            if label == 0x01 and raw[pos] != 12:
-                raise ValueError(BAD_IMAGE)
+            if label == 0xF9:
+                if raw[pos] != 4 or raw[pos + 5 : pos + 6] != b"\x00":
+                    raise ValueError(BAD_IMAGE)
+                control = raw[start : pos + 6]
+            if label == 0x01:
+                # Plain text can reveal information even when the viewer
+                # doesn't render it. It also consumes any pending control.
+                if raw[pos] != 12:
+                    raise ValueError(BAD_IMAGE)
+                control = b""
             if (
                 label == 0xFF
                 and not looped
@@ -116,7 +123,7 @@ def clean_gif(raw, *, banner=True):
         if pos >= len(raw):
             raise ValueError(BAD_IMAGE)
         pos += 1
-        if keep:
+        if block == 0x2C:
             output += raw[start:pos]
     raise ValueError(BAD_IMAGE)
 

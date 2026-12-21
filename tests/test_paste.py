@@ -19,6 +19,7 @@ from matty.extras import Extras
 from matty.network import Transport
 from matty.paste import MAX_BYTES, encode_png
 from matty.plugin import Plugin
+from matty.upload_limits import MAX_UPLOAD, MIB, effective_limit, server_limit
 from matty.voice import Voice
 
 
@@ -121,10 +122,10 @@ class PasteTests(unittest.TestCase):
         c._attachments.clear()
         path = self.folder / "large.bin"
         with path.open("wb") as stream:
-            stream.truncate(MAX_BYTES + 1)
+            stream.truncate(MAX_UPLOAD + 1)
         self.mime.setUrls([QUrl.fromLocalFile(str(path))])
         self.assertNotIn("names", c.previewPaste())
-        self.assertIn("64 MiB", self.errors[-1])
+        self.assertIn("256 MiB", self.errors[-1])
         c.req.assert_not_called()
 
     def finish_preparation(self):
@@ -136,7 +137,7 @@ class PasteTests(unittest.TestCase):
         path = self.folder / "screen.avi"
         with path.open("wb") as stream:
             stream.write(b"RIFF....AVI private-recording")
-            stream.truncate(MAX_BYTES + 1)
+            stream.truncate(140153543)
         self.mime.setUrls([QUrl.fromLocalFile(str(path))])
         draft = c._attachments
         prepared = ("screen.webm", "video/webm", b"compressed")
@@ -153,7 +154,10 @@ class PasteTests(unittest.TestCase):
         c.req.assert_called_once()
         _, _, done, body = c.req.call_args.args
         self.assertIn(b'name="channel_id"\r\n\r\ntown\r\n', body)
-        self.assertIn(b'filename="screen.webm"\r\nContent-Type: video/webm\r\n\r\ncompressed', body)
+        self.assertRegex(
+            body, rb'filename="[a-f0-9]{32}\.webm"\r\nContent-Type: video/webm\r\n\r\ncompressed'
+        )
+        self.assertNotIn(b"screen.", body)
         self.assertNotIn(b"private-recording", body)
         done({"file_infos": [{"id": "result"}]}, "", 201, {})
         self.assertEqual(draft[0]["id"], "result")
@@ -164,7 +168,7 @@ class PasteTests(unittest.TestCase):
         path = self.folder / "screen.avi"
         path.write_bytes(b"RIFF....AVI " + bytes(1024 * 1024))
 
-        def mutate(*args):
+        def mutate(*args, **kwargs):
             path.write_bytes(b"changed")
             return "screen.webm", "video/webm", b"partial"
 
@@ -205,8 +209,50 @@ class PasteTests(unittest.TestCase):
         self.client.upload(QUrl.fromLocalFile(str(path)))
         self.finish_preparation()
         self.assertFalse(self.client.attachments)
-        self.assertIn("64 MiB", self.errors[-1])
+        self.assertIn("metadata", self.errors[-1])
         self.client.req.assert_not_called()
+
+    def test_server_upload_limit_and_error_source(self):
+        for v in (None, 0, True, 2.5, "12mb", "-1", "1" * 40):
+            self.assertIsNone(server_limit(v))
+        for v in (2 * MIB, str(2 * MIB)):
+            self.assertEqual(effective_limit(server_limit(v)), 2 * MIB)
+        c = self.client
+        c._got_config({"MaxFileSize": "1024"}, "")
+        self.assertEqual(c._server_file_limit, 1024)
+        with self.assertRaisesRegex(ValueError, "1 KiB"):
+            c._upload_bytes("notes.txt", bytes(1025))
+        c.req.assert_not_called()
+        c._upload_bytes("notes.txt", bytes(1024))
+        c.req.call_args.args[2](None, "large", 413, {})
+        self.assertIn("HTTP 413", self.errors[-1])
+        self.assertFalse(c.attachments)
+        c.disconnectServer()
+        self.assertIsNone(c._server_file_limit)
+
+    def test_async_upload_rechecks_new_server_limit(self):
+        c = self.client
+        c._upload_bytes("notes.txt", bytes(200000))
+        c._server_file_limit = 1024
+        self.finish_preparation()
+        self.assertIn("1 KiB", self.errors[-1])
+        self.assertFalse(c.attachments)
+        c.req.assert_not_called()
+
+    def test_large_batch_preparation_respects_pending_transfer_and_cancel(self):
+        c = self.client
+        first = self.folder / "one.txt"
+        first.write_bytes(bytes(9 * MIB))
+        c.upload(QUrl.fromLocalFile(str(first)))
+        c._upload_bytes("two.txt", bytes(200000))
+        self.finish_preparation()
+        c.req.assert_called_once()
+        self.assertEqual(len(c._upload_previews.waiting), 1)
+        c.removeUpload(0)
+        self.finish_preparation()
+        self.assertEqual(c.req.call_count, 2)
+        self.assertEqual(c.attachments[0]["name"], "two.txt")
+        self.assertFalse(c._upload_previews.waiting)
 
     def test_destination_changes_and_unavailable_sessions(self):
         c = self.client

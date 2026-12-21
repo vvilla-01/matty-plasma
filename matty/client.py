@@ -6,10 +6,12 @@ import secrets
 import subprocess
 import time
 from pathlib import Path
+from threading import Event
 from urllib.parse import quote, unquote, urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtNetwork import QHttpMultiPart, QHttpPart
 
 from . import conversations as conv
 from . import reactions, spotify, vacuumtube
@@ -20,12 +22,11 @@ from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import BROADCASTS, decorate, display
+from .media_privacy import recording_type
 from .network import valid_token
 from .outbox import Outbox
-from .outgoing import sanitize
 from .paste import (
     LIMIT_MESSAGE,
-    MAX_BYTES,
     MAX_FILES,
     WORKER_THRESHOLD,
     Attachment,
@@ -40,6 +41,8 @@ from .recent import RecentPages
 from .sample import sample
 from .storage import PAGE, History
 from .timeline import TimelineModel
+from .upload_limits import LARGE_FILE, MAX_UPLOAD, effective_limit, over_limit, server_limit
+from .upload_preparation import prepare_upload
 from .upload_previews import UploadPreviews
 
 API = "/api/v4"
@@ -471,6 +474,7 @@ class Client(QObject):
         self._restore_delay = 2
 
     def _reset(self):
+        self._server_file_limit = None
         self._paste = None
         self._end_restore()
         self._demo = self._signedIn = self._busy = self._sending = self._online = self._searching = (
@@ -1178,6 +1182,7 @@ class Client(QObject):
 
     def _got_config(self, data, error, status=0, headers=None):
         if not error and isinstance(data, dict):
+            self._server_file_limit = server_limit(data.get("MaxFileSize"))
             try:
                 limit = int(data.get("PostEditTimeLimit", -1))
                 self._edit_seconds = limit if limit >= 0 else None
@@ -3834,18 +3839,23 @@ class Client(QObject):
         items = self._attachments
         disk = isinstance(file, Attachment)
         size = file.expected[2] if disk else len(file)
-        if len(items) >= MAX_FILES or (not disk and size > MAX_BYTES):
+        if not disk and size > MAX_UPLOAD:
+            raise ValueError(over_limit(MAX_UPLOAD))
+        if len(items) >= MAX_FILES:
             raise ValueError(LIMIT_MESSAGE)
         item = {"name": name, "pending": secrets.token_hex(16), "size": size, "progress": -1}
-        if disk or size >= WORKER_THRESHOLD:
+        limit = effective_limit(getattr(self, "_server_file_limit", None))
+        if (
+            disk
+            or size >= WORKER_THRESHOLD
+            or (recording_type(file[:16]) and hasattr(self, "_upload_previews"))
+        ):
             item["preparing"] = True
             items.append(item)
-            self._upload_previews.prepare(items, item, file)
+            self._upload_previews.prepare(items, item, file, limit)
             self.changed.emit()
             return
-        name, mime, file = sanitize(name, file)
-        if len(file) > MAX_BYTES:
-            raise ValueError(LIMIT_MESSAGE)
+        name, mime, file = prepare_upload(name, file, Event(), limit)
         items.append(item)
         Client._post_upload(self, self._channelId, items, item, name, mime, file)
 
@@ -3854,19 +3864,37 @@ class Client(QObject):
         if item["size"] and len(file) * 8 <= item["size"] * 7:
             item["saved"] = min(99, round(100 * (1 - len(file) / item["size"])))
         item.update(name=name, size=len(file), preparing=False)
-        body = (
-            (
-                f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{channel}\r\n'
-                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n'
-            ).encode()
-            + file
-            + f"\r\n--{boundary}--\r\n".encode()
-        )
+        if len(file) >= LARGE_FILE:
+            # Let Qt stream multipart framing instead of concatenating several full-sized copies.
+            body = QHttpMultiPart(QHttpMultiPart.FormDataType)
+            body.setBoundary(boundary.encode())
+            target = QHttpPart()
+            target.setRawHeader(b"Content-Disposition", b'form-data; name="channel_id"')
+            target.setBody(channel.encode())
+            body.append(target)
+            part = QHttpPart()
+            part.setRawHeader(
+                b"Content-Disposition", f'form-data; name="files"; filename="{name}"'.encode()
+            )
+            part.setRawHeader(b"Content-Type", mime.encode())
+            part.setBody(file)
+            body.append(part)
+        else:
+            body = b"".join(
+                (
+                    (
+                        f'--{boundary}\r\nContent-Disposition: form-data; name="channel_id"\r\n\r\n{channel}\r\n'
+                        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n'
+                    ).encode(),
+                    file,
+                    f"\r\n--{boundary}--\r\n".encode(),
+                )
+            )
         previews = getattr(self, "_upload_previews", None)
         if previews:
             previews.add(items, item, mime, file)
 
-        def done(data, err, *_):
+        def done(data, err, status=0, *_):
             if item not in items or (previews and boundary not in previews.jobs):
                 return
             infos = data.get("file_infos") if isinstance(data, dict) else None
@@ -3875,7 +3903,11 @@ class Client(QObject):
                 items.remove(item)
                 if previews:
                     previews.cancel(boundary)
-                self.feedback.emit(err or "Upload failed.")
+                self.feedback.emit(
+                    "The server or its proxy rejected this file as too large (HTTP 413)."
+                    if status == 413
+                    else err or "Upload failed."
+                )
             else:
                 item.update(id=info["id"], progress=100)
                 if previews:

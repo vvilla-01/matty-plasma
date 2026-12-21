@@ -15,6 +15,7 @@ from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
 from .formatting import markdown
 from .image_compression import compress_image
+from .media_privacy import private_name
 from .outgoing import sanitize
 
 
@@ -644,5 +645,5 @@ class Extras(Admin):
         except (OSError, ValueError):
             self._set(profileError="Choose a local JPEG, PNG or GIF up to 10 MiB.")
             return
-        body, headers = multipart("image", "avatar." + mime.split("/")[1], mime, data)
+        body, headers = multipart("image", private_name("", mime), mime, data)
         self._save("POST", f"/users/{self.api.my_id}/image", body, headers=headers)

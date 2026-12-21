@@ -160,15 +160,15 @@ Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a pl
 
 ### Media uploads
 
-Matty prepares chat attachments locally in the background. Your original stays unchanged. **Preparing…** means you can still cancel before the transfer starts. The attachment tile shows the final size and substantial savings. On TV press **Up** from the composer, select the tile and press **OK** to cancel.
+Matty prepares chat attachments locally in the background. Your original stays unchanged. The attachment tile shows compression progress and then upload progress. On TV press **Up** from the composer, select the tile and press **OK** to cancel. Cancelling during preparation sends no file.
 
-- For recordings of 1 MiB or more, Matty checks the actual format and bitrate. It converts raw or high-bitrate video to WebM with VP9 and Opus at up to 1080p and 30 fps. It preserves portrait orientation and keeps audio tracks. Supported lossless audio such as WAV and FLAC converts to Ogg Opus.
+- Matty compresses large or high-bitrate recordings to WebM with VP9 and Opus at up to 1080p and 30 fps. It budgets space for audio and tries a smaller encode at up to 720p and 24 fps if the first result exceeds the limit. Supported lossless audio such as WAV and FLAC converts to Ogg Opus.
 - For images of 128 KiB or more, Matty tries a high-quality JPEG with a 2560-pixel long edge or a lossless PNG. It keeps screenshot pixels intact and leaves animated images animated.
-- Small files and efficient recordings usually skip conversion. Lossy conversions normally need to save at least 12.5%. Documents stay unchanged. Complex video such as HDR, transparent footage or files with subtitle tracks can skip conversion to preserve content.
+- Small files and efficient recordings usually skip lossy conversion. Matty still removes identifying metadata. Documents keep their names and contents.
 
-You can attach up to ten files. Supported local recording files can be up to 1 GiB **before** compression. Each upload must fit within 64 MiB, and the server may set a lower limit. If a recording cannot be compressed safely with the installed codecs, Matty may ask you to trim or export a smaller copy. No partial recording is sent.
+You can attach up to ten files. Supported local recording files can be up to 1 GiB before compression. The app allows up to 256 MiB per finished upload or the server’s advertised maximum, whichever is smaller. A server or proxy can impose a lower limit. Matty identifies HTTP 413 rejections separately. Clipboard image decoding is limited to 64 MiB.
 
-Matty removes common camera and location metadata from supported JPEG, PNG, GIF, WebP and MP4-family files. Re-encoded recordings omit source tags and chapters. Check filenames, visible or audible content, timed tracks and metadata in other formats, including WebM files that skip conversion.
+Each media upload gets a fresh 128-bit random name with the final format’s extension. Matty removes source tags, camera details, timestamps, location data, attached cover art, chapters and embedded thumbnails from supported media. It can refuse files it cannot clean safely, including videos with separate subtitle tracks. It does not redact faces, visible text or sound. Technical details needed for playback, such as dimensions, duration, rotation, codec and animation timing, remain. Removing color profiles may change how wide-gamut colors appear. Remuxing may remove embedded captions or HDR enhancement data.
 
 Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
 
@@ -256,7 +256,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.28.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.28.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.28.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.28.1-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

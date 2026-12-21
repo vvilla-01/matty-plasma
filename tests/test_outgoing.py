@@ -45,6 +45,7 @@ def box(tag, data):
 PRIVATE = b"private-location"
 # Little-endian TIFF with an orientation tag and a private trailer.
 TIFF = struct.pack("<2sHIHHHIHHI", b"II", 42, 8, 1, 0x112, 3, 1, 6, 0, 0) + PRIVATE
+ROTATION = struct.pack(">2sHIHHHIHHI", b"MM", 42, 8, 1, 0x112, 3, 1, 6, 0, 0)
 # A one-pixel GIF with timing and a loop count. Smaller than a profile banner.
 GIF = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff!\xff\x0bNETSCAPE2.0\x03\x01\x05\0\0"
 FRAME = b"!\xf9\x04\0\x0a\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0"
@@ -61,6 +62,8 @@ class OutgoingTests(unittest.TestCase):
         sections = (
             segment(0xE0, jfif)
             + segment(0xE1, EXIF + TIFF)
+            + segment(0xE2, b"ICC_PROFILE\0\x01\x01" + PRIVATE)
+            + segment(0xEE, b"Adobesecret\x01")
             + segment(0xED, PRIVATE)
             + segment(0xFE, PRIVATE)
         )
@@ -69,6 +72,9 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual(mime, "image/jpeg")
         self.assertNotIn(PRIVATE, clean)
         self.assertNotIn(b"gps", clean)
+        self.assertNotIn(b"secret", clean)
+        self.assertNotIn(b"JFIF", clean)
+        self.assertTrue(clean.startswith(b"\xff\xd8" + segment(0xE1, EXIF + ROTATION)))
         self.assertEqual(clean[clean.index(b"\xff\xda") :], image[image.index(b"\xff\xda") :])
         buf = QBuffer()
         buf.setData(clean)
@@ -78,43 +84,87 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual(reader.read().size().toTuple(), (5, 10))
         self.assertEqual(sanitize("a.jpg", clean)[2], clean)
 
+    def test_jpeg_regenerates_only_the_needed_adobe_color_transform(self):
+        image = picture("JPEG")
+        adobe = segment(0xEE, b"Adobesecret\x00")
+        clean = sanitize("rgb.jpg", image[:2] + adobe + image[2:])[2]
+        self.assertNotIn(b"secret", clean)
+        self.assertIn(segment(0xEE, b"Adobe\0d" + bytes(5)), clean)
+        self.assertEqual(sanitize("rgb.jpg", clean)[2], clean)
+
     def test_png_drops_text_timestamps_and_trailers_but_keeps_pixels_and_rotation(self):
         image = picture("PNG")
-        extra = png_chunk(b"eXIf", TIFF) + png_chunk(b"tEXt", PRIVATE) + png_chunk(b"tIME", b"monday!")
+        extra = (
+            png_chunk(b"eXIf", TIFF)
+            + png_chunk(b"tEXt", PRIVATE)
+            + png_chunk(b"tIME", b"monday!")
+            + png_chunk(b"iCCP", b"device\0\0" + zlib.compress(PRIVATE))
+            + png_chunk(b"pHYs", bytes(9))
+            + png_chunk(b"sRGB", PRIVATE)
+            + png_chunk(b"PLTE", PRIVATE + bytes(2))
+        )
         _, mime, clean = sanitize("file.txt", image[:33] + extra + image[33:] + PRIVATE)
         self.assertEqual(mime, "image/png")
         self.assertNotIn(PRIVATE, clean)
         self.assertNotIn(b"monday!", clean)
-        self.assertIn(b"eXIf", clean)
+        self.assertNotIn(b"iCCP", clean)
+        self.assertNotIn(b"pHYs", clean)
+        self.assertIn(png_chunk(b"eXIf", ROTATION), clean)
         self.assertEqual(clean[clean.index(b"IDAT") :], image[image.index(b"IDAT") :])
         self.assertEqual(sanitize("a.png", clean)[2], clean)
 
+    def test_png_keeps_indexed_pixels_and_transparency_only_with_valid_lengths(self):
+        header = PNG + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 3, 0, 0, 0))
+        colors = png_chunk(b"PLTE", b"\xff\0\0\0\xff\0")
+        alpha = png_chunk(b"tRNS", b"\x7f\xff")
+        end = png_chunk(b"IDAT", zlib.compress(bytes([0, 0, 1]))) + png_chunk(b"IEND", b"")
+        clean = sanitize("indexed.png", header + colors + alpha + end)[2]
+        self.assertEqual(QImage.fromData(clean).pixelColor(0, 0).alpha(), 127)
+        for malformed in (
+            png_chunk(b"tRNS", PRIVATE),
+            png_chunk(b"acTL", PRIVATE),
+            png_chunk(b"fcTL", PRIVATE),
+        ):
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                sanitize("indexed.png", header + colors + malformed + end)
+
     def test_gif_keeps_frames_timing_and_loop_without_comments(self):
-        extra = b"!\xfe" + bytes([len(PRIVATE)]) + PRIVATE + b"\0"
+        text = bytes([len(PRIVATE)]) + PRIVATE + b"\0"
+        extra = (
+            b"!\xfe"
+            + text
+            + b"!\xff\x0bPRIVATE-APP"
+            + text
+            + b"!\xf9\x04\0\x66\0\0\0!\x01\x0c"
+            + bytes(12)
+            + text
+        )
         raw = GIF + FRAME + extra + FRAME + b";" + PRIVATE
         self.assertEqual(sanitize("a.gif", raw)[2], GIF + FRAME * 2 + b";")
 
     def test_webp_rebuilds_headers_without_private_chunks(self):
-        extended = riff(b"VP8X", b"\x0c\0\0\0\x01\0\0\x01\0\0")
+        extended = riff(b"VP8X", b"\xedxyz\x01\0\0\x01\0\0") + riff(b"ICCP", PRIVATE)
         pixels = WEBP[12:]
         raw = riff(
             b"RIFF", b"WEBP" + extended + pixels + riff(b"EXIF", EXIF + TIFF) + riff(b"XMP ", PRIVATE)
         )
         _, mime, clean = sanitize("a.bin", raw + PRIVATE)
         self.assertEqual(mime, "image/webp")
-        self.assertEqual(clean[20], 8)
+        self.assertEqual(clean[20:24], b"\x08\0\0\0")
         self.assertIn(pixels, clean)
+        self.assertIn(riff(b"EXIF", ROTATION), clean)
         self.assertNotIn(PRIVATE, clean)
         self.assertEqual(int.from_bytes(clean[4:8], "little"), len(clean) - 8)
         self.assertEqual(sanitize("a.webp", clean)[2], clean)
 
     def test_animated_webp_keeps_frame_timing_and_refuses_unrecognized_frame_payloads(self):
-        header = riff(b"VP8X", b"\x06\0\0\0\x01\0\0\x01\0\0") + riff(b"ANIM", bytes(6))
-        frame = bytes(6) + b"\x01\0\0\x01\0\0\x32\0\0\0" + WEBP[12:]
+        header = riff(b"VP8X", b"\x36\0\0\0\x01\0\0\x01\0\0") + riff(b"ANIM", bytes(6))
+        frame = bytes(6) + b"\x01\0\0\x01\0\0\x32\0\0\0" + riff(b"ALPH", b"\0" + bytes(4)) + WEBP[12:]
         frames = riff(b"ANMF", frame) * 2
-        data = riff(b"RIFF", b"WEBP" + header + frames + riff(b"XMP ", PRIVATE))
+        dirty_frame = frame[:15] + b"\xfc" + frame[16:29] + b"!" + frame[30:]
+        data = riff(b"RIFF", b"WEBP" + header + riff(b"ANMF", dirty_frame) * 2 + riff(b"XMP ", PRIVATE))
         clean = sanitize("a.webp", data)[2]
-        self.assertEqual(clean[20], 2)
+        self.assertEqual(clean[20], 0x12)
         self.assertNotIn(PRIVATE, clean)
         self.assertIn(frames, clean)
         hidden = riff(b"ANMF", frame + riff(b"XMP ", PRIVATE))
@@ -142,6 +192,7 @@ class OutgoingTests(unittest.TestCase):
         name, mime, buf = sanitize("picture.bmp", source + PRIVATE)
         self.assertEqual((name, mime), ("picture.png", "image/png"))
         self.assertNotIn(PRIVATE, buf)
+        self.assertNotIn(b"pHYs", buf)
         self.assertEqual(QImage.fromData(buf).pixel(0, 0), QImage.fromData(source).pixel(0, 0))
         for name, raw in (
             ("x.pdf", b"%PDF-1.6"),
@@ -176,8 +227,11 @@ class OutgoingTests(unittest.TestCase):
         client = SimpleNamespace(_attachments=[], _channelId="town", req=Mock(), changed=Mock())
         Client._upload_bytes(client, "a.bin", dirty)
         body = client.req.call_args.args[3]
-        self.assertIn(b"Content-Type: image/png\r\n\r\n" + image, body)
+        cleaned = sanitize("a.png", image)[2]
+        self.assertIn(b"Content-Type: image/png\r\n\r\n" + cleaned, body)
         self.assertNotIn(PRIVATE, body)
+        self.assertRegex(body, rb'filename="[a-f0-9]{32}\.png"')
+        self.assertNotIn(b"a.bin", body)
         extras = SimpleNamespace(api=SimpleNamespace(my_id="me"), _save=Mock(), _set=Mock())
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "avatar.png"
@@ -185,7 +239,7 @@ class OutgoingTests(unittest.TestCase):
             Extras.avatar(extras, file.as_uri())
             self.assertEqual(file.read_bytes(), dirty)
             self.assertEqual(list(Path(folder).iterdir()), [file])
-            self.assertIn(image, extras._save.call_args.args[2])
+            self.assertIn(cleaned, extras._save.call_args.args[2])
             self.assertNotIn(PRIVATE, extras._save.call_args.args[2])
             file.write_bytes(PNG)
             Extras.avatar(extras, file.as_uri())

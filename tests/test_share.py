@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from matty.paste import MAX_BYTES, MAX_FILES
+from matty.paste import MAX_FILES
 from matty.share import Share, selection
+from matty.upload_limits import MAX_UPLOAD
 
 
 class ShareTests(unittest.TestCase):
@@ -97,7 +98,7 @@ class ShareTests(unittest.TestCase):
         link.symlink_to(self.file)
         large = self.home / "large"
         with large.open("wb") as target:
-            target.truncate(MAX_BYTES + 1)
+            target.truncate(MAX_UPLOAD + 1)
         for values in (
             [],
             [self.file] * (MAX_FILES + 1),
@@ -126,7 +127,7 @@ class ShareTests(unittest.TestCase):
             json.dumps([["../other", [0] * 5]]),
             json.dumps([["/home/user/.gnupg/secret", [0] * 5]]),
             json.dumps([["/tmp/file", [0, False, 0, 0, 0]]]),
-            json.dumps([["/tmp/file", [0, 0, MAX_BYTES + 1, 0, 0]]]),
+            json.dumps([["/tmp/file", [0, 0, MAX_UPLOAD + 1, 0, 0]]]),
         ]:
             self.assertFalse(self.share.offer(payload))
         self.assertFalse(self.share.files)
