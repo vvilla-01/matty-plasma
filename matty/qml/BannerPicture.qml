@@ -6,12 +6,25 @@ Rectangle {
     property string picture: ""
     property var crop: []
     property bool playing: true
+    property bool covered: false
+    readonly property bool paused: photo.paused
     readonly property bool ready: photo.status === Image.Ready
     readonly property bool failed: photo.status === Image.Error
     readonly property var part: crop.length === 4 ? crop : [0, 0, 1, 1]
     readonly property real ratio: Math.max(1, photo.implicitWidth) / Math.max(1, photo.implicitHeight)
     color: ui.subtle
     clip: true
+
+    // Let the transition complete before holding the current frame. The source,
+    // authenticated crop and position survive a dialog opening over the sheet.
+    Timer {
+        id: linger
+        interval: 1000
+        running: frame.covered && frame.playing && frame.visible
+        onTriggered: if (frame.covered) photo.paused = true
+    }
+    onCoveredChanged: if (!covered) photo.paused = false
+    onPlayingChanged: if (!playing) photo.paused = false
 
     AnimatedImage {
         id: photo

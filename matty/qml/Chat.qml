@@ -35,6 +35,7 @@ FocusScope {
         const index=buttons.indexOf(button)
         const key=event.key
         if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) button.click()
+        else if (key===Qt.Key_Up && !inHeader && uploads.count) uploads.forceActiveFocus(Qt.TabFocusReason)
         else if (key===Qt.Key_Up || key===Qt.Key_Down) focusMessages()
         else if (key===Qt.Key_Left || key===Qt.Key_Right) {
             const next=index+(key===Qt.Key_Left ? -1 : 1)
@@ -178,9 +179,9 @@ FocusScope {
         download.selectedFile=media.saveTarget(file.name || "")
         download.open()
     }
-    function append(text) {
+    function append(text, keepPicker = false) {
         compose.insert(compose.cursorPosition,text)
-        compose.forceActiveFocus()
+        if (!keepPicker) compose.forceActiveFocus()
         if (!chat.editing) client.draft(emojiEditor.message())
     }
     function submit() { if (compose.text.trim() || client.attachments.length) client.send(emojiEditor.message(),chat.editing) }
@@ -443,16 +444,11 @@ FocusScope {
                 C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
                 C.ToolButton { text: qsTr("Cancel"); onClicked: { chat.editing=""; compose.text=client.currentDraft() } }
             }
-            Flow {
-                Layout.fillWidth: true; spacing: 6
-                Repeater {
-                    model: client.attachments
-                    C.Button {
-                        required property int index
-                        required property var modelData
-                        text: modelData.name.slice(0,34)+(modelData.id?"":"…"); icon.name: "edit-delete"; onClicked: client.removeUpload(index)
-                    }
-                }
+            UploadStrip {
+                id: uploads
+                Layout.fillWidth: true
+                onEditorRequested: if (chat.visible && client.signedIn) compose.forceActiveFocus(Qt.TabFocusReason)
+                onTimelineRequested: chat.focusMessages()
             }
             Repeater {
                 model: chat.options
@@ -484,7 +480,7 @@ FocusScope {
                             id: compose
                             implicitWidth: 1
                             objectName: "composer"
-                            readonly property var tvUp: messages
+                            readonly property var tvUp: uploads.count ? uploads : messages
                             readonly property var tvDown: sendButton.enabled ? sendButton : emotes
                             wrapMode: TextEdit.Wrap; font.pixelSize: (chat.tv ? 17 : 15)*chat.u
                             textFormat: TextEdit.PlainText; color: ui.fg
@@ -532,7 +528,7 @@ FocusScope {
                             }
                         }
                     }
-                    ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs"); onClicked: expressions.pick() }
+                    ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs (Ctrl+E)"); onClicked: expressions.forMessage(emotes) }
                     ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }
                 }
                 DropArea { anchors.fill: parent; onDropped: drop=>{ for(const file of drop.urls) client.upload(file) } }
@@ -655,8 +651,15 @@ FocusScope {
     }
     ExpressionPicker {
         id: expressions
+        objectName: "chatExpressions"
         sendImmediately: !chat.editing && !client.composerBusy && client.settings.sendGifsImmediately
-        onInsert: value=>chat.append(value)
+        onInsert: value=>chat.append(value,quick)
+        onQuickClosed: if (client.signedIn && chat.visible && client.channelId) compose.forceActiveFocus()
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        enabled: chat.visible && !!client.channelId && !ui.popupFocused && !chat.menuOpen && !chat.galleryOpen && !chat.pasteOpen
+        onActivated: expressions.forMessage(emotes)
     }
     ExtraSheet {
         id: pasteDialog

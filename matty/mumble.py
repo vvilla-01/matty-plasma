@@ -392,7 +392,21 @@ class Mumble(QObject):
             else:
                 self._error(sock.errorString())
 
-    def _lost(self, reason):
+    def network_changed(self, online, moved=False):
+        if not self.active:
+            return
+        if self.connected and not self.entering and (moved or not online):
+            self._lost("Network changed.", offline=not online)
+        if self._resuming and self._retry.isActive():
+            if online:
+                self._retry.stop()
+                self._resume()
+            elif self._retry.interval() < 60000:
+                self.reason = "Waiting for network · Reconnecting muted"
+                self._retry.start(60000)
+                self.changed.emit()
+
+    def _lost(self, reason, *, offline=False):
         # A first join, a refused move or an unknown room must never authorize
         # a new login. Only an established call can enter the retry schedule.
         if not self._owner or self._account() != self._owner:
@@ -415,6 +429,9 @@ class Mumble(QObject):
         delay = RETRY_SECONDS[self._attempt]
         self._attempt += 1
         self.reason = f"Reconnecting muted in {delay} s · {self._attempt}/{len(RETRY_SECONDS)}"
+        if offline:
+            self.reason = "Waiting for network · Reconnecting muted"
+            delay = 60
         self._retry.start(delay * 1000)
         self.changed.emit()
         self.rosterChanged.emit()

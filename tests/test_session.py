@@ -578,6 +578,48 @@ class SessionTests(unittest.TestCase):
             obsolete([PEER], "")
             self.assertEqual([m["id"] for m in c.members], ["iris"])
 
+    def test_recent_channel_roster_reappears_then_refreshes_and_clears_on_denial(self):
+        self.login()
+        c = self.client
+        requests = []
+        with patch.object(c, "req", side_effect=lambda *a: requests.append(a)), patch.object(c, "load"):
+            c._loadMembers("town")
+            requests[-1][2]([ME, PEER], "")
+            c.selectChannel("second")
+            self.assertFalse(c.members)
+            obsolete = requests[-1][2]
+            c.receive("status_change", {"user_id": "otto", "status": "online"})
+            c.selectChannel("town")
+            self.assertEqual([u["id"] for u in c.members], ["otto", "iris"])
+            obsolete([PEER], "")
+            self.assertEqual(len(c.members), 2)
+            requests[-1][2]([ME], "")
+            self.assertEqual([u["id"] for u in c.members], ["iris"])
+            c.selectChannel("second")
+            c.selectChannel("town")
+            self.assertEqual(len(c.members), 1)
+            requests[-1][2](None, "Denied", 403)
+            self.assertNotIn("town", c._rosters)
+            self.assertFalse(c.members)
+
+    def test_rosters_bounded_and_invalidated_on_membership_change_or_logout(self):
+        self.login()
+        c = self.client
+        requests = []
+        with patch.object(c, "req", side_effect=lambda *a: requests.append(a)), patch.object(c, "load"):
+            for i in range(13):
+                c.selectChannel(f"room{i}")
+                requests[-1][2]([PEER], "")
+            self.assertEqual(len(c._rosters), 12)
+            self.assertNotIn("room0", c._rosters)
+            c.receive("user_removed", {"user_id": "otto", "channel_id": "room12"})
+            self.assertNotIn("room12", c._rosters)
+            self.assertFalse(c.members)
+            c._forget_conversation("room11")
+            self.assertNotIn("room11", c._rosters)
+        c.disconnectServer()
+        self.assertFalse(c._rosters)
+
     def test_member_stats_racing_with_unread_and_live_post(self):
         self.login()
         c = self.client

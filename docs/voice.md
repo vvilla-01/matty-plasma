@@ -30,6 +30,12 @@ Enter a hostname or `host:port`, your Mumble username and, when needed, your Mum
 
 Matty listens for device and jack changes while audio is active. It checks the current default against the local sink list, matches stable IDs before display names and rechecks after a burst of changes. This handles Qt still reporting an old default. The bridge sends the selected local sink name to its worker and reapplies it on reconnect. These controls do not change the system default or the microphone input. If Matty cannot query a local Pulse socket, direct voice uses Qt and the bridge follows the audio service.
 
+## Moving between networks
+
+Matty listens to [Qt’s local network information](https://doc.qt.io/qt-6/qnetworkinformation.html) in a regular session. It coalesces short bursts of events. On a reported disconnection an established call releases capture, clears speaking indicators and waits for a new route. A return or a known transport change such as Wi-Fi to Ethernet can trigger a muted rejoin immediately. If no return notification arrives, the existing retry mechanism takes over after a minute. A server-imposed wait still applies. Leave cancels a pending rejoin.
+
+The original account and room are checked again. A switch between two Wi-Fi networks may look unchanged to Qt. A qube may see only its virtual adapter. Matty retains its ordinary socket timeout and retry behavior where network information is unavailable. The offline template editor and demo skip this monitor.
+
 ## Lock screen call controls
 
 In **Settings → Voice and video** choose **Control calls from the Plasma lock screen**. Fedora enables it by default. Qubes starts with it off. This setting applies to both voice paths, including a call on another server.

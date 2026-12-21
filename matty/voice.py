@@ -256,6 +256,7 @@ class Voice(QObject):
 
     def _stop(self):
         self._serial += 1
+        self._waiting_network = False
         for timer in (self._wait, self._recover, self._pending):
             timer.stop()
         self._busy = self._connected = self._recording = self._restricted = False
@@ -291,12 +292,34 @@ class Voice(QObject):
         self._status = message
         self.changed.emit()
 
-    def _retry(self, message, delay=0):
+    def network_changed(self, online, moved=False):
+        # Don't shorten a join refusal or take over a replaced session.
+        if self.connected and (moved or not online):
+            if self._identity != self._account():
+                return self._finish("The voice account changed.", tell=False)
+            self._retry(
+                "Network changed." if online else "Waiting for network.", network=True, offline=not online
+            )
+        if not self._waiting_network or not self._recover.isActive():
+            return
+        if online:
+            self._recover.stop()
+            self._waiting_network = False
+            self._start()
+        elif self._recover.interval() < 60000:
+            self._recover.start(60000)
+            self._status = "Waiting for network. Reconnecting muted."
+            self.changed.emit()
+
+    def _retry(self, message, delay=0, *, network=False, offline=False):
         self._stop()
         if self._attempt >= 4 or delay > 120000 or not self._online():
             return self._finish(message)
         delay = max((1000, 2500, 6000, 15000)[self._attempt], delay)
         self._attempt += 1
+        self._waiting_network = network
+        if offline:
+            delay = 60000
         self._status = f"{message} Reconnecting muted in {(delay + 999) // 1000} s…"
         self._recover.start(delay)
         self.changed.emit()
@@ -359,7 +382,7 @@ class Voice(QObject):
             elif "signal" in event:
                 self._signal(event["signal"])
             elif event.get("lost"):
-                self._retry("Lost the voice connection.")
+                self._retry("Lost the voice connection.", network=True)
             elif event.get("micError"):
                 self.muteMicrophone()
                 self._status = "Check your microphone and its permissions, then unmute to try again."

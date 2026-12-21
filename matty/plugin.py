@@ -29,6 +29,7 @@ from PySide6.QtNetwork import QNetworkRequest
 from .banner import BannerEditor, GifPreview, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .config import Config, check_export, read_regular
+from .profile_awards import profile_awards
 from .release import verify_release
 from .whep import Player
 
@@ -262,6 +263,8 @@ class _ClipDownload:
 
 class Plugin(QObject):
     changed = Signal()
+    profileAwardsChanged = Signal()
+    profileAwards = Property("QVariantList", lambda self: self._profile_awards, notify=profileAwardsChanged)
     imagesChanged = Signal()
     cardsChanged = Signal()
     shareChanged = Signal()
@@ -280,6 +283,7 @@ class Plugin(QObject):
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
         self._profile_movie = GifPreview()
+        self._profile_awards = []
         self._downloads = {}
         self._download_results = {}
         self._parked_results = {}
@@ -293,6 +297,8 @@ class Plugin(QObject):
 
     def _notify(self):
         self._revision += 1
+        if self._profile or self._profile_awards:
+            self._refresh_profile_awards()
         self.changed.emit()
 
     @property
@@ -468,12 +474,42 @@ class Plugin(QObject):
             }
         }
         self._boards = {
+            "people": {
+                "mara": {
+                    "rows": [
+                        dict(
+                            kind="board",
+                            id="alltime",
+                            rank=1,
+                            title="Champion",
+                            board="All time",
+                            seconds=528650,
+                        ),
+                        dict(
+                            kind="board",
+                            id="snooper",
+                            rank=1,
+                            title="Top Snooper",
+                            seconds=80400,
+                            doing="watching others",
+                        ),
+                        dict(
+                            kind="achievements",
+                            title="Achievements",
+                            steps=[
+                                dict(id="streamed", tier=3, name="Streamed 100 hours"),
+                                dict(id="podium", tier=2, name="On the podium 3 months"),
+                            ],
+                        ),
+                    ]
+                }
+            },
             "month": [
                 dict(rank=i + 1, title=n, seconds=s)
                 for i, (n, s) in enumerate(
                     [("Sofia Vale", 42650), ("Mara Chen", 35670), ("Noah Reed", 20410)]
                 )
-            ]
+            ],
         }
         self._boards["allTime"] = [
             dict(rank=i + 1, title=n, seconds=s)
@@ -1152,7 +1188,7 @@ class Plugin(QObject):
 
     @Slot(str)
     def profile(self, uid):
-        if not self.bannersAvailable or not uid:
+        if not uid or not (self._preview or self.bannersAvailable):
             return
         if uid != self._profile:
             self._banner_editor.cancel()
@@ -1173,6 +1209,24 @@ class Plugin(QObject):
         self._profile = ""
         self._seen = {}
         self._profile_movie.clear()
+        self._refresh_profile_awards()
+
+    def _profile_fan(self, uid):
+        if uid == self._profile and self.enabled and self._boards.get("fansOn") is True:
+            return next((f for f in _rows(self._boards.get("fans")) if f.get("streamerId") == uid), {})
+        return {}
+
+    def _refresh_profile_awards(self):
+        # A presence change must not rebuild delegates under the remote's focus.
+        awards = []
+        uid = self._profile
+        if uid and self.enabled:
+            board = _map(_map(self._boards.get("people")).get(uid))
+            record = _map(_map(self._snapshot.get("people")).get(uid))
+            awards = profile_awards(board.get("rows"), record.get("awards"), self._profile_fan(uid))
+        if self._profile_awards != awards:
+            self._profile_awards = awards
+            self.profileAwardsChanged.emit()
 
     @Slot(str)
     def lastSeen(self, uid):
@@ -1214,9 +1268,7 @@ class Plugin(QObject):
         steam = _map(account.get("steam"))
         in_game = _map(self._accounts.get("steam")).get("on") is True and steam.get("inGame") is True
         steam_url = str(steam.get("url") or "")
-        fan = {}
-        if uid == self._profile and self.enabled and self._boards.get("fansOn") is True:
-            fan = next((f for f in _rows(self._boards.get("fans")) if f.get("streamerId") == uid), {})
+        fan = self._profile_fan(uid)
         return {
             "live": bool(record.get("live")),
             "handle": str(record.get("live") or "") if self.enabled else "",

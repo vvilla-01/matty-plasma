@@ -3,6 +3,12 @@ import os
 import sys
 from pathlib import Path
 
+# Avoid writing local media tags (title, author, etc.) into the journal.
+# This needs to run before Qt creates its logging categories.
+os.environ["QT_LOGGING_RULES"] = (
+    os.environ.get("QT_LOGGING_RULES", "") + ";qt.multimedia.ffmpeg.mediadataholder.info=false"
+)
+
 from .config import Config, read
 from .desktop import APP_ID, application_icon
 from .process_security import disable_dumping
@@ -36,7 +42,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.12.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.13.0")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -98,7 +104,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.12.0")
+    app.setApplicationVersion("0.13.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -139,6 +145,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .background import Background
     from .client import Client
     from .composer import EmojiEditor
+    from .connectivity import Connectivity
     from .extras import Extras
     from .lock_controls import CallControls
     from .media import Media
@@ -216,6 +223,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     share.bind(client, show)
     menu.addAction("Show Matty", show)
     background = Background(client, routing, win, menu, inactive=demo or probe is not None)
+    connectivity = Connectivity(client, routing, inactive=demo or probe is not None)
     menu.addAction("Quit Matty", app.quit)
     tray.setContextMenu(menu)
     tray.activated.connect(
@@ -328,6 +336,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             return 0
         return app.exec()
     finally:
+        connectivity.close()
         background.close()
         routes.watch(False)
         controls.inactive = True

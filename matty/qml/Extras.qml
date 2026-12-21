@@ -35,6 +35,7 @@ Item {
     function profile(user) {
         if (!user?.id) return
         clock = Date.now()
+        biography.expanded = false
         plugin.profile(user.id)
         extras.profile(user)
         profileSheet.open()
@@ -173,7 +174,10 @@ Item {
                 width: profileBody.width
                 height: Math.round(profileSheet.bodyWidth / 3)
                 visible: !!picture && !failed
-                playing: profileSheet.visible && !bannerEditor.visible && client.settings.autoplayGifs
+                playing: profileSheet.visible && client.settings.autoplayGifs
+                covered: !ui.visible || ui.visibility === Window.Minimized || !profileSheet.activeFocus
+                         || imageFile.visible || bannerEditor.visible
+                         || (profileSheet.contentItem?.contentItem?.contentY || 0) >= height
                 picture: profileSheet.visible ? (hub.activity.banner || "") : ""
                 crop: hub.activity.bannerCrop || []
             }
@@ -187,6 +191,30 @@ Item {
                     user: hub.person
                     status: hub.state.presence || ""
                     extra: hub.activity
+                    TapHandler {
+                        enabled: camera.visible && camera.enabled
+                        onTapped: camera.click()
+                    }
+                }
+                ActionIcon {
+                    id: camera
+                    objectName: "changeProfilePicture"
+                    anchors.top: avatar.top
+                    anchors.right: avatar.right
+                    anchors.rightMargin: -Math.round(5 * ui.scale)
+                    visible: hub.mine && !client.isDemo
+                    enabled: !hub.state.saving
+                    width: Math.round(29 * ui.scale)
+                    height: width
+                    padding: Math.round(6 * ui.scale)
+                    glyph: "camera-photo"
+                    tip: qsTr("Change picture")
+                    background: Rectangle {
+                        radius: width / 2
+                        color: camera.tvFocus ? ui.accent : ui.panel
+                        border.color: camera.hovered || camera.activeFocus ? ui.accent : ui.line
+                    }
+                    onClicked: { imageFile.banner = false; imageFile.open() }
                 }
                 Column {
                     id: names
@@ -206,24 +234,40 @@ Item {
                         text: ["@" + (hub.person.username || ""), hub.words[hub.presence.indexOf(hub.state.presence)],
                                hub.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
                     }
+                    ExtraText {
+                        width: parent.width
+                        visible: !!text
+                        objectName: "profileClock"
+                        text: hub.mine ? "" : hub.state.localTime || ""
+                        color: ui.muted
+                    }
                 }
             }
             ExtraText {
+                id: biography
+                property bool expanded: false
                 width: profileBody.width
                 visible: !!text
+                maximumLineCount: expanded ? 2147483647 : 4
+                elide: expanded ? Text.ElideNone : Text.ElideRight
                 text: [hub.person.position, hub.person.is_bot ? hub.person.bot_description : ""].filter(Boolean).join("\n")
+                TapHandler {
+                    enabled: bioToggle.visible
+                    onTapped: biography.expanded = !biography.expanded
+                }
+            }
+            ProfileButton {
+                id: bioToggle
+                objectName: "expandProfileBio"
+                visible: biography.visible && (biography.expanded || biography.truncated)
+                text: biography.expanded ? qsTr("Show less") : qsTr("Show more")
+                flat: true
+                onClicked: biography.expanded = !biography.expanded
             }
             ExtraText {
                 width: profileBody.width
                 visible: !!text
                 text: hub.activity.badge === "live" ? "" : [hub.state.custom.glyph, hub.state.custom.text].filter(Boolean).join(" ")
-            }
-            ExtraText {
-                width: profileBody.width
-                visible: !!text
-                objectName: "profileClock"
-                text: hub.mine ? "" : hub.state.localTime || ""
-                color: ui.muted
             }
             ExtraText {
                 width: profileBody.width
@@ -334,11 +378,6 @@ Item {
                 enabled: !hub.state.saving
                 ProfileButton { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
                 ProfileButton {
-                    icon.name: "image-x-generic"
-                    text: qsTr("Picture")
-                    onClicked: { imageFile.banner = false; imageFile.open() }
-                }
-                ProfileButton {
                     visible: hub.canSetBanner
                     text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
                     icon.name: "image-x-generic"
@@ -363,23 +402,15 @@ Item {
             }
             ExtraText {
                 width: profileBody.width
-                visible: !!(ranks.text || hub.activity.fan)
+                visible: ranks.visible
                 text: qsTr("%1 awards").arg(plugin.name)
                 font.weight: Font.DemiBold
             }
-            ExtraText {
+            ProfileAwards {
                 id: ranks
                 objectName: "profileRanks"
                 width: profileBody.width
-                color: ui.muted
-                visible: !!text
-                lineHeight: 1.3
-                text: hub.activity.rows?.length ? extras.awardLines(hub.activity.rows) : (hub.activity.awards || []).join("\n")
-            }
-            ExtraText {
-                width: profileBody.width
-                visible: !!hub.activity.fan
-                text: qsTr("Biggest fan · %1 · %2 h").arg(hub.activity.fan || "").arg(hub.activity.fanHours || 0)
+                records: plugin.profileAwards
             }
         }
     }

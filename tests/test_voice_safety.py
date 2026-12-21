@@ -68,6 +68,57 @@ class SafetyTests(unittest.TestCase):
         self.api.request.assert_not_called()
         self.voice._write.assert_not_called()
 
+    def test_direct_network_return_rejoins_once_muted_and_keeps_selected_room(self):
+        c = self.direct()
+        c.mic = mic = Mock()
+        c._dial = Mock()
+        c.network_changed(False)
+        mic.stop.assert_called_once()
+        self.assertTrue(c.reconnecting and c.muted and c._retry.isActive())
+        self.assertEqual(c._retry.interval(), 60000)
+        self.assertEqual(c.destination["number"], 2)
+        c.network_changed(True)
+        c.network_changed(True)
+        c._dial.assert_called_once()
+        self.assertFalse(c._retry.isActive())
+        c.leave()
+        c.network_changed(True, True)
+        c._dial.assert_called_once()
+
+    def test_direct_handoff_checks_owner_before_dialing(self):
+        c = self.direct()
+        c._dial = Mock()
+        c.network_changed(False)
+        self.api.epoch += 1
+        c.network_changed(True)
+        self.assertFalse(c.active)
+        c._dial.assert_not_called()
+
+    def test_bridge_handoff_silences_mic_and_honors_refusal_and_leave(self):
+        v = self.join()
+        v._start.reset_mock()
+        v._recording = True
+        v.network_changed(False)
+        self.assertTrue(v.active and v.muted and not v.connected)
+        v._start.assert_not_called()
+        v.network_changed(True)
+        v._start.assert_called_once()
+        v._retry("Try later.", delay=22000)
+        v.network_changed(True, True)
+        v._start.assert_called_once()
+        self.assertEqual(v._recover.interval(), 22000)
+        v.leave()
+        v.network_changed(True)
+        v._start.assert_called_once()
+
+    def test_established_bridge_moves_immediately_without_reopening_capture(self):
+        v = self.join()
+        v._start.reset_mock()
+        v._recording = True
+        v.network_changed(True, True)
+        v._start.assert_called_once()
+        self.assertTrue(v.muted and not v._recover.isActive())
+
     def test_direct_mic_mute_disarms_held_and_armed_push_to_talk(self):
         c = self.direct()
         c.hold_mode = True

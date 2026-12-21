@@ -30,6 +30,8 @@ Matty keeps one live connection per signed-in server address, including any depl
 
 On Bigscreen, press Menu from expanded playback to switch servers. Press Up from **Servers** to reach the call and playback controls, then use Left, Right and OK. On desktop use Ctrl+Shift+S to switch and Ctrl+J for player controls.
 
+After a reported network loss or a switch between Ethernet and Wi-Fi, Matty checks the existing server connections and retries dropped ones. An established voice call that needs to rejoin comes back muted on the original account. Switching workspaces alone keeps the existing call.
+
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
 For alerts after quitting, configure [UnifiedPush](docs/push.md) per server under **Settings → Notifications**. This option needs a compatible distributor and saved session. A small D-Bus receiver starts on delivery and exits when idle.
@@ -91,6 +93,12 @@ The Threads list can show unread conversations only. Reply counts, participant p
 
 GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
+Open the smiley button or press **Ctrl+E** to see this server’s emoji over your draft. Select several in a row, press Back to close, or choose **All emoji** for the full picker. Search appears when the server has more than twelve custom emoji. Servers without custom emoji open the full picker immediately.
+
+Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
+
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In a linked profile, use OK or Left and Right on a multi-page award to explore previous months. Animated banners pause after a second behind another profile screen.
+
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
 From Dolphin choose **Share with Matty…** for up to ten local files. Select a server and conversation, review the destination and add the files to an unsent draft. Other applications can use `matty-plasma --share /absolute/file` or `matty-plasma --share-text "Message"`. Arguments can appear in process lists and shell history. Use the composer for private text.
@@ -131,7 +139,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.12.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.12.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.13.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.13.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

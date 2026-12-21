@@ -53,6 +53,7 @@ class Account(QObject):
         self.retry = QTimer(self, singleShot=True)
         self.retry.timeout.connect(self.authenticate)
         self.delay = 2
+        self.rate_limited = False
         self.refresh = QTimer(self, singleShot=True, interval=500)
         self.refresh.timeout.connect(self.memberships)
         self.revision = 0
@@ -107,6 +108,7 @@ class Account(QObject):
 
         def ready(data, error, status, headers):
             self.checking = False
+            self.rate_limited = status == 429
             if error and (getattr(headers, "transient", False) or status in (408, 429, 502, 503, 504)):
                 self.retry.start(1000 * self.delay)
                 self.delay = min(60, self.delay * 2)

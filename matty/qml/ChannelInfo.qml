@@ -112,7 +112,9 @@ C.Dialog {
             if (details.channelId===client.channelId) client.leaveChannel(details.channelId)
             details.close()
         }
-        contentItem: C.Label {
+        C.Label {
+            // Wrap against the channel sheet width even while the dialog is resizing.
+            width: Math.max(1, details.width - confirm.leftPadding - confirm.rightPadding)
             textFormat: Text.PlainText; wrapMode: Text.Wrap
             text: qsTr("Leave %1 and remove its local history and drafts? You may need an invitation to rejoin.").arg(details.channel.display_name || "")
         }

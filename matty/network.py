@@ -69,12 +69,15 @@ class Transport(QObject):
         self.retry_timer.timeout.connect(self.listen)
         self.ping = QTimer(self, interval=30000)
         self.ping.timeout.connect(self._ping)
+        self.probe = QTimer(self, singleShot=True, interval=5000)
+        self.probe.timeout.connect(self._probe_timeout)
         self.waiting = False
 
     def reset(self):
         self.epoch += 1
         self.retry_timer.stop()
         self.ping.stop()
+        self.probe.stop()
         if self.socket:
             socket, self.socket = self.socket, None
             socket.abort()
@@ -124,7 +127,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.12.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.13.0 (Linux; KDE)")
         if token:
             req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
@@ -220,6 +223,22 @@ class Transport(QObject):
         reply.finished.connect(finish)
         return reply
 
+    def check_connection(self):
+        """Check a live session after a route change without duplicating its socket."""
+        if self.offline or self.demo or not self.my_id or not self.token:
+            return
+        if self.socket is None:
+            self.retry_timer.stop()
+            self.listen()
+        elif self.ping.isActive() and not self.probe.isActive():
+            self.ping.start()
+            self.probe.start()
+            self.socket.ping()
+
+    def _probe_timeout(self):
+        if self.socket and self.ping.isActive():
+            self.socket.abort()
+
     def _ping(self):
         if self.socket:
             if self.waiting:
@@ -264,6 +283,7 @@ class Transport(QObject):
         def pong(*_):
             if current():
                 self.waiting = False
+                self.probe.stop()
 
         def receive(msg):
             nonlocal authenticated
@@ -291,6 +311,7 @@ class Transport(QObject):
             if self.socket is ws:
                 self.socket = None
                 self.ping.stop()
+                self.probe.stop()
                 ws.deleteLater()
                 self.connection.emit(False)
                 if epoch == self.epoch and self.socket is None:

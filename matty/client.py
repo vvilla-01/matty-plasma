@@ -25,6 +25,7 @@ from .plugin import looks_like_token
 from .preload import PAGE, LoadAhead, merge_changes, watermark
 from .sample import sample
 from .storage import History
+from .upload_previews import UploadPreviews
 
 API = "/api/v4"
 MAP = "QVariantMap"
@@ -155,6 +156,10 @@ class Client(QObject):
         return self._emoji
 
     @Slot(result=LIST)
+    def serverEmojiRows(self):
+        return [{"name": name, "id": ident} for name, ident in self._custom.items()]
+
+    @Slot(result=LIST)
     def recentEmoji(self):
         return self._recent_emoji
 
@@ -225,6 +230,7 @@ class Client(QObject):
         self._startup_grace.timeout.connect(self._startup_ready)
         self._closing = set()
         self._ahead = LoadAhead(self)
+        self._upload_previews = UploadPreviews(self)
         self._names_timer = QTimer(self, singleShot=True, interval=1500)
         self._names_timer.timeout.connect(self._save_names)
         self.sessionEnded.connect(self._names_timer.stop)
@@ -386,6 +392,9 @@ class Client(QObject):
         self._canGif = self._imageProxyEnabled = False
         self._last_type = 0
         self._memberIds = []
+        # Membership stays in this workspace's memory only. Reuse user
+        # records so live presence changes are reflected on return.
+        self._rosters = {}
         self._last_channel = {}
         self._categories, self._folds = [], {}
         self._channelInfo, self._channelBusy = {}, False
@@ -1332,6 +1341,9 @@ class Client(QObject):
         self.changed.emit()
         if online and self._synced:
             self._ahead.reset()
+            self._rosters.clear()
+            if self._channelId:
+                self._loadMembers(self._channelId)
             self._sync(True)
         if online:
             self._synced = True
@@ -1576,7 +1588,7 @@ class Client(QObject):
             )
         self.navigation.emit()
 
-    def _people(self):
+    def _sort_members(self):
         people = [self.users[i] for i in self._memberIds if i in self.users]
         self._members = sorted(
             people,
@@ -1585,6 +1597,9 @@ class Client(QObject):
                 display(u).casefold(),
             ),
         )
+
+    def _people(self):
+        self._sort_members()
         self._label_channels()
         self.roster.emit()
         self._render()
@@ -1633,8 +1648,15 @@ class Client(QObject):
             self._people()
 
         def page(index):
-            def accepted(data, error, *_):
-                if not current() or error or not isinstance(data, list):
+            def accepted(data, error, status=0, *_):
+                if not current():
+                    return
+                if status in (403, 404, 410):
+                    self._rosters.pop(cid, None)
+                    self._memberIds = []
+                    self._people()
+                    return
+                if error or not isinstance(data, list):
                     return
                 fresh = []
                 for user in data:
@@ -1651,6 +1673,13 @@ class Client(QObject):
                     self.req("POST", "/users/status/ids", statuses, fresh)
                     if len(data) == 200 and index < 24:
                         page(index + 1)
+                        return
+                # Cache complete results only. Never replace a full local
+                # list with a partial response from an interrupted fetch.
+                self._rosters.pop(cid, None)
+                self._rosters[cid] = tuple(ids)
+                if len(self._rosters) > 12:
+                    self._rosters.pop(next(iter(self._rosters)))
 
             self.req("GET", f"/users?in_channel={cid}&page={index}&per_page=200&sort=status", accepted)
 
@@ -1731,6 +1760,7 @@ class Client(QObject):
         self.changed.emit()
 
     def _forget_conversation(self, cid):
+        self._rosters.pop(cid, None)
         self.outbox.forget(cid)
         if self._active:
             self.channelLost.emit(self._active.serial, cid)
@@ -1829,8 +1859,8 @@ class Client(QObject):
         self._viewed = ""
         self.atEnd = True
         if different:
-            self._memberIds = []
-            self._members = []
+            self._memberIds = list(self._rosters.get(cid, ()))
+            self._sort_members()
             self.roster.emit()
         self.timeline.emit()
         self.navigation.emit()
@@ -1980,6 +2010,11 @@ class Client(QObject):
             self.changed.emit()
             if error:
                 if status in (403, 404, 410):
+                    if not root:
+                        self._rosters.pop(cid, None)
+                        self._member_fetch += 1
+                        self._members, self._memberIds = [], []
+                        self.roster.emit()
                     self.outbox.forget(cid, root or None)
                     self.changed.emit()
                     self._drop_history(cid)
@@ -2252,6 +2287,20 @@ class Client(QObject):
             "user_added",
             "user_removed",
         ):
+            if event in ("user_added", "user_removed"):
+                cid = data.get("channel_id")
+                if conv.valid_id(cid):
+                    self._rosters.pop(cid, None)
+                else:
+                    self._rosters.clear()
+                if (
+                    event == "user_removed"
+                    and cid == self._channelId
+                    and data.get("user_id") in self._memberIds
+                ):
+                    self._memberIds.remove(data["user_id"])
+                    self._sort_members()
+                    self.roster.emit()
             if event == "channel_deleted" or (
                 event == "user_removed" and data.get("user_id") == self._myId
             ):
@@ -3155,32 +3204,44 @@ class Client(QObject):
             + file
             + f"\r\n--{boundary}--\r\n".encode()
         )
-        item = {"name": name, "pending": boundary}
+        item = {"name": name, "pending": boundary, "size": len(file), "progress": -1}
         items.append(item)
+        previews = getattr(self, "_upload_previews", None)
+        if previews:
+            previews.add(items, item, mime, file)
         self.changed.emit()
 
         def done(data, err, *_):
-            if item not in items:
+            if item not in items or (previews and boundary not in previews.jobs):
                 return
-            if err or not data.get("file_infos"):
+            infos = data.get("file_infos") if isinstance(data, dict) else None
+            info = infos[0] if isinstance(infos, list) and infos else None
+            if err or not isinstance(info, dict) or not conv.valid_id(info.get("id")):
                 items.remove(item)
+                if previews:
+                    previews.cancel(boundary)
                 self.feedback.emit(err or "Upload failed.")
             else:
-                item["id"] = data["file_infos"][0]["id"]
+                item.update(id=info["id"], progress=100)
+                if previews:
+                    previews.completed(boundary)
             self.changed.emit()
 
-        self.req(
+        reply = self.req(
             "POST",
             "/files",
             done,
             body,
             headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
         )
+        if previews:
+            previews.track(boundary, reply)
 
     @Slot(int)
     def removeUpload(self, index):
         if 0 <= index < len(self._attachments):
-            self._attachments.pop(index)
+            item = self._attachments.pop(index)
+            self._upload_previews.cancel(item.get("pending"))
             self.changed.emit()
 
     @Slot(str, QUrl)

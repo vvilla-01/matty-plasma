@@ -7,6 +7,7 @@ import org.kde.kirigami as Kirigami
 Popup {
     id: picker
     signal insert(string text)
+    signal quickClosed()
     property string postId: ""
     property bool emojiOnly: false
     property bool builtInOnly: false
@@ -17,23 +18,32 @@ Popup {
     property var available: []
     property var recents: []
     property var results: []
+    property Item origin
+    property bool quick: false
+    readonly property int tileSize: quick ? (client.bigscreen ? 66 : 48) : 44
+    readonly property bool quickSearch: !quick || available.length > 12
+    readonly property bool anchored: quick && !!origin && !client.bigscreen
     readonly property bool allowGifs: !emojiOnly && !postId && client.canGif
     readonly property var categories: ["", "recent", "custom", "smileys-emotion", "people-body", "animals-nature",
                                         "food-drink", "activities", "travel-places", "objects", "symbols", "flags"]
     readonly property var tones: ["", "light", "medium_light", "medium", "medium_dark", "dark"]
     readonly property var rows: gifMode ? results : filterEmoji(available, categories[category.currentIndex], query.text)
     parent: Overlay.overlay
-    x: Math.round(((parent?.width || 0) - width) / 2)
-    y: Math.round(((parent?.height || 0) - height) / 2)
-    width: Math.min(540 * ui.scale, (parent?.width || 800) - 32)
-    height: Math.min(520 * ui.scale, (parent?.height || 800) - 32)
+    x: anchored ? Math.max(12, Math.min(parent.width-width-12, origin.mapToItem(parent,origin.width,0).x-width))
+                : Math.round(((parent?.width || 0) - width) / 2)
+    y: anchored ? Math.max(12, origin.mapToItem(parent,0,0).y-height-8*ui.scale)
+                : Math.round(((parent?.height || 0) - height) / 2)
+    width: Math.min((quick && client.bigscreen ? 670 : 540) * ui.scale, (parent?.width || 800) - 32)
+    readonly property int tileRows: Math.min(4,Math.max(1,Math.ceil(available.length / grid.columns)))
+    height: Math.min((quick ? (quickSearch ? 192 : 145) + tileSize*tileRows : 520) * ui.scale, (parent?.height || 800) - 32)
     font.pixelSize: Math.round(14 * ui.scale)
     padding: Math.round(16 * ui.scale)
     modal: true
+    Overlay.modal: Rectangle { color: "#77020710" }
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle { color: ui.bg; radius: 12 * ui.scale; border.color: ui.line }
-    onOpened: query.forceActiveFocus(Qt.TabFocusReason)
+    onOpened: (quick && (client.bigscreen || !quickSearch) ? grid : query).forceActiveFocus(Qt.TabFocusReason)
     onClosed: {
         search.stop()
         timeout.stop()
@@ -43,6 +53,11 @@ Popup {
         results = []
         query.clear()
         postId = ""
+        if (quick && origin?.visible && origin.enabled && client.bigscreen)
+            origin.forceActiveFocus(Qt.TabFocusReason)
+        else if (quick && origin?.visible && !client.bigscreen) quickClosed()
+        quick = false
+        origin = null
     }
     onAllowGifsChanged: if (!allowGifs && gifMode) setMode(false)
     onRowsChanged: {
@@ -50,7 +65,20 @@ Popup {
         grid.positionViewAtBeginning()
     }
 
+    function forMessage(button) {
+        const serverRows = client.serverEmojiRows()
+        if (!serverRows.length) { pick(); return }
+        origin = button
+        postId = ""
+        quick = true
+        gifMode = false
+        query.clear()
+        category.currentIndex = 2
+        available = serverRows
+        open()
+    }
     function pick(targetId = "") {
+        quick = false
         postId = targetId
         gifMode = false
         category.currentIndex = 0
@@ -58,7 +86,8 @@ Popup {
         const all = client.emojiRows()
         available = builtInOnly ? all.filter(e=>!e.id) : all
         recents = client.recentEmoji().map(name=>available.find(e=>e.name===name)).filter(Boolean)
-        open()
+        if (visible) query.forceActiveFocus(Qt.TabFocusReason)
+        else open()
     }
     function setMode(gifs) {
         if (gifMode === gifs || (gifs && !allowGifs)) return
@@ -105,6 +134,12 @@ Popup {
     function choose(index) {
         const item = rows[index]
         if (!item) return
+        if (quick) {
+            if (!item.id || client.composerBusy) return
+            client.noteEmoji(item.name)
+            insert(":" + item.name + ":")
+            return
+        }
         const pid = postId
         if (gifMode) {
             if (!allowGifs || !item.url) return
@@ -149,13 +184,31 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             ExtraText {
-                text: picker.gifMode && picker.sendImmediately ? qsTr("Select a GIF to send now") : picker.emojiOnly ? qsTr("Choose an emoji") :
+                text: picker.quick ? (ui.serverName ? qsTr("%1 emoji").arg(ui.serverName) : qsTr("Server emoji")) :
+                      picker.gifMode && picker.sendImmediately ? qsTr("Select a GIF to send now") : picker.emojiOnly ? qsTr("Choose an emoji") :
                       picker.postId ? qsTr("Add a reaction") : qsTr("Add an expression")
+                maximumLineCount: 1
+                elide: Text.ElideRight
                 font.pixelSize: Math.round(18 * ui.scale)
                 font.weight: Font.DemiBold
             }
+            PanelButton {
+                id: allEmoji
+                objectName: "allExpressions"
+                visible: picker.quick
+                text: picker.allowGifs ? qsTr("All emoji and GIFs") : qsTr("All emoji")
+                readonly property Item tvDown: picker.quickSearch ? query : grid
+                Keys.onPressed: event=>{
+                    if (event.key === Qt.Key_Select) { click(); event.accepted = true }
+                    else if (event.key === Qt.Key_Down) {
+                        tvDown.forceActiveFocus(Qt.TabFocusReason)
+                        event.accepted = true
+                    }
+                }
+                onClicked: picker.pick()
+            }
             RowLayout {
-                visible: picker.allowGifs
+                visible: !picker.quick && picker.allowGifs
                 Button {
                     text: qsTr("Emoji")
                     checkable: true
@@ -179,12 +232,25 @@ Popup {
         }
         RowLayout {
             Layout.fillWidth: true
+            visible: picker.quickSearch
             TextField {
                 id: query
+                objectName: "expressionQuery"
+                readonly property Item tvUp: picker.quick ? allEmoji : null
                 readonly property Item tvDown: grid.count ? grid : category.visible ? category : null
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                placeholderText: picker.gifMode ? qsTr("Search Giphy") : qsTr("Search emoji")
+                placeholderText: picker.quick ? qsTr("Search server emoji") : picker.gifMode ? qsTr("Search Giphy") : qsTr("Search emoji")
+                color: ui.fg
+                placeholderTextColor: ui.muted
+                font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
+                background: Rectangle {
+                    implicitHeight: (client.bigscreen ? 42 : 34) * ui.scale
+                    radius: 7 * ui.scale
+                    color: ui.panel
+                    border.color: query.activeFocus ? ui.accent : ui.line
+                    border.width: query.activeFocus ? Math.ceil(2*ui.scale) : 1
+                }
                 maximumLength: 100
                 onTextEdited: {
                     if (picker.gifMode) {
@@ -213,7 +279,7 @@ Popup {
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: !picker.gifMode
+            visible: !picker.gifMode && !picker.quick
             ComboBox {
                 id: category
                 Layout.fillWidth: true
@@ -249,14 +315,15 @@ Popup {
             }
             GridView {
                 id: grid
+                objectName: "expressionGrid"
                 readonly property bool handlesDpad: true
-                readonly property int columns: Math.max(1, Math.floor(width / ((picker.gifMode ? 150 : 44) * ui.scale)))
+                readonly property int columns: Math.max(1, Math.floor(width / ((picker.gifMode ? 150 : picker.tileSize) * ui.scale)))
                 anchors.fill: parent
                 anchors.rightMargin: 16
                 activeFocusOnTab: count > 0
                 clip: true
                 cellWidth: Math.floor(width / columns)
-                cellHeight: Math.round((picker.gifMode ? 106 : 44) * ui.scale)
+                cellHeight: Math.round((picker.gifMode ? 106 : picker.tileSize) * ui.scale)
                 model: picker.rows
                 reuseItems: true
                 cacheBuffer: 0
@@ -267,10 +334,12 @@ Popup {
                         picker.choose(currentIndex)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Up && currentIndex < columns) {
-                        query.forceActiveFocus(Qt.TabFocusReason)
+                        const above = picker.quickSearch ? query : allEmoji
+                        above.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Left && currentIndex % columns === 0 && !picker.gifMode) {
-                        category.forceActiveFocus(Qt.TabFocusReason)
+                        if (picker.quick) allEmoji.forceActiveFocus(Qt.TabFocusReason)
+                        else category.forceActiveFocus(Qt.TabFocusReason)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Down && currentIndex + columns >= count) {
                         currentIndex = count - 1
@@ -297,9 +366,9 @@ Popup {
                     Rectangle {
                         anchors.fill: parent
                         radius: 6
-                        color: cell.GridView.isCurrentItem ? ui.subtle : "transparent"
+                        color: cell.GridView.isCurrentItem ? ui.tint : "transparent"
                         border.color: cell.GridView.isCurrentItem && (grid.activeFocus || hover.hovered) ? ui.accent : "transparent"
-                        border.width: 2
+                        border.width: client.bigscreen ? Math.ceil(2.5 * ui.scale) : 2
                     }
                     Text {
                         anchors.centerIn: parent
@@ -311,13 +380,13 @@ Popup {
                     }
                     Loader {
                         anchors.fill: parent
-                        anchors.margins: 3
+                        anchors.margins: picker.quick && client.bigscreen ? Math.ceil(7*ui.scale) : 3
                         active: picker.gifMode || !!cell.entry.id
                         sourceComponent: picker.gifMode ? gif : custom
                         Component {
                             id: custom
                             Picture {
-                                path: "emoji/" + cell.entry.id + "/image"
+                                path: picker.visible && cell.entry?.id ? "emoji/" + cell.entry.id + "/image" : ""
                                 fillMode: Image.PreserveAspectFit
                             }
                         }
