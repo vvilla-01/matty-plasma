@@ -17,6 +17,7 @@ from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import decorate, display
+from .network import valid_token
 from .outbox import Outbox
 from .outgoing import sanitize
 from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, prepare, read_file, upload_name
@@ -347,6 +348,7 @@ class Client(QObject):
     def _end_restore(self):
         self.restoreTimer.stop()
         self._restoring = self._retrying = False
+        self._restore_uid = ""
         self._restore_delay = 2
 
     def _reset(self):
@@ -615,8 +617,7 @@ class Client(QObject):
         if not self._template and not self._demo:
             for site in self._history_sites():
                 try:
-                    for path in History.folder(site).glob("*/pending.posts"):
-                        path.unlink(missing_ok=True)
+                    History.clear_outboxes(site)
                 except OSError:
                     self.feedback.emit("Could not remove a saved outbox.")
 
@@ -708,7 +709,7 @@ class Client(QObject):
             try:
                 saved = Wallet().get(site)
                 token = saved.get("token")
-                if not isinstance(token, str) or not re.fullmatch(r"[!-~]{1,2048}", token):
+                if not valid_token(token):
                     self._clear_login(site)
                     continue
             except Exception:
@@ -784,24 +785,22 @@ class Client(QObject):
             try:
                 if Path(__file__).parent == Path("/usr/share/matty-plasma/matty"):
                     from .sso_process import SignIn
-
-                    epoch = self.api.epoch
-
-                    def complete(callback, value):
-                        if self.sso is flow and epoch == self.api.epoch:
-                            self.sso = None
-                            callback(value)
-
-                    flow = SignIn(
-                        self._site,
-                        lambda token: complete(self._token, token),
-                        lambda error: complete(self._fail, error),
-                    )
-                    self.sessionEnded.connect(flow.close)
                 else:
                     from .sso import SignIn
 
-                    flow = SignIn(self._site, self._token, self._fail)
+                epoch = self.api.epoch
+
+                def complete(callback, value):
+                    if self.sso is flow and epoch == self.api.epoch:
+                        self.sso = None
+                        callback(value)
+
+                flow = SignIn(
+                    self._site,
+                    lambda token: complete(self._token, token),
+                    lambda error: complete(self._fail, error),
+                )
+                self.sessionEnded.connect(flow.close)
                 self.sso = flow
                 flow.show()
             except ValueError:
@@ -812,6 +811,7 @@ class Client(QObject):
             try:
                 session = Wallet().get(self._site)
                 self._pat = session.get("personal", False)
+                self._restore_uid = session.get("uid") or ""
                 if not session.get("token"):
                     self._clear_login(self._site)
                 self._token(session.get("token", ""))
@@ -821,7 +821,7 @@ class Client(QObject):
             self._token(secret.strip())
 
     def _token(self, token):
-        if not token or not re.fullmatch(r"[!-~]{1,2048}", token):
+        if not valid_token(token):
             self._fail("No valid token was found. Sign in again.")
             return
         self.api.token = token
@@ -867,15 +867,24 @@ class Client(QObject):
             self.credentialsCleared.emit(self._site)
             self._clear_login(self._site)
             self._wipe(self._site)
+        expected_uid = self._restore_uid
         self._end_restore()
         if error or not isinstance(user, dict) or not user.get("id"):
             self.api.token = ""
             self._fail(error or "Invalid account response.")
             return
-        self.api.token = headers.get("token") or self.api.token
-        if not self.api.token:
-            self._fail("No session token returned by the server.")
+        if expected_uid and expected_uid != user["id"]:
+            self.api.reset()
+            self._clear_login(self._site)
+            self._fail("The saved account does not match the server response. Sign in again.")
             return
+        # A token verification response must never replace the credential being verified.
+        token = self.api.token or headers.get("token")
+        if not valid_token(token):
+            self.api.token = ""
+            self._fail("No valid session token returned by the server.")
+            return
+        self.api.token = token
         if not conv.valid_id(user.get("id")):
             self.api.reset()
             self._fail("Invalid account identifier.")

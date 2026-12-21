@@ -55,6 +55,7 @@ def browser(home):
     from PySide6.QtCore import QCoreApplication, QSocketNotifier, Qt
     from PySide6.QtWidgets import QApplication
 
+    from matty.process_security import disable_dumping
     from matty.sso_process import site_line
 
     # Do not let a buffered read swallow a mute command queued alongside
@@ -88,6 +89,9 @@ def browser(home):
         from matty.sso import SignIn
 
         win = SignIn(base, result.append, lambda _: None)
+    # Chromium needs its normal /proc ownership while creating its user
+    # namespace. Protect the helper before showing UI or dispatching callbacks.
+    disable_dumping()
     notifier = QSocketNotifier(0, QSocketNotifier.Type.Read)
 
     def command(*_):

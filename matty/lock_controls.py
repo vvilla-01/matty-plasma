@@ -12,6 +12,8 @@ SAVER = "org.freedesktop.ScreenSaver"
 ROOT = "org.mpris.MediaPlayer2"
 PLAYER = ROOT + ".Player"
 PATH = "/org/mpris/MediaPlayer2"
+DBUS = "org.freedesktop.DBus"
+CONTROLLERS = {"/usr/libexec/kscreenlocker_greet", "/usr/bin/kded6"}
 INTERFACES = {
     ROOT: {
         "CanQuit": "b",
@@ -65,6 +67,33 @@ def interface_xml(iface):
     return xml + "</interface>"
 
 
+def plasma_controller(bus, sender):
+    """Filter direct media commands using the bus's unique sender and the kernel's executable link."""
+    if not sender or not sender.startswith(":"):
+        return False
+    try:
+        credentials = bus.call_sync(
+            DBUS,
+            "/org/freedesktop/DBus",
+            DBUS,
+            "GetConnectionCredentials",
+            GLib.Variant("(s)", (sender,)),
+            GLib.VariantType.new("(a{sv})"),
+            Gio.DBusCallFlags.NO_AUTO_START,
+            500,
+            None,
+        ).unpack()[0]
+        pid = credentials.get("ProcessID")
+        return (
+            credentials.get("UnixUserID") == os.geteuid()
+            and type(pid) is int
+            and pid > 0
+            and os.readlink(f"/proc/{pid}/exe") in CONTROLLERS
+        )
+    except (GLib.Error, OSError):
+        return False
+
+
 class MediaRow:
     """No personal metadata, writable audio properties, launch or URI handling."""
 
@@ -77,6 +106,7 @@ class MediaRow:
         self.ids = []
         self.owner = 0
         self.last = None
+        self.last_command = None
         try:
             for iface in self.node.interfaces:
                 self.ids.append(bus.register_object(PATH, iface, self.receive, self.read, None))
@@ -97,7 +127,15 @@ class MediaRow:
         self.ids.clear()
 
     def receive(self, connection, sender, path, iface, method, params, invocation):
-        if self.control.row is self and iface == PLAYER:
+        if (
+            self.control.row is self
+            and iface == PLAYER
+            and method in ("Pause", "Play", "PlayPause", "Next", "Stop")
+            and plasma_controller(connection, sender)
+        ):
+            if self.control.confirm and self.last_command != (sender, method):
+                self.control.clear()
+            self.last_command = (sender, method)
             self.control.command(method)
         invocation.return_value(GLib.Variant("()", ()))
 
@@ -263,7 +301,7 @@ class CallControls(QObject):
         self.allow = False
 
     def lock(self, locked):
-        if self.locked == locked:
+        if self.locked == locked and (locked or not self.allow):
             return
         self.locked = locked
         self.clear()

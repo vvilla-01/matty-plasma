@@ -129,8 +129,11 @@ def verify(policy):
     mutate = set("append create link relabelfrom relabelto rename setattr unlink write".split())
     admin = {
         "security": set("load_policy setbool setcheckreqprot setenforce setsecparam".split()),
-        "capability": {"sys_admin", "sys_module", "sys_ptrace", "sys_chroot"},
-        "capability2": {"mac_admin", "mac_override"},
+        "capability": set(
+            "sys_admin sys_module sys_ptrace sys_chroot sys_rawio sys_boot net_admin net_raw "
+            "dac_override dac_read_search setuid setgid setpcap".split()
+        ),
+        "capability2": {"mac_admin", "mac_override", "bpf", "perfmon", "syslog"},
     }
     for (source, target, cls), permissions in allows.items():
         if source == LOGIN:
@@ -138,14 +141,20 @@ def verify(policy):
         forbidden = set(admin.get(cls, ()))
         # Chromium may configure its own noninitial user namespace. These
         # permissions never substitute for the host capability checks above.
-        if cls == "cap_userns" and (source, target) != (SSO, SSO):
-            forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
+        if cls == "cap_userns":
+            forbidden.update({"dac_override", "dac_read_search", "net_raw", "net_admin"})
+            if (source, target) != (SSO, SSO):
+                forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
         if cls == "user_namespace" and source != SSO:
             forbidden.add("create")
         if cls == "dbus" and (source != APP or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
         if cls == "tcp_socket":
             forbidden.update({"listen", "accept"})
+        if cls in {"rawip_socket", "packet_socket", "tun_socket"}:
+            forbidden.update({"create", "bind", "connect", "listen", "accept", "write", "sendto"})
+        if cls in {"bpf", "perf_event", "kernel_service"}:
+            forbidden.update(permissions)
         if cls in {"shm", "sem"} and target in unconfined:
             forbidden.update(permissions)
         if cls == "chr_file" and target == "dma_device_t":

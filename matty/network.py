@@ -2,10 +2,43 @@
 
 import json
 import re
+from urllib.parse import parse_qsl
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebSockets import QWebSocket
+
+from .config import normalize
+
+REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
+
+
+def valid_site(base):
+    try:
+        return isinstance(base, str) and normalize(base) == base
+    except ValueError:
+        return False
+
+
+def valid_token(token):
+    return isinstance(token, str) and bool(re.fullmatch(r"[!-~]{1,2048}", token))
+
+
+def error_message(data, status, failure, credentials):
+    """Keep useful server feedback without showing echoed secrets or Qt's full request URLs."""
+    if not status:
+        err = QNetworkReply.NetworkError
+        return {
+            err.SslHandshakeFailedError: "Could not establish a secure connection.",
+            err.HostNotFoundError: "Server not found.",
+            err.ConnectionRefusedError: "Connection refused.",
+            err.TimeoutError: "Connection timed out.",
+            err.OperationCanceledError: "Request cancelled.",
+        }.get(failure, "Network request failed.")
+    message = (data.get("message") or data.get("error")) if isinstance(data, dict) else None
+    if not isinstance(message, str) or not message or any(key and key in message for key in credentials):
+        return f"HTTP {status}"
+    return " ".join(message[:500].split()) or f"HTTP {status}"
 
 
 class ResponseHeaders(dict):
@@ -48,27 +81,38 @@ class Transport(QObject):
             socket.deleteLater()
         for reply in list(self.replies):
             reply.abort()
-        self.http.clearConnectionCache()
+        self.http.clearAccessCache()
         self.base = self.token = self.my_id = self.team_id = self.channel_id = ""
         self.demo, self.retry = False, 1
 
     def request(self, method, path, callback, body=None, *, headers=None, raw=False, media=False):
-        epoch = self.epoch
+        epoch, base, token = self.epoch, self.base, self.token
+
+        def current():
+            return epoch == self.epoch and base == self.base and token == self.token
 
         def fail(reason):
-            QTimer.singleShot(0, lambda: callback(None, reason, 0, {}) if epoch == self.epoch else None)
+            QTimer.singleShot(0, lambda: callback(None, reason, 0, {}) if current() else None)
 
-        if self.offline or self.demo or not self.base:
+        if self.offline or self.demo or not base:
             return fail("Offline mode. Connect to a server to use this feature.")
+        if not valid_site(base) or (token and not valid_token(token)):
+            return fail("Invalid server address or session.")
         if (
-            not path.startswith(("/api/v4/", "/plugins/"))
+            method not in ("GET", "POST", "PUT", "DELETE")
+            or not isinstance(path, str)
+            or not path.startswith(("/api/v4/", "/plugins/"))
             or "\\" in path
             or "#" in path
-            or any(c in path for c in "\r\n")
+            or re.search(r"[\x00-\x1f\x7f]", path)
         ):
             return fail("Invalid request path.")
-        url = QUrl(self.base + path)
-        if not url.isValid() or ".." in url.path().split("/"):
+        url = QUrl(base + path)
+        if (
+            not url.isValid()
+            or re.search(r"[\x00-\x1f\x7f\\]", url.path())
+            or any(segment in (".", "..") for segment in url.path().split("/"))
+        ):
             return fail("Invalid server URL.")
         req = QNetworkRequest(url)
         attr = QNetworkRequest.Attribute
@@ -80,16 +124,33 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.11.0 (Linux; KDE)")
-        if self.token:
-            req.setRawHeader(b"Authorization", b"Bearer " + self.token.encode())
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.11.1 (Linux; KDE)")
+        if token:
+            req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
             req.setRawHeader(b"X-Requested-With", b"XMLHttpRequest")
+        credentials = [token]
+        # A clip URL may carry a short-lived download ticket or redirect grant.
+        if url.hasQuery():
+            for name, value in parse_qsl(url.query()):
+                if name in ("t", "d", "token", "ticket", "access_token"):
+                    credentials.append(value)
+        if isinstance(body, dict):
+            for name in ("password", "new_password", "current_password", "token"):
+                if isinstance(body.get(name), str):
+                    credentials.append(body[name])
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()
             req.setRawHeader(b"Content-Type", b"application/json")
         for key, val in (headers or {}).items():
-            req.setRawHeader(key.encode(), str(val).encode())
+            if (
+                not isinstance(key, str)
+                or key.lower() not in REQUEST_HEADERS
+                or not isinstance(val, str)
+                or not re.fullmatch(r"[ -~]{1,8192}", val)
+            ):
+                return fail("Invalid request header.")
+            req.setRawHeader(key.encode(), val.encode())
         reply = self.http.sendCustomRequest(req, method.encode(), body or b"")
         self.replies.add(reply)
         limit = (128 if raw else 16) * 1024 * 1024
@@ -104,15 +165,21 @@ class Transport(QObject):
         def finish():
             self.replies.discard(reply)
             reply.deleteLater()
-            if epoch != self.epoch:
+            if not current():
                 return
             status = int(reply.attribute(attr.HttpStatusCodeAttribute) or 0)
-            meta = ResponseHeaders(
-                {
-                    bytes(k).decode("latin1").lower(): bytes(v).decode("latin1")
-                    for k, v in reply.rawHeaderPairs()
-                }
-            )
+            meta = ResponseHeaders()
+            for key, value in reply.rawHeaderPairs():
+                name = bytes(key).decode("latin1").lower()
+                if name in ("set-cookie", "authorization", "proxy-authorization"):
+                    continue
+                if name == "token":
+                    if token or method != "POST" or path != "/api/v4/users/login" or status != 200:
+                        continue
+                    if name in meta:
+                        meta[name] = ""
+                        continue
+                meta[name] = bytes(value).decode("latin1")
             err = QNetworkReply.NetworkError
             meta.transient = not status and reply.error() in (
                 err.ConnectionRefusedError,
@@ -139,11 +206,10 @@ class Transport(QObject):
                 data = None
                 error = "Unexpected response. Check the server address and path."
             if not good:
-                msg = (data.get("message") or data.get("error")) if isinstance(data, dict) else None
-                error = str(msg or (f"HTTP {status}" if status else reply.errorString()))[:500]
+                error = error_message(data, status, reply.error(), credentials)
             callback(data, error, status, meta)
             if (
-                epoch == self.epoch
+                current()
                 and status == 401
                 and self.my_id
                 and path.startswith("/api/v4/")
@@ -168,25 +234,46 @@ class Transport(QObject):
             self.socket.sendTextMessage(json.dumps({"seq": self.seq, "action": action, "data": data}))
 
     def listen(self):
-        if not self.my_id or not self.token or self.offline or self.demo or self.socket:
+        if (
+            not self.my_id
+            or not valid_token(self.token)
+            or not valid_site(self.base)
+            or self.offline
+            or self.demo
+            or self.socket
+        ):
             return
+        epoch, base, token = self.epoch, self.base, self.token
+        target = QUrl(re.sub("^http", "ws", base) + "/api/v4/websocket")
         ws = self.socket = QWebSocket(parent=self)
         ws.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.seq = 0
         authenticated = False
 
+        def current():
+            return self.socket is ws and epoch == self.epoch and base == self.base and token == self.token
+
         def connected():
+            if not current() or ws.requestUrl() != target:
+                ws.abort()
+                return
             self.waiting = False
             self.ping.start()
-            self.send("authentication_challenge", {"token": self.token})
+            self.send("authentication_challenge", {"token": token})
+
+        def pong(*_):
+            if current():
+                self.waiting = False
 
         def receive(msg):
             nonlocal authenticated
+            if not current():
+                return
             try:
                 obj = json.loads(msg)
             except (ValueError, RecursionError):
                 return
-            if not isinstance(obj, dict) or self.socket is not ws:
+            if not isinstance(obj, dict):
                 return
             if obj.get("seq_reply") == 1 and not authenticated:
                 if obj.get("status") == "OK":
@@ -195,7 +282,8 @@ class Transport(QObject):
                     self.connection.emit(True)
                 else:
                     ws.abort()
-                    self.rejected.emit()
+                    if epoch == self.epoch:
+                        self.rejected.emit()
             elif authenticated and isinstance(obj.get("event"), str) and isinstance(obj.get("data"), dict):
                 self.realtime.emit(obj["event"], obj["data"])
 
@@ -205,12 +293,13 @@ class Transport(QObject):
                 self.ping.stop()
                 ws.deleteLater()
                 self.connection.emit(False)
-                self.retry_timer.start(self.retry * 1000)
-                self.retry = min(self.retry * 2, 60)
+                if epoch == self.epoch and self.socket is None:
+                    self.retry_timer.start(self.retry * 1000)
+                    self.retry = min(self.retry * 2, 60)
 
         ws.connected.connect(connected)
-        ws.pong.connect(lambda *_: setattr(self, "waiting", False))
+        ws.pong.connect(pong)
         ws.textMessageReceived.connect(receive)
         ws.disconnected.connect(lost)
         ws.errorOccurred.connect(lost)
-        ws.open(QUrl(re.sub("^http", "ws", self.base) + "/api/v4/websocket"))
+        ws.open(target)

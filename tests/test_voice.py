@@ -160,7 +160,10 @@ class VoiceTests(unittest.TestCase):
         self.assertNotIn("audio 0", clean)
         self.assertNotIn("TCP", clean)
         self.assertNotIn("bundle-only", clean)
-        check_answer(clean)
+        check_answer(clean, allow_loopback=True)
+        check_answer(clean.replace("127.0.0.1", "192.168.3.4"))
+        with self.assertRaises(ValueError):
+            check_answer(clean)
         for invalid in ("example.org", "169.254.169.254", "0.0.0.0", "224.1.1.1"):
             with self.assertRaises(ValueError):
                 check_answer(clean.replace("127.0.0.1", invalid))

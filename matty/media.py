@@ -152,6 +152,7 @@ class Media(QObject):
         self.pending = set()
         self.animations = {}
         self.external = set()
+        self.external_epoch = 0
         if hasattr(client, "prefs"):
             client.prefs.connect(self._preferences_changed)
         self.http = QNetworkAccessManager(self)
@@ -279,6 +280,8 @@ class Media(QObject):
         return ""
 
     def _cancel_external(self):
+        self.external_epoch += 1
+        self.pending = {key for key in self.pending if not key.startswith(("public:", "proxy:"))}
         for reply in list(self.external):
             if reply.isRunning():
                 reply.abort()
@@ -288,6 +291,13 @@ class Media(QObject):
         if not self.client.settings.get("remoteGifs"):
             self.generation += 1
             self._cancel_external()
+            # Drop remote URLs and seekable animation handles on opt-out.
+            for key in list(self.cache):
+                if key.startswith(("public:", "proxy:")):
+                    self.cache.pop(key)
+                    movie = self.animations.pop(key, None)
+                    if movie:
+                        movie.clear()
             self.gifs.emit([])
 
     def _external_gif(self, key, got):
@@ -399,9 +409,10 @@ class Media(QObject):
             return ""
         self.pending.add(key)
         session = self.session
+        epoch = self.external_epoch
 
         def got(data, error, status=0, headers=None):
-            if session != self.session:
+            if session != self.session or (external and epoch != self.external_epoch):
                 return
             self.pending.discard(key)
             if external and (
@@ -626,15 +637,24 @@ class Media(QObject):
             if gen != self.generation or not self.client.canGif:
                 return
             try:
+                if (
+                    reply.error().value
+                    or reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) != 200
+                    or reply.property("oversize")
+                    or reply.bytesAvailable() > 2 * MIB
+                ):
+                    raise ValueError
                 items = json.loads(bytes(reply.readAll()))["data"]
+                if not isinstance(items, list):
+                    raise ValueError
                 result = []
-                for item in items:
+                for item in items[:18]:
                     pic = item["images"]["fixed_height"]["url"]
                     thumb = item["images"]["fixed_height_small"]["url"]
                     if all(giphy_asset(v) for v in (pic, thumb)):
                         result.append({"url": pic, "thumb": thumb})
                 self.gifs.emit(result)
-            except (ValueError, TypeError, KeyError):
+            except (ValueError, TypeError, KeyError, RecursionError):
                 self.client.feedback.emit("Giphy search failed.")
 
         reply.finished.connect(done)

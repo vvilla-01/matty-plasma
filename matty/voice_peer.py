@@ -79,7 +79,7 @@ def voice_offer(text):
     return sdp
 
 
-def check_answer(text):
+def check_answer(text, *, allow_loopback=False):
     """The plugin advertises only literal IPv4 host candidates on its UDP port."""
     if not isinstance(text, str) or len(text) > 65536 or "\x00" in text:
         raise ValueError("Invalid answer")
@@ -97,7 +97,13 @@ def check_answer(text):
             ):
                 raise ValueError("Invalid voice endpoint")
             addr = ipaddress.IPv4Address(fields[4])
-            if addr.is_unspecified or addr.is_multicast or addr.is_link_local or addr.is_reserved:
+            if (
+                addr.is_unspecified
+                or addr.is_multicast
+                or addr.is_link_local
+                or addr.is_reserved
+                or (addr.is_loopback and not allow_loopback)
+            ):
                 raise ValueError("Invalid voice address")
             candidates += 1
     if not 0 < candidates <= 128:
@@ -225,8 +231,8 @@ class Peer:
         except ValueError:
             send(error="GStreamer could not offer four voice tracks with audio levels.")
 
-    def _apply(self, text):
-        check_answer(text)
+    def _apply(self, text, allow_loopback):
+        check_answer(text, allow_loopback=allow_loopback)
         result, sdp = GstSdp.SDPMessage.new()
         if (
             result != GstSdp.SDPResult.OK
@@ -273,7 +279,7 @@ class Peer:
             try:
                 msg = json.loads(line)
                 if "answer" in msg and not self.answered:
-                    self._apply(msg["answer"])
+                    self._apply(msg["answer"], msg.get("local") is True)
                 elif "mic" in msg:
                     deaf = bool(msg.get("deaf"))
                     self.pipeline.get_by_name("output").set_property("mute", deaf)

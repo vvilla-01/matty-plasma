@@ -421,7 +421,10 @@ class LiveRoutingTests(unittest.TestCase):
         self.route.prompt.connect(lambda *args: prompts.append(args))
         self.connect_direct(pending=True)
         c.switch(c.beta)
-        m._receive(4, pb.Reject(type=pb.Reject.WrongServerPW).SerializeToString())
+        notices = []
+        m.notice.connect(notices.append)
+        m._receive(4, pb.Reject(type=pb.Reject.WrongServerPW, reason="credential echo").SerializeToString())
+        self.assertNotIn("credential echo", str(notices) + m.reason)
         self.assertFalse(m.active)
         self.assertEqual(prompts, [])
         with patch.object(m, "join") as join:

@@ -15,7 +15,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.11.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.11.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.1-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -96,7 +96,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.11.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.11.1-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 
@@ -105,3 +105,5 @@ Manifest mode checks the paths and modes against the currently installed mapping
 ## Lock screen and output monitoring
 
 The MPRIS call row uses the existing session-bus permission. It accepts no commands to open a URL, launch an app or change the system volume. The desktop client reads local PipeWire-Pulse sink and port data using the packaged `/usr/bin/pactl` in the same application domain. This adds no SELinux rules or access to input devices. The session lock, Media Controller shortcuts and audio routing remain under Plasma’s control.
+
+Direct commands require a session-bus sender with the current UID and an executable link resolving to `/usr/libexec/kscreenlocker_greet` or `/usr/bin/kded6`. The app ignores calls it cannot identify. See the [security guide](security.md) for the limits of these checks. The linked policy checker also checks host capabilities, raw and packet sockets, BPF and performance event access. These checks add no permissions.

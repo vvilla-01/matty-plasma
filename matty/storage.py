@@ -3,12 +3,13 @@
 import json
 import os
 import re
+import stat
 from collections import ChainMap, OrderedDict
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 
-from .config import atomic
+from .config import atomic, private_directory, read_regular, unlink_private
 from .conversations import number
 
 IMAGE_LIMIT = 16 * 1024 * 1024
@@ -23,6 +24,8 @@ NAME_FIELDS = ("username", "nickname", "id", "first_name", "last_name", "last_pi
 _FILE_ID = re.compile(r"[A-Za-z0-9]{1,128}")
 _VARIANTS = ("", "/preview", "/thumbnail", "/still")
 _EMOJI = re.compile(r":([a-zA-Z0-9_+-]{1,64}):")
+_ACCOUNT = re.compile(r"[0-9a-f]{64}")
+_CACHE_FILE = re.compile(r"[0-9a-f]{64}\.(?:enc|[0-9a-f]{64}\.media)")
 
 
 def _id(value):
@@ -131,16 +134,34 @@ class History:
 
         directory = cls.folder(base)
         with cls._commit:
-            if directory.is_dir():
-                shutil.rmtree(directory)
+            try:
+                private_directory(directory, levels=2)
+            except FileNotFoundError:
+                return
+            shutil.rmtree(directory)
+
+    @classmethod
+    def clear_outboxes(cls, base):
+        directory = cls.folder(base)
+        with cls._commit:
+            try:
+                private_directory(directory, levels=2)
+            except FileNotFoundError:
+                return
+            for account in directory.iterdir():
+                if _ACCOUNT.fullmatch(account.name):
+                    unlink_private(account / "pending.posts", levels=3)
 
     def path(self, channel):
         return self.directory / (_digest(channel) + ".enc")
 
     def _ensure_directory(self):
-        # mkdir(parents=True) only applies mode to its final component.
-        self.directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.directory.mkdir(mode=0o700, exist_ok=True)
+        private_directory(self.directory, levels=3, create=True)
+
+    def _entries(self, pattern):
+        for path in self.directory.glob(pattern):
+            if _CACHE_FILE.fullmatch(path.name):
+                yield path
 
     def _kept(self, kind):
         if kind not in ("people", "boards", "banners"):
@@ -160,7 +181,7 @@ class History:
         try:
             data = json.dumps(value, separators=(",", ":")).encode() if value else b""
             if not data or len(data) > KEPT_BYTES:
-                path.unlink(missing_ok=True)
+                unlink_private(path, levels=3)
                 return
             self._ensure_directory()
             atomic(path, self._seal(data, context))
@@ -206,12 +227,8 @@ class History:
         from cryptography.exceptions import InvalidTag
 
         try:
-            size = path.stat().st_size
-            if not 28 <= size <= limit + 28:
-                return b""
-            with path.open("rb") as stream:
-                buf = stream.read(size + 1)
-            if len(buf) == size:
+            buf = read_regular(path, limit + 28, private_levels=3)
+            if len(buf) >= 28:
                 return self.cipher.decrypt(buf[:12], buf[12:], context)
         except (InvalidTag, ValueError, OSError):
             pass
@@ -291,8 +308,12 @@ class History:
     def _discard(self, path):
         self._pending.pop(path.stem, None)
         self._pictures.pop(path.stem, None)
+        try:
+            private_directory(self.directory, levels=3)
+        except FileNotFoundError:
+            return
         path.unlink(missing_ok=True)
-        for file in self.directory.glob(path.stem + ".*.media"):
+        for file in self._entries(path.stem + ".*.media"):
             file.unlink(missing_ok=True)
 
     def remove(self, channel, deleted=None):
@@ -342,11 +363,11 @@ class History:
             raise
         with self._commit:
             allowed = self._track(path.stem, snapshot)
-            for file in self.directory.glob(path.stem + ".*.media"):
+            for file in self._entries(path.stem + ".*.media"):
                 if file.name.split(".")[1] not in allowed:
                     file.unlink(missing_ok=True)
             channels = sorted(
-                ((f.stat(), f) for f in self.directory.glob("*.enc")),
+                ((f.lstat(), f) for f in self._entries("*.enc")),
                 key=lambda entry: entry[0].st_mtime_ns,
                 reverse=True,
             )
@@ -359,11 +380,22 @@ class History:
 
     def needs_media(self, channel, key):
         picture = self._picture(channel, key)
-        return bool(picture and not picture[0].is_file())
+        if not picture:
+            return False
+        try:
+            return not stat.S_ISREG(picture[0].lstat().st_mode)
+        except OSError:
+            return True
 
     def _picture(self, channel, key):
         scope, name = _digest(channel), _digest(key)
-        if name not in self._pictures.get(scope, ()) or not self.path(channel).is_file():
+        if name not in self._pictures.get(scope, ()):
+            return None
+        try:
+            private_directory(self.directory, levels=3)
+            if not stat.S_ISREG(self.path(channel).lstat().st_mode):
+                return None
+        except OSError:
             return None
         self._pictures.move_to_end(scope)
         # Bind the origin, account, channel and exact variant. No UTF-8 snapshot
@@ -384,7 +416,7 @@ class History:
         path, context = picture
         snapshot = self.path(channel)
         try:
-            original = snapshot.stat()
+            original = snapshot.lstat()
         except OSError:
             return
 
@@ -394,7 +426,8 @@ class History:
                 with self._commit:
                     # A queued job is only for this exact atomic snapshot. A
                     # deletion, rewrite or disable/re-enable must win the race.
-                    current = snapshot.stat()
+                    private_directory(self.directory, levels=3)
+                    current = snapshot.lstat()
                     if (
                         not os.path.samestat(original, current)
                         or current.st_ctime_ns != original.st_ctime_ns
@@ -413,7 +446,7 @@ class History:
 
     def _reserve(self, path, total):
         files = sorted(
-            ((f.stat(), f) for f in self.directory.glob("*.media") if f != path),
+            ((f.lstat(), f) for f in self._entries("*.media") if f != path),
             key=lambda entry: entry[0].st_mtime_ns,
             reverse=True,
         )

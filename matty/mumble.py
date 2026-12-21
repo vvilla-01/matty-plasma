@@ -535,7 +535,10 @@ class Mumble(QObject):
                 else None
             )
             name = self.username
-            self._error(msg.reason or "Mumble refused the connection.")
+            # Server-provided reasons may repeat credentials from the handshake.
+            self._error(
+                "Check your Mumble username and password." if retry else "Mumble refused the connection."
+            )
             if retry:
                 self.credentialsNeeded.emit(retry["number"], retry["name"], name)
             return
@@ -580,7 +583,7 @@ class Mumble(QObject):
             )
         elif kind == 8:
             if msg.session == self.session:
-                self._error(msg.reason or "Removed from Mumble.")
+                self._error("Removed from Mumble.")
                 return
             self.users.pop(msg.session, None)
             if msg.session in self.speakers:
@@ -597,7 +600,7 @@ class Mumble(QObject):
                 }
             )
         elif kind == 12:
-            self._failed_move(msg.reason or "Mumble permission denied.")
+            self._failed_move("Mumble permission denied.")
             return
         if self.connected:
             me = self.users.get(self.session, {})

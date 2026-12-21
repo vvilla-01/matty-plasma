@@ -1,5 +1,6 @@
 """A receive-only Broadcast Box peer. All UI and HTTP work stays on Qt's main thread."""
 
+import ipaddress
 import re
 from threading import Lock
 from time import monotonic
@@ -29,6 +30,63 @@ VIDEO = ";".join(
         "encoding-name=AV1,payload=(int)45",
     ]
 )
+
+
+def playback_answer(data, site):
+    """Accept bounded audio/video answers and only literal UDP ICE addresses."""
+    if len(data) > 65536 or b"\0" in data:
+        raise ValueError
+    lines = data.decode("utf-8").splitlines()
+    if not lines or lines[0] != "v=0":
+        raise ValueError
+    local = QUrl(site).host() in ("localhost", "127.0.0.1", "::1")
+    kept = []
+    media = set()
+    candidates = 0
+    for line in lines:
+        if not line:
+            continue
+        if len(line) > 4096 or line != line.lstrip() or line[1:2] != "=":
+            raise ValueError
+        if line.startswith("m="):
+            kind = line.split()[0]
+            if kind not in ("m=audio", "m=video") or kind in media:
+                raise ValueError
+            media.add(kind)
+        if line.lower().startswith("a=candidate:"):
+            fields = line.split()
+            if len(fields) < 8:
+                raise ValueError
+            if fields[2].lower() == "tcp":
+                # Some servers include optional TCP candidates alongside UDP.
+                continue
+            if (
+                fields[2].lower() != "udp"
+                or fields[6] != "typ"
+                or fields[7] not in ("host", "srflx", "relay")
+                or not re.fullmatch(r"[0-9]{1,5}", fields[5])
+                or not 1 <= int(fields[5]) <= 65535
+                or "%" in fields[4]
+            ):
+                raise ValueError
+            address = ipaddress.ip_address(fields[4])
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if (
+                address.is_multicast
+                or address.is_link_local
+                or address.is_unspecified
+                or (address.is_loopback and not local)
+                or (address.is_reserved and not address.is_loopback)
+            ):
+                # Ignore unusable interface addresses on multi-homed servers.
+                # Only the reconstructed description is passed to GStreamer.
+                continue
+            candidates += 1
+        kept.append(line)
+    if not media or not 1 <= candidates <= 128:
+        raise ValueError
+    return "\r\n".join(kept) + "\r\n"
 
 
 @QmlElement
@@ -315,11 +373,12 @@ class Player(QObject):
         def answer(data, error, status, headers):
             if serial != self.serial:
                 return
-            if error or not isinstance(data, bytes) or not data.startswith(b"v=0") or len(data) > 65536:
+            if error or not isinstance(data, bytes):
                 self._failure(serial, error or "No valid WebRTC answer from Broadcast Box.")
                 return
             try:
-                result, message = self.sdp.SDPMessage.new_from_text(data.decode("utf-8"))
+                text = playback_answer(data, self.plugin.api.base)
+                result, message = self.sdp.SDPMessage.new_from_text(text)
                 if result != self.sdp.SDPResult.OK:
                     raise ValueError("Invalid SDP")
                 remote = self.rtc.WebRTCSessionDescription.new(self.rtc.WebRTCSDPType.ANSWER, message)

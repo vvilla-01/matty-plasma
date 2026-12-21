@@ -23,6 +23,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QImage, QImageReader, QPainter
 
+from .config import read_regular
+
 MIB = 1024**2
 BAD_IMAGE = "Choose a readable JPEG, PNG or GIF."
 BAD_CROP = "This selection cannot be saved. Reset the frame and try again."
@@ -205,14 +207,9 @@ def prepare(local_url):
     if not url.isLocalFile() or url.host():
         raise ValueError("Choose a local picture.")
     path = Path(url.toLocalFile())
-    if not path.is_file():
-        raise ValueError(BAD_IMAGE)
-    with path.open("rb") as stream:
-        head = stream.read(6)
-        gif = head in (b"GIF87a", b"GIF89a")
-        limit = (8 if gif else 32) * MIB
-        raw = head + stream.read(limit - len(head) + 1)
-    if len(raw) > limit:
+    raw = read_regular(path, 32 * MIB)
+    gif = raw.startswith((b"GIF87a", b"GIF89a"))
+    if gif and len(raw) > 8 * MIB:
         raise ValueError("Choose a GIF up to 8 MiB or a still picture up to 32 MiB.")
     if gif:
         raw = clean_gif(raw)

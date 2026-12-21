@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from secrets import token_hex
 
-from .config import atomic
+from .config import atomic, private_directory, unlink_private
 from .conversations import valid_id
 
 
@@ -66,7 +66,12 @@ class Outbox:
         if not history:
             return
         try:
-            if self.path.is_file():
+            try:
+                private_directory(history.directory, levels=3)
+                self.path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
                 raw = history._read(self.path, self.context, 8 * 1024 * 1024)
                 rows = json.loads(raw)
                 if not isinstance(rows, list) or len(rows) > 64:
@@ -115,7 +120,7 @@ class Outbox:
             return
         try:
             if not self.items:
-                self.path.unlink(missing_ok=True)
+                unlink_private(self.path, levels=3)
                 return
             rows = [
                 dict(
@@ -133,8 +138,7 @@ class Outbox:
             raw = json.dumps(rows, ensure_ascii=False).encode()
             if len(raw) > 8 * 1024 * 1024:
                 raise ValueError
-            history.directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            history.directory.mkdir(mode=0o700, exist_ok=True)
+            history._ensure_directory()
             atomic(self.path, history._seal(raw, self.context))
         except (ValueError, OSError):
             self.warn("Could not update the encrypted outbox. Check delivery before closing Matty.")

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from PySide6.QtCore import Property, QLocale, QTime, QTimer, QUrl, Signal, Slot
 
+from .config import read_regular
 from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
 from .formatting import markdown
@@ -633,13 +634,8 @@ class Extras(Admin):
             return
         try:
             path = Path(url.toLocalFile())
-            if not path.is_file() or path.stat().st_size > 10 * 1024 * 1024:
-                raise ValueError
-            with path.open("rb") as file:
-                data = file.read(10 * 1024 * 1024 + 1)
-            if len(data) > 10 * 1024 * 1024 or not data.startswith(
-                (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
-            ):
+            data = read_regular(path, 10 * 1024 * 1024)
+            if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
                 raise ValueError
             _, mime, data = sanitize(path.name, data)
             if len(data) > 10 * 1024 * 1024:

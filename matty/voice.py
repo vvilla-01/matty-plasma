@@ -4,10 +4,42 @@ import json
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QProcess, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 
 ROOT = "/plugins/ceo.villa.matty/api/v1/voice/"
 HERE = Path(__file__).parent
+
+
+def audio_environment():
+    """Keep local routing and the packaged software codec settings for the audio helper."""
+    source = QProcessEnvironment.systemEnvironment()
+    env = QProcessEnvironment()
+    env.insert("PATH", "/usr/bin:/bin")
+    for key in (
+        "LANG",
+        "LC_ALL",
+        "HOME",
+        "XDG_RUNTIME_DIR",
+        "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
+        "PULSE_SERVER",
+        "PULSE_SOURCE",
+        "PULSE_SINK",
+        "PULSE_COOKIE",
+        "PIPEWIRE_REMOTE",
+        "GST_REGISTRY",
+        "GST_REGISTRY_1_0",
+        "ORC_CODE",
+        "GST_DISABLE_UDMABUF",
+        "LIBVA_DRIVERS_PATH",
+        "VK_LOADER_DRIVERS_DISABLE",
+        "LIBGL_ALWAYS_SOFTWARE",
+        "GALLIUM_DRIVER",
+        "MESA_SHADER_CACHE_DIR",
+    ):
+        if source.contains(key):
+            env.insert(key, source.value(key))
+    return env
 
 
 def as_map(value):
@@ -273,6 +305,10 @@ class Voice(QObject):
         self._status = "Joining muted…"
         self._wait.start(25000)
         worker = self._worker = QProcess(self)
+        flags = QProcess.UnixProcessFlag
+        worker.setUnixProcessParameters(flags.CloseFileDescriptors | flags.DisableCoreDumps)
+        worker.setProcessEnvironment(audio_environment())
+        worker.setStandardErrorFile(QProcess.nullDevice())
         worker.readyReadStandardOutput.connect(lambda: self._read(worker))
         worker.errorOccurred.connect(lambda *_: self._worker_failed(worker))
         worker.finished.connect(lambda *_: self._worker_failed(worker))
@@ -331,10 +367,15 @@ class Voice(QObject):
                 wait = data.get("retryAfterMs")
                 return self._retry(error, wait if type(wait) is int else 0)
             return self._finish(error, tell=False)
-        if type(data.get("session")) is not int or not isinstance(data.get("sdp"), str):
+        if (
+            type(data.get("session")) is not int
+            or not isinstance(data.get("sdp"), str)
+            or len(data["sdp"]) > 65536
+        ):
             return self._finish("Invalid voice session.")
         self._session = data["session"]
-        self._write(answer=data["sdp"])
+        local = QUrl(self.api.base).host() in ("localhost", "127.0.0.1", "::1")
+        self._write(answer=data["sdp"], local=local)
         self._apply_local()
         self._wait.start(16000)
 

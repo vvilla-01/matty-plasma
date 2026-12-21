@@ -1,0 +1,84 @@
+"""Synthetic session boundaries, no devices or real account data."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from matty.voice import audio_environment
+from matty.whep import playback_answer
+
+SITE = "https://mattermost.example"
+DESCRIPTION = b"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+CANDIDATE = b"a=candidate:1 1 UDP 1 10.1.2.3 5000 typ host\r\n"
+
+
+class MediaBoundaries(unittest.TestCase):
+    def test_only_selected_environment_reaches_audio_peer(self):
+        with patch.dict(
+            os.environ,
+            PULSE_SERVER="unix:/mock",
+            GST_REGISTRY="/private/mock.bin",
+            HTTP_PROXY="http://proxy.example",
+            MATTY_TEST_TOKEN="synthetic",
+            DBUS_SESSION_BUS_ADDRESS="unix:/mock",
+        ):
+            env = audio_environment()
+            self.assertEqual(env.value("PULSE_SERVER"), "unix:/mock")
+            self.assertEqual(env.value("GST_REGISTRY"), "/private/mock.bin")
+            for key in ("HTTP_PROXY", "MATTY_TEST_TOKEN", "DBUS_SESSION_BUS_ADDRESS"):
+                self.assertFalse(env.contains(key))
+
+    def test_playback_accepts_local_server_only_for_loopback_ice(self):
+        answer = DESCRIPTION + CANDIDATE.replace(b"10.1.2.3", b"127.0.0.1")
+        self.assertIn("127.0.0.1", playback_answer(answer, "http://127.0.0.1:8000"))
+        with self.assertRaises(ValueError):
+            playback_answer(answer, SITE)
+
+    def test_playback_only_passes_valid_udp_addresses(self):
+        for other in (
+            CANDIDATE.replace(b"UDP", b"TCP"),
+            *(
+                CANDIDATE.replace(b"10.1.2.3", address)
+                for address in (
+                    b"fe80::1",
+                    b"::1",
+                    b"::ffff:127.0.0.1",
+                    b"0.0.0.0",
+                    b"169.254.1.1",
+                    b"224.0.0.1",
+                )
+            ),
+        ):
+            self.assertEqual(
+                playback_answer(DESCRIPTION + other + CANDIDATE, SITE), (DESCRIPTION + CANDIDATE).decode()
+            )
+            with self.assertRaises(ValueError):
+                playback_answer(DESCRIPTION + other, SITE)
+
+    def test_bad_or_unexpected_playback_description(self):
+        for answer in (
+            DESCRIPTION + CANDIDATE * 129,
+            DESCRIPTION + CANDIDATE + b"m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+            DESCRIPTION + CANDIDATE + b"\x00",
+            DESCRIPTION + CANDIDATE.replace(b"5000", b"65536"),
+            DESCRIPTION + CANDIDATE.replace(b"10.1.2.3", b"remote.example"),
+        ):
+            with self.assertRaises(ValueError):
+                playback_answer(answer, SITE)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux process attribute")
+    def test_dumping_is_disabled_in_a_separate_process(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import ctypes; from matty.process_security import disable_dumping; "
+                "disable_dumping(); raise SystemExit(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            timeout=10,
+        )

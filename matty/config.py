@@ -4,8 +4,8 @@ import json
 import os
 import re
 import stat
-import tempfile
 from pathlib import Path
+from secrets import token_hex
 from urllib.parse import urlsplit, urlunsplit
 
 from .emoji import EMOJI
@@ -139,10 +139,60 @@ def validate(data):
     return clean
 
 
-def read(path):
-    if path.stat().st_size > 256000:
-        raise ValueError("Configuration file too large.")
-    return validate(json.loads(path.read_text()))
+def private_directory(directory, *, levels=1, create=False):
+    """Validate Matty's own components below the configured XDG root, in order."""
+    root = directory.parents[levels - 1]
+    if create:
+        root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    for part in directory.relative_to(root).parts:
+        root = root / part
+        if create:
+            root.mkdir(mode=0o700, exist_ok=True)
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise PermissionError("Matty requires folders owned and writable only by your account.")
+
+
+def _owned_file(info):
+    return stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1
+
+
+def read_regular(path, limit, *, private_levels=0):
+    """Bound the actual read, including when a file changes after the size check."""
+    if private_levels:
+        private_directory(path.parent, levels=private_levels)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("Choose a regular file, without links.")
+    if private_levels and (not _owned_file(info) or info.st_mode & 0o022):
+        raise PermissionError("Matty requires files owned and writable only by your account.")
+    if info.st_size > limit:
+        raise ValueError("File too large.")
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_NOCTTY
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        current = os.fstat(stream.fileno())
+        if not os.path.samestat(info, current) or current.st_ctime_ns != info.st_ctime_ns:
+            raise ValueError("File changed before opening.")
+        data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size or os.fstat(stream.fileno()).st_ctime_ns != info.st_ctime_ns:
+            raise ValueError("File changed while reading.")
+        return data
+
+
+def unlink_private(path, *, levels=1):
+    try:
+        private_directory(path.parent, levels=levels)
+        path.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass
+
+
+def read(path, *, private=False):
+    raw = read_regular(path, 256000, private_levels=1 if private else 0)
+    try:
+        return validate(json.loads(raw.decode("utf-8")))
+    except RecursionError as exc:
+        raise ValueError("Configuration is too deeply nested.") from exc
 
 
 def _label_type(context):
@@ -156,8 +206,8 @@ def check_export(path):
         info = path.lstat()
     except FileNotFoundError:
         return
-    if not stat.S_ISREG(info.st_mode):
-        raise FileExistsError("Choose a new filename. This path is not a regular file.")
+    if not _owned_file(info):
+        raise FileExistsError("Choose a new filename. This file is linked or protected.")
     try:
         domain = _label_type(Path("/proc/self/attr/current").read_bytes())
     except OSError:
@@ -176,15 +226,32 @@ def check_export(path):
 def atomic(path, content, *, export=False):
     if export:
         check_export(path)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    else:
+        private_directory(path.parent, create=True)
+    # Keep creation, rename and cleanup relative to the same directory descriptor.
+    directory = os.open(path.parent, os.O_DIRECTORY | os.O_PATH | (0 if export else os.O_NOFOLLOW))
+    try:
         try:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-            os.replace(f.name, path)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
+            target = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            target = None
+        if target and not _owned_file(target):
+            raise FileExistsError("Choose a new filename. This file is linked or protected.")
+        name = ".matty-" + token_hex(16)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(name, flags, 0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(name, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+        except BaseException:
+            os.unlink(name, dir_fd=directory)
+            raise
+    finally:
+        os.close(directory)
 
 
 class Config:
@@ -206,10 +273,10 @@ class Config:
         if not template:
             paths.append(self.path)
         for file in paths:
-            if not file.exists():
-                continue
             try:
-                self.load(read(file))
+                self.load(read(file, private=file == self.path))
+            except FileNotFoundError:
+                continue
             except (OSError, ValueError) as e:
                 self.warning = f"Cannot load {file.name}. {e}"
         if self.warning:
@@ -225,13 +292,10 @@ class Config:
         if self.template:
             return []
         try:
-            with self.resume_file.open(encoding="utf-8") as marker:
-                text = marker.read(256001)
-        except (OSError, UnicodeError):
+            text = read_regular(self.resume_file, 256000, private_levels=1).decode("utf-8")
+        except (OSError, ValueError):
             return []
         known = {s["url"] for s in self.servers}
-        if len(text) > 256000:
-            return []
         return list(dict.fromkeys(url for url in text.splitlines() if url in known))
 
     @property
@@ -256,7 +320,7 @@ class Config:
         if ordered and self.settings["remember"]:
             atomic(self.resume_file, "\n".join(ordered).encode("utf-8"))
         else:
-            self.resume_file.unlink(missing_ok=True)
+            unlink_private(self.resume_file)
 
     def last_login(self, site):
         self.set_logins([site])

@@ -3,15 +3,14 @@
 from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import (
-    QWebEnginePage,
     QWebEngineProfile,
-    QWebEngineSettings,
     QWebEngineUrlRequestInfo,
     QWebEngineUrlRequestInterceptor,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from .sso import PrivatePage
 from .twitch import PLAYER
 
 RESOURCE = QWebEngineUrlRequestInfo.ResourceType
@@ -53,26 +52,11 @@ class PlayerRequests(QWebEngineUrlRequestInterceptor):
             info.block(True)
 
 
-class PlayerPage(QWebEnginePage):
+class PlayerPage(PrivatePage):
     def acceptNavigationRequest(self, url, kind, main):
         return allowed(
             url, self.target, RESOURCE.ResourceTypeMainFrame if main else RESOURCE.ResourceTypeSubFrame
         )
-
-    def chooseFiles(self, *args):
-        return []
-
-    def createWindow(self, *args):
-        return None
-
-    def javaScriptAlert(self, *args):
-        pass
-
-    def javaScriptConfirm(self, *args):
-        return False
-
-    def javaScriptPrompt(self, *args):
-        return False, ""
 
 
 class TwitchWindow(QWidget):
@@ -90,45 +74,13 @@ class TwitchWindow(QWidget):
             "QPushButton:focus, QPushButton:hover {background: #88dbff; border-color: white; color: #081522;}"
         )
         self.web = QWebEngineView(self)
-        self.web.setAcceptDrops(False)
-        self.web.setContextMenuPolicy(Qt.NoContextMenu)
         self.session = profile = QWebEngineProfile(self)
-        profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
-        profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
         self.guard = PlayerRequests(QUrl(url), profile)
         profile.setUrlRequestInterceptor(self.guard)
-        profile.downloadRequested.connect(lambda download: download.cancel())
-        page = PlayerPage(profile, self.web)
+        page = PlayerPage(profile, self.web, autoplay=True)
         page.target = QUrl(url)
         self.web.setPage(page)
         page.setBackgroundColor(QColor("black"))
-        page.permissionRequested.connect(lambda permission: permission.deny())
-        page.fileSystemAccessRequested.connect(lambda request: request.reject())
-        page.selectClientCertificate.connect(lambda selection: selection.selectNone())
-        page.certificateError.connect(lambda error: error.rejectCertificate())
-        settings = page.settings()
-        attr = QWebEngineSettings.WebAttribute
-        for key in (
-            attr.JavascriptCanOpenWindows,
-            attr.JavascriptCanAccessClipboard,
-            attr.JavascriptCanPaste,
-            attr.LocalContentCanAccessRemoteUrls,
-            attr.LocalContentCanAccessFileUrls,
-            attr.AllowRunningInsecureContent,
-            attr.ScreenCaptureEnabled,
-            attr.PdfViewerEnabled,
-            attr.PlaybackRequiresUserGesture,
-            attr.NavigateOnDropEnabled,
-            attr.DnsPrefetchEnabled,
-            attr.AutoLoadIconsForPage,
-            attr.HyperlinkAuditingEnabled,
-        ):
-            settings.setAttribute(key, False)
-        settings.setAttribute(attr.WebRTCPublicInterfacesOnly, True)
-        settings.setAttribute(attr.LocalStorageEnabled, True)
-        settings.setUnknownUrlSchemePolicy(
-            QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes
-        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)

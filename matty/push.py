@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
 from . import webpush
-from .config import Config, Wallet, atomic
+from .config import Config, Wallet, atomic, read_regular, unlink_private
 from .conversations import valid_id
 from .network import Transport
 from .plugin import BASE
@@ -68,7 +68,7 @@ class Push(QObject):
         self.cfg, self.client = cfg, client
         self.bus = None
         self.statuses = {}
-        self.pending = set()
+        self.pending = {}
         self.requests = set()
         self.names = []
         self.started = set()
@@ -98,10 +98,11 @@ class Push(QObject):
                 return
 
     def close(self):
+        self.pending.clear()
         if self.bus is not None:
             self.bus.close()
             self.bus = None
-        for req in self.requests:
+        for req in tuple(self.requests):
             req.reset()
         self.requests.clear()
 
@@ -112,10 +113,9 @@ class Push(QObject):
         if site and not self.cfg.template:
             try:
                 path = self.path(site)
-                if path.stat().st_size <= 4096:
-                    data = json.loads(path.read_bytes())
-                    if isinstance(data, dict) and provider(data.get("provider")):
-                        return data
+                data = json.loads(read_regular(path, 4096, private_levels=1))
+                if isinstance(data, dict) and provider(data.get("provider")):
+                    return data
             except (OSError, ValueError, RecursionError):
                 pass
         return {}
@@ -183,6 +183,8 @@ class Push(QObject):
 
     def update(self):
         c = self.client
+        if not self.cfg.settings["notifications"] or not self.cfg.settings["remember"]:
+            self.pending.clear()
         if not c or self.cfg.template or c.isDemo:
             return
         for site in [s["url"] for s in self.cfg.servers]:
@@ -206,19 +208,30 @@ class Push(QObject):
 
     def subscribe(self, account, name):
         site = account.site
-        if site in self.pending:
+        ticket = (account, account.api.epoch)
+        if self.pending.get(site) == ticket:
             return
         if not site.startswith("https://") or not self.bus:
             self.say(site, "UnifiedPush needs an HTTPS server and a desktop distributor.")
             return
-        self.pending.add(site)
+        # A late reply must never consume the next account's registration.
+        self.pending[site] = ticket
         self.say(site, "Checking this server…")
 
         def access(data, error, *_):
-            if site not in self.pending:
+            if self.pending.get(site) is not ticket:
                 return
-            self.pending.discard(site)
-            if account.closed or not account.cached or not self.cfg.settings["notifications"]:
+            self.pending.pop(site)
+            if (
+                account.closed
+                or not account.cached
+                or account.api.epoch != ticket[1]
+                or self.bus is None
+                or self.cfg.warning
+                or not self.cfg.settings["remember"]
+                or not self.cfg.settings["notifications"]
+                or (self.client and self.client._accounts.get(site) is not account)
+            ):
                 return
             word = data.get("push") if isinstance(data, dict) else None
             if error or not isinstance(word, dict) or word.get("state") != "on":
@@ -301,22 +314,31 @@ class Push(QObject):
         self.remove(self.current())
 
     def remove(self, site):
-        self.pending.discard(site)
+        self.pending.pop(site, None)
         if not self.marker(site):
             return
+        self.cancel_requests(site)
         try:
             keys, token = self.record(site)
             self.send(site, token, "DELETE", "", None, keys)
             if self.bus:
                 self.bus.request(keys["provider"], "Unregister", {"token": keys["token"]}, lambda _: None)
         except Exception:
-            pass
+            # Always try local removal even if the server or distributor is unavailable.
+            self.say(site, "Could not contact the distributor. Removing the local registration.")
         try:
-            self.path(site).unlink(missing_ok=True)
+            unlink_private(self.path(site))
             Wallet().forget(site + "#unifiedpush")
             self.say(site, "Push is off on this device.")
         except Exception:
             self.say(site, "Could not confirm removal. Check the wallet and distributor.")
+
+    def cancel_requests(self, site):
+        for req in tuple(self.requests):
+            if req.base == site:
+                self.requests.discard(req)
+                req.reset()
+                req.deleteLater()
 
     def send(self, site, token, method, suffix, body, keys):
         if not site.startswith("https://") or self.cfg.template:
@@ -365,7 +387,9 @@ class Push(QObject):
             if not self.client:
                 self.idle.start()
             if method == "Unregistered":
-                self.path(site).unlink(missing_ok=True)
+                self.pending.pop(site, None)
+                self.cancel_requests(site)
+                unlink_private(self.path(site))
                 Wallet().forget(site + "#unifiedpush")
                 self.send(site, bearer, "DELETE", "", None, keys)
                 self.say(site, "The distributor stopped delivery.")

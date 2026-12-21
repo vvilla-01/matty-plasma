@@ -120,12 +120,14 @@ The workspace menu contains server plugins, account controls and server switchin
 
 ## Install on another Fedora 45 machine
 
+Read the [security and trust guide](docs/security.md) before installation. Use `bash tools/install_confined.sh --check-only` to check a local RPM pair without installing it.
+
 For a future release, follow [the signed repository guide](docs/updates.md) once in the Fedora template. Qubes Update can then upgrade the app and matching SELinux policy together. The current development builds below are local and unsigned.
 
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.11.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.11.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.11.1-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

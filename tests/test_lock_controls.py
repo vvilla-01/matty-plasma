@@ -1,3 +1,4 @@
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -6,7 +7,7 @@ from gi.repository import Gio
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
-from matty.lock_controls import PLAYER, ROOT, CallControls, MediaRow, interface_xml
+from matty.lock_controls import PLAYER, ROOT, CallControls, MediaRow, interface_xml, plasma_controller
 
 
 class Client(QObject):
@@ -165,3 +166,58 @@ class CallTest(unittest.TestCase):
             self.controls.command(action)
         self.voice.toggleMute.assert_not_called()
         self.voice.leave.assert_not_called()
+
+    def test_require_local_plasma_controller(self):
+        bus = Mock()
+        reply = bus.call_sync.return_value.unpack
+        identity = dict(ProcessID=1234, UnixUserID=os.geteuid())
+        with patch("matty.lock_controls.os.readlink") as exe:
+            exe.return_value = "/usr/libexec/kscreenlocker_greet"
+            for sender in (None, "", "org.kde.kded6"):
+                self.assertFalse(plasma_controller(bus, sender))
+            bus.call_sync.assert_not_called()
+            for fields in ({}, {"ProcessID": 1234}, identity | {"UnixUserID": os.geteuid() + 1}):
+                reply.return_value = (fields,)
+                self.assertFalse(plasma_controller(bus, ":1.314"))
+            exe.assert_not_called()
+            reply.return_value = (identity,)
+            self.assertTrue(plasma_controller(bus, ":1.314"))
+            exe.assert_called_once_with("/proc/1234/exe")
+            self.assertEqual(bus.call_sync.call_args.args[4].unpack(), (":1.314",))
+            exe.return_value = "/usr/bin/kded6"
+            self.assertTrue(plasma_controller(bus, ":1.314"))
+            exe.return_value = "/tmp/kded6"
+            self.assertFalse(plasma_controller(bus, ":1.314"))
+            exe.side_effect = PermissionError
+            self.assertFalse(plasma_controller(bus, ":1.314"))
+
+    def test_confirmations_bound_to_unique_sender_and_method(self):
+        self.controls.togglePermission()
+        self.controls.lock(True)
+        row = object.__new__(MediaRow)
+        self.controls.row = row
+        row.control = self.controls
+        row.update = row.close = Mock()
+        row.last_command = None
+        authorize = self.enterContext(patch("matty.lock_controls.plasma_controller"))
+
+        def send(sender, method):
+            self.clock.return_value += 1
+            row.receive(None, sender, None, PLAYER, method, None, Mock())
+
+        authorize.return_value = False
+        send(":1.2", "Pause")
+        self.voice.muteMicrophone.assert_not_called()
+        authorize.return_value = True
+        send(":1.2", "Play")
+        send(":1.3", "Play")
+        send(":1.3", "PlayPause")
+        self.voice.toggleMute.assert_not_called()
+        send(":1.3", "PlayPause")
+        self.voice.toggleMute.assert_called_once()
+        send(":1.2", "Next")
+        send(":1.3", "Next")
+        send(":1.3", "Stop")
+        self.voice.leave.assert_not_called()
+        send(":1.3", "Stop")
+        self.voice.leave.assert_called_once()

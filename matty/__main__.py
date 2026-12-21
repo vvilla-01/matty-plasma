@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .config import Config, read
 from .desktop import APP_ID, application_icon
+from .process_security import disable_dumping
 
 
 def arguments():
@@ -35,7 +36,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.11.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.11.1")
     args = parser.parse_args()
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
@@ -47,6 +48,7 @@ def arguments():
 
 
 def main():
+    disable_dumping()
     args = arguments()
     if args.push:
         from .push import receive
@@ -95,7 +97,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.11.0")
+    app.setApplicationVersion("0.11.1")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(

@@ -101,7 +101,7 @@ def exchange(client, server):
         " 127.0.0.1 " not in row for row in answer["answer"].splitlines() if row.startswith("a=candidate:")
     ):
         raise RuntimeError("Server supplied a non-loopback candidate")
-    write(client, answer)
+    write(client, dict(answer, local=True))
     greeting = json.loads(read(client)["signal"])
     if greeting.get("self", {}).get("channel") != 2:
         raise RuntimeError("Missing voice data-channel greeting")

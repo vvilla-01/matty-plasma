@@ -19,6 +19,7 @@ from matty.push_bus import provider
 
 class Delivery(unittest.TestCase):
     def test_rfc8291_section_five(self):
+        # Published interoperability vector from https://www.rfc-editor.org/rfc/rfc8291#section-5
         keys = dict(
             private="q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
             p256dh="BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
@@ -66,6 +67,42 @@ class Delivery(unittest.TestCase):
         ):
             with patch.object(webpush, "open_record", return_value=body), self.assertRaises(ValueError):
                 packet({"uid": "me"}, b"")
+
+    def test_registration_reply_must_belong_to_current_request_and_session(self):
+        self.application = QCoreApplication.instance() or QApplication([])
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=root))
+        vault = self.enterContext(patch("matty.push.Wallet")).return_value
+        self.enterContext(patch("matty.push.Connector"))
+        site = "https://chat.example"
+        cfg = Config()
+        cfg.settings.update(remember=True, notifications=True)
+        p = Push(cfg)
+        self.addCleanup(p.close)
+        a = Mock(site=site, closed=False, cached=True)
+        a.api.epoch = 1
+        dist = "org.unifiedpush.Distributor.Mock"
+        p.subscribe(a, dist)
+        late = a.api.request.call_args.args[2]
+        p.remove(site)
+        p.subscribe(a, dist)
+        current = a.api.request.call_args.args[2]
+        reply = {"push": {"state": "on", "key": webpush.new_keys()["p256dh"]}}
+        late(reply, "")
+        self.assertIn(site, p.pending)
+        vault.get.assert_not_called()
+        a.api.epoch += 1
+        current(reply, "")
+        for key in ("remember", "notifications"):
+            p.subscribe(a, dist)
+            cfg.settings[key] = False
+            a.api.request.call_args.args[2](reply, "")
+            cfg.settings[key] = True
+        p.subscribe(a, dist)
+        p.close()
+        a.api.request.call_args.args[2](reply, "")
+        vault.get.assert_not_called()
+        vault.save.assert_not_called()
 
     def test_push_flow(self):
         self.application = QCoreApplication.instance() or QApplication([])

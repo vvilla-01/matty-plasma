@@ -33,6 +33,25 @@ class _Browser(QObject):
         worker.readyReadStandardOutput.connect(self._read)
         worker.errorOccurred.connect(self._error)
         worker.finished.connect(self._finished)
+        # Do not forward wallet, session bus, proxy credentials or arbitrary
+        # application variables into a web renderer.
+        source = QProcessEnvironment.systemEnvironment()
+        env = QProcessEnvironment()
+        env.insert("PATH", "/usr/bin:/bin")
+        for key in (
+            "LANG",
+            "LC_ALL",
+            "DISPLAY",
+            "XAUTHORITY",
+            "WAYLAND_DISPLAY",
+            "XDG_SESSION_TYPE",
+            "XDG_RUNTIME_DIR",
+            "QT_QPA_PLATFORM",
+        ):
+            if source.contains(key):
+                env.insert(key, source.value(key))
+        self.worker.setProcessEnvironment(env)
+
         app.aboutToQuit.connect(self.close)
 
     def show(self):
@@ -105,24 +124,6 @@ class PlayerProcess(_Browser):
     def __init__(self, line, done):
         super().__init__(line, done, None)
         self._mute_on_start = False
-        # Do not forward wallet, session bus, proxy credentials or arbitrary
-        # application variables into a web renderer.
-        source = QProcessEnvironment.systemEnvironment()
-        env = QProcessEnvironment()
-        env.insert("PATH", "/usr/bin:/bin")
-        for key in (
-            "LANG",
-            "LC_ALL",
-            "DISPLAY",
-            "XAUTHORITY",
-            "WAYLAND_DISPLAY",
-            "XDG_SESSION_TYPE",
-            "XDG_RUNTIME_DIR",
-            "QT_QPA_PLATFORM",
-        ):
-            if source.contains(key):
-                env.insert(key, source.value(key))
-        self.worker.setProcessEnvironment(env)
 
     def _started(self):
         super()._started()

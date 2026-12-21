@@ -4,7 +4,6 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
 from urllib.parse import unquote
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -12,11 +11,10 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
 from .desktop import APP_ID
 from .extras import sensitive_command
-from .paste import LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, Attachment, identity, upload_name
+from .paste import INVALID, LIMIT_MESSAGE, MAX_BYTES, MAX_FILES, Attachment, local_path, snapshot
 
 SERVICE = APP_ID + ".Share"
 OBJECT = "/Share"
-INVALID = "Choose local files only. Links and private application folders cannot be shared."
 
 
 CREDENTIAL = re.compile(
@@ -46,45 +44,13 @@ def plain_text(text, client=None):
     return text
 
 
-def local_path(value):
-    if not isinstance(value, str) or not value or len(value) > 4096 or "\x00" in value or "://" in value:
-        raise ValueError(INVALID)
-    path = Path(value)
-    if not path.is_absolute() or value.startswith("//") or ".." in path.parts:
-        raise ValueError(INVALID)
-    if any(p.startswith(".") for p in path.parts[1:-1]) or path.parts[1:2] in (
-        ("dev",),
-        ("proc",),
-        ("sys",),
-    ):
-        raise ValueError(INVALID)
-    if any(upload_name(part) != part for part in path.parts[1:]):
-        raise ValueError("Rename files with ambiguous characters before sharing.")
-    value.encode("utf-8")
-    return path
-
-
-def snapshot(path):
-    # The RPM may open ordinary home files. Avoid probing protected paths
-    # or following a symlink out of the selected folder while confined.
-    try:
-        labels = Path("/proc/self/attr/current").read_bytes().split(b":")
-    except OSError:
-        labels = []
-    if labels[2:3] == [b"matty_plasma_t"] and not path.is_relative_to(Path.home()):
-        raise ValueError("Copy the files into your home folder before sharing.")
-    if any(parent.is_symlink() for parent in reversed(path.parents)):
-        raise ValueError(INVALID)
-    return identity(path.lstat())
-
-
 def selection(values):
     if not 1 <= len(values) <= MAX_FILES:
         raise ValueError(LIMIT_MESSAGE)
     files = []
     for value in values:
         value = os.fspath(value)
-        if not value or "://" in value:
+        if not value or "://" in value or ".." in value.split("/"):
             raise ValueError(INVALID)
         path = local_path(os.path.abspath(value))
         files.append([str(path), snapshot(path)])
