@@ -6,6 +6,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 
+from . import policy
+
 ROOT = "/plugins/ceo.villa.matty/api/v1/voice/"
 HERE = Path(__file__).parent
 
@@ -216,15 +218,17 @@ class Voice(QObject):
         access = as_map(access)
         talk = as_map(access.get("voice"))
         voice = as_map(as_map(snapshot).get("voice"))
-        check = as_map(access.get("app"))
+        denial = policy.denial(access.get("app"))
         permitted = (
             access.get("access") in ("linked", "letIn")
             and type(access.get("contract")) is int
             and access["contract"] >= 4
-            and (check.get("check") != "require" or check.get("state") == "verified")
+            and not denial
         )
         self._allowed = bool(voice.get("connected") and talk.get("talk") == "on" and permitted)
-        if not voice:
+        if denial:
+            self._reason = policy.message(denial)
+        elif not voice:
             self._reason = "Voice channels are unavailable on this server."
         elif not voice.get("connected"):
             self._reason = "The voice server is disconnected."
@@ -397,6 +401,15 @@ class Voice(QObject):
 
         def result(data, error, status, headers):
             if serial != self._serial or account != self._account():
+                return
+            refusal = policy.message(as_map(data).get("code"))
+            if error and refusal:
+                # The policy can change mid-call. Stop capture before asking for
+                # a fresh roster. The plugin always permits leaving our session.
+                self._allowed = False
+                self._reason = refusal
+                self._finish(refusal)
+                self.refreshRequested.emit()
                 return
             if status == 503:
                 self.refreshRequested.emit()

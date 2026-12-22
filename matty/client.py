@@ -101,6 +101,7 @@ class Client(QObject):
     showProfile = Signal(dict)
     showPanel = Signal(str, str)
     openChat = Signal()
+    startupFallback = Signal()
     focusPost = Signal(str)
     sessionEnded = Signal()
     fileReady = Signal(str, str)
@@ -362,6 +363,8 @@ class Client(QObject):
         self._preferences()
         # The workspace transport is REST-only. Each Account owns its socket.
         api.expired.connect(self._expired)
+        if hasattr(api, "appRefused"):
+            api.appRefused.connect(self._workspace_refusal)
         extras.postUpdated.connect(self.updatePost)
         extras.pluginInstalling.connect(self._before_plugin_install)
         extras.pluginInstalled.connect(self._plugin_restart)
@@ -446,8 +449,23 @@ class Client(QObject):
             self.plugin, self.voice = account.plugin, account.voice
         else:
             self.plugin, self.voice = self._idle_plugin, self._idle_voice
+        self.extras.watch_plugin(account.plugin if account else None)
         self.panelChanged.emit()
         self.playbackChanged.emit()
+
+    @Slot(str)
+    def _workspace_refusal(self, code):
+        # Admin requests use the workspace transport. Only the matching
+        # active account can consume its refusal.
+        owner = self._active
+        if (
+            owner
+            and not owner.closed
+            and owner.site == self.api.base
+            and self.api.token
+            and owner.api.token == self.api.token
+        ):
+            owner.api.appRefused.emit(code)
 
     def _before_plugin_install(self):
         self.voice.leave()
@@ -876,6 +894,7 @@ class Client(QObject):
             return
         sites = self.config.resume_sites
         if not sites or self._accounts:
+            self.startupFallback.emit()
             return
         if len(sites) == 1:
             self.login(sites[0], "wallet", "", "", "")
@@ -922,6 +941,9 @@ class Client(QObject):
             self._activate(account)
         elif not self._accounts:
             self._startup = ""
+            self.startupFallback.emit()
+        elif not any(a.checking for a in self._accounts.values()):
+            self.startupFallback.emit()
 
     def _restore_failed(self, account, expired):
         name = account.name
@@ -1595,6 +1617,8 @@ class Client(QObject):
             self._active.api.listen()
 
     def _got_teams(self, data, error, *_):
+        if error or not isinstance(data, list) or not data:
+            self.startupFallback.emit()
         if error:
             self.feedback.emit(error)
         elif isinstance(data, list):
@@ -1746,12 +1770,14 @@ class Client(QObject):
             if not current():
                 return
             if error:
+                self.startupFallback.emit()
                 self.feedback.emit(error)
                 return
             if not isinstance(data, list) or not all(
                 isinstance(c, dict) and conv.valid_id(c.get("id")) and c.get("type") in ("D", "G", "O", "P")
                 for c in data
             ):
+                self.startupFallback.emit()
                 return
             previous = {c["id"]: c for c in self._channels}
             self._channels = [
@@ -1759,6 +1785,8 @@ class Client(QObject):
                 for c in data
                 if isinstance(c, dict) and conv.valid_id(c.get("id")) and not c.get("delete_at")
             ]
+            if not self._channels:
+                self.startupFallback.emit()
             lost = previous.keys() - {c["id"] for c in self._channels}
             for removed in lost:
                 self._forget_conversation(removed)

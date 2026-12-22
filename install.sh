@@ -46,6 +46,9 @@ for destination, text, mode in ((target, entry, 0o644), (service, share, 0o644 i
 PY
 install -Dm644 "data/$app.metainfo.xml" "$dest/share/metainfo/$app.metainfo.xml"
 install -Dm644 data/matty-plasma.notifyrc "$dest/share/knotifications6/matty-plasma.notifyrc"
+if [ "$prefix" != /usr ]; then
+    install -Dm644 LICENSE "$dest/share/licenses/matty-plasma/LICENSE"
+fi
 if [ "$prefix" != /usr ] && [ -z "${DESTDIR:-}" ]; then
     touch "$dest/share/icons/hicolor"
     if command -v kbuildsycoca6 >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then

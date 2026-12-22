@@ -254,8 +254,30 @@ class Workspace(unittest.TestCase):
                 'import QtQuick; Transition { PauseAnimation { duration: 400 } }', restore)""")
             client.api.offline = False  # Only the loopback fixture is configured.
             opened = QSignalSpy(client.openChat)
-            QTimer.singleShot(0, client.restore)
+            # Hold the team lookup after authentication. Neither Setup nor a
+            # half-populated chat may be visible on either side of sign-in.
+            self.assertTrue(self.qml("ui.launching && splash.visible && !setup.visible"))
+            receive_teams = client._got_teams
+            pending = []
+            with patch.object(client, "_got_teams", side_effect=lambda *args: pending.append(args)):
+                QTimer.singleShot(0, client.restore)
+                for _ in range(100):
+                    QTest.qWait(20)
+                    if pending:
+                        break
+                self.assertTrue(pending, client.error)
+                self.assertTrue(client.signedIn)
+                self.assertTrue(
+                    self.qml(
+                        "ui.launching && splash.visible && !setup.visible && !restore.visible "
+                        "&& !chat.visible && !sidebar.visible && !home.visible"
+                    )
+                )
+                self.press("OK")
+                self.assertTrue(self.qml("ui.launching && !chat.visible"))
+                receive_teams(*pending[0])
             self.assertTrue(opened.wait(4000), client.error)
+            self.assertFalse(self.qml("ui.launching"))
             self.assertFalse(self.qml("restore.visible"))
             QTest.qWait(450)
             self.focus("homeResume")
@@ -264,6 +286,30 @@ class Workspace(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
         self.assertFalse(server.errors, server.errors)
+
+    def test_startup_skip_and_fallback_show_setup_without_a_dead_overlay(self):
+        cfg = Config()
+        site = "https://example.invalid"
+        cfg.load(validate({"servers": [{"name": "Team", "url": site}]}))
+        cfg.settings.update(remember=True, autoConnect=True)
+        cfg.save()
+        cfg.last_login(site)
+
+        def probe(win, client):
+            self.win = win
+            win.showNormal()
+            win.requestActivate()
+            QTest.qWait(200)
+            self.assertTrue(self.qml("splash.visible && !setup.visible"))
+            self.press("Back")
+            QTest.qWait(340)
+            self.assertTrue(self.qml("setup.visible && !splash.visible && !ui.launching"))
+            self.assertTrue(self.qml("ui.activeFocusItem.visible"))
+            win.setProperty("launching", True)
+            client._got_teams([], "")
+            self.assertFalse(win.property("launching"))
+
+        self.assertEqual(_window(self.app, cfg, "Bigscreen", probe=probe), 0)
 
     def test_qubes_remote_attachment_choice(self):
         server = fixture.Mattermost()

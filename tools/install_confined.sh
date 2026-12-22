@@ -2,7 +2,7 @@
 # Install a trusted local Matty build in a Fedora targeted-policy desktop session.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
-default_build=0.34.0-1.fc45
+default_build=0.35.0-1.fc45
 
 installer_error() {
     echo "$1" >&2

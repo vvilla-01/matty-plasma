@@ -8,9 +8,11 @@ from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QHttpMultiPart, QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebSockets import QWebSocket
 
+from . import __version__
 from .config import normalize
 
 REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
+_PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
 
 
 def valid_site(base):
@@ -55,6 +57,7 @@ class ResponseHeaders(dict):
 class Transport(QObject):
     expired = Signal()
     rejected = Signal()
+    appRefused = Signal(str)
     realtime = Signal(str, dict)
     connection = Signal(bool)
 
@@ -145,7 +148,14 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.34.0 (Linux; KDE)")
+        # Matty Plugin uses the Matty/ prefix for both version and session checks.
+        plugin = path.startswith(_PLUGIN_API)
+        agent = (
+            f"Matty/{__version__} (Linux; KDE Plasma)"
+            if plugin
+            else f"MattyPlasma/{__version__} (Linux; KDE)"
+        )
+        req.setRawHeader(b"User-Agent", agent.encode("ascii"))
         if token:
             req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
@@ -244,6 +254,13 @@ class Transport(QObject):
                 error = "Unexpected response. Check the server address and path."
             if not good:
                 error = error_message(data, status, reply.error(), credentials)
+                if plugin and status == 403 and isinstance(data, dict):
+                    code = data.get("code")
+                    # The panel handles its bootstrap failures directly. Sending
+                    # them back through appRefused would schedule another check.
+                    route = path[len(_PLUGIN_API) :].partition("?")[0]
+                    if route not in ("access", "release") and code in ("app_unverified", "app_outdated"):
+                        self.appRefused.emit(code)
             callback(data, error, status, meta)
             if (
                 current()

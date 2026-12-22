@@ -2,7 +2,7 @@
 
 [Install on Fedora 45](#install-on-fedora-45) · [Sign in](#start) · [Bigscreen](#desktop-and-living-room) · [Voice](#joining-voice-channels) · [Chat and media](#chat-and-media) · [Controls](#controls)
 
-Matty Plasma is a private preview for Fedora 45. It uses Qt Quick and Kirigami to connect directly to Mattermost. For installation in a TemplateVM, follow the [Qubes OS guide](qubes.md).
+Matty Plasma is a preview for Fedora 45. It uses Qt Quick and Kirigami to connect directly to Mattermost. For installation in a TemplateVM, follow the [Qubes OS guide](qubes.md).
 
 ## Start
 
@@ -20,6 +20,8 @@ Enter your Mattermost site URL, including any deployment subpath. **Save server*
 Matty runs one window per user profile. Opening it again, including with **Desktop** or **Bigscreen**, raises the current window and keeps its layout, calls and drafts. Quit first to switch launch modes or open the offline template editor. A repeated login launch leaves your window where it is.
 
 **Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing Matty from Bigscreen **Tasks** also quits. Use **Home** or minimize to keep listening. On desktop, **Keep running in the system tray when closed** lets you hide the window instead of quitting. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
+
+When Matty starts, its logo turns while it restores your session and chooses the first conversation. Press **Back** to see the connection controls sooner. The logo follows KDE’s animation setting. Plasma Bigscreen can show its own launcher indicator before the Matty window appears.
 
 ## Use several servers at once
 
@@ -47,6 +49,12 @@ On Fedora, the desktop wallet saves session tokens after successful sign-in. **S
 In the Fedora RPM, open **Settings → Sessions and storage**. Enable **Save sessions in the desktop wallet**, **Reconnect to signed-in servers on startup** and **Start minimized and reconnect at desktop login**. Sign in once on each server you want to restore. At your next graphical login, Matty starts minimized and reconnects those sessions. The wallet may ask you to unlock it. Choose Matty in the launcher to bring it back.
 
 This option is off by default and requires a saved session. Disabling wallet storage or reconnect also turns it off. It stays local to the user and is excluded from template exports. In Qubes, configure it separately in the networked app qube.
+
+## Verification
+
+Open **Settings → Verification** or choose **Verification** under **Matty Plugin → Access**. The card shows the installed app, the plugin release and your server session separately. Select **Check again** to refresh the results. The app can check its own files offline.
+
+An unsigned development build can use a server in report mode. Servers requiring Android hardware attestation keep plugin features locked. See [verification and signing](verification.md) for what each badge means.
 
 ## Desktop and living room
 
@@ -288,7 +296,7 @@ Matty ships as a pair of unsigned development RPMs. One contains the app and the
 Read the [security and trust guide](security.md). If you received a local build with its checksums, run `bash tools/install_confined.sh --check-only` from the source directory to check the pair. Then run the following commands from the directory containing the RPMs.
 
 ```sh
-sudo dnf install ./matty-plasma-0.34.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.34.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.35.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.35.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
@@ -301,3 +309,7 @@ The dedicated domains apply to the RPM launchers. With SELinux enabled, Matty re
 - [Build and test Matty](development.md) · [Feature coverage](coverage.md)
 - [Qubes OS and offline defaults](qubes.md) · [SELinux confinement](selinux.md) · [Signed updates for future releases](updates.md)
 - [Direct Mumble and plugin voice](voice.md) · [Notifications while Matty is closed](push.md) · [Encrypted history](cache.md)
+
+## License
+
+Matty Plasma’s original code is dedicated to the public domain under [The Unlicense](../LICENSE). Bundled material retains its own terms. See the notices for [Mumble](../matty/Mumble-LICENSE), [emoji data](../matty/emoji-NOTICE.txt), [number-pad data](../matty/keypad-NOTICE.md), [word frequencies](../matty/wordfreq-NOTICE.md), [awards](../matty/awards/README.md) and the [speech model](../data/vosk-model-LICENSE).

@@ -133,7 +133,7 @@ appstreamcli validate --no-net data/*.xml
 rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 ```
 
-The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.
+The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. The default build creates unsigned packages. For the two-pass release build, use the [Plasma signing handoff](verification.md#release-signing-handoff).
 
 For release staging and Qubes template setup, see [signed RPM repositories](updates.md). Keep all signing material outside the checkout.
 

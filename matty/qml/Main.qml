@@ -14,6 +14,14 @@ C.ApplicationWindow {
     minimumWidth: 560
     minimumHeight: 450
     property bool startMinimized: false
+    property bool launching: false
+    readonly property bool launchTransition: splash.visible
+    function finishLaunch() {
+        if (!launching) return
+        launching = false
+        restore.sync()
+        if (!restore.visible) Qt.callLater(restoreWorkspaceFocus)
+    }
     visibility: startMinimized ? Window.Minimized : client.bigscreen ? Window.FullScreen : Window.Windowed
     property bool canHide: false
     readonly property var call: routing.call
@@ -247,6 +255,9 @@ C.ApplicationWindow {
         directPane.returnTo=ui.activeFocusItem
         directPane.open()
     }
+    function showVerification() {
+        preferences.openVerification()
+    }
     function settings() {
         if (!preferences.visible && !reactionDefaults.visible) preferences.open()
     }
@@ -270,6 +281,7 @@ C.ApplicationWindow {
         if (kind) plugin.showPost(kind,key)
     }
     function back() {
+        if (ui.launching) { finishLaunch(); return }
         if (tv && tvLanding) { leaveHome(); return }
         if (showingPlugin) {
             if (tv && panelFromHome) { openHome(); return }
@@ -307,18 +319,18 @@ C.ApplicationWindow {
         client.markViewed()
     }
     onNarrowChanged: showNav = !narrow || !client.channelId
-    Shortcut { sequence: "Ctrl+,"; enabled: !ui.popupFocused; onActivated: ui.settings() }
-    Shortcut { sequence: "Ctrl+K"; enabled: client.signedIn; onActivated: ui.search("channels") }
-    Shortcut { sequence: "Ctrl+F"; enabled: client.signedIn; onActivated: ui.search("search") }
+    Shortcut { sequence: "Ctrl+,"; enabled: !ui.launching && !ui.popupFocused; onActivated: ui.settings() }
+    Shortcut { sequence: "Ctrl+K"; enabled: !ui.launching && client.signedIn; onActivated: ui.search("channels") }
+    Shortcut { sequence: "Ctrl+F"; enabled: !ui.launching && client.signedIn; onActivated: ui.search("search") }
     Shortcut {
         sequence: "F6"
         enabled: !ui.tv && client.signedIn && chat.visible && !ui.popupFocused && !ui.mediaSurface
         onActivated: chat.remoteInfo()
     }
-    Shortcut { sequence: "Ctrl+L"; enabled: client.signedIn; onActivated: ui.showPlugin() }
+    Shortcut { sequence: "Ctrl+L"; enabled: !ui.launching && client.signedIn; onActivated: ui.showPlugin() }
     Shortcut {
         sequence: "Ctrl+Shift+S"
-        enabled: client.signedIn && !client.isDemo && !ui.popupFocused
+        enabled: !ui.launching && client.signedIn && !client.isDemo && !ui.popupFocused
         onActivated: sidebar.switchServer()
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: ui.quitMatty() }
@@ -345,6 +357,7 @@ C.ApplicationWindow {
         function onShowProfile(user) { ui.profile(user) }
         function onSearchHashtag(tag) { ui.search("search",tag) }
         function onShowPanel(kind,key) { ui.showPlugin(kind,key) }
+        function onStartupFallback() { ui.finishLaunch() }
         function onOpenChat() {
             // Changing the thread layout reloads the same channel in the
             // background. Leave the TV home, guide and settings stack intact.
@@ -357,6 +370,7 @@ C.ApplicationWindow {
             ui.showNav = !ui.narrow
             ui.tvLanding = ui.tv && ui.firstWorkspace && !client.rootId && !ui.hasActivity
             ui.firstWorkspace=false
+            ui.finishLaunch()
             if (ui.tvLanding) {
                 client.visibleState(false,false)
                 Qt.callLater(home.enter)
@@ -397,7 +411,15 @@ C.ApplicationWindow {
     TvKeyboard { id: keyboard }
     TvKeypad { id: remoteTyping }
     Notices {}
+    LaunchSplash {
+        id: splash
+        anchors.fill: parent
+        z: 50
+        waiting: ui.launching
+        onSkip: ui.finishLaunch()
+    }
     ColumnLayout {
+        visible: !ui.launching
         anchors.fill: parent
         spacing: 0
         ShareBar { Layout.fillWidth: true }
@@ -609,13 +631,17 @@ C.ApplicationWindow {
         onOpened: if (ui.tv) cancelRestore.takeFocus()
         closePolicy: C.Popup.CloseOnEscape
         onRejected: setup.back()
+        function sync() {
+            if (ui.launching) return
+            if (client.restoring && !restore.visible) restore.open()
+            else if (!client.restoring && restore.visible) ui.dismissForSwitch(restore)
+        }
         Connections {
             target: client
             function onChanged() {
-                // A late exit animation would move focus from Open conversation
-                // back to the hidden server button on the setup screen.
-                if (client.restoring && !restore.visible) restore.open()
-                else if (!client.restoring && restore.visible) ui.dismissForSwitch(restore)
+                if (client.retrying || (!client.signedIn && !client.busy && client.error))
+                    ui.finishLaunch()
+                restore.sync()
             }
         }
         contentItem: ColumnLayout {
@@ -628,7 +654,12 @@ C.ApplicationWindow {
                 wrapMode: Text.WrapAnywhere
                 textFormat: Text.PlainText
             }
-            C.BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: restore.visible && !client.retrying; visible: running }
+            SpinningMark {
+                visible: restore.visible && !client.retrying
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredHeight: 52*ui.scale
+                Layout.preferredWidth: Layout.preferredHeight
+            }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Layout.fillWidth: ui.tv

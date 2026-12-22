@@ -1,4 +1,4 @@
-"""Verify the plugin's presented release using Matty's two pinned public certificates."""
+"""Verify Matty release signatures with the two pinned public certificates."""
 
 import base64
 import hashlib
@@ -7,6 +7,8 @@ import ssl
 import subprocess
 import tempfile
 from pathlib import Path
+
+from .config import read_regular
 
 PINS = Path(__file__).with_name("pins")
 DIGESTS = {
@@ -61,12 +63,18 @@ def _verify(doc, manifest, pins, digests):
         path.write_bytes(manifest)
         for alg, size in (("rsa", 512), ("mldsa87", 4627)):
             cert = pins / f"matty-{alg}.pem"
-            der = ssl.PEM_cert_to_DER_cert(cert.read_text(encoding="ascii"))
+            der = ssl.PEM_cert_to_DER_cert(read_regular(cert, 16 * 1024).decode("ascii"))
             if hashlib.sha256(der).hexdigest() != digests[alg]:
                 return False
-            signature = base64.b64decode(doc[alg], validate=True)
+            encoded = doc[alg]
+            if not isinstance(encoded, (str, bytes)) or len(encoded) != 4 * ((size + 2) // 3):
+                return False
+            signature = base64.b64decode(encoded, validate=True)
             if len(signature) != size:
                 return False
+            # Feed OpenSSL the same certificate bytes we just pinned.
+            cert = path.with_suffix(".der")
+            cert.write_bytes(der)
             sig_path = path.with_suffix(".sig")
             sig_path.write_bytes(signature)
             opts = (
@@ -89,6 +97,8 @@ def _verify(doc, manifest, pins, digests):
                     "pkeyutl",
                     "-verify",
                     "-certin",
+                    "-keyform",
+                    "DER",
                     "-inkey",
                     cert,
                     "-rawin",
@@ -101,6 +111,7 @@ def _verify(doc, manifest, pins, digests):
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env={"PATH": "/usr/bin", "LANG": "C"},
                 timeout=3,
                 check=False,
             )
@@ -109,22 +120,37 @@ def _verify(doc, manifest, pins, digests):
     return True
 
 
-def verify_release(doc: dict, version: str) -> str:
-    """Verify signatures before parsing any field of the manifest."""
-    if doc.get("state") == "unsigned" and not any(doc.get(x) for x in ("manifest", "rsa", "mldsa87")):
-        return "Unsigned release"
-    if doc.get("state") == "altered":
-        return "The server reports changed plugin files"
-    if doc.get("state") != "signed" or doc.get("version") != version:
-        return "Release could not be verified"
+def check_release(doc, version, advertised=None) -> tuple[str, str]:
+    """Only credit a signed release matching the same /access snapshot."""
+    if not isinstance(doc, dict):
+        return "failed", "Invalid plugin release response."
+    state = doc.get("state")
+    if state == "altered" or advertised == "altered":
+        return "failed", "The server reports changed plugin files."
+    if advertised is not None and state != advertised:
+        return "failed", "The release changed during verification. Check again."
+    if not isinstance(version, str) or not version or doc.get("version") != version:
+        return "failed", "The manifest version does not match the plugin."
+    if state == "unsigned" and not any(doc.get(x) for x in ("manifest", "rsa", "mldsa87")):
+        return "unsigned", "The server presented an unsigned plugin release."
+    if state != "signed":
+        return "failed", "The plugin did not present a valid release."
     try:
         text = doc["manifest"]
         if not isinstance(text, str) or len(text) > 1024**2:
-            return "Invalid release manifest"
+            return "failed", "Invalid release manifest."
         if not _verify(doc, text.encode(), PINS, DIGESTS):
-            return "Release signature verification failed"
+            return "failed", "Both release signatures must pass."
         if not _manifest_matches(text, version):
-            return "Release manifest does not match this plugin"
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-        return "Could not check the release signatures"
-    return "Manifest verified with RSA and ML-DSA-87"
+            return "failed", "The manifest does not match this plugin."
+    except (ValueError, TypeError, KeyError):
+        return "failed", "Invalid or incomplete plugin signatures."
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable", "Could not run the signature check."
+    return "verified", "Both signatures match the presented plugin manifest."
+
+
+def verify_release(doc: dict, version: str) -> str:
+    """Plain-text result for callers outside the verification panel."""
+    state, detail = check_release(doc, version)
+    return "Manifest verified with RSA and ML-DSA-87" if state == "verified" else detail

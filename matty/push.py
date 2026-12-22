@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
-from . import webpush
+from . import policy, webpush
 from .config import Config, Wallet, atomic, read_regular, unlink_private
 from .conversations import valid_id
 from .network import Transport
@@ -244,6 +244,11 @@ class Push(QObject):
                 or (self.client and self.client._accounts.get(site) is not account)
             ):
                 return
+            if not error and isinstance(data, dict):
+                denial = policy.denial(data.get("app"))
+                if denial:
+                    self.say(site, policy.message(denial))
+                    return
             word = data.get("push") if isinstance(data, dict) else None
             if error or not isinstance(word, dict) or word.get("state") != "on":
                 self.say(
@@ -357,6 +362,23 @@ class Push(QObject):
         api = Transport()
         api.base, api.token = site, token
         self.requests.add(api)
+        # Background delivery owns a short-lived transport. Relay a refusal only
+        # to the matching live session, never to a replacement login.
+        account = self.client._accounts.get(site) if self.client else None
+        if account and not account.closed and account.api.token == token:
+            epoch = account.api.epoch
+
+            def refused(code):
+                if (
+                    not self._retired
+                    and not account.closed
+                    and self.client._accounts.get(site) is account
+                    and account.api.epoch == epoch
+                    and account.api.token == token
+                ):
+                    account.api.appRefused.emit(code)
+
+            api.appRefused.connect(refused)
 
         def done(data, error, *_):
             self.requests.discard(api)
@@ -364,8 +386,11 @@ class Push(QObject):
             if method == "DELETE" or self.marker(site).get("hash") != digest(keys["token"]):
                 return
             if error:
+                refusal = policy.message(data.get("code")) if isinstance(data, dict) else ""
                 self.say(
-                    site, "The server could not complete push setup. Check its push settings and retry."
+                    site,
+                    refusal
+                    or "The server could not complete push setup. Check its push settings and retry.",
                 )
             elif suffix == "/confirm" or (isinstance(data, dict) and data.get("state") == "confirmed"):
                 self.say(

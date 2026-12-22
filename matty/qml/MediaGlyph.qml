@@ -72,6 +72,7 @@ Loader {
         case "preferences-desktop-theme": return "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M12 2 V22 M16 7 V17 M19.5 10 V14"
         case "preferences-desktop-notification": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20"
         case "wallet-open": return "M3 8 V6 Q3 4 5 4 H17 V8 M21 12 V8 H3 V18 Q3 20 5 20 H21 V16 M21 12 H16 A2 2 0 1 0 16 16 H21 Z"
+        case "security-medium": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M14 10 A2 2 0 1 1 10 10 A2 2 0 1 1 14 10 M12 12 V15"
         case "security-high": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M8.5 11 L11 13.5 15.5 9"
         case "mail-message": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H10 L4 21 V17 Q3 17 3 15 Z M8 9 H16 M8 13 H13"
         default: return ""

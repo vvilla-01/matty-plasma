@@ -9,6 +9,7 @@ os.environ["QT_LOGGING_RULES"] = (
     os.environ.get("QT_LOGGING_RULES", "") + ";qt.multimedia.ffmpeg.mediadataholder.info=false"
 )
 
+from . import __version__
 from .config import Config, read
 from .desktop import APP_ID, application_icon
 from .process_security import disable_dumping
@@ -56,7 +57,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.34.0")
+    parser.add_argument("--version", action="version", version=f"Matty Plasma {__version__}")
     args = parser.parse_args()
     if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("Use --check-encoding FILE by itself.")
@@ -137,7 +138,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.34.0")
+    app.setApplicationVersion(__version__)
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -291,6 +292,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .share import Share
     from .tv_pointer import TvPointer
     from .ui_sounds import UiSounds
+    from .verification import BuildCheck
     from .voice import Voice
 
     share = Share()
@@ -347,6 +349,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         client=client,
         share=share,
         pushService=push,
+        buildCheck=BuildCheck(engine),
         plugin=plugin,
         extras=extras,
         voice=voice,
@@ -369,7 +372,12 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         context.setContextProperty("voice", client.voice)
 
     client.panelChanged.connect(bind_panel)
-    engine.setInitialProperties({"startMinimized": minimized})
+    # The first frame must already cover the workspace. Calling restore()
+    # before presentation can block mapping the window on the desktop wallet.
+    launching = not (minimized or cfg.template or share_files or share_text) and (
+        probe is None or demo or bool(cfg.resume_sites)
+    )
+    engine.setInitialProperties({"startMinimized": minimized, "launching": launching})
     engine.load(QUrl.fromLocalFile(str(root / "qml/Main.qml")))
     if not engine.rootObjects():
         return 1
@@ -503,6 +511,14 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             return True
 
         def eventFilter(self, target, event):
+            if target is win and event.type() == QEvent.KeyPress and win.property("launching"):
+                if translated(event) in (Qt.Key_Escape, Qt.Key_Back):
+                    if not event.isAutoRepeat():
+                        win.finishLaunch()
+                    return True
+                # Do not let the first OK select something behind the logo.
+                if not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+                    return True
             if self.right_down and (
                 event.type() == QEvent.WindowDeactivate
                 or (event.type() == QEvent.KeyPress and event.key() != Qt.Key_Right)
@@ -625,10 +641,22 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     remote = Remote()
     win.installEventFilter(remote)
     pointer = TvPointer(win)
-    if demo:
-        QTimer.singleShot(0, client.demo)
-    elif not cfg.template and probe is None:
-        QTimer.singleShot(0, client.restore)
+    if demo or (not cfg.template and probe is None):
+        start = QTimer(win, singleShot=True)
+        start.timeout.connect(client.demo if demo else client.restore)
+        if launching and probe is None:
+            # One surface, including on Wayland. Fall back if the compositor
+            # never presents a frame (e.g. launch on a hidden desktop).
+            start.start(300)
+
+            def presented():
+                if start.isActive():
+                    start.start(0)
+
+            once = Qt.ConnectionType(Qt.QueuedConnection.value | Qt.SingleShotConnection.value)
+            win.frameSwapped.connect(presented, once)
+        else:
+            start.start(0)
     try:
         if probe is not None:
             probe(win, client)

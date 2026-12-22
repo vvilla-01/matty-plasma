@@ -241,6 +241,21 @@ class SessionTests(unittest.TestCase):
             self.client.login(self.server.url, "password", "iris", "for-test-only", "123456")
         self.until(lambda: self.client.online and self.client.posts and not self.client.api.replies)
 
+    def test_workspace_app_refusal_belongs_to_the_active_account(self):
+        self.login()
+        client = self.client
+        self.until(lambda: not client.plugin.busy)
+        panel = client.plugin
+        self.assertIsNot(panel, client._idle_plugin)
+        client.api.appRefused.emit("app_unverified")
+        self.assertTrue(panel.appBlocked)
+        self.assertFalse(client._idle_plugin.appBlocked)
+        self.assertTrue(client.posts and client.online)
+        client.api.token = "another-session"
+        client.api.appRefused.emit("app_outdated")
+        self.assertIn("Android", panel.error)
+        client.api.token = self.server.token
+
     def test_recent_page_precedes_full_refresh_and_clears_on_denial(self):
         self.login()
         c = self.client

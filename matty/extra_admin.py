@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from . import policy
+
 MM = "/api/v4"
 MAT = "/plugins/ceo.villa.matty/api/v1"
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
@@ -114,8 +116,28 @@ class Admin(QObject):
     def __init__(self, api):
         super().__init__()
         self.api = api
-        self._epoch = 0
+        self._epoch = self._update_epoch = 0
+        self._watched_plugin = None
         self._reset_admin()
+
+    def watch_plugin(self, plugin):
+        if self._watched_plugin:
+            self._watched_plugin.changed.disconnect(self._update_blocked)
+        self._watched_plugin = plugin
+        self._update_epoch += 1
+        if plugin:
+            plugin.changed.connect(self._update_blocked)
+            self._update_blocked()
+
+    def _update_blocked(self):
+        panel = self._watched_plugin
+        if not panel or not panel.appBlocked:
+            return False
+        # Invalidate even a successful bundle reply issued before a refusal.
+        if self._admin.get("update") or self._admin.get("looking") or self._admin.get("installing"):
+            self._update_epoch += 1
+            self._change(update={}, looking=False, installing="", updateError=panel.error)
+        return True
 
     def _reset_admin(self):
         self._epoch += 1
@@ -138,9 +160,18 @@ class Admin(QObject):
             done(None, "This action needs a signed-in server.", 0, {})
             return
 
-        def checked(*args):
+        update = self._update_epoch if path.startswith(MAT + "/admin/update") else None
+
+        def checked(data, error, *meta):
+            if update is not None and (update != self._update_epoch or self._update_blocked()):
+                return
             if current() == stamp:
-                done(*args)
+                if error and path.startswith(MAT + "/") and isinstance(data, dict):
+                    refusal = policy.message(data.get("code"))
+                    if refusal:
+                        self._change(update={})
+                        error = refusal
+                done(data, error, *meta)
 
         self.api.request(method, path, checked, body, **options)
 
@@ -341,6 +372,9 @@ class Admin(QObject):
     def loadUpdate(self, check):
         if not self._is_admin or self._admin.get("installing") or self._admin.get("looking"):
             return
+        if self._update_blocked():
+            self._change(updateError=self._watched_plugin.error)
+            return
         self._change(looking=True, updateError="")
 
         def result(data, error, code, _):
@@ -360,7 +394,8 @@ class Admin(QObject):
     def installUpdate(self, version):
         update = self._admin["update"]
         if (
-            not self._is_admin
+            self._update_blocked()
+            or not self._is_admin
             or self._admin.get("installing")
             or self._admin.get("looking")
             or not update.get("ready")
@@ -403,11 +438,15 @@ class Admin(QObject):
 
         def poll(remaining):
             def result(data, error, *_):
-                if not error and data and data.get("version") == version:
+                if not error and isinstance(data, dict) and data.get("version") == version:
                     self._change(installing="", update={})
                     self.pluginInstalled.emit()
                     self.notice.emit(f"Matty Plugin {version} is running.")
-                    self.loadUpdate(False)
+                    denial = policy.denial(data.get("app"))
+                    if denial:
+                        self._change(updateError=policy.message(denial))
+                    else:
+                        self.loadUpdate(False)
                 elif remaining > 1:
                     QTimer.singleShot(2000, self, lambda: poll(remaining - 1))
                 else:

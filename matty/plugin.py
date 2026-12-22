@@ -26,11 +26,12 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QImageReader
 from PySide6.QtNetwork import QNetworkRequest
 
+from . import policy, verification
 from .banner import BannerEditor, GifPreview, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .config import Config, check_export, read_regular
 from .profile_awards import profile_awards
-from .release import verify_release
+from .release import check_release
 from .whep import Player
 
 BASE = "/plugins/ceo.villa.matty/api/v1"
@@ -271,7 +272,7 @@ class Plugin(QObject):
     downloadsChanged = Signal()
     sectionChanged = Signal()
     notice = Signal(str)
-    releaseResult = Signal(int, str)
+    releaseResult = Signal(int, str, str)
 
     def __init__(self, api, *, account=None):
         super().__init__()
@@ -292,7 +293,10 @@ class Plugin(QObject):
         self._timer.timeout.connect(self._periodic)
         self._retry = QTimer(self, singleShot=True)
         self._retry.timeout.connect(self.refreshAccess)
+        self._release_ticket = self._access_ticket = 0
         self.releaseResult.connect(self._verified)
+        if account is not None and hasattr(api, "appRefused"):
+            api.appRefused.connect(self._refused)
         self.reset()
 
     def _notify(self):
@@ -331,7 +335,9 @@ class Plugin(QObject):
         self._access = {}
         self._section = LIVE
         self._last_check = 0
-        self._problem = self._target = self._verified_text = ""
+        self._problem = self._target = self._refusal = ""
+        self._access_ticket += 1
+        self._invalidate("disconnected")
         self._pending = set()
         self._tags = {}
         self._cache = collections.OrderedDict()
@@ -392,7 +398,7 @@ class Plugin(QObject):
             configured=True,
             voice={"talk": "off", "reason": "Sign in to join a voice channel."},
         )
-        self._verified_text = "Offline preview"
+        self._invalidate("preview")
         self._snapshot = {
             "configured": True,
             "people": {
@@ -531,7 +537,12 @@ class Plugin(QObject):
     error = Property(str, lambda self: self._problem, notify=changed)
     demoMode = Property(bool, lambda self: self._preview, notify=changed)
     busy = Property(bool, lambda self: self._busy, notify=changed)
-    verification = Property(str, lambda self: self._verified_text, notify=changed)
+    appBlocked = Property(bool, lambda self: self._blocked(), notify=changed)
+
+    @Property("QVariantMap", notify=changed)
+    def verificationReport(self):
+        return verification.report(self._access, self._policy_status, self._release_result, self._refusal)
+
     contract = Property(int, lambda self: self._access.get("contract", 0), notify=changed)
     liveCount = Property(
         int,
@@ -589,8 +600,29 @@ class Plugin(QObject):
         return sorted(self._clips, key=lambda p: p.get("id") != self._target)
 
     def _blocked(self):
-        app = _map(self._access.get("app"))
-        return app.get("check") == "require" and app.get("state") != "verified"
+        return bool(self._refusal or policy.denial(self._access.get("app")))
+
+    def _invalidate(self, status):
+        self._policy_status = status
+        self._release_ticket += 1
+        self._release_key = None
+        self._release_result = ("unavailable", "No current plugin manifest.")
+
+    @Slot(str)
+    def _refused(self, code, retry=True):
+        # A denial from any plugin surface invalidates an older /access in flight.
+        if self._preview or code not in ("app_outdated", "app_unverified"):
+            return
+        self._access_ticket += 1
+        self._busy = False
+        self._refusal = code
+        self._access["access"] = "locked"
+        self._problem = policy.message(code)
+        self._timer.stop()
+        self._drop()
+        self._notify()
+        if retry:
+            self.refreshAccess()
 
     @Slot(bool)
     def panelVisible(self, visible):
@@ -601,7 +633,7 @@ class Plugin(QObject):
     def _periodic(self):
         # A direct Mumble call also depends on the panel's room permissions.
         watching = self._player.active or self.in_call
-        if watching:
+        if watching or self._visible:
             self.refreshAccess()
         if self.enabled and (self._visible or watching):
             self._read("streams")
@@ -609,18 +641,22 @@ class Plugin(QObject):
                 self._read("boards")
 
     def _request(self, method, path, callback, body=None, **options):
-        if self._preview:
+        bootstrap = path in ("/access", "/release")
+        if self._preview or (not bootstrap and self._blocked()):
             return
         epoch, generation = self._epoch, self._generation
 
         def done(data, error, status, headers):
-            if epoch != self._epoch or (path != "/access" and generation != self._generation):
+            if epoch != self._epoch or (not bootstrap and generation != self._generation):
                 return
             code = _map(data).get("code")
-            if error and code in ("locked", "watch_only", "app_outdated", "app_unverified"):
+            if error and not bootstrap and code in ("app_outdated", "app_unverified"):
+                self._refused(code)
+                return
+            if error and code in ("locked", "watch_only"):
                 if path != "/access":
                     self.refreshAccess()
-                if code in ("locked", "app_outdated", "app_unverified"):
+                if code == "locked":
                     self._access["access"] = "locked"
                     self._problem = error
                     self._drop()
@@ -644,32 +680,63 @@ class Plugin(QObject):
     def _check(self, force):
         if self._preview or self._busy:
             return
+        self._retry.stop()
+        self._access_ticket += 1
+        ticket = self._access_ticket
+        if not self._access:
+            self._invalidate("checking")
         self._last_check = time.monotonic()
         self._busy = True
         self._notify()
 
         def checked(data, error, status, headers):
+            if ticket != self._access_ticket:
+                return
             self._busy = False
+            unknown = not error and _map(data).get("access") == "unknown"
+            if unknown and _map(data.get("app")):
+                # The plugin computes app verification separately from stream
+                # membership. Reuse an existing grant only for the latter.
+                data = dict(data, access=self.access if self.enabled else "unknown")
             if status == 404:
+                self._invalidate("absent")
+                self._refusal = ""
                 self._access = {}
                 self._drop()
                 self._timer.stop()
                 self._problem = "Matty Plugin is not installed on this server."
-            elif error or not isinstance(data, dict):
-                self._problem = error or "Could not read the plugin's access settings."
-            elif data.get("access") == "unknown":
-                self._problem = "The server could not check access. Try again shortly."
+            elif error or not isinstance(data, dict) or (unknown and not _map(data.get("app"))):
+                self._invalidate("unavailable")
+                self._problem = error or "The server could not check access. Try again shortly."
+                # Keep an unrestricted session on transient network failures. Never
+                # preserve a required verification through a failed policy read.
+                previous_app = _map(self._access.get("app"))
+                denial = policy.denial(_map(data).get("app"))
+                code = _map(data).get("code")
+                if code in ("app_unverified", "app_outdated"):
+                    denial = code
+                if not denial and previous_app.get("check") == "require":
+                    denial = "app_policy_unknown"
+                if denial:
+                    self._problem = policy.message(denial)
+                    self._refusal = denial
+                    self._access["access"] = "locked"
+                    self._drop()
             else:
                 changed = self.access != data.get("access") or self.version != data.get("version")
                 previous = self.enabled
-                self._access = data
+                self._access = data = dict(data)
+                self._refusal = policy.denial(data.get("app"))
                 if type(data.get("contract")) is not int:
                     data["contract"] = 0
                 self._problem = ""
                 if self.contract < 4:
+                    self._invalidate("unsupported")
                     self._problem = "Matty Plugin 4.0.0 or newer is required."
                 elif self._blocked():
-                    self._problem = "This server requires hardware attestation from Matty for Android."
+                    self._problem = policy.message(self._refusal)
+                elif unknown:
+                    self._problem = "The server could not check access. Try again shortly."
                 elif not data.get("configured"):
                     self._problem = "The server administrator needs to configure Broadcast Box."
                 if not self.enabled or (changed and previous):
@@ -685,35 +752,53 @@ class Plugin(QObject):
                             self._read("banners")
                 else:
                     self._timer.stop()
-                if self.contract >= 4 and (changed or not self._verified_text):
-                    self._release()
+                if self.contract >= 4:
+                    self._policy_status = "current"
+                    self._release(force)
                 self._roster()
             self._notify()
 
         self._request("GET", "/access", checked)
 
-    def _release(self):
-        epoch, version = self._epoch, self.version
-        self._verified_text = "Checking release signatures…"
+    def _release(self, force):
+        version = self.version
+        hint = _map(self._access.get("release"))
+        state = hint.get("state")
+        key = (version, state, hint.get("version"))
+        if not force and self._release_key == key and self._release_result[0] != "unavailable":
+            return
+        self._release_key = key
+        self._release_ticket += 1
+        ticket = self._release_ticket
+        if "release" in self._access and (
+            state not in ("signed", "unsigned", "altered") or hint.get("version") != version
+        ):
+            self._release_result = ("failed", "The server reported inconsistent release details.")
+            return
+        if state == "altered":
+            self._release_result = ("failed", "The server reports changed plugin files.")
+            return
+        self._release_result = ("checking", "Checking the plugin manifest…")
 
         def loaded(data, error, *_):
-            if version != self.version:
+            if ticket != self._release_ticket:
                 return
             if error:
-                self._verified(epoch, "Could not read the release manifest")
-            else:
-                from PySide6.QtCore import QThreadPool
-
-                QThreadPool.globalInstance().start(
-                    lambda: self.releaseResult.emit(epoch, verify_release(_map(data), version))
-                )
+                code = _map(data).get("code")
+                if code in ("app_unverified", "app_outdated"):
+                    self._refused(code, retry=False)
+                self._verified(ticket, "unavailable", "Could not read the plugin manifest.")
+                return
+            verification.background_check(
+                self, "releaseResult", ticket, lambda: check_release(data, version, state)
+            )
 
         self._request("GET", "/release", loaded)
 
-    @Slot(int, str)
-    def _verified(self, epoch, result):
-        if epoch == self._epoch:
-            self._verified_text = result
+    @Slot(int, str, str)
+    def _verified(self, ticket, state, detail):
+        if ticket == self._release_ticket:
+            self._release_result = (state, detail)
             self._notify()
 
     def _read_section(self):
@@ -895,7 +980,7 @@ class Plugin(QObject):
 
     @Slot()
     def unlink(self):
-        if self.access == "linked":
+        if self.access == "linked" and not self._blocked():
             self._action("/me/link", method="DELETE", done=lambda _: self.refresh())
 
     @Slot(str, bool)

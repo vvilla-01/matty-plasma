@@ -26,8 +26,14 @@ C.Dialog {
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
-        {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]}
+        {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]},
+        {title: qsTr("Verification"), icon: "security-medium", controls: [recheck]}
     ]
+    property bool jumpToVerification: false
+    function openVerification() {
+        jumpToVerification = true
+        open()
+    }
     function selectSection(index, dir) {
         editor=null
         enteringFromBelow=null
@@ -175,9 +181,15 @@ C.Dialog {
         if (!tv) { client.checkVacuumTube(); client.checkSpotify() }
     }
     onOpened: {
-        section = 0
         viewport.contentItem.contentY = 0
-        mode.forceActiveFocus(Qt.TabFocusReason)
+        if (jumpToVerification) {
+            selectSection(7,1)
+            Qt.callLater(prefs.reveal)
+        } else {
+            section = 0
+            mode.forceActiveFocus(Qt.TabFocusReason)
+        }
+        jumpToVerification = false
     }
     onClosed: {
         if (routePicker.visible) routePicker.reject()
@@ -426,7 +438,8 @@ C.Dialog {
                 Item { Layout.fillHeight: true }
                 Hint {
                     visible: ui.height > 530*ui.scale
-                    text: prefs.editor ? qsTr("Left or Right to choose. OK to save. Back to cancel.")
+                    text: prefs.section===7 ? qsTr("OK to check again. Left returns to categories.") :
+                          prefs.editor ? qsTr("Left or Right to choose. OK to save. Back to cancel.")
                          : qsTr("OK to edit or toggle. Left returns to categories.")
                 }
                 C.Label {
@@ -777,6 +790,26 @@ C.Dialog {
                         Layout.fillWidth: true
                         C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("MCE number pad") }
                         Choice { id: keypadMode; enabled: ui.controller==="HP MCE"; key: "tvKeypad"; model: ["Predictive","Multi-tap","Digits","Off"] }
+                    }
+                    VerificationCard {
+                        id: verification
+                        visible: !prefs.tv || prefs.section===7
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.topMargin: prefs.tv ? 0 : 14
+                    }
+                    SettingAction {
+                        id: recheck
+                        objectName: "recheckVerification"
+                        visible: verification.visible
+                        readonly property bool checking: buildCheck.state==="checking" || plugin.busy ||
+                            plugin.verificationReport.releaseState==="checking"
+                        text: checking ? qsTr("Checking…") : qsTr("Check again")
+                        onClicked: {
+                            if (checking) return
+                            buildCheck.refresh()
+                            if (client.signedIn && !plugin.demoMode && !client.template) plugin.refresh()
+                        }
                     }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
                     C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }

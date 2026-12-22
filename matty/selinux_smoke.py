@@ -276,6 +276,14 @@ def run(application, window):
         _check_domain()
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="matty-test-") as directory:
             _isolate(Path(directory))
+            from .selfcheck import check_local, generate_manifest
+
+            state, detail = check_local()
+            _require(state in ("verified", "unsigned"), detail)
+            if state == "unsigned":
+                # Exercise the same directory and file reads before a signed release exists.
+                generate_manifest(Path("/"))
+            print(f"PASS Plasma payload ({state})", flush=True)
             app = application()
             app.setQuitOnLastWindowClosed(False)
             try:

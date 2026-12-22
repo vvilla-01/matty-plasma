@@ -31,6 +31,7 @@ FocusScope {
         else if (unlock.visible) unlock.forceActiveFocus(Qt.TabFocusReason)
         else if (retry.visible) retry.forceActiveFocus(Qt.TabFocusReason)
         else if (unlinkButton.visible) unlinkButton.forceActiveFocus(Qt.TabFocusReason)
+        else if (verificationButton.visible) verificationButton.forceActiveFocus(Qt.TabFocusReason)
         else close.forceActiveFocus(Qt.TabFocusReason)
     }
     function focusContent() {
@@ -121,7 +122,7 @@ FocusScope {
                 } else if (event.key === Qt.Key_Down) root.firstFocus()
                 else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
             } else if (account.visible) {
-                const controls = [settings, unlock, link, unlinkButton, retry].filter(x => x.visible && x.enabled)
+                const controls = [settings, unlock, link, unlinkButton, retry, verificationButton].filter(x => x.visible && x.enabled)
                 const next = controls.indexOf(item) + (forward ? 1 : -1)
                 if (controls[next]) controls[next].forceActiveFocus(Qt.TabFocusReason)
             }
@@ -803,7 +804,7 @@ FocusScope {
                 width: account.availableWidth - 14
                 spacing: 12 * root.u
                 Caption {
-                    text: root.linked ? qsTr("Stream account linked") :
+                    text: plugin.appBlocked ? qsTr("Plugin access restricted") : root.linked ? qsTr("Stream account linked") :
                           plugin.access === "letIn" ? qsTr("Watch access") : qsTr("Plugin access")
                     Layout.fillWidth: true
                     font.pixelSize: 18 * root.u
@@ -845,7 +846,7 @@ FocusScope {
                 }
                 Press {
                     id: unlinkButton
-                    visible: root.linked && !plugin.demoMode
+                    visible: root.linked && !plugin.demoMode && !plugin.appBlocked
                     text: qsTr("Unlink stream account…")
                     onClicked: unlink.open()
                 }
@@ -861,11 +862,16 @@ FocusScope {
                     wrapMode: Text.Wrap
                     text: qsTr("Matty Plugin %1  ·  Contract %2").arg(plugin.version).arg(plugin.contract)
                 }
-                Secondary {
-                    Layout.fillWidth: true
-                    visible: !!text
-                    wrapMode: Text.Wrap
-                    text: plugin.verification
+                Press {
+                    id: verificationButton
+                    objectName: "pluginVerification"
+                    icon.name: "security-medium"
+                    text: qsTr("Verification")
+                    onClicked: ui.showVerification()
+                    onActiveFocusChanged: if (activeFocus) {
+                        const view=account.contentItem
+                        view.contentY=Math.max(0,view.contentHeight-view.height)
+                    }
                 }
             }
         }

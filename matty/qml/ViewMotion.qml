@@ -19,7 +19,7 @@ Translate {
         if (!ready) return
         slide.stop()
         x=0
-        if (!showing || !ui.visible || ui.visibility===Window.Minimized || K.Units.shortDuration<=0 || K.Units.longDuration<=0) return
+        if (!showing || ui.launchTransition || !ui.visible || ui.visibility===Window.Minimized || K.Units.shortDuration<=0 || K.Units.longDuration<=0) return
         const rtl=Qt.application.layoutDirection===Qt.RightToLeft
         slide.from=(backwards!==rtl ? -1 : 1)*Math.round((ui.tv ? 26 : 15)*ui.scale)
         slide.start()

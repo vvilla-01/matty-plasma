@@ -19,5 +19,5 @@
 </p>
 
 <p align="center">
-  <sub>Preview build · Explore offline with <code>matty-plasma --demo</code></sub>
+  <sub>Preview build · Explore offline with <code>matty-plasma --demo</code> · <a href="LICENSE">The Unlicense</a></sub>
 </p>
