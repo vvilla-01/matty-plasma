@@ -71,7 +71,7 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: mediaChooser.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
+    readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || mediaChooser.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
@@ -150,7 +150,8 @@ FocusScope {
     readonly property alias viewer: galleryView
     readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
-    readonly property var targetMedia: media.galleryFiles(target.files || [])
+    readonly property bool routeFiles: client.settings.disposableLinks && !client.isDemo
+    readonly property var targetMedia: routeFiles ? [] : media.galleryFiles(target.files || [])
     property int unread: 0
     property string anchorPost: ""
     property real anchorOffset: 0
@@ -311,6 +312,14 @@ FocusScope {
             actions.popup(overlay, (overlay.width-actions.width)/2, Math.max(12,(overlay.height-actions.height)/2))
         } else actions.popup(item,0,item.height)
     }
+    function chooseAttachment(post) {
+        if (!routeFiles || !post?.files?.length) return
+        if (post.files.length===1) client.qubes.ask(post.id,post.files[0].id)
+        else {
+            qubeFiles.post=post
+            qubeFiles.popup(C.Overlay.overlay)
+        }
+    }
     function saveAttachment(file) {
         chat.attachment=file
         download.selectedFile=media.saveTarget(file.name || "")
@@ -379,6 +388,8 @@ FocusScope {
     Connections {
         target: client
         function onOpenChat() {
+            qubeConfirm.close()
+            qubeFiles.close()
             if (mediaChooser.visible) mediaChooser.close()
             messages.cancelVim()
             chat.linkedPost=""
@@ -438,6 +449,8 @@ FocusScope {
             chat.followingEnd=true
             chat.scrollOffset=chat.unread=0
             galleryView.switchWorkspace()
+            qubeConfirm.close()
+            qubeFiles.close()
             download.close()
             upload.close()
             mediaChooser.close()
@@ -626,6 +639,7 @@ FocusScope {
                         const pictures=item.viewerFiles()
                         const first=pictures.findIndex(file=>!file.video)
                         if (item.modelData.localOnly) chat.menu(item.modelData,item)
+                        else if (chat.routeFiles && item.modelData.files?.length) chat.chooseAttachment(item.modelData)
                         else if (pictures.length)
                             galleryView.present(pictures,Math.max(first,0),messages.okTarget,true)
                         else if (messages.destinations.length===1)
@@ -970,6 +984,50 @@ FocusScope {
             }
         }
     }
+    Connections {
+        target: client.qubes
+        function onConfirmFile(title, message) {
+            qubeConfirm.title=title
+            qubeConfirm.message=message
+            qubeConfirm.open()
+        }
+    }
+    ConfirmAction {
+        id: qubeConfirm
+        objectName: "confirmQubeFile"
+        action: qsTr("Open copy")
+        message: ""
+        onAccepted: client.qubes.accept()
+        onClosed: {
+            client.qubes.cancel()
+            message=""
+            if (chat.tv && chat.visible) chat.focusMessages()
+        }
+    }
+    WorkspaceMenu {
+        id: qubeFiles
+        objectName: "qubeFiles"
+        property var post: ({})
+        onOpened: {
+            x=Math.round((parent.width-width)/2)
+            y=Math.max(8,Math.round((parent.height-height)/2))
+            currentIndex=0
+            itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onClosed: {
+            post={}
+            if (chat.tv && chat.visible && !qubeConfirm.visible) chat.focusMessages()
+        }
+        Repeater {
+            model: qubeFiles.post.files || []
+            WorkspaceAction {
+                required property var modelData
+                text: modelData.name || qsTr("Attachment")
+                icon.name: "document-open"
+                onTriggered: client.qubes.ask(qubeFiles.post.id,modelData.id)
+            }
+        }
+    }
     WorkspaceMenu {
         id: actions
         objectName: "messageActions"
@@ -987,9 +1045,17 @@ FocusScope {
             }
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                      !remove.visible && !expressions.visible && !reactions.visible && !links.visible) chat.focusMessages()
+                      !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
         SharedPostAction { id: sharedOpen; post: chat.target }
         SharedPostAction { post: chat.target; secondary: true }
+        WorkspaceAction {
+            text: qsTr("Open in another qube")
+            icon.name: "document-open"
+            visible: chat.routeFiles && !!chat.target.files?.length
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: chat.chooseAttachment(chat.target)
+        }
         WorkspaceAction {
             text: qsTr("View photos and videos")
             icon.name: "view-preview"

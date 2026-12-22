@@ -103,6 +103,7 @@ class MultiServer(unittest.TestCase):
     def test_background_thread_actions_use_origin_and_exact_timestamp(self):
         self.connect_both()
         c, a, b = self.client, self.server, self.other
+        c._settings["showThreadReplies"] = False
         path = "/users/iris/teams/dev/threads/hello"
         read = path + "/read/1797000100450"
         a.overrides["PUT", read] = (200, {})

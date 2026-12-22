@@ -35,6 +35,82 @@ def run(*_):
         top = item.mapToScene(QPointF(0, 0)).y()
         assert 0 <= top and top + item.height() <= window.height() + 1, (name, top)
 
+    def qube_routes():
+        key(Qt.Key_Left)
+        focused("settingsPage0")
+        for _ in range(3):
+            key(Qt.Key_Down)
+        focused("settingsPage3")
+        key(Qt.Key_Right, 180)
+        focused("option_confirmLinks")
+        key(Qt.Key_Down)
+        focused("option_disposableLinks")
+        enabled = client.settings["disposableLinks"]
+        if not enabled:
+            key(Qt.Key_Select)
+
+        dialog = window.findChild(QObject, "qubeDestination")
+        save = window.findChild(QObject, "qubeRouteSave")
+
+        def edit(route, initial):
+            key(Qt.Key_Down, 170)
+            focused("route_" + route)
+            key(Qt.Key_Select)
+            focused("qubeRouteMode")
+            assert dialog.property("target") == initial
+
+        def commit(route, target):
+            assert dialog.property("target") == target
+            key(Qt.Key_Down)
+            focused("qubeRouteSaveButton")
+            key(Qt.Key_Select, 180)
+            focused("route_" + route)
+            assert client.settings[route] == target
+
+        edit("qubesWeb", "@dispvm")
+        key(Qt.Key_Right)
+        key(Qt.Key_Select)
+        focused("qubeRouteName")
+        field = window.activeFocusItem()
+        for bad in ("", "dom0", "bad name", "a" * 32):
+            field.setProperty("text", bad)
+            assert field.property("text") == bad and not save.property("enabled")
+        field.setProperty("text", "web-template")
+        commit("qubesWeb", "@dispvm:web-template")
+        key(Qt.Key_Select)
+        focused("qubeRouteMode")
+        assert dialog.property("target") == "@dispvm:web-template"
+        key(Qt.Key_Right)
+        assert dialog.property("target") == "web-template"
+        key(Qt.Key_Back, 180)
+        focused("route_qubesWeb")
+        assert client.settings["qubesWeb"] == "@dispvm:web-template"
+
+        edit("qubesMedia", "")
+        key(Qt.Key_Left)
+        key(Qt.Key_Down)
+        focused("qubeRouteName")
+        field.setProperty("text", "player")
+        commit("qubesMedia", "player")
+        edit("qubesYouTube", "")
+        key(Qt.Key_Right)
+        commit("qubesYouTube", "@dispvm")
+        key(Qt.Key_Select)
+        key(Qt.Key_Left)
+        commit("qubesYouTube", "")
+        edit("qubesDocuments", "@dispvm")
+        key(Qt.Key_Back, 180)
+        focused("route_qubesDocuments")
+        assert client.settings["qubesDocuments"] == ""
+        for _ in range(4):
+            key(Qt.Key_Up, 150)
+        focused("option_disposableLinks")
+        if not enabled:
+            key(Qt.Key_Select)
+        assert client.settings["disposableLinks"] == enabled
+        assert client.settings["qubesMedia"] == "player"
+        print("PASS — TV Qubes destinations, inheritance, validation, Save and Back")
+
     def execute():
         try:
             window.requestActivate()
@@ -91,14 +167,15 @@ def run(*_):
             key(Qt.Key_Left)
             key(Qt.Key_Select)
             assert client.settings["theme"] == before
-            for name in ("accent", "members", "colorNames", "collapsed", "notifications"):
+            for name in ("accent", "members", "colorNames", "notifications"):
                 key(Qt.Key_Down)
                 focused(("choice_" if name == "accent" else "option_") + name)
             key(Qt.Key_Up)
-            focused("option_collapsed")
-            before = client.settings["collapsed"]
+            focused("option_colorNames")
+            before = client.settings["colorNames"]
             key(Qt.Key_Right)
-            assert client.settings["collapsed"] == before
+            assert client.settings["colorNames"] == before
+            qube_routes()
             for _ in range(25):
                 if window.activeFocusItem().objectName() == "option_voiceSounds":
                     break
@@ -116,6 +193,7 @@ def run(*_):
                     if client.settings["disposableLinks"]
                     else ["embedTwitch", "useVacuumTube", "useSpotify"]
                 ),
+                "showThreadReplies",
                 "compactMessages",
                 "linkPreviews",
                 "showTyping",

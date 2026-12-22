@@ -187,7 +187,7 @@ class LoadAhead(QObject):
 
     def context(self):
         c = self.client
-        return c.history, c._teamId, c._settings["collapsed"]
+        return c.history, c._teamId, c._collapsed_threads, c._settings["disposableLinks"]
 
     def start(self):
         c = self.client
@@ -229,6 +229,8 @@ class LoadAhead(QObject):
             return
         c = self.client
         for key in ahead_pictures(snapshot, avatars=not c._settings["compactMessages"]):
+            if c._settings["disposableLinks"] and key.startswith("files/"):
+                continue
             if key not in self.images and c.history.needs_media(cid, key):
                 self.images[key] = cid, current
                 if len(self.images) == MAX_IMAGES:
@@ -244,7 +246,7 @@ class LoadAhead(QObject):
             cid = row["id"]
             if not self.eligible(cid):
                 continue
-            held = c.history.get(cid, collapsed=c._settings["collapsed"])
+            held = c.history.get(cid, collapsed=c._collapsed_threads)
             if held and number(row.get("last_post_at")) and held["watermark"] >= row["last_post_at"]:
                 self.collect(cid, held, c.history.watch(cid))
                 if self.channels:
@@ -278,7 +280,7 @@ class LoadAhead(QObject):
                 elif not error and isinstance(data, dict) and isinstance(data.get("posts"), dict):
                     records = data["posts"]
                     if since:
-                        rows = merge_changes(held["posts"], records, cid, c._settings["collapsed"])
+                        rows = merge_changes(held["posts"], records, cid, c._collapsed_threads)
                     else:
                         rows = [
                             records[k]

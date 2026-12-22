@@ -76,6 +76,9 @@ def _template(win, client):
     client.setting("doubleTapReaction", "rocket")
     client.pinReaction(False, 1, "wave")
     client.setting("disposableLinks", True)
+    client.setting("qubesYouTube", "@dispvm:test-video")
+    client.setting("qubesDocuments", "test-viewer")
+    client.setting("showThreadReplies", False)
     client.setting("remember", False)
     _require(not client.signedIn and not client.config.path.exists(), "Template changed personal state.")
     export = Path.home() / "defaults.json"
@@ -85,6 +88,9 @@ def _template(win, client):
         cfg.default == "https://chat.example.invalid"
         and cfg.servers[0].get("mumble") == "voice.example.invalid:64738"
         and cfg.settings["disposableLinks"]
+        and cfg.settings["qubesYouTube"] == "@dispvm:test-video"
+        and cfg.settings["qubesDocuments"] == "test-viewer"
+        and not cfg.settings["showThreadReplies"]
         and cfg.settings["doubleTapReaction"] == "rocket"
         and cfg.settings["quickReactions"] == ["", "wave"]
         and not any(

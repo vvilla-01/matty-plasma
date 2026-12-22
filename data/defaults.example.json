@@ -23,12 +23,17 @@
     "useSpotify": true,
     "autoConnect": false,
     "remoteGifs": false,
+    "showThreadReplies": true,
     "showTyping": true,
     "sendTyping": false,
     "sendGifsImmediately": false,
     "linkPreviews": false,
     "allowWebRTC": false,
     "confirmLinks": true,
-    "disposableLinks": true
+    "disposableLinks": true,
+    "qubesWeb": "@dispvm",
+    "qubesMedia": "",
+    "qubesYouTube": "",
+    "qubesDocuments": "@dispvm"
   }
 }

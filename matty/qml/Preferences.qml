@@ -20,12 +20,12 @@ C.Dialog {
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
-        {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames,collapsed]},
+        {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames]},
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
-        {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
+        {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
-        {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
+        {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]}
     ]
     function selectSection(index, dir) {
@@ -180,6 +180,7 @@ C.Dialog {
         mode.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: {
+        if (routePicker.visible) routePicker.reject()
         editor=null
         enteringFromBelow=null
         revealMotion.stop()
@@ -188,6 +189,11 @@ C.Dialog {
         channel=""
         if (origin?.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
         else if (tv) Qt.callLater(ui.restoreWorkspaceFocus)
+    }
+    QubeDestination {
+        id: routePicker
+        objectName: "qubeDestination"
+        z: prefs.z+1
     }
     ExpressionPicker {
         id: favoritePicker
@@ -249,6 +255,26 @@ C.Dialog {
                 font.pixelSize: Math.round(17*ui.scale)
             }
         }
+    }
+    component QubeRoute: SettingAction {
+        id: route
+        required property string key
+        required property string label
+        required property string description
+        property Item inheritFrom: null
+        readonly property string destination: client.settings[key] || ""
+        readonly property string resolved: !destination && inheritFrom ? inheritFrom.resolved :
+            !destination || destination==="@dispvm" ? qsTr("Default disposable") :
+            destination.startsWith("@dispvm:") ? qsTr("Disposable from %1").arg(destination.slice(8)) :
+            qsTr("Existing qube %1").arg(destination)
+        readonly property string summary: !destination && inheritFrom ?
+            qsTr("Same as %1").arg(inheritFrom.label) : resolved
+        objectName: "route_"+key
+        Layout.minimumWidth: 0
+        visible: !!client.settings.disposableLinks && (!prefs.tv || prefs.section===3)
+        text: qsTr("%1  ·  %2").arg(label).arg(summary)
+        Accessible.description: description
+        onClicked: routePicker.edit(route)
     }
     component Option: AdaptiveCheckBox {
         id: option
@@ -451,7 +477,6 @@ C.Dialog {
                     }
                     Option { id: members; visible: !prefs.tv || prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
                     Option { id: colorNames; visible: !prefs.tv || prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }
-                    Option { id: collapsed; visible: !prefs.tv || prefs.section===0; key: "collapsed"; text: qsTr("Group replies in threads") }
                     Section { visible: !prefs.tv || prefs.section===1; text: prefs.categories[1].title }
                     Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
@@ -534,8 +559,34 @@ C.Dialog {
                             qsTr("Load ahead runs while Matty is active. After restart, check unsent posts before retrying. Turning off storage clears the saved outbox, messages and pictures.")
                     }
                     Section { visible: !prefs.tv || prefs.section===3; text: prefs.categories[3].title }
-                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm browser and disposable qube links") }
-                    Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open web links only in a disposable qube") }
+                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening external links") }
+                    Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open links and attachments in other qubes") }
+                    QubeRoute {
+                        id: webRoute
+                        key: "qubesWeb"
+                        label: qsTr("Web links")
+                        description: qsTr("Use this destination for web links. Media and YouTube follow it unless you choose another destination.")
+                    }
+                    QubeRoute {
+                        id: mediaRoute
+                        key: "qubesMedia"
+                        label: qsTr("Media")
+                        inheritFrom: webRoute
+                        description: qsTr("Open Spotify and Twitch links here, along with uploaded images, videos and audio.")
+                    }
+                    QubeRoute {
+                        id: youtubeRoute
+                        key: "qubesYouTube"
+                        label: qsTr("YouTube")
+                        inheritFrom: mediaRoute
+                        description: qsTr("Use the Media destination for YouTube links or choose a separate qube.")
+                    }
+                    QubeRoute {
+                        id: documentsRoute
+                        key: "qubesDocuments"
+                        label: qsTr("Documents")
+                        description: qsTr("Open documents and other attachments here. Media uses a separate setting.")
+                    }
                     Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
                     Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
                     Section { visible: !prefs.tv || prefs.section===4; text: prefs.categories[4].title }
@@ -613,7 +664,11 @@ C.Dialog {
                         text: qsTr("Anyone with the remote or session access could open this call’s microphone. Permission ends on unlock or disconnect.")
                     }
                     Option { id: embedTwitch; visible: !prefs.tv || prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
-                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Opening the player connects to Twitch. Disposable links always open outside Matty.") }
+                    Hint {
+                        visible: !prefs.tv || prefs.section===4
+                        text: client.settings.disposableLinks ? qsTr("Twitch uses the Media destination in Privacy and Qubes OS.") :
+                              qsTr("Opening the player connects to Twitch.")
+                    }
                     Option {
                         id: useVacuumTube
                         visible: !prefs.tv || prefs.section===4
@@ -628,7 +683,7 @@ C.Dialog {
                         objectName: "vacuumTubeHint"
                         visible: !prefs.tv || prefs.section===4
                         onHeightChanged: if (useVacuumTube.activeFocus) Qt.callLater(prefs.reveal)
-                        text: client.settings.disposableLinks ? qsTr("YouTube links open in a disposable qube.") :
+                        text: client.settings.disposableLinks ? qsTr("YouTube uses the destination set in Privacy and Qubes OS.") :
                               client.template || client.isDemo ? qsTr("For TV playback, install VacuumTube from Flathub in the viewing environment.") :
                               client.vacuumTubeStatus==="installed" ? qsTr("VacuumTube is installed. Turn this off to use your browser.") :
                               client.vacuumTubeStatus==="missing" ? qsTr("For TV playback, install VacuumTube from Flathub in Discover. Until then, YouTube opens in your browser.") :
@@ -648,13 +703,14 @@ C.Dialog {
                         objectName: "spotifyHint"
                         visible: !prefs.tv || prefs.section===4
                         onHeightChanged: if (useSpotify.activeFocus) Qt.callLater(prefs.reveal)
-                        text: client.settings.disposableLinks ? qsTr("Spotify links open in a disposable qube.") :
+                        text: client.settings.disposableLinks ? qsTr("Spotify uses the Media destination in Privacy and Qubes OS.") :
                               client.template || client.isDemo ? qsTr("Install the Spotify Flatpak in the viewing environment to open music and podcasts.") :
                               client.spotifyStatus==="installed" ? qsTr("Spotify is installed. Turn this off to use your browser.") :
                               client.spotifyStatus==="missing" ? qsTr("Install Spotify from Flathub in Discover. Until then, Spotify links open in your browser.") :
                               qsTr("Checking for Spotify…")
                     }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
+                    Option { id: showThreadReplies; visible: !prefs.tv || prefs.section===5; key: "showThreadReplies"; text: qsTr("Show thread replies in main chat") }
                     Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
                     Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
                     Option { id: showTyping; visible: !prefs.tv || prefs.section===5; key: "showTyping"; text: qsTr("Show who’s typing") }

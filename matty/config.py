@@ -12,6 +12,7 @@ from .emoji import EMOJI
 from .reactions import valid_pins
 
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
+QUBE_ROUTES = ("qubesWeb", "qubesMedia", "qubesYouTube", "qubesDocuments")
 DEFAULTS = {
     "mode": "Auto",
     "controller": "Auto",
@@ -25,6 +26,7 @@ DEFAULTS = {
     "stayOpen": False,
     "confirmLinks": True,
     "disposableLinks": QUBES,
+    **dict.fromkeys(QUBE_ROUTES, ""),
     "useVacuumTube": True,
     "useSpotify": True,
     "allowWebRTC": not QUBES,
@@ -37,6 +39,7 @@ DEFAULTS = {
     "keepOutbox": False,
     "embedTwitch": False,
     "colorNames": True,
+    "showThreadReplies": True,
     "showTyping": True,
     "sendTyping": True,
     "linkPreviews": True,
@@ -50,7 +53,6 @@ DEFAULTS = {
     "remoteGifs": not QUBES,
     "remember": not QUBES,
     "autoConnect": not QUBES,
-    "collapsed": True,
 }
 PERSONAL = {"startMinimized": False, "microphone": ""}
 CHOICES = {
@@ -60,6 +62,20 @@ CHOICES = {
     "theme": ("System", "Light", "Dim", "OLED"),
     "accent": ("System", "Blue", "Red"),
 }
+
+
+def valid_qube_target(value):
+    """Empty inherits a route. Only the two disposable forms accept an @ directive."""
+    if not isinstance(value, str):
+        return False
+    if value in ("", "@dispvm"):
+        return True
+    name = value.removeprefix("@dispvm:")
+    return bool(
+        re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,30}", name)
+        and name.lower() not in ("dom0", "domain-0", "default", "none")
+        and not name.lower().endswith("-dm")
+    )
 
 
 def normalize(value):
@@ -138,11 +154,22 @@ def validate(data, *, private=False):
     if not isinstance(default, str) or (default and normalize(default) not in seen):
         raise ValueError("The default must be on the server list.")
     clean["default"] = normalize(default) if default else next(iter(s["url"] for s in clean["servers"]), "")
-    for key, v in data.get("settings", {}).items():
+    settings = data.get("settings", {})
+    for key, v in settings.items():
+        if key == "collapsed":
+            if type(v) is not bool or "showThreadReplies" in settings:
+                raise ValueError("Invalid or conflicting thread settings.")
+            # Older clients saved the grouped default on every personal save.
+            # Let it inherit the new default, including any site override.
+            # Public defaults and an old inline preference are explicit.
+            if private and v:
+                continue
+            key, v = "showThreadReplies", not v
         if (
             (key not in DEFAULTS and not (private and key in PERSONAL))
             or type(v) is not type(DEFAULTS.get(key, PERSONAL.get(key)))
             or (key == "microphone" and v and not re.fullmatch("[0-9a-f]{64}", v))
+            or (key in QUBE_ROUTES and not valid_qube_target(v))
             or (key in CHOICES and v not in CHOICES[key])
             or (key == "doubleTapReaction" and v and v not in EMOJI)
             or (key == "quickReactions" and not valid_pins(v))

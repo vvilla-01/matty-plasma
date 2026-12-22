@@ -28,7 +28,10 @@ Item {
     signal menuRequested(var button)
     signal reactionRequested()
     signal saveRequested(var file)
-    readonly property var galleryFiles: post.files?.length ? media.galleryFiles(post.files) : []
+    // With cross-qube viewing enabled, offer an explicit transfer instead
+    // of feeding the original attachment to a decoder in the chat qube.
+    readonly property bool qubeFiles: client.settings.disposableLinks && !client.isDemo
+    readonly property var galleryFiles: !qubeFiles && post.files?.length ? media.galleryFiles(post.files) : []
     function viewerFiles() {
         if (galleryFiles.length) return galleryFiles
         // Reuse only already decoded inline GIFs and their approved cache
@@ -204,7 +207,7 @@ Item {
                 }
                 Repeater {
                     id: inlineImages
-                    model: row.post.inlineGifs || []
+                    model: row.qubeFiles ? [] : row.post.inlineGifs || []
                     onCountChanged: row.scheduleGifUpdate()
                     delegate: Picture {
                         required property var modelData
@@ -286,6 +289,13 @@ Item {
                             text: file.audio ? (file.modelData.size>0 ? qsTr("Audio · %1").arg(Qt.locale().formattedDataSize(file.modelData.size)) : qsTr("Audio"))
                                              : file.modelData.name || qsTr("Attachment")
                             textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true
+                        }
+                        ActionIcon {
+                            visible: row.qubeFiles && !row.post.localOnly
+                            objectName: "qube-open-"+file.modelData.id
+                            glyph: "document-open"
+                            tip: qsTr("Open in another qube")
+                            onClicked: client.qubes.ask(row.post.id,file.modelData.id)
                         }
                         ActionIcon {
                             mediaAction: true

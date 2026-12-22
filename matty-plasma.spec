@@ -1,5 +1,5 @@
 Name:           matty-plasma
-Version:        0.33.1
+Version:        0.34.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
@@ -75,6 +75,8 @@ install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
 install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 install -Dm0644 data/ceo.villa.MattyPlasma.VacuumTube.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
+install -Dm0644 data/ceo.villa.MattyPlasma.Qubes.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Qubes.service
+install -Dm0644 data/qubes.py %{buildroot}%{_libexecdir}/matty-plasma-qubes
 install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
 install -Dm0644 selinux/sso.py %{buildroot}%{_datadir}/matty-plasma/tools/sso.py
 install -Dm0755 selinux/browser_entry.py %{buildroot}%{_libexecdir}/matty-plasma-sso
@@ -109,6 +111,8 @@ fi
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_libexecdir}/matty-plasma-vacuumtube
+%{_libexecdir}/matty-plasma-qubes
+%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Qubes.service
 %{_datadir}/matty-plasma
 %{_datadir}/matty-plasma-speech
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service

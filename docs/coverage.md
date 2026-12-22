@@ -1,6 +1,11 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.33.1 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.34.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.34.0
+
+- Channel history and new replies appear together by default. **Settings → Chat → Show thread replies in main chat** switches back to grouped threads. Replies sent from notifications stay in their thread.
+- Configure destinations for web links, YouTube, other media and documents in **Privacy and Qubes OS**. See [Qubes setup](qubes.md) for disposable templates, named qubes and the view-only attachment workflow.
 
 ## Changes in 0.33.1
 

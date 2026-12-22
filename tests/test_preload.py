@@ -160,6 +160,16 @@ class LoadAhead(unittest.TestCase):
         self.sent("/emoji/notes/image")
         self.assertEqual(c.req.call_count, 6)
 
+    def test_qubes_routing_skips_local_attachment_previews(self):
+        c, _ = self.prepare()
+        c._settings["disposableLinks"] = True
+        c._preload()
+        self.sent("/channels/elsewhere/posts?per_page=100")(
+            {"posts": {"parent": self.attachment()}}, "", 200, {}
+        )
+        self.assertIn("emoji/hands/image", c._ahead.images)
+        self.assertNotIn("files/image/preview", c._ahead.images)
+
     def test_hidden_disabled_switched_or_metered_mid_refresh_stops_preloading(self):
         c, h = self.prepare()
         for case in ("session", "disabled", "hidden", "metered", "team", "access", "foreground"):
@@ -208,6 +218,7 @@ class LoadAhead(unittest.TestCase):
 
     def test_catch_up_after_restart_respects_deletions_edits_and_out_of_order_socket(self):
         c, h = self.prepare()
+        c._settings["showThreadReplies"] = False
         rows = [fixture.post(), fixture.post(id="second", create_at=12)]
         h.put(fixture.CID, rows, c.users, collapsed=True, watermark=20)
         c.window.isActive.return_value = False
@@ -242,6 +253,7 @@ class LoadAhead(unittest.TestCase):
 
     def test_pre_upgrade_snapshot_serves_its_rows_while_filling_the_larger_page(self):
         c, h = self.prepare()
+        c._settings["showThreadReplies"] = False
         cid = fixture.CID
         page = [fixture.post(id=str(i), create_at=i) for i in range(1, 101)]
         old = h.put(cid, page[-60:], c.users, collapsed=True, watermark=100)
@@ -275,6 +287,7 @@ class LoadAhead(unittest.TestCase):
 
     def test_failed_refresh_retries_visible_chat_and_stops_after_channel_change(self):
         c, h = self.prepare()
+        c._settings["showThreadReplies"] = False
         h.put(fixture.CID, [fixture.post()], c.users, collapsed=True, watermark=23)
         c._open(fixture.CID)
         self.sent(f"/channels/{fixture.CID}/posts?since=23")(None, "Offline", 0, {})
@@ -313,6 +326,7 @@ class LoadAhead(unittest.TestCase):
 
     def test_picture_round_and_byte_limits_and_compact_mode(self):
         c, h = self.prepare()
+        c._settings["showThreadReplies"] = False
         c._settings["compactMessages"] = True
         rows = [
             self.attachment() | {"id": str(i), "metadata": {"emojis": [{"id": "test" + str(i)}]}}

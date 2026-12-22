@@ -655,7 +655,7 @@ C.ApplicationWindow {
     ConfirmAction {
         id: openLink
         objectName: "confirmLink"
-        title: client.settings.disposableLinks ? qsTr("Open in a disposable qube?") :
+        title: client.settings.disposableLinks ? client.qubes.linkTitle(message) :
                client.usesVacuumTube(message) ? qsTr("Open in VacuumTube?") :
                client.usesSpotify(message) ? qsTr("Open in Spotify?") : qsTr("Open in the browser?")
         message: ""

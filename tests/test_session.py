@@ -468,7 +468,7 @@ class SessionTests(unittest.TestCase):
             patch("matty.vacuumtube.available", return_value=True) as installed,
             patch("matty.vacuumtube.launch", return_value=True) as launch,
             patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser,
-            patch("matty.client.subprocess.Popen") as qube,
+            patch("matty.qubes._request", return_value=True) as qube,
         ):
             client.openLink(url)
             self.assertEqual(prompts, [url])
@@ -479,7 +479,7 @@ class SessionTests(unittest.TestCase):
             client.config.settings.update(disposableLinks=True, confirmLinks=False)
             installed.reset_mock()
             client.openLink(url)
-            qube.assert_called_once_with(["/usr/bin/qvm-open-in-dvm", url], close_fds=True)
+            qube.assert_called_once_with("OpenURL", ["@dispvm", url], client.qubes._result)
             client.config.settings.update(disposableLinks=False, useVacuumTube=False)
             client.openLink(url)
             installed.assert_not_called()
@@ -811,7 +811,7 @@ class SessionTests(unittest.TestCase):
     def test_notification_routing_and_read_cutoff(self):
         self.login()
         c = self.client
-        c._settings["collapsed"] = True
+        c._settings["showThreadReplies"] = False
         notices = []
         c.notification.connect(lambda *a: notices.append(a))
         c.window = type("Active", (), {"isActive": lambda _: True})()
@@ -827,13 +827,70 @@ class SessionTests(unittest.TestCase):
         c._rootId = "hello"
         c._alert(reply, {"mentions": ["iris"]})
         self.assertEqual(len(notices), 1)
-        c._settings["collapsed"] = False
+        c._active.record("town", "other", "sibling", reply["create_at"] - 1)
+        c._active.seen("town", "")
+        self.assertEqual(set(c._active.alerts), {"reply1", "sibling"})
+        c._settings["showThreadReplies"] = True
         path = "/users/iris/teams/remote/threads/hello/read/1797000100450"
         self.server.overrides["PUT", path] = (200, {})
         c.notificationAction("read", "town", "hello", "reply1", "", "remote", notices[0][-1])
         self.until(lambda: not c.api.replies)
         self.assertIn(("PUT", path), [row[:2] for row in self.server.calls])
+        self.assertEqual(set(c._active.alerts), {"sibling"})
         c.window = None
+
+    def test_inline_notification_opens_channel_and_replies_in_thread(self):
+        self.login()
+        c = self.client
+        self.assertTrue(c.settings["showThreadReplies"])
+        c.selectChannel("direct")
+        self.until(lambda: not c.api.replies)
+        notes = []
+        c.serverNotification.connect(lambda *args: notes.append(args))
+        post = dict(HELLO, id="reply1", root_id="hello", create_at=1100000)
+        self.server.messages["reply1"] = post
+        c.receive("posted", {"post": post, "mentions": ["iris"], "team_id": "dev"})
+        session, _, _, channel, root, pid, team, stamp = notes[0]
+        self.assertEqual((channel, root, pid), ("town", "hello", "reply1"))
+        c.serverAction(session, "open", channel, root, pid, "", team, stamp)
+        self.until(lambda: "reply1" in c.raw and not c.api.replies)
+        self.assertEqual((c.channelId, c.rootId), ("town", ""))
+        self.assertEqual(c.posts[-1]["id"], "reply1")
+        c.serverAction(session, "reply", channel, root, pid, "answer", team, stamp)
+        self.until(lambda: "mine" in self.server.messages)
+        self.assertEqual(self.server.messages["mine"]["root_id"], "hello")
+
+        # A later reply with the same server timestamp must survive the first read.
+        c._alert(dict(post, id="reply2"), {"mentions": ["iris"]})
+        path = "/channels/members/iris/mark_read"
+        self.server.overrides["POST", path] = (200, {})
+        c.serverAction(session, "read", channel, root, pid, "", team, stamp)
+        self.until(lambda: "reply1" not in c._active.alerts)
+        self.assertIn(("POST", path, ["town"]), [row[:3] for row in self.server.calls])
+        self.assertEqual(set(c._active.alerts), {"reply2"})
+        self.assertTrue(c.channel["unread"])
+
+    def test_viewing_inline_replies_clears_push_through_visible_post(self):
+        from matty.push import Push
+
+        self.login()
+        c, account = self.client, self.client._active
+        push = Push(c.config, c, inactive=True)
+        data = dict(channel="town", root="hello", post="reply1", user="iris", at=1100000)
+        with patch.object(account, "online", False), patch("matty.push.atomic"):
+            push.message({"url": c.site}, data, {})
+        account.record("town", "next", "reply2", 1200000)
+        account.record("direct", "other", "unrelated", 1000000)
+        self.assertEqual(set(account.alerts), {"reply1", "reply2", "unrelated"})
+        c.updatePost(dict(HELLO, id="reply1", root_id="hello", create_at=data["at"]))
+        c.window = type("Active", (), {"isActive": lambda _: True})()
+        c.visibleChat = c.atEnd = True
+        with patch.object(c, "req") as view:
+            c.markViewed()
+            self.assertEqual(view.call_args.args[:2], ("POST", "/channels/members/me/view"))
+            view.call_args.args[2]({}, "")
+        c.window = None
+        self.assertEqual(set(account.alerts), {"reply2", "unrelated"})
 
     def test_direct_preferences_and_notification_reply_deduplication(self):
         self.login()
@@ -1007,7 +1064,6 @@ class SessionTests(unittest.TestCase):
 
     def test_presence_and_profile_updates_reuse_rendered_posts(self):
         c = self.client
-        c.config.settings["collapsed"] = False
         self.server.messages = {
             str(i): dict(HELLO, id=str(i), user_id="iris", create_at=i + 1) for i in range(100)
         }
@@ -1111,7 +1167,6 @@ class SessionTests(unittest.TestCase):
     def test_inline_reply_context_completions_and_earlier_page(self):
         self.login()
         c = self.client
-        c._settings["collapsed"] = False
         c.updatePost(dict(HELLO, id="child", create_at=2000000, root_id="hello"))
         self.assertIn("Otto", c.posts[-1]["replyTo"])
         self.assertEqual(c.posts[0]["faces"][0]["id"], "otto")

@@ -265,6 +265,73 @@ class Workspace(unittest.TestCase):
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
         self.assertFalse(server.errors, server.errors)
 
+    def test_qubes_remote_attachment_choice(self):
+        server = fixture.Mattermost()
+        self.addCleanup(server.close)
+        for uid in ("otto", "iris"):
+            server.overrides["GET", f"/users/{uid}/image"] = (404, {})
+        server.overrides["POST", "/channels/members/me/view"] = (200, {})
+        pdf = b"%PDF-1.7\nSynthetic fixture\n%%EOF"
+        server.overrides["GET", "/files/file2"] = (200, pdf)
+        files = [
+            dict(id="file1", name="notes.txt", mime_type="text/plain"),
+            dict(id="file2", name="report.pdf", mime_type="application/pdf", size=len(pdf)),
+        ]
+        server.messages["hello"] = dict(
+            fixture.HELLO, message="", file_ids=["file1", "file2"], metadata={"files": files}
+        )
+        cfg = Config()
+        cfg.settings.update(
+            disposableLinks=True, qubesDocuments="documents", remember=False, notifications=False
+        )
+        send = self.enterContext(patch("matty.qubes.send_file", return_value=True))
+
+        def probe(win, client):
+            self.win = win
+            win.requestActivate()
+            client.api.offline = False  # Only the loopback fixture is configured.
+            opened = QSignalSpy(client.openChat)
+            QTimer.singleShot(0, lambda: client.login(server.url, "token", "", server.token, ""))
+            self.assertTrue(opened.wait(4000), client.error)
+            QTest.qWait(350)
+            self.focus("homeResume")
+            self.press("OK")
+            menu = win.findChild(QObject, "qubeFiles")
+            confirm = win.findChild(QObject, "confirmQubeFile")
+
+            def choose_pdf():
+                self.assertTrue(self.qml("chat.onTimeline"))
+                for edge in (QEvent.KeyPress, QEvent.KeyRelease):
+                    self.app.sendEvent(
+                        win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0)
+                    )
+                QTest.qWait(550)  # Wait out double-tap detection and the menu transition.
+                self.assertTrue(menu.property("visible"))
+                self.assertEqual(menu.property("count"), 2)
+                self.assertEqual(self.qml("ui.activeFocusItem.text"), "notes.txt")
+                self.press("Down")
+                self.assertEqual(self.qml("ui.activeFocusItem.text"), "report.pdf")
+                self.press("OK")
+                self.assertFalse(menu.property("visible"))
+                self.assertTrue(confirm.property("visible"))
+                self.assertIn("documents", confirm.property("title"))
+                self.assertIn("report.pdf", confirm.property("message"))
+                self.focus("cancelconfirmQubeFileButton")
+
+            choose_pdf()
+            self.press("Back")
+            self.assertFalse(confirm.property("visible"))
+            self.assertIsNone(client.qubes.pending)
+            choose_pdf()
+            self.assertFalse(any(path.startswith("/files/") for _, path, *_ in server.calls))
+            send.assert_not_called()
+            self.press("Right", "OK")
+            send.assert_called_once_with("documents", "pdf", pdf, client.qubes._result)
+            self.assertTrue(self.qml("chat.onTimeline && !ui.popupFocused"))
+
+        self.assertEqual(_window(self.app, cfg, "Bigscreen", probe=probe), 0)
+        self.assertFalse(server.errors, server.errors)
+
     def test_dictation_preview_draft_and_conversation_change(self):
         # A tiny pipe peer and in-memory input exercise Qt capture and process
         # handling without ever opening the real microphone or loading a model.
@@ -515,10 +582,14 @@ class Workspace(unittest.TestCase):
             self.tv(win, client)
             self.press("Up", "Right", "Right", "OK")
             self.focus("choice_mode")
-            self.press(*(["Down"] * 5), "OK")
-            self.focus("option_collapsed")
+            self.press("Left", *(["Down"] * 5), "OK")
+            self.focus("option_showThreadReplies")
+            self.assertTrue(client.settings["showThreadReplies"])
+            self.press("OK")
+            self.focus("option_showThreadReplies")
+            self.assertFalse(client.settings["showThreadReplies"])
             self.assertTrue(self.qml("home.visible && preferences.opened && ui.popupFocused"))
-            self.press("Left", *(["Down"] * 5), "OK", *(["Down"] * 7))
+            self.press(*(["Down"] * 8))
             self.focus("chooseQuickReactions")
             self.press("OK")
             self.focus("reactionSlot0")
@@ -529,7 +600,7 @@ class Workspace(unittest.TestCase):
             self.focus("homeSettings")
             self.press("Down", "OK", "Left", "Left", "Left", "Down", "Down", "Down", "OK")
             self.assertTrue(self.qml("preferences.visible"))
-            client.setting("collapsed", True)
+            client.setting("showThreadReplies", True)
             QTest.qWait(170)
             self.press("Back")
             self.focus("workspaceSettings")
@@ -555,7 +626,6 @@ class Workspace(unittest.TestCase):
     def test_incoming_work_matches_a_full_render(self):
         def probe(win, client):
             self.tv(win, client)
-            client.setting("collapsed", False)
             client.selectChannel("lounge")
 
             def compare():

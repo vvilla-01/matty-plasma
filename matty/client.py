@@ -3,7 +3,6 @@
 import html
 import re
 import secrets
-import subprocess
 import time
 from pathlib import Path
 from threading import Event
@@ -18,7 +17,7 @@ from . import reactions, spotify, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
-from .config import PERSONAL, Wallet, atomic, normalize, read, validate
+from .config import PERSONAL, Wallet, atomic, normalize, read, valid_qube_target, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import BROADCASTS, decorate, decorate_people, display
@@ -37,6 +36,7 @@ from .paste import (
 )
 from .plugin import looks_like_token
 from .preload import LoadAhead, merge_changes, watermark
+from .qubes import QubeOpener
 from .reading import ReadingPosition, counts_for, system_notice
 from .recent import RecentPages
 from .sample import sample
@@ -584,10 +584,14 @@ class Client(QObject):
             self.feedback.emit(str(exc))
         self._preferences()
 
+    @Slot(str, result=bool)
+    def validQubeTarget(self, value):
+        return valid_qube_target(value)
+
     @Slot(str, "QVariant")
     def setting(self, key, value):
         private = key in PERSONAL
-        if private and self._template:
+        if key not in self._settings or (private and self._template):
             return
         if (
             key == "startMinimized"
@@ -612,7 +616,7 @@ class Client(QObject):
                 for pid in list(account.alerts):
                     account.dismiss(pid)
         self.config.settings[key] = value
-        if key in ("cache", "remember", "collapsed"):
+        if key in ("cache", "remember"):
             self._recent_pages.clear()
             self._fresh_page = False
         if key == "doubleTapReaction":
@@ -640,8 +644,8 @@ class Client(QObject):
             if not self._template and not self._demo:
                 for site in self._history_sites():
                     self._forget_credentials(site)
-        if key == "collapsed" and self._channelId:
-            self._open(self._channelId)
+        if key == "showThreadReplies":
+            self._thread_layout_changed()
         if key == "showTyping" and not value:
             self.typingTimer.stop()
             self._clear_typing()
@@ -745,6 +749,7 @@ class Client(QObject):
                 data["servers"].extend(
                     s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
                 )
+                previous_layout = self._collapsed_threads
                 self.config.load(data)
                 self.config.settings["startMinimized"] = False
                 if not self._template and not self._demo:
@@ -765,6 +770,8 @@ class Client(QObject):
                 elif not self.config.settings["keepOutbox"]:
                     self._disable_outbox()
                 self._clear_login()
+                if previous_layout != self._collapsed_threads:
+                    self._thread_layout_changed()
                 self._save()
                 if self._accounts:
                     self._persist_accounts()
@@ -1608,7 +1615,7 @@ class Client(QObject):
             by_id = {m["team_id"]: m for m in data or []}
             for team in self._teams:
                 entry = by_id.get(team["id"], {})
-                suffix = "_root" if self._settings["collapsed"] else ""
+                suffix = "_root" if self._collapsed_threads else ""
                 for key, field in (("msg_count", "unread"), ("mention_count", "mentions")):
                     team[field] = conv.number(entry.get(key + suffix, entry.get(key)))
                 team["threadCount"] = conv.number(entry.get("thread_count"))
@@ -1714,7 +1721,7 @@ class Client(QObject):
                         and cid == self._channelId
                         and not self._rootId
                         and not self._unread_since
-                        and conv.unread(self._channel, member, self._settings["collapsed"])["unread"]
+                        and conv.unread(self._channel, member, self._collapsed_threads)["unread"]
                     ):
                         self._unread_since = conv.number(member.get("last_viewed_at"))
                         if self._unread_since:
@@ -1801,7 +1808,7 @@ class Client(QObject):
                 c["person"] = peer
             m = self._counts.get(c["id"])
             if m:
-                c.update(conv.unread(c, m, self._settings["collapsed"]))
+                c.update(conv.unread(c, m, self._collapsed_threads))
         if not self._demo:
             self._channels.sort(
                 key=lambda c: (
@@ -2162,7 +2169,7 @@ class Client(QObject):
         else:
             if self.history and not root:
                 self.history.changed(cid)  # Supersede an earlier preload, even if we leave again.
-                snapshot = self.history.get(cid, collapsed=self._settings["collapsed"])
+                snapshot = self.history.get(cid, collapsed=self._collapsed_threads)
                 self._cursor = snapshot.get("watermark", 0)
                 self.raw = {p["id"]: p for p in snapshot.get("posts", [])}
                 missing = snapshot.get("people", {}).keys() - self.users.keys()
@@ -2207,11 +2214,24 @@ class Client(QObject):
         else:
             self.req("PUT" if desired else "DELETE", self._thread_path() + "/following", done)
 
+    def _thread_layout_changed(self):
+        self._recent_pages.clear()
+        self._fresh_page = False
+        self._ahead.reset()
+        if self._signedIn:
+            self._label_channels()
+            if self._channelId and not self._rootId:
+                self._open(self._channelId)
+
+    @property
+    def _collapsed_threads(self):
+        return not self._settings["showThreadReplies"]
+
     def _postpath(self, cid, since=0):
         query = f"since={since}" if since else f"per_page={PAGE}"
         return (
             f"/channels/{cid}/posts?{query}&skipFetchThreads=false&collapsedThreads="
-            + str(self._settings["collapsed"]).lower()
+            + str(self._collapsed_threads).lower()
         )
 
     def _preload(self):
@@ -2251,7 +2271,7 @@ class Client(QObject):
                     cid,
                     posts,
                     self.users,
-                    collapsed=self._settings["collapsed"],
+                    collapsed=self._collapsed_threads,
                     watermark=self._cursor if mark is None else mark,
                     custom=self._custom,
                 )
@@ -2288,7 +2308,7 @@ class Client(QObject):
         # A reconnect can start another refresh of the same conversation.
         # An earlier reply must not replace the newer page or clear its busy state.
         # Track only IDs, never a second copy of media or post bodies. New
-        # top-level arrivals can be merged into a slow initial page without
+        # inline replies and top-level posts can join a slow page without
         # starting the same request over for every post in a busy channel.
         arrivals = self._page_request = {}
         history = self.history
@@ -2331,7 +2351,7 @@ class Client(QObject):
                 return
             if ahead and (self.history is not history or not self._ahead.allowed()):
                 return
-            # Edits, deletions, replies and changes to a sync cursor still
+            # Edits, deletions, grouped replies and changes to a sync cursor
             # require a fresh authoritative page. Never revive deleted rows.
             only_arrivals = not (since or root) and revision + len(arrivals) == self._timeline_revision
             if (not before and revision != self._timeline_revision and not only_arrivals) or (
@@ -2342,7 +2362,7 @@ class Client(QObject):
                 return
             records = data.get("posts") or {}
             if since:
-                posts = merge_changes(self.raw.values(), records, cid, self._settings["collapsed"])
+                posts = merge_changes(self.raw.values(), records, cid, self._collapsed_threads)
                 if posts is None:
                     self._cursor = 0
                     self.load()
@@ -2362,6 +2382,11 @@ class Client(QObject):
                 for pid in arrivals:
                     if pid in self.raw and pid not in records:
                         fresh[pid] = self.raw[pid]
+                        parent = fresh[pid].get("root_id")
+                        # A parent arriving on the socket already counts its
+                        # replies. Only update a stale REST copy of a parent.
+                        if parent in fresh and parent in records:
+                            fresh[parent] = self._with_reply(fresh[parent], fresh[pid])
             for post in posts:
                 self.outbox.acknowledge(post)
             if before:
@@ -2455,7 +2480,7 @@ class Client(QObject):
         prior = {r["id"]: r for r in self._posts if not r.get("localOnly")} if changed is not None else {}
         previews = self._settings["linkPreviews"]
         items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
-        if self._settings["collapsed"] and not self._rootId:
+        if self._collapsed_threads and not self._rootId:
             items = [p for p in items if not p.get("root_id")]
         out = []
         rendered = {}
@@ -2560,6 +2585,7 @@ class Client(QObject):
 
             self.req("PUT", self._thread_path() + "/read/" + str(stamp), read_thread)
         else:
+            inline = not self._collapsed_threads
 
             def done(data, err, *_):
                 if (
@@ -2571,7 +2597,7 @@ class Client(QObject):
                     and self._last_delivered().get("id") == latest
                 ):
                     if account:
-                        account.seen(cid, "", stamp)
+                        account.seen(cid, "", stamp, inline=inline)
                     self._count_revision[cid] = object()
                     self._last_seen[cid] = stamp
                     self._counts.pop(cid, None)
@@ -2687,7 +2713,7 @@ class Client(QObject):
             or (root and not conv.valid_id(root))
         ):
             return
-        collapsed = self._settings["collapsed"]
+        collapsed = self._collapsed_threads
         shown = self._rootId == root if self._rootId else not (root and collapsed)
         if (
             account.active
@@ -2744,8 +2770,8 @@ class Client(QObject):
         preview = self._settings["previews"]
         title = str(data.get("sender_name") or "Mattermost")[:100] if preview else "Matty"
         body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
-        account.record(cid, thread, post["id"], stamp)
-        fields = (html.escape(body), cid, thread, post["id"], team, float(stamp))
+        account.record(cid, root, post["id"], stamp)
+        fields = (html.escape(body), cid, root, post["id"], team, float(stamp))
         if account.active:
             self.notify.emit(title, body, cid)
             self.notification.emit(html.escape(title), *fields)
@@ -2822,13 +2848,24 @@ class Client(QObject):
             )
         elif action == "read":
             stamp = int(shown_at) if 0 < shown_at < 2**53 else 0
+            alert = account.alerts.get(post)
+            # Never broaden a thread-only read after a settings change or
+            # when a stale action no longer has a matching notification.
+            inline = bool(
+                alert
+                and alert.channel == channel
+                and alert.root == root
+                and alert.inline
+                and not self._collapsed_threads
+            )
+            read_root = "" if inline else root
 
             def marked(data, error, *_):
                 if error:
                     result(data, error)
                     return
-                account.seen(channel, root, stamp, post)
-                if account.active and not root and account.latest.get(channel) == post:
+                account.seen(channel, read_root, stamp, post, inline=inline)
+                if account.active and not read_root and account.latest.get(channel) == post:
                     self._count_revision[channel] = object()
                     if stamp:
                         self._last_seen[channel] = stamp
@@ -2838,11 +2875,13 @@ class Client(QObject):
                             item.update(unread=False, mentions=0)
                     self.navigation.emit()
 
-            if root:
+            if read_root:
                 if not conv.valid_id(team):
                     self.feedback.emit("The notification's team is unavailable.")
                     return
-                request("PUT", f"/users/{uid}/teams/{team}/threads/{root}/read/{stamp or clock()}", marked)
+                request(
+                    "PUT", f"/users/{uid}/teams/{team}/threads/{read_root}/read/{stamp or clock()}", marked
+                )
                 return
 
             def read(data, error, status=0, *_):
@@ -2858,11 +2897,18 @@ class Client(QObject):
 
             request("POST", f"/channels/members/{uid}/mark_read", read, [channel])
         elif action == "open":
-            self._activate(account, (team, channel, root))
+            self._activate(account, (team, channel, root if self._collapsed_threads else ""))
 
     def _clear_typing(self):
         self._typing = ""
         self.changed.emit()
+
+    @staticmethod
+    def _with_reply(parent, reply):
+        people = parent.get("participants") or []
+        if not any(isinstance(user, dict) and user.get("id") == reply["user_id"] for user in people):
+            people = [{"id": reply["user_id"]}, *people[:3]]
+        return dict(parent, reply_count=conv.number(parent.get("reply_count")) + 1, participants=people)
 
     def updatePost(self, p):
         if not p.get("id"):
@@ -2884,7 +2930,7 @@ class Client(QObject):
             self._page_request is not None
             and len(self._page_request) < PAGE
             and new
-            and not p.get("root_id")
+            and (not p.get("root_id") or not self._collapsed_threads)
             and not p.get("delete_at")
             and not p.get("edit_at")
         ):
@@ -2903,11 +2949,8 @@ class Client(QObject):
                 ]
         elif not self._rootId or self._rootId in (pid, p.get("root_id")):
             if new and p.get("root_id") in self.raw:
-                parent = self.raw[p["root_id"]]
-                parent["reply_count"] = parent.get("reply_count", 0) + 1
-                people = parent.get("participants") or []
-                if not any(isinstance(user, dict) and user.get("id") == p["user_id"] for user in people):
-                    parent["participants"] = [{"id": p["user_id"]}, *people[:3]]
+                parent = p["root_id"]
+                self.raw[parent] = self._with_reply(self.raw[parent], p)
             if self._demo and new:
                 self._demoPosts.setdefault(self._channelId, []).append(p)
             self.raw[pid] = p
@@ -2926,7 +2969,7 @@ class Client(QObject):
         if (
             new
             and pid in self.raw
-            and (self._rootId or not p.get("root_id") or not self._settings["collapsed"])
+            and (self._rootId or not p.get("root_id") or self._settings["showThreadReplies"])
         ):
             if not replacement and not system_notice(p) and self._posts and self._posts[-1]["id"] == pid:
                 self.newPost.emit(p.get("user_id") == self._myId)
@@ -3821,6 +3864,12 @@ class Client(QObject):
             name = "Spotify" if player is spotify else "VacuumTube"
             self.feedback.emit(f"{name} could not open this link. Check Voice and video in Settings.")
 
+    @Property(QObject, constant=True)
+    def qubes(self):
+        if not hasattr(self, "_qubes"):
+            self._qubes = QubeOpener(self)
+        return self._qubes
+
     @Slot(str)
     def launch(self, text):
         url = QUrl(text, QUrl.ParsingMode.StrictMode)
@@ -3835,12 +3884,7 @@ class Client(QObject):
             self.feedback.emit("Only web links can be opened in an online session.")
             return
         if self._settings["disposableLinks"]:
-            try:
-                subprocess.Popen(
-                    ["/usr/bin/qvm-open-in-dvm", bytes(url.toEncoded()).decode()], close_fds=True
-                )
-            except OSError:
-                self.feedback.emit("Cannot launch qvm-open-in-dvm. Link kept closed.")
+            self.qubes.open_url(url)
         elif (player := self._link_player(text)) and self._player_status[player] == "installed":
             if not player.launch(url, lambda ok: self._player_result(player, ok)):
                 self._player_result(player, False)

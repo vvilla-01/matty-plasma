@@ -8,6 +8,7 @@ accounts keep channel routing and mute information, not a second chat UI.
 import json
 import secrets
 import weakref
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, QTimer
@@ -33,6 +34,13 @@ def duplicate(recent, pid):
     if len(recent) > 512:
         recent.pop(next(iter(recent)))
     return False
+
+
+class _Alert(NamedTuple):
+    channel: str
+    root: str
+    stamp: int
+    inline: bool
 
 
 class Account(QObject):
@@ -339,7 +347,16 @@ class Account(QObject):
                 self.client.feedback.emit("Could not clear the encrypted history.")
 
     def record(self, cid, root, pid, stamp):
-        self.alerts[pid] = (cid, root, stamp)
+        # A quick reply always belongs to its real thread. Only the scope
+        # of a read action depends on how this notification was presented.
+        inline = not self.client._collapsed_threads
+        if not root or inline:
+            # A push can arrive while the socket is down. Keep the same
+            # newer-message guard as live alerts without regressing it.
+            previous = self.alerts.get(self.latest.get(cid))
+            if cid not in self.latest or (previous and previous.stamp <= stamp):
+                self.latest[cid] = pid
+        self.alerts[pid] = _Alert(cid, root, stamp, inline)
         if len(self.alerts) > 512:
             self.dismiss(next(iter(self.alerts)))
         self.client.accountChanged.emit()
@@ -349,9 +366,12 @@ class Account(QObject):
             self.client.dismissAlert.emit(self.serial, pid)
             self.client.accountChanged.emit()
 
-    def seen(self, cid, root, shown=0, through=None):
-        for pid, (channel, thread, stamp) in list(self.alerts.items()):
-            if (channel, thread) == (cid, root) and (not shown or stamp <= shown):
+    def seen(self, cid, root, shown=0, through=None, *, inline=None):
+        if inline is None:
+            inline = not self.client._collapsed_threads
+        for pid, alert in list(self.alerts.items()):
+            in_scope = alert.channel == cid and (alert.root == root or (not root and inline))
+            if in_scope and (not shown or alert.stamp <= shown):
                 self.dismiss(pid)
             if pid == through:
                 break

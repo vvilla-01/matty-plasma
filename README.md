@@ -147,13 +147,15 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 ## Chat and media
 
-**YouTube on TV.** Press **OK** on a YouTube post or click its preview to send a supported video, playlist or channel directly to the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube). To use the browser instead, switch off **Settings → Voice and video → Open YouTube links directly in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open web links only in a disposable qube** takes priority. Browser and disposable qube links still follow the confirmation preference in **Privacy and Qubes OS**.
+**Qubes OS.** Open **Settings → Privacy and Qubes OS → Open links and attachments in other qubes** to choose destinations for web links, media, YouTube and documents. Select a default disposable, a disposable based on a template you name or an existing qube. [Qubes setup](docs/qubes.md#choose-where-items-open) covers FreeTube, offline PDF viewing and qrexec policy.
 
-**Spotify.** Press OK on a supported Spotify post or click a card to open the [Spotify Flatpak](https://flathub.org/apps/com.spotify.Client). Choose **Settings → Voice and video → Open Spotify links directly in Spotify** to change this. An absent app falls back to the usual browser flow. The disposable-qube setting takes priority. Short links requiring a network redirect follow the regular link settings.
+**YouTube on TV.** Press **OK** on a YouTube post or click its preview to send a supported video, playlist or channel directly to the [VacuumTube Flatpak](https://flathub.org/apps/rocks.shy.VacuumTube). To use the browser instead, switch off **Settings → Voice and video → Open YouTube links directly in VacuumTube**. If the Flatpak is missing, that section recommends installing it from Discover. Reopen Settings to check again. In Qubes, **Open links and attachments in other qubes** takes priority. Browser and cross-qube links still follow the confirmation preference in **Privacy and Qubes OS**.
+
+**Spotify.** Press OK on a supported Spotify post or click a card to open the [Spotify Flatpak](https://flathub.org/apps/com.spotify.Client). Choose **Settings → Voice and video → Open Spotify links directly in Spotify** to change this. An absent app falls back to the usual browser flow. Qubes routing takes priority. Short links requiring a network redirect follow the regular link settings.
 
 **Card appearance.** When **Settings → Chat → Show link preview cards** is on, a shared YouTube or Spotify link gets a native preview. Matty uses metadata attached to the post. It can obtain cover art from the Mattermost server or its enabled image proxy. An illustration stands in when artwork is missing. To share Spotify’s size and color selections, copy the [Spotify embed code](https://developer.spotify.com/business/documentation/embeds/tutorials/creating-an-embed) and paste the complete snippet as its own message. Matty reads supported compact heights, dark theme and preferred width within the available space. It displays any supplied starting time. Opening the desktop app sends the resource ID and type only. A plain link cannot convey choices omitted by Spotify. Matty never runs pasted HTML. Other clients can see the original text.
 
-Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
+Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and Qubes settings.
 
 Full-screen Matty Plugin streams fade the controls after 3.5 seconds of inactivity. Press **OK** or move the mouse to reveal them. **Back** docks the stream and keeps it playing.
 
@@ -220,6 +222,10 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 
 ### Reading messages
 
+By default, the main chat shows thread replies in time order alongside other messages. Select the reply context to open its thread. On TV, hold **OK** and choose **Reply in thread**. Thread drafts stay separate. To group replies under the original message, turn off **Settings → Chat → Show thread replies in main chat**.
+
+Earlier versions wrote the grouped default into every personal settings file. On upgrade Matty treats that value as unset, so the new default or your template setting applies. Your next choice persists. An explicit setting in an older public defaults file still works.
+
 Channels and threads open at the latest message. Up and Down move through posts, pausing within tall messages so you can read each section. If you scroll up, incoming posts preserve your reading position until you jump back to the present.
 
 Matty loads the latest 100 posts in a conversation. During an uninterrupted session, up to six recently visited conversations can reuse [bounded in-memory pages](docs/cache.md) during refresh. Encrypted history remains optional. Matty preserves your reading position as late previews change size and honors JPEG rotation and mirroring in the viewer.
@@ -284,7 +290,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.33.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.33.1-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.34.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.34.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

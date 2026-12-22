@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=ceo.villa.MattyPlasma.Qubes
+Exec=/usr/bin/python3 -IB /usr/libexec/matty-plasma-qubes
