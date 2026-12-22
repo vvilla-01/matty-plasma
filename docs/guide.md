@@ -322,9 +322,11 @@ The workspace menu contains server plugins, account controls and server switchin
 
 ## Install on Fedora 45
 
-Matty comes as two RPMs. One contains the app and the other provides its SELinux policy. Download both and `SHA256SUMS` from the [latest release](https://github.com/vvilla-01/matty-plasma/releases/latest) into one directory, or [build them yourself](development.md#build-the-local-rpm).
+**Recommended:** [set up the signed repository](updates.md#set-up-a-fedora-desktop-once) once. It installs Matty and brings new versions with your other Fedora updates.
 
-The app inside a release carries a list of its files signed with both Matty release keys. **Settings → Verification** checks it, and Matty Plugin 4.9 uses it to recognize the release. The 0.37.0 RPM files themselves have no OpenPGP signature, so DNF cannot check who built them. Later releases come with [signed packages and automatic updates](updates.md). Compare the checksums and read the [security and trust guide](security.md) first.
+To install by hand instead, note that Matty comes as two RPMs. One contains the app and the other provides its SELinux policy. Download both and `SHA256SUMS` from the [latest release](https://github.com/vvilla-01/matty-plasma/releases/latest) into one directory, or [build them yourself](development.md#build-the-local-rpm).
+
+The app inside a release carries a list of its files signed with both Matty release keys. **Settings → Verification** checks it, and Matty Plugin 4.9 uses it to recognize the release. The RPMs are also signed with the [package key](updates.md), since release 0.38.0. DNF does not check that signature on a file you downloaded yourself, so compare the checksums and read the [security and trust guide](security.md) first.
 
 Run the following commands from the directory containing the RPMs.
 
@@ -334,7 +336,7 @@ sudo dnf install ./matty-plasma-0.38.0-1.fc45.noarch.rpm ./matty-plasma-selinux-
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
-**Upgrading a per-user install** — Quit Matty including the tray, then run `./tools/install_confined.sh` from the source directory with both RPMs beside that directory. It installs both packages, refreshes the labels of existing Matty settings, checks the installed files and runs a confined smoke test and an audit review. The previous stock launcher delegates to the system RPM after migration. See [policy scope and verification](selinux.md) for the manual steps and Qubes guidance.
+**Upgrading a per-user install** — Quit Matty including the tray, then run `./tools/install_confined.sh` from the source directory with both RPMs beside that directory. A signed release needs the package key first: check its fingerprint, then run `sudo rpmkeys --import signing/RPM-GPG-KEY-matty-plasma`. The script installs both packages, refreshes the labels of existing Matty settings, checks the installed files and runs a confined smoke test and an audit review. The previous stock launcher delegates to the system RPM after migration. See [policy scope and verification](selinux.md) for the manual steps and Qubes guidance.
 
 The dedicated domains apply to the RPM launchers. With SELinux enabled, Matty requires enforcing mode and the expected domain. Systems with SELinux disabled lack this protection. Source and per-user installations are development builds without that automatic transition. For a source installation with Fedora dependencies already available, run `./install.sh` as your normal user. It copies the app under `~/.local`. To start directly from this tree, run `./matty-plasma --demo`. See [development](development.md) for the packages and tests. The installer does not change your firewall or enable network services.
 

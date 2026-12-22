@@ -1,11 +1,10 @@
 # Signed updates for Fedora 45
 
-> [!NOTE]
-> The update repository is not open yet. Release 0.37.0 is [installed by hand](guide.md#install-on-fedora-45). The commands below work once the first signed release is out.
->
-> - **Address**: `https://vvilla-01.github.io/matty-plasma/fedora/45/`
-> - **Package key fingerprint**: `7F96 C49C 626B 6FCC 1234 F701 B655 C338 EB18 A410`
-> - The same public key is in the source tree as [signing/RPM-GPG-KEY-matty-plasma](../signing/RPM-GPG-KEY-matty-plasma).
+- **Address**: `https://vvilla-01.github.io/matty-plasma/fedora/45/`
+- **Package key fingerprint**: `7F96 C49C 626B 6FCC 1234 F701 B655 C338 EB18 A410`
+- The same public key is in the source tree as [signing/RPM-GPG-KEY-matty-plasma](../signing/RPM-GPG-KEY-matty-plasma).
+
+Signed packages start with release 0.38.0.
 
 Matty Plasma updates through DNF, like the rest of Fedora. Discover, `dnf upgrade` and Qubes Update all pick up new releases from the same repository. The app itself never downloads or installs anything.
 
@@ -40,9 +39,9 @@ The key is read from `/etc/pki/rpm-gpg` on your computer and never from the webs
 
 Use a dedicated Fedora 45 template for software from a third party. Run these steps in the template. Keep its networking setting at None. DNF uses the Qubes updates proxy automatically. The three bootstrap downloads below explicitly use the same proxy at `127.0.0.1:8082`. See [Qubes software installation and UpdatesProxy](https://doc.qubes-os.org/en/latest/user/how-to-guides/how-to-install-software.html#updates-proxy).
 
-Get the HTTPS directory URL and the full primary OpenPGP fingerprint from the release maintainer. Confirm the fingerprint through an independent trusted channel. A key, fingerprint and download link taken together from a single website cannot establish trust. The RPM key is trusted system-wide in this template. The repository's package filter limits what DNF selects from this source, but the packages can run installation scripts as root.
+The address and the full fingerprint are at the top of this page. Confirm the fingerprint through an independent trusted channel. A key, fingerprint and download link taken together from a single website cannot establish trust. The RPM key is trusted system-wide in this template. The repository's package filter limits what DNF selects from this source, but the packages can run installation scripts as root.
 
-Use Bash with `curl`, `gpg` and `gpgv` available. Set `BASE` to the announced HTTPS directory including its final slash. Set `FPR` to the confirmed fingerprint in uppercase hexadecimal without spaces. Stop if the certificate or repository checks fail.
+Use Bash with `curl`, `gpg` and `gpgv` available. Set `BASE` to the address, including its final slash. Set `FPR` to the confirmed fingerprint in uppercase hexadecimal without spaces. Stop if the certificate or repository checks fail.
 
 ```bash
 (
