@@ -40,6 +40,7 @@ eventfd eventfd2 timerfd_create timerfd_settime timerfd_gettime pipe pipe2
 recvmsg sendmsg recvfrom sendto shutdown getsockopt
 """.split()
 _NETWORK = "bind connect getsockname getpeername setsockopt recvmmsg sendmmsg ioctl".split()
+_DATAGRAMS = 0xF, socket.SOCK_DGRAM  # Without the flags for close-on-exec and non-blocking.
 
 
 class _Compare(C.Structure):
@@ -117,8 +118,12 @@ def _seccomp(network, execute):
         allow("open", _Compare(1, _MASKED, writing, 0))
         allow("openat", _Compare(2, _MASKED, writing, 0))
         if network:
-            for family in (socket.AF_INET, socket.AF_INET6, socket.AF_UNIX, socket.AF_NETLINK):
-                allow("socket", _Compare(0, _EQUAL, family))
+            for family in (socket.AF_INET, socket.AF_INET6):
+                allow("socket", _Compare(0, _EQUAL, family), _Compare(1, _MASKED, *_DATAGRAMS))
+            # Only to list this computer's network addresses.
+            allow(
+                "socket", _Compare(0, _EQUAL, socket.AF_NETLINK), _Compare(2, _EQUAL, socket.NETLINK_ROUTE)
+            )
             allow("socketpair", _Compare(0, _EQUAL, socket.AF_UNIX))
         if lib.seccomp_load(rules):
             raise OSError("Cannot restrict system calls")
@@ -127,7 +132,12 @@ def _seccomp(network, execute):
 
 
 def confine(*, read=(), memory=0, output=0, cpu=0, network=False, execute=False):
-    """Restrict this process and anything it starts. There is no way back."""
+    """Restrict this process and anything it starts. There is no way back.
+
+    network allows UDP only.
+    """
+    if len(os.listdir("/proc/self/task")) != 1:
+        raise RuntimeError("These limits would miss threads that already run")
     disable_dumping()
     if _libc.prctl(38, C.c_ulong(1), C.c_ulong(0), C.c_ulong(0), C.c_ulong(0)):  # PR_SET_NO_NEW_PRIVS
         raise OSError(C.get_errno(), "Cannot drop privileges")

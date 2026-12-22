@@ -1,0 +1,217 @@
+"""The separate media processes: what they return, survive and are refused."""
+
+import ast
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from array import array
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage
+
+from matty import decoder, live
+from matty.picture_info import probe
+
+MATTY = Path(__file__).resolve().parents[1] / "matty"
+
+
+def encoded(kind="PNG", width=60, height=40, color=Qt.red):
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(color)
+    out = QBuffer()
+    out.open(QIODevice.WriteOnly)
+    assert image.save(out, kind)
+    return bytes(out.data())
+
+
+class Decoding(unittest.TestCase):
+    def setUp(self):
+        self.decoder = decoder.Decoder(timeout=5)
+        self.addCleanup(self.decoder.close)
+
+    def test_pictures_arrive_as_plain_scaled_pixels(self):
+        for kind, name in (("PNG", "png"), ("JPEG", "jpeg"), ("WEBP", "webp"), ("BMP", "bmp")):
+            data = encoded(kind)
+            self.assertEqual(probe(data), (name, 60, 40))
+            image = self.decoder.picture(data, (30, 30))
+            self.assertEqual((image.width(), image.height()), (30, 20))
+            self.assertGreater(image.pixelColor(15, 10).red(), 240)
+        self.assertEqual(self.decoder.starts, 1)
+
+    def test_broken_pictures_do_not_end_the_helper(self):
+        good = encoded()
+        for data in (
+            b"",
+            b"text",
+            good[:50],
+            good[:33] + b"\xff" * 40,
+            encoded(width=5000, height=10)[:40],
+        ):
+            self.assertTrue(self.decoder.picture(data).isNull())
+        self.assertTrue(self.decoder.picture(good, pixels=100).isNull())
+        self.assertFalse(self.decoder.picture(good).isNull())
+        self.assertEqual(self.decoder.starts, 1)
+
+    def test_a_crash_or_hang_fails_one_picture_and_starts_a_fresh_helper(self):
+        good = encoded()
+        self.assertFalse(self.decoder.picture(good).isNull())
+        self.decoder.process.send_signal(signal.SIGSEGV)
+        self.decoder.process.wait(5)
+        self.assertTrue(self.decoder.picture(good).isNull())
+        self.assertFalse(self.decoder.picture(good).isNull())
+        self.decoder.process.send_signal(signal.SIGSTOP)
+        self.decoder.link.settimeout(0.2)
+        self.assertTrue(self.decoder.picture(good).isNull())
+        self.assertFalse(self.decoder.picture(good).isNull())
+        self.assertEqual(self.decoder.starts, 3)
+
+    def test_replies_are_checked_before_their_memory_is_used(self):
+        size = 4 * 4 * 4
+        loose = os.memfd_create("test", os.MFD_ALLOW_SEALING)
+        fixed = decoder.sealed(bytes(size))
+        self.addCleanup(os.close, loose)
+        self.addCleanup(os.close, fixed)
+        os.ftruncate(loose, size)
+        reply = {"w": 4, "h": 4, "alpha": False}
+        self.assertEqual(decoder._pixels(reply, fixed).width(), 4)
+        with self.assertRaises(ValueError):
+            decoder._pixels(reply, loose)
+        for change in (
+            {"w": 5},
+            {"h": -4},
+            {"w": "4"},
+            {"w": True},
+            {"w": 65535, "h": 65535},
+            {"alpha": 1},
+        ):
+            with self.assertRaises(ValueError):
+                decoder._pixels(reply | change, fixed)
+
+    def test_video_frame_stops_on_request(self):
+        stop = threading.Event()
+        stop.set()
+        fd = decoder.sealed(b"\x1a\x45\xdf\xa3" + bytes(5000))
+        self.addCleanup(os.close, fd)
+        self.assertTrue(decoder.video_frame(fd, "matroska", cancelled=stop).isNull())
+        self.assertTrue(decoder.video_frame(fd, "concat").isNull())
+
+    def test_live_memory_that_could_shrink_is_refused(self):
+        peer = live.LivePeer.__new__(live.LivePeer)
+        peer.pixels = None
+        message = {"w": 4, "h": 4, "matrix": 709, "full": False}
+        fd = os.memfd_create("test", os.MFD_ALLOW_SEALING)
+        self.addCleanup(os.close, fd)
+        os.ftruncate(fd, 24 * 3)
+        with self.assertRaises(ValueError):
+            peer._layout(message, fd)
+        from fcntl import F_ADD_SEALS, fcntl
+
+        fcntl(fd, F_ADD_SEALS, live._FIXED)
+        peer._layout(message, fd)
+        peer.pixels.close()
+        for change in ({"w": 0}, {"w": 16384, "h": 16384}, {"w": 4.0}, {"w": 400}):
+            peer.pixels = None
+            with self.assertRaises(ValueError):
+                peer._layout(message | change, fd)
+
+    def test_the_application_reads_encoded_pictures_nowhere_else(self):
+        """Only pictures that Matty ships or has just encoded itself may meet a Qt decoder."""
+        readers = {"QImageReader", "fromData", "loadFromData", "QMovie", "AnimatedImage"}
+        found = set()
+        for path in MATTY.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                name = getattr(node, "attr", getattr(node, "id", ""))
+                if name in readers:
+                    found.add((path.name, name))
+        # The self-test only looks at a screenshot it made.
+        allowed = {("decode_worker.py", "QImageReader"), ("selinux_smoke.py", "fromData")}
+        self.assertEqual(found, allowed)
+        for path in MATTY.glob("qml/**/*.qml"):
+            self.assertNotIn("AnimatedImage {", path.read_text(), path.name)
+
+
+class Confinement(unittest.TestCase):
+    def confined(self, code, **limits):
+        """Run a few lines after the limits apply. Threads need a process of their own."""
+        script = (
+            "import os, socket, subprocess, sys, ctypes\n"
+            "from matty.confine import confine\n"
+            f"confine(read=[p for p in sys.path if p.startswith('/')], **{limits!r})\n"
+            "def refused(call, *args, **kw):\n"
+            "    try: call(*args, **kw)\n"
+            "    except OSError: return\n"
+            "    raise SystemExit(f'{call} {args} worked')\n" + code
+        )
+        result = subprocess.run(
+            [sys.executable, "-BsP", "-c", script],
+            env=os.environ | {"PYTHONPATH": str(MATTY.parent)},
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_files_programs_or_connections(self):
+        secret = Path(self.enterContext(tempfile.TemporaryDirectory())) / "token"
+        secret.write_text("secret")
+        code = (
+            f"refused(open, {str(secret)!r})\n"
+            f"refused(open, {str(secret)!r}, 'w')\n"
+            "refused(open, '/tmp/matty-new', 'w')\n"
+            "refused(subprocess.Popen, ['/usr/bin/true'])\n"
+            "refused(os.kill, os.getppid(), 0)\n"
+            "refused(os.unshare, os.CLONE_NEWUSER)\n"
+            "open('/etc/passwd').read()\n"
+        )
+        kinds = "[(f, t) for f in (socket.AF_UNIX, socket.AF_INET, socket.AF_INET6) for t in (1, 2)]"
+        self.confined(code + f"for kind in {kinds}: refused(socket.socket, *kind)\n")
+
+    def test_a_live_stream_gets_datagrams_only(self):
+        self.confined(
+            "with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp: udp.bind(('127.0.0.1', 0))\n"
+            "refused(socket.socket, socket.AF_INET, socket.SOCK_STREAM)\n"
+            "refused(socket.socket, socket.AF_INET6, socket.SOCK_STREAM)\n"
+            "refused(socket.socket, socket.AF_UNIX, socket.SOCK_STREAM)\n"
+            "refused(socket.socket, socket.AF_NETLINK, socket.SOCK_RAW, 16)\n"
+            "refused(subprocess.Popen, ['/usr/bin/true'])\n",
+            network=True,
+        )
+
+    def test_limits_need_a_single_thread(self):
+        stop = threading.Event()
+        thread = threading.Thread(target=stop.wait)
+        thread.start()
+        try:
+            from matty.confine import confine
+
+            with self.assertRaises(RuntimeError):
+                confine()
+        finally:
+            stop.set()
+            thread.join()
+
+    def test_helpers_get_no_session_environment(self):
+        with patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/x", XDG_RUNTIME_DIR="/run/user/1"):
+            _, env = decoder.helper("matty-plasma-media", "decode_worker")
+        self.assertFalse(
+            env.keys() - {"PATH", "LC_ALL", "QT_QPA_PLATFORM", "LD_LIBRARY_PATH", "PYTHONPATH"}
+        )
+
+    def test_live_messages_are_checked(self):
+        heard = []
+        peer = live.LivePeer.__new__(live.LivePeer)
+        peer.event = lambda *event: heard.append(event)
+        peer._message(b'{"op":"failed","why":"<b>anything</b>"}', array("i"))
+        self.assertEqual(heard, [("failed", live.STOPPED)])
+        for text in ("GET / HTTP/1.1", "v=0\nz=\u00e9", "v=0\n" + "a" * 65536):
+            with self.assertRaises(ValueError):
+                peer._message(json.dumps({"op": "offer", "sdp": text}).encode(), array("i"))

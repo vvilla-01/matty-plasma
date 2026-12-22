@@ -2,7 +2,7 @@
 
 import ipaddress
 import re
-from threading import Event, Lock, Thread
+from threading import Lock
 from time import monotonic
 
 from PySide6.QtCore import (
@@ -12,7 +12,6 @@ from PySide6.QtCore import (
     QIODevice,
     QObject,
     QRectF,
-    QSize,
     Qt,
     QTimer,
     QUrl,
@@ -20,65 +19,20 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import QPainter
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame, QVideoFrameFormat
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
 from PySide6.QtQml import QmlElement
 from PySide6.QtQuick import QQuickPaintedItem
 from shiboken6 import isValid
 
+from .live import REASONS, LivePeer, load_gst, sound
 from .normalization import PlaybackGain, QtNormalizer
 
 QML_IMPORT_NAME = "Matty.Playback"
 QML_IMPORT_MAJOR_VERSION = 1
 
-AUDIO = (
-    "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,"
-    "clock-rate=(int)48000,encoding-params=(string)2,stereo=(string)1,sprop-stereo=(string)1,"
-    "useinbandfec=(string)1"
-)
-VIDEO = ";".join(
-    "application/x-rtp,media=video,clock-rate=(int)90000," + codec
-    for codec in [
-        "encoding-name=VP8,payload=(int)96",
-        "encoding-name=H264,payload=(int)102,packetization-mode=(string)1,"
-        "profile-level-id=(string)42e01f,level-asymmetry-allowed=(string)1",
-        "encoding-name=H264,payload=(int)104,packetization-mode=(string)1,"
-        "profile-level-id=(string)64001f,level-asymmetry-allowed=(string)1",
-        "encoding-name=VP9,payload=(int)98",
-        "encoding-name=AV1,payload=(int)45",
-    ]
-)
-_AUDIO_SINK = "autoaudiosink name=output"
 
-
-def _smooth_reports(peer):
-    """Keep long-term A/V sync without stepping the clock at every relay report."""
-    rtp = peer.get_by_name("rtpbin")
-    if rtp is None:
-        return
-    # Each track's report may describe a different forwarding delay. Keep
-    # sender drift tracking, but average eight reports, ignore small changes
-    # and spread the rest over frames instead of a single discontinuity.
-    for prop, value in (
-        ("ts-offset-smoothing-factor", 8),
-        ("min-ts-offset", 12_000_000),
-        ("max-ts-offset-adjustment", 50_000),
-    ):
-        if rtp.find_property(prop):
-            rtp.set_property(prop, value)
-
-
-def _live_output(_bin, sink):
-    # Pulse clock estimates on PipeWire can jump by an output quantum.
-    # The default second skew controller turned those estimates into
-    # 20-80 ms holes even with continuous PCM. Let RTP track sender drift
-    # and keep the sink clocked, without another skip/repeat controller.
-    factory = sink.get_factory()
-    if factory and factory.get_name() == "pulsesink":
-        sink.set_property("slave-method", 2)  # GST_AUDIO_BASE_SINK_SLAVE_NONE
-
-
-def _timing_counters(pipe, Gst):
-    """Only numeric counters. Never serialize caps, session descriptions, URLs or tags."""
+def _sound_counters(pipe, Gst):
+    """Only numeric counters, like those of the live helper."""
     data = {}
     elements = pipe.iterate_recurse()
     while True:
@@ -89,23 +43,13 @@ def _timing_counters(pipe, Gst):
         name = factory.get_name() if factory else ""
         if name == "audiorate":
             for key in ("in", "add", "drop"):
-                data["samples_" + key] = int(element.get_property(key))
+                data["output_" + key] = int(element.get_property(key))
         elif name == "queue" and element.get_name() == "pcm":
             data["queued_ms"] = int(element.get_property("current-level-time")) // Gst.MSECOND
-        elif name in ("rtpjitterbuffer", "opusdec", "appsink", "pulsesink"):
+        elif name == "pulsesink":
             stats = element.get_property("stats")
-            if not stats:
-                continue
-            keys = {
-                "rtpjitterbuffer": ("num-lost", "num-late"),
-                "opusdec": ("plc-num-samples",),
-                "appsink": ("rendered", "dropped"),
-                "pulsesink": ("dropped",),
-            }
-            for field in keys[name]:
-                if stats.has_field(field):
-                    key = name + "_" + field
-                    data[key] = data.get(key, 0) + int(stats.get_value(field))
+            if stats and stats.has_field("dropped"):
+                data["pulsesink_dropped"] = int(stats.get_value("dropped"))
     return data
 
 
@@ -200,74 +144,11 @@ class SoftwareVideoFrame(QQuickPaintedItem):
         painter.drawImage(target, image)
 
 
-def _gst():
-    import gi
-
-    for module in ("Gst", "GstWebRTC", "GstSdp", "GstVideo"):
-        gi.require_version(module, "1.0")
-    from gi.repository import Gst, GstSdp, GstWebRTC
-
-    Gst.init(None)
-    if not all(Gst.ElementFactory.find(i) for i in ("webrtcbin", "nicesrc", "appsink")):
-        raise ImportError("Missing GStreamer WebRTC support")
-    return Gst, GstWebRTC, GstSdp
-
-
-def _picture(sample, video):
-    """Keep 4:2:0 until presentation. Qt must own its planes after Gst recycles the sample."""
-    info = video.VideoInfo.new_from_caps(sample.get_caps())
-    buffer = sample.get_buffer()
-    w, h = info.width, info.height
-    size = buffer.get_size()
-    if not (0 < w <= 16384 and 0 < h <= 16384 and w * h <= 16777216 and size <= 67108864):
-        raise ValueError("Invalid live frame size")
-    layout = video.buffer_get_video_meta(buffer) or info
-    offsets, strides = layout.offset, layout.stride
-    fmt = QVideoFrameFormat(QSize(w, h), QVideoFrameFormat.PixelFormat.Format_YUV420P)
-    colors = info.colorimetry
-    space = QVideoFrameFormat.ColorSpace
-    if colors.matrix == video.VideoColorMatrix.BT709:
-        fmt.setColorSpace(space.ColorSpace_BT709)
-    elif colors.matrix == video.VideoColorMatrix.BT601:
-        fmt.setColorSpace(space.ColorSpace_BT601)
-    elif colors.matrix == video.VideoColorMatrix.BT2020:
-        fmt.setColorSpace(space.ColorSpace_BT2020)
-    if int(colors.range) == 1:  # GST_VIDEO_COLOR_RANGE_0_255 starts with a digit in GI.
-        fmt.setColorRange(QVideoFrameFormat.ColorRange.ColorRange_Full)
-    frame = QVideoFrame(fmt)
-    if not frame.map(QVideoFrame.MapMode.WriteOnly):
-        raise ValueError("Could not allocate a video frame")
-    try:
-        raw = memoryview(buffer.extract_dup(0, size))
-        for plane in range(3):
-            pos, stride = offsets[plane], strides[plane]
-            row, rows = (w, h) if not plane else ((w + 1) // 2, (h + 1) // 2)
-            dest, pitch = frame.bits(plane), frame.bytesPerLine(plane)
-            if (
-                stride < row
-                or pitch < row
-                or pos < 0
-                or pos + (rows - 1) * stride + row > len(raw)
-                or (rows - 1) * pitch + row > len(dest)
-            ):
-                raise ValueError("Invalid live frame layout")
-            if stride == pitch == row:
-                dest[: rows * row] = raw[pos : pos + rows * row]
-            else:
-                # The decoder and Qt may pad each row to different boundaries.
-                for y in range(rows):
-                    dest[y * pitch : y * pitch + row] = raw[pos : pos + row]
-                    pos += stride
-    finally:
-        frame.unmap()
-    return frame
-
-
 class Player(QObject):
     changed = Signal()
     opening = Signal()
     progress = Signal()
-    _offer = Signal(int, object)
+    _heard = Signal(int, str, object)
     _problem = Signal(int, str)
     _picture_ready = Signal(int)
 
@@ -275,7 +156,7 @@ class Player(QObject):
         super().__init__(plugin)
         self.plugin = plugin
         self.serial = 0
-        self.pipe = self.pc = self.audio = self.video = self.sink = None
+        self.peer = self.pipe = self.audio = self.sink = None
         self.media = self.output = self.buffer = None
         self.handle = self._clip_path = self._title = self._error = ""
         self._reply = None
@@ -284,21 +165,17 @@ class Player(QObject):
         self._lead = 0
         self._ended = False
         self._active = self._ready = self._muted = self._paused = False
-        self._audio_lock = Lock()
         self._normalize = True
         self._meter = self._normalizer = None
         self._gain = PlaybackGain()
-        self._backgrounded = self._video_warm = False
-        self._video_gate = None
-        self._video_stop = Event()
-        self._video_reader = None
+        self._backgrounded = False
         self._picture_lock = Lock()
         self._latest = None
         self._picture_ready.connect(self._present, Qt.QueuedConnection)
         self._idle = QTimer(self, singleShot=True, interval=5 * 60 * 1000)
         self._idle.setTimerType(Qt.PreciseTimer)
         self._idle.timeout.connect(self._expire_hidden)
-        # Bus and level messages only. The appsink's media clock paces pictures.
+        # Sound level messages only. The live helper's media clock paces pictures.
         self.ticker = QTimer(self, interval=40)
         self.ticker.timeout.connect(self._poll)
         self._timing = None
@@ -306,7 +183,7 @@ class Player(QObject):
         if app and app.property("mattyLiveTiming"):
             self._timing = QTimer(self, interval=10000)
             self._timing.timeout.connect(self._report_timing)
-        self._offer.connect(self._post_offer)
+        self._heard.connect(self._hear, Qt.QueuedConnection)
         self._problem.connect(self._failure)
 
     active = Property(bool, lambda self: self._active, notify=changed)
@@ -344,32 +221,13 @@ class Player(QObject):
         self._backgrounded = hidden
         self._update_idle()
         self.ticker.setInterval(250 if hidden else 40)
-        if self._video_warm:
-            self._gate_video(hidden)
-
-    def _gate_video(self, drop):
-        # Keep receiving RTP and audio throughout. Never pause the shared peer.
-        if not self._video_gate:
-            return
-        if not drop:
-            # Only the reader pulls from appsink. Discard any queued Qt
-            # picture that was still in flight when the window was hidden.
-            with self._picture_lock:
-                self._latest = None
-        self._video_gate.set_property("drop", drop)
-        if not drop:
-            # Ask for a fresh keyframe instead of waiting for the next periodic one.
-            try:
-                import gi
-
-                gi.require_version("GstVideo", "1.0")
-                from gi.repository import GstVideo
-
-                event = GstVideo.video_event_new_upstream_force_key_unit(self.Gst.CLOCK_TIME_NONE, True, 0)
-                self._video_gate.get_static_pad("sink").push_event(event)
-            except (ImportError, ValueError, AttributeError, RuntimeError, TypeError):
-                # The next keyframe also resumes the picture without GstVideo introspection.
-                pass
+        if self.peer:
+            if not hidden:
+                # Discard any queued picture that was still in flight when the window was hidden.
+                with self._picture_lock:
+                    self._latest = None
+            # Keep receiving RTP and audio throughout. Never pause the shared peer.
+            self.peer.tell("show", on=not hidden)
 
     def _idle_live(self):
         return self._backgrounded and self._muted and self.active and self.live and not self.error
@@ -386,12 +244,9 @@ class Player(QObject):
 
     @Slot()
     def toggleMute(self):
-        # A GStreamer streaming thread may be bringing up the audio branch
-        # while Qt reports that the output just changed.
-        with self._audio_lock:
-            self._muted = not self._muted
-            if self.audio:
-                self.audio.set_property("mute", self._muted)
+        self._muted = not self._muted
+        if self.audio:
+            self.audio.set_property("mute", self._muted)
         if self.output:
             self.output.setMuted(self._muted)
         self._update_idle()
@@ -400,12 +255,11 @@ class Player(QObject):
     def set_normalization(self, enabled):
         if self._normalize == enabled:
             return
-        with self._audio_lock:
-            self._normalize = enabled
-            self._gain = PlaybackGain()
-            if self._meter is not None:
-                self._meter.set_property("post-messages", enabled)
-                self.audio.set_property("volume", 1.0)
+        self._normalize = enabled
+        self._gain = PlaybackGain()
+        if self._meter is not None:
+            self._meter.set_property("post-messages", enabled)
+            self.audio.set_property("volume", 1.0)
         if self._normalizer:
             self._normalizer.set_enabled(enabled)
 
@@ -492,21 +346,18 @@ class Player(QObject):
         if self._timing is not None:
             self._timing.stop()
         self._idle.stop()
-        self._video_stop.set()
         pipe, self.pipe = self.pipe, None
         if pipe:
             pipe.set_state(self.Gst.State.NULL)
-        if self._video_reader:
-            self._video_reader.join()
-            self._video_reader = None
+        peer, self.peer = self.peer, None
+        if peer:
+            peer.close()
         self._latest = None
-        self.pc = self.ice = self.audio = self.video = None
+        self.audio = None
         if self._normalizer:
             self._normalizer.set_enabled(False)
         self._meter = self._normalizer = None
         self._gain = PlaybackGain()
-        self._video_gate = None
-        self._video_warm = False
         if self.media:
             media, self.media = self.media, None
             media.stop()
@@ -629,70 +480,81 @@ class Player(QObject):
             return
         serial = self._open(title, handle=handle)
         try:
-            self.Gst, self.rtc, self.sdp = _gst()
+            self.Gst = load_gst()
             self._start_peer(serial)
-        except (ImportError, ValueError, RuntimeError, TypeError, AttributeError):
-            self._failure(serial, "Live video needs GStreamer WebRTC and libnice-gstreamer1.")
+        except (ImportError, OSError, ValueError, RuntimeError, TypeError, AttributeError):
+            self._failure(serial, REASONS["missing"])
 
     def _start_peer(self, serial):
-        Gst, rtc = self.Gst, self.rtc
-        self.pipe = pipe = Gst.Pipeline.new(None)
-        from gi.repository import GObject
-
-        # Construct the ICE agent ourselves. In GStreamer 1.28 the default ICE
-        # object's floating reference can be consumed by PyGObject on lookup.
-        Gst.ElementFactory.make("webrtcbin")  # Register the concrete ICE class.
-        self.ice = GObject.new(GObject.type_from_name("GstWebRTCNice"), name="ice")
-        # Match the bridge's UDP-only ICE policy before gathering candidates.
-        # Passive TCP candidates would start a listener on each interface.
-        self.ice.set_property("ice-tcp", False)
-        self.pc = pc = Gst.ElementFactory.make_with_properties("webrtcbin", ["ice-agent"], [self.ice])
-        pipe.add(pc)
-        pc.set_property("bundle-policy", rtc.WebRTCBundlePolicy.MAX_BUNDLE)
-        # Give both tracks the same jitter budget for bursty Wi-Fi delivery.
-        pc.set_property("latency", 300)
-        _smooth_reports(pc)
-        self.ice.get_property("agent").set_property("upnp", False)
-        pc.connect("pad-added", self._incoming, serial)
-        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-            raise RuntimeError("Could not start GStreamer")
-        for caps in (AUDIO, VIDEO):
-            pc.emit(
-                "add-transceiver", rtc.WebRTCRTPTransceiverDirection.RECVONLY, Gst.Caps.from_string(caps)
-            )
-
-        def offered(promise, *_):
-            reply = promise.get_reply()
-            offer = reply.get_value("offer") if reply else None
-            if offer:
-                self._offer.emit(serial, offer.copy())
-            else:
-                self._problem.emit(serial, "Could not prepare a WebRTC offer.")
+        def frame(picture):
+            # The helper's thread. At most one wakeup and one picture wait for
+            # the UI, even through a slow layout, GPU upload or window transition.
+            with self._picture_lock:
+                notify = self._latest is None
+                self._latest = picture
+            if notify:
+                self._picture_ready.emit(serial)
 
         self.started = monotonic()
+        self.peer = LivePeer(lambda kind, value: self._heard.emit(serial, kind, value), frame)
+        if self._backgrounded:
+            self.peer.tell("show", on=False)
         self.ticker.start()
         if self._timing is not None:
             self._timing.start()
-        pc.emit("create-offer", None, Gst.Promise.new_with_change_func(offered, None))
+
+    @Slot(int, str, object)
+    def _hear(self, serial, kind, value):
+        if serial != self.serial or not self.peer:
+            return
+        if kind == "failed":
+            self._failure(serial, value)
+        elif kind == "offer":
+            self._post_offer(serial, value.encode("ascii"))
+        elif kind == "media":
+            if value == "audio" and not self.pipe:
+                try:
+                    self._play_sound(sound(self.Gst, self.peer.sound))
+                except (AttributeError, RuntimeError, TypeError):
+                    self._failure(serial, REASONS["decode"])
+                    return
+            if not self._ready:
+                self._ready = True
+                self.changed.emit()
+        elif kind == "stats":
+            self._print_timing(value)
+
+    def _play_sound(self, pipe):
+        self.pipe = pipe
+        self.audio = pipe.get_by_name("vol")
+        self.audio.set_property("mute", self._muted)
+        self._meter = pipe.get_by_name("meter")
+        if self._meter is not None:
+            self._meter.set_property("post-messages", self._normalize)
+        if pipe.set_state(self.Gst.State.PLAYING) == self.Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("Could not start the sound output")
 
     def _report_timing(self):
-        if self.pipe is None:
+        if self.peer:
+            self.peer.tell("stats")
+
+    def _print_timing(self, counters):
+        if self._timing is None:
             return
         try:
-            counters = _timing_counters(self.pipe, self.Gst)
+            if self.pipe:
+                counters = counters | _sound_counters(self.pipe, self.Gst)
             elapsed = int(monotonic() - self.started)
             print(f"Matty live {elapsed}s", *(f"{k}={v}" for k, v in sorted(counters.items())), flush=True)
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             # A closed console or unsupported stats must never interrupt playback.
             self._timing.stop()
 
-    @Slot(int, object)
-    def _post_offer(self, serial, offer):
-        if serial != self.serial:
-            return
+    def _post_offer(self, serial, body):
         # Broadcast Box is ICE-lite. No STUN server or local candidates go into our HTTP offer.
-        body = offer.sdp.as_text().encode("ascii")
-        self.pc.emit("set-local-description", offer, None)
+        if b"a=candidate" in body:
+            self._failure(serial, REASONS["offer"])
+            return
 
         def answer(data, error, status, headers):
             if serial != self.serial:
@@ -701,106 +563,43 @@ class Player(QObject):
                 self._failure(serial, error or "No valid WebRTC answer from Broadcast Box.")
                 return
             try:
-                text = playback_answer(data, self.plugin.api.base)
-                result, message = self.sdp.SDPMessage.new_from_text(text)
-                if result != self.sdp.SDPResult.OK:
-                    raise ValueError("Invalid SDP")
-                remote = self.rtc.WebRTCSessionDescription.new(self.rtc.WebRTCSDPType.ANSWER, message)
-                self.pc.emit("set-remote-description", remote, None)
-            except (TypeError, ValueError, RuntimeError):
-                self._failure(serial, "Broadcast Box sent an invalid session description.")
+                self.peer.tell("answer", sdp=playback_answer(data, self.plugin.api.base))
+            except ValueError:
+                self._failure(serial, REASONS["answer"])
 
         self.plugin.offer(body, self.handle, answer)
 
-    def _incoming(self, pc, pad, serial):
-        """GStreamer streaming thread. Link before the first RTP packet arrives."""
-        Gst, pipe = self.Gst, self.pipe
-        if serial != self.serial or not pipe or pad.get_direction() != Gst.PadDirection.SRC:
-            return
-        try:
-            caps = pad.get_current_caps()
-            kind = caps.get_structure(0).get_string("media") if caps else ""
-            if kind == "audio":
-                meter = "level name=meter interval=80000000 ! " if Gst.ElementFactory.find("level") else ""
-                # OPUS is the only audio codec offered. Conceal missing packets
-                # and recover from FEC if present. Never leak queued sound.
-                tail = (
-                    "rtpopusdepay ! opusdec name=speech plc=true use-inband-fec=true ! "
-                    "audioconvert ! audioresample ! "
-                    # Derive adjacent PCM timestamps from sample counts even
-                    # when the relay marks a small adjustment as RESYNC. Start
-                    # at the first audio sample, never fill from stream zero.
-                    "audiorate name=pace skip-to-first=true tolerance=40000000 ! "
-                    "queue name=pcm max-size-time=500000000 max-size-buffers=0 max-size-bytes=0 ! "
-                    f"{meter}volume name=vol ! {_AUDIO_SINK}"
-                )
-            elif kind == "video":
-                gate = ""
-                if Gst.ElementFactory.find("valve"):
-                    gate = "valve name=picture drop-mode=forward-sticky-events ! "
-                tail = (
-                    f"{gate}decodebin ! "
-                    "queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! "
-                    "videoconvert ! video/x-raw,format=I420 ! "
-                    "appsink name=screen max-buffers=1 drop=true sync=true async=false "
-                    "enable-last-sample=false wait-on-eos=false"
-                )
-            else:
-                return
-            # decodebin links to the converter dynamically, so explicitly expose
-            # the input queue rather than letting parse_bin pick the converter.
-            branch = Gst.parse_bin_from_description("queue name=rtp ! " + tail, False)
-            entry = branch.get_by_name("rtp").get_static_pad("sink")
-            branch.add_pad(Gst.GhostPad.new("sink", entry))
-            if serial != self.serial:
-                return
-            if kind == "audio":
-                output = branch.get_by_name("output")
-                if output is not None:
-                    # Let GStreamer choose the device, including in an AppVM.
-                    output.connect("element-added", _live_output)
-                with self._audio_lock:
-                    self.audio = branch.get_by_name("vol")
-                    self.audio.set_property("mute", self._muted)
-                    self._meter = branch.get_by_name("meter")
-                    if self._meter is not None:
-                        self._meter.set_property("post-messages", self._normalize)
-            else:
-                self._video_gate = branch.get_by_name("picture")
-                self.video = branch.get_by_name("screen")
-            pipe.add(branch)
-            link = pad.link(branch.get_static_pad("sink"))
-            if link != Gst.PadLinkReturn.OK:
-                raise RuntimeError("Could not link stream")
-            branch.sync_state_with_parent()
-        except Exception:
-            self._problem.emit(serial, "Could not decode the live stream.")
-
     def _poll(self):
-        if not self.pipe:
+        if not self.peer and not self.pipe:
             return
         if not self.plugin.api.allow_webrtc:
             self.stop()
             return
+        if not self._ready and monotonic() - self.started > 30:
+            self._failure(self.serial, "Timed out waiting for live media.")
+            return
+        if self.pipe:
+            self._poll_sound()
+
+    def _poll_sound(self):
         Gst = self.Gst
         bus = self.pipe.get_bus()
-        recalculate = False
+        latency = False
         for _ in range(24):
             message = bus.pop_filtered(
                 Gst.MessageType.ERROR
                 | Gst.MessageType.EOS
                 | Gst.MessageType.ELEMENT
                 | Gst.MessageType.LATENCY
+                | Gst.MessageType.ASYNC_DONE
             )
             if not message:
                 break
             if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
-                self._failure(self.serial, "The stream ended or a media decoder is unavailable.")
+                self._failure(self.serial, REASONS["ended"])
                 return
-            if message.type == Gst.MessageType.LATENCY:
-                # Audio and video sinks are linked after PLAYING. Redistribute
-                # latency once per batch so their presentation clocks agree.
-                recalculate = True
+            if message.type in (Gst.MessageType.LATENCY, Gst.MessageType.ASYNC_DONE):
+                latency = True
                 continue
             if self._normalize and self._meter is not None and message.src == self._meter:
                 level = message.get_structure()
@@ -810,77 +609,20 @@ class Player(QObject):
                         rms = 10 ** (min(0.0, max(channels)) / 20)
                         gain = self._gain.update(rms, level.get_value("duration") / Gst.SECOND)
                         self.audio.set_property("volume", gain)
-        if recalculate:
+        if latency:
             self.pipe.recalculate_latency()
-        if self.pc.get_property("connection-state").value_nick in ("failed", "closed"):
-            self._failure(self.serial, "WebRTC could not reach Broadcast Box.")
-            return
-        if not self._ready and monotonic() - self.started > 30:
-            self._failure(self.serial, "Timed out waiting for live media.")
-            return
-        if not self._ready and (self.audio or self.video):
-            self._ready = True
-            self.changed.emit()
-        if self.video and not self._video_reader:
-            self._video_stop.clear()
-            self._video_reader = Thread(
-                name="Matty live picture",
-                target=self._read_pictures,
-                args=(self.serial, self.video),
-                daemon=True,
-            )
-            self._video_reader.start()
-
-    def _read_pictures(self, serial, screen):
-        # Pull on our own thread. No GStreamer streaming thread waits for the
-        # GUI, Python pixel copies, or a new-sample callback during shutdown.
-        try:
-            import gi
-
-            gi.require_version("GstVideo", "1.0")
-            from gi.repository import GstVideo
-
-            while not self._video_stop.is_set():
-                # With the valve closed, use the same idle cadence as the bus.
-                # A fresh picture or a pipeline stop wakes the pull immediately.
-                timeout_ms = 250 if self._backgrounded and self._video_warm else 50
-                sample = screen.emit("try-pull-sample", timeout_ms * 1_000_000)
-                if sample is None:
-                    # The sink can return immediately during preroll or EOS.
-                    self._video_stop.wait(0.01)
-                    continue
-                if self._video_stop.is_set() or (self._backgrounded and self._video_warm):
-                    del sample
-                    continue
-                frame = _picture(sample, GstVideo)
-                del sample  # Return decoder buffers before blocking on the next pull.
-                if self._video_stop.is_set():
-                    return
-                # At most one wakeup and one picture wait for the UI, even
-                # through a slow layout, GPU upload or window transition.
-                with self._picture_lock:
-                    notify = self._latest is None
-                    self._latest = frame
-                del frame
-                if notify:
-                    self._picture_ready.emit(serial)
-        except Exception:
-            if not self._video_stop.is_set():
-                self._problem.emit(serial, "Could not read the live video format.")
+            query = Gst.Query.new_latency()
+            if self.peer and self.pipe.query(query):
+                # Pictures wait as long as sound does in the sound server.
+                self.peer.tell("delay", ms=min(1000, query.parse_latency()[1] // Gst.MSECOND))
 
     @Slot(int)
     def _present(self, serial):
-        if serial != self.serial or not self.pipe:
+        if serial != self.serial or not self.peer:
             return
         with self._picture_lock:
             frame, self._latest = self._latest, None
-        if frame is None or not self.plugin.api.allow_webrtc:
-            return
-        # Let decodebin negotiate the first picture even when starting hidden.
-        # Closing the valve earlier can stall preroll on the entire pipeline.
-        self._video_warm = True
-        if self._backgrounded:
-            self._gate_video(True)
+        if frame is None or self._backgrounded or not self.plugin.api.allow_webrtc:
             return
         if self.sink is not None and isValid(self.sink):
             self.sink.setVideoFrame(frame)

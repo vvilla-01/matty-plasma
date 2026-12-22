@@ -15,8 +15,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtMultimedia import QVideoSink
 from PySide6.QtTest import QTest
 
+from matty.live_worker import load
 from matty.plugin import BASE
-from matty.whep import _gst
 
 
 class LiveSite(Workspace):
@@ -35,7 +35,18 @@ class LiveSite(Workspace):
 
 def main():
     app = QGuiApplication([])
-    Gst, rtc, sdp = _gst()
+    Gst, rtc, sdp, _ = load(
+        extra=(
+            "audiotestsrc",
+            "videotestsrc",
+            "videoconvertscale",
+            "volume",
+            "level",
+            "autodetect",
+            "pulseaudio",
+            "rawparse",
+        )
+    )
     from gi.repository import GObject
 
     Gst.ElementFactory.make("webrtcbin")
@@ -90,7 +101,7 @@ def main():
     def offer(body, handle):
         assert client.site == beta.url and plugin.api.base == alpha.url
         assert handle == "test"
-        assert not plugin.player.ice.get_property("ice-tcp")
+        assert plugin.player.peer.process.poll() is None
         assert b"a=candidate:" not in body  # Broadcast Box receives a candidate-free offer.
         assert body.count(b"a=recvonly") == 2
         assert body.count(b"m=video") == body.count(b"m=audio") == 1
@@ -118,25 +129,26 @@ def main():
         plugin.player.opening.connect(lambda: plugin.player.attach(sink))
         plugin.watch("test")
         assert plugin.player.protectOutput()
-        pipeline = plugin.player.pipe
+        peer = plugin.player.peer
         client.activateServer(beta.url)
         QTimer.singleShot(12000, app.quit)
         app.exec()
         if count < 20:
             raise RuntimeError(plugin.player.error or "Timed out waiting for VP8 frames")
         assert client.site == beta.url and client.playbackSite == alpha.url
-        assert client.playback.pipe is pipeline and client.playback.sink is sink
+        assert client.playback.peer is peer and client.playback.sink is sink
         assert client.playback.audio is not None, "Missing stereo Opus audio branch"
         assert client.playback.audio.get_property("mute")
         client.playback.toggleMute()
         assert not client.playback.audio.get_property("mute")
         assert client.playback.protectOutput() and not client.playback.protectOutput()
-        assert client.playback.audio.get_property("mute") and client.playback.pipe is pipeline
+        assert client.playback.audio.get_property("mute") and client.playback.peer is peer
         print("PASS live stream muted before negotiation and after switching servers")
         assert not alpha.errors and not beta.errors, (alpha.errors, beta.errors)
         assert [sum(call[1] == BASE + "/whep" for call in site.calls) for site in (alpha, beta)] == [1, 0]
         client.setting("allowWebRTC", False)
-        assert not plugin.player.active and plugin.player.pipe is None
+        assert not plugin.player.active and plugin.player.pipe is None and plugin.player.peer is None
+        assert peer.process.wait(2) is not None
         print(
             f"PASS {count} VP8 frames with silent Opus, one owner-authenticated offer and one pipeline through four switches, privacy override"
         )

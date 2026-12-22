@@ -6,7 +6,6 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -68,7 +67,6 @@ class PlaybackTests(unittest.TestCase):
         )
         player._meter = pipe.get_by_name("meter")
         player.audio = output = pipe.get_by_name("vol")
-        player.pc = Mock()
         player.started = time.monotonic()
         player.protectOutput()
         pipe.set_state(Gst.State.PLAYING)

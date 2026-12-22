@@ -1,6 +1,8 @@
 """Background WHEP lifecycle with local synthetic media only. No audio devices or sockets."""
 
 import os
+import subprocess
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -10,7 +12,39 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtMultimedia import QVideoFrameFormat, QVideoSink
 from PySide6.QtWidgets import QApplication
 
-from matty.whep import Player, _live_output, _picture, _smooth_reports, _timing_counters
+from matty import live_worker
+from matty.live import LivePeer, live_output, picture, sound, video_format
+from matty.whep import Player, _sound_counters
+
+
+class InThread:
+    """Stands in for the helper process, with the same descriptors and the real helper code."""
+
+    def __init__(self, case, Gst, caps):
+        self.case, self.Gst, self.caps = case, Gst, caps
+
+    def __call__(self, command, *, stdin, stdout, **_):
+        from gi.repository import GstVideo
+
+        self.link = stdin.dup()
+        self.output = os.dup(stdout)
+        self.live = live = live_worker.Live(self.link, (self.Gst, Mock(), Mock(), GstVideo))
+        live.pipe = self.Gst.Pipeline.new(None)
+        live.pc = Mock()
+        live.pc.get_property.return_value.value_nick = "connected"
+        self.branch = self.case.receive(self.Gst, live, self.caps)
+        self.thread = threading.Thread(target=live.run, daemon=True)
+        return self
+
+    def wait(self, timeout=None):
+        self.thread.join(timeout)
+        if self.thread.is_alive():
+            raise subprocess.TimeoutExpired("helper", timeout)
+        self.link.close()
+        return 0
+
+    def kill(self):
+        self.live.stopped.set()
 
 
 class BackgroundLiveTests(unittest.TestCase):
@@ -98,33 +132,51 @@ class BackgroundLiveTests(unittest.TestCase):
         p.setBackgrounded(True)
         p.Gst = Mock()
         p.pipe = Mock()
+        p.peer = peer = Mock()
         self.plugin.api.allow_webrtc = False
         p._poll()
         self.assertFalse(p.active or p._idle.isActive())
-        self.assertIsNone(p.pipe)
+        self.assertIsNone(p.pipe or p.peer)
+        peer.close.assert_called_once_with()
 
     def test_dynamic_sinks_redistribute_latency_once_per_batch(self):
-        p = self.player
-        p._open("Live", handle="channel")
-        kind = SimpleNamespace(ERROR=1, EOS=2, ELEMENT=4, LATENCY=8)
-        p.Gst = Mock(MessageType=kind)
-        p.pipe = Mock()
-        p.pc = Mock()
-        p.started = time.monotonic()
-        pop = p.pipe.get_bus.return_value.pop_filtered
+        kind = SimpleNamespace(ERROR=1, EOS=2, ELEMENT=4, LATENCY=8, ASYNC_DONE=16)
         latency = SimpleNamespace(type=kind.LATENCY)
-        pop.side_effect = [latency, latency, None, None]
-        p._poll()
-        p._poll()
-        self.assertTrue(pop.call_args.args[0] & kind.LATENCY)
-        p.pipe.recalculate_latency.assert_called_once_with()
+
+        def gst():
+            gst = Mock(MessageType=kind, MSECOND=1_000_000)
+            gst.Query.new_latency.return_value.parse_latency.return_value = (True, 210_000_000, 0)
+            return gst
+
+        with self.subTest("application"):
+            p = self.player
+            p._open("Live", handle="channel")
+            p.Gst, p.pipe, p.peer = gst(), Mock(), Mock()
+            p.started = time.monotonic()
+            pop = p.pipe.get_bus.return_value.pop_filtered
+            pop.side_effect = [latency, latency, None, None]
+            p._poll()
+            p._poll()
+            self.assertTrue(pop.call_args.args[0] & kind.LATENCY)
+            p.pipe.recalculate_latency.assert_called_once_with()
+            # Pictures wait for the sound server's own buffer.
+            p.peer.tell.assert_called_once_with("delay", ms=210)
+        with self.subTest("helper"):
+            live = live_worker.Live(Mock(), (gst(), Mock(), Mock(), Mock()))
+            live.pipe, live.pc = Mock(), Mock()
+            live.pc.get_property.return_value.value_nick = "connected"
+            pop = live.pipe.get_bus.return_value.pop_filtered
+            pop.side_effect = [latency, latency, None, None]
+            live.bus()
+            live.bus()
+            live.pipe.recalculate_latency.assert_called_once_with()
 
     def test_queued_picture_cannot_cross_a_live_session_change(self):
         p = self.player
         old = p._open("First", handle="channel")
         p._picture_ready.emit(old)
         serial = p._open("Second", handle="other")
-        p.Gst, p.pipe = Mock(), Mock()
+        p.peer = Mock()
         p.attach(Mock())
         p._latest = frame = object()
         self.app.processEvents()
@@ -165,10 +217,16 @@ class BackgroundLiveTests(unittest.TestCase):
             self.assertIsNotNone(sample)
             info = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
             self.assertGreater(info.stride[0], info.width)
-            frame = _picture(sample, GstVideo)
+            told = []
+            pictures = live_worker.Pictures(lambda message, fd=None: told.append(message))
+            pictures.put(sample, GstVideo, threading.Event())
             del sample
         finally:
             pipe.set_state(Gst.State.NULL)
+        layout, shown = told
+        self.assertEqual(shown, {"op": "frame", "slot": 0})
+        with memoryview(pictures.map) as pixels:
+            frame = picture(video_format(layout), pixels[: pictures.size])
         self.assertEqual(frame.pixelFormat(), QVideoFrameFormat.PixelFormat.Format_YUV420P)
         self.assertEqual(frame.surfaceFormat().colorSpace(), QVideoFrameFormat.ColorSpace.ColorSpace_BT709)
         image = frame.toImage()
@@ -178,39 +236,44 @@ class BackgroundLiveTests(unittest.TestCase):
             self.assertGreater(color.red(), 220)
             self.assertLess(max(color.blue(), color.green()), 35)
 
-    def live_branch(self, Gst, caps):
-        p = self.player
-        p.Gst = Gst
-        serial = p._open("Live", handle="demo")
-        p.pipe = Gst.Pipeline.new(None)
-        p.pc = Mock()
-        p.pc.get_property.return_value.value_nick = "connected"
-        p.started = time.monotonic()
-        # Build the production receive branch on a synthetic WebRTC source pad.
+    def receive(self, Gst, live, caps):
+        """Build the production receive branch on a synthetic WebRTC source pad."""
         pad = Gst.Pad.new("test", Gst.PadDirection.SRC)
         pad.set_active(True)
         pad.store_sticky_event(Gst.Event.new_stream_start("local-test"))
         pad.store_sticky_event(Gst.Event.new_caps(Gst.Caps.from_string(caps)))
-        p._incoming(p.pc, pad, serial)
-        self.assertFalse(p.error, p.error)
+        live.incoming(live.pc, pad)
+        self.assertFalse(live.failed)
         branch = pad.get_peer()
         pad.unlink(branch)
         pad.set_active(False)
         return branch
+
+    def play(self, Gst, caps):
+        """Start the player on a helper that receives only the given media."""
+        worker = InThread(self, Gst, caps)
+        p = self.player
+        p.Gst = Gst
+        serial = p._open("Live", handle="demo")
+        with patch("matty.live.subprocess.Popen", worker):
+            p._start_peer(serial)
+        self.assertIsInstance(p.peer, LivePeer)
+        self.addCleanup(worker.live.stop)
+        return worker
 
     def test_relay_reports_slew_without_disabling_drift_tracking(self):
         Gst = self.gst("rtpbin", "pulsesink", "fakesink")
         peer = Gst.Bin.new(None)
         rtp = Gst.ElementFactory.make("rtpbin", "rtpbin")
         peer.add(rtp)
-        _smooth_reports(peer)
+        live_worker.smooth_reports(peer)
         self.assertEqual(rtp.get_property("ts-offset-smoothing-factor"), 8)
         self.assertEqual(rtp.get_property("min-ts-offset"), 12_000_000)
         self.assertEqual(rtp.get_property("max-ts-offset-adjustment"), 50_000)
         self.assertEqual(rtp.get_property("buffer-mode").value_nick, "slave")
         self.assertEqual(rtp.get_property("rtcp-sync").value_nick, "always")
         output = Gst.Bin.new(None)
-        output.connect("element-added", _live_output)
+        output.connect("element-added", live_output)
         pulse = Gst.ElementFactory.make("pulsesink")
         output.add(pulse)  # NULL state, no connection to a sound device.
         self.assertEqual(pulse.get_property("slave-method").value_nick, "none")
@@ -227,36 +290,39 @@ class BackgroundLiveTests(unittest.TestCase):
             self.app.setProperty("mattyLiveTiming", False)
         self.addCleanup(player.stop)
         player.Gst = Gst
-        player.pipe = Gst.parse_launch(
-            "queue name=pcm ! audiorate name=private rtpjitterbuffer name=secret"
-        )
+        player.pipe = Gst.parse_launch("queue name=pcm ! audiorate name=private")
         player.started = time.monotonic()
         player.handle = "private-handle"
-        counters = _timing_counters(player.pipe, Gst)
+        helper = Gst.parse_launch("queue name=pcm ! audiorate name=private rtpjitterbuffer name=secret")
+        counters = live_worker.timing_counters(helper, Gst)
         self.assertIn("samples_drop", counters)
         self.assertIn("rtpjitterbuffer_num-lost", counters)
+        self.assertIn("output_drop", _sound_counters(player.pipe, Gst))
         self.assertTrue(all(type(v) is int for v in counters.values()))
         with patch("builtins.print") as output:
-            player._report_timing()
+            player._print_timing(counters)
             self.assertNotIn("private", str(output.call_args))
             self.assertNotIn("secret", str(output.call_args))
             self.assertIn("samples_add=0", output.call_args.args)
+            self.assertIn("output_add=0", output.call_args.args)
             player._timing.start()
             output.side_effect = BrokenPipeError()
-            player._report_timing()
+            player._print_timing(counters)
             self.assertFalse(player._timing.isActive())
 
     def test_forwarding_variation_cannot_move_the_music_beat(self):
         Gst = self.gst("appsrc", "appsink", "audiorate", "opusdec", "rtpopusdepay")
-        p = self.player
-        with patch("matty.whep._AUDIO_SINK", "fakesink"):
-            self.live_branch(
+        live = live_worker.Live(Mock(), (Gst, Mock(), Mock(), Mock()))
+        live.pipe, live.pc = Gst.Pipeline.new(None), Mock()
+        with patch("matty.live_worker._SOUND", "fakesink"):
+            self.receive(
                 Gst,
+                live,
                 "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,clock-rate=(int)48000",
             )
         # Isolate the installed PCM stage and feed the same continuous tone
         # timeline under alternating early/late sender clock corrections.
-        pace = p.pipe.get_by_name("pace")
+        pace = live.pipe.get_by_name("pace")
         pace.get_parent().remove(pace)
         pipe = Gst.Pipeline.new(None)
         src, sink = Gst.ElementFactory.make("appsrc"), Gst.ElementFactory.make("appsink")
@@ -289,29 +355,36 @@ class BackgroundLiveTests(unittest.TestCase):
     def test_clocked_opus_continues_during_a_slow_gui_update(self):
         Gst = self.gst("audiotestsrc", "opusenc", "rtpopuspay", "rtpopusdepay", "opusdec", "fakesink")
         p = self.player
-        with patch("matty.whep._AUDIO_SINK", "fakesink name=sound sync=true async=false"):
-            branch = self.live_branch(
-                Gst,
-                "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,clock-rate=(int)48000",
-            )
+        worker = self.play(
+            Gst, "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,clock-rate=(int)48000"
+        )
+        pipe = worker.live.pipe
         source = Gst.parse_bin_from_description(
             "audiotestsrc is-live=true wave=silence ! audio/x-raw,rate=48000,channels=2 ! "
             "opusenc inband-fec=true packet-loss-percentage=5 ! rtpopuspay pt=111",
             True,
         )
-        p.pipe.add(source)
-        self.assertEqual(source.get_static_pad("src").link(branch), Gst.PadLinkReturn.OK)
-        decoder = p.pipe.get_by_name("speech")
+        pipe.add(source)
+        self.assertEqual(source.get_static_pad("src").link(worker.branch), Gst.PadLinkReturn.OK)
+        decoder = pipe.get_by_name("speech")
         self.assertTrue(decoder.get_property("plc") and decoder.get_property("use-inband-fec"))
+        self.assertEqual(int(pipe.get_by_name("pcm").get_property("leaky")), 0)
+        pipe.get_by_name("output").set_property("fd", worker.output)
+        self.assertNotEqual(pipe.set_state(Gst.State.PLAYING), Gst.StateChangeReturn.FAILURE)
+        worker.thread.start()
+
+        def output(Gst, fd):
+            return sound(Gst, fd, "fakesink name=sound sync=true async=false")
+
+        with patch("matty.whep.sound", output):
+            self.until(lambda: p.ready and p.pipe)
         self.assertEqual(int(p.pipe.get_by_name("pcm").get_property("leaky")), 0)
         sink = p.pipe.get_by_name("sound")
-        p.ticker.start()
-        self.assertNotEqual(p.pipe.set_state(Gst.State.PLAYING), Gst.StateChangeReturn.FAILURE)
 
         def rendered():
             return sink.get_property("stats").get_value("rendered")
 
-        self.until(lambda: p.ready and rendered() >= 5)
+        self.until(lambda: rendered() >= 5)
         before = rendered()
         time.sleep(0.25)  # No Qt event processing during this interval.
         self.assertGreaterEqual(rendered(), before + 4)
@@ -333,10 +406,11 @@ class BackgroundLiveTests(unittest.TestCase):
         )
         p = self.player
         p.setBackgrounded(True)
-        branch = self.live_branch(
+        worker = self.play(
             Gst, "application/x-rtp,media=video,encoding-name=VP8,payload=(int)96,clock-rate=(int)90000"
         )
-        pipe, serial = p.pipe, p.serial
+        branch, live = worker.branch, worker.live
+        pipe, serial = live.pipe, p.serial
         src = Gst.parse_bin_from_description(
             "videotestsrc is-live=true ! video/x-raw,width=64,height=48,framerate=60/1 ! "
             "vp8enc deadline=1 keyframe-max-dist=10 ! rtpvp8pay pt=96",
@@ -349,7 +423,7 @@ class BackgroundLiveTests(unittest.TestCase):
         pipe.add(audio)
         self.assertEqual(src.get_static_pad("src").link(branch), Gst.PadLinkReturn.OK)
         sound = audio.get_by_name("sound")
-        gate = p._video_gate
+        gate = live.gate
         self.assertIsNotNone(gate)
         frames = []
 
@@ -359,8 +433,8 @@ class BackgroundLiveTests(unittest.TestCase):
 
         gate.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, observe)
         p.attach(Mock())
-        p.ticker.start()
         self.assertNotEqual(pipe.set_state(Gst.State.PLAYING), Gst.StateChangeReturn.FAILURE)
+        worker.thread.start()
 
         def audio_count():
             return sound.get_property("stats").get_value("rendered")
@@ -386,8 +460,9 @@ class BackgroundLiveTests(unittest.TestCase):
             self.until(lambda: p.sink.setVideoFrame.call_count >= shown + 6)
             p.ticker.start()
             p.setBackgrounded(True)
-        reader = p._video_reader
+        reader = p.peer.reader
         self.assertTrue(pipe.send_event(Gst.Event.new_eos()))
         self.until(lambda: p.error)
-        self.assertIsNone(p.pipe)
+        self.assertIsNone(p.peer or p.pipe)
         self.assertFalse(reader.is_alive())
+        self.assertIsNone(worker.wait(2) or None)
