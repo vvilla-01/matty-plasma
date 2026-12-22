@@ -1,9 +1,12 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.37.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.38.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.37.0
+## Changes in 0.38.0
 
+- Pictures, video thumbnails and live streams are decoded in separate programs with their own SELinux domains. See [security](security.md).
+- The session bus is filtered. In 0.37.0 a compromised Matty process could use it to start programs outside its sandbox.
+- Packages are signed and update through DNF, Discover and Qubes Update. See [updates](updates.md).
 - System admins can change the settings of Matty Plugin 4.10 under **Server admin → Plugin settings**. See [the guide](guide.md#matty-plugin-settings).
 
 ## Changes in 0.37.0
