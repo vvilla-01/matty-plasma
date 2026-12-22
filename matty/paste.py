@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QImage, QImageReader, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 
+from . import decoder
 from .upload_limits import MAX_RECORDING, MAX_UPLOAD, over_limit
 
 MAX_FILES = 10
@@ -151,26 +152,22 @@ def encode_png(image):
 
 
 def clipboard_image(mime):
+    # Prefer the encoded bytes. Qt would decode them inside this process.
+    for kind in ("image/png", "image/jpeg", "image/webp", "image/bmp"):
+        if mime.hasFormat(kind):
+            raw = mime.data(kind)
+            if raw.size() > MAX_BYTES:
+                raise ValueError("The clipboard image exceeds 64 MiB.")
+            image = decoder.uploads.picture(bytes(raw))
+            if image.isNull():
+                raise ValueError("Pasted image is invalid or too large.")
+            return image
     if mime.hasImage():
         image = mime.imageData()
         if isinstance(image, QPixmap):
             image = image.toImage()
         if isinstance(image, QImage):
             return image
-    # Some clipboard providers expose encoded pixels without Qt's image format.
-    for kind in ("image/png", "image/jpeg", "image/webp", "image/bmp"):
-        if mime.hasFormat(kind):
-            raw = mime.data(kind)
-            if raw.size() > MAX_BYTES:
-                raise ValueError("The clipboard image exceeds 64 MiB.")
-            buffer = QBuffer(raw)
-            buffer.open(QIODevice.ReadOnly)
-            reader = QImageReader(buffer, kind.split("/")[1].encode())
-            size = reader.size()
-            if size.isEmpty() or size.width() * size.height() > 40_000_000:
-                raise ValueError("Pasted image is invalid or too large.")
-            reader.setAutoTransform(True)
-            return reader.read()
     return None
 
 

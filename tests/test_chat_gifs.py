@@ -3,18 +3,17 @@
 import base64
 import os
 import unittest
-from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QNetworkRequest
 from PySide6.QtWidgets import QApplication
 
 from matty.formatting import beside_gifs, decorate
-from matty.media import Media, anonymous_request, giphy_asset
+from matty.media import Media, anonymous_request, giphy_asset, image_source
 from matty.network import Transport
 
 URL = "https://media3.giphy.com/media/xyz123/200.gif?cid=abc"
@@ -122,14 +121,15 @@ class ChatGifs(unittest.TestCase):
         late(GIF, "", 200, {})
         self.assertFalse(self.m.cache)
 
-    def test_authenticated_gif_uses_seekable_private_memory(self):
+    def test_authenticated_gif_stays_in_private_memory(self):
         self.c.settings["remoteGifs"] = False
         key = self.m.gifKey(SITE + "/api/v4/files/abc")
         self.assertEqual(key, "files/abc")
         self.m.image(key)
         self.assertEqual(self.c.req.call_args.args[:2], ("GET", "/files/abc"))
         self.c.req.call_args.args[2](GIF, "", 200, {})
-        path = Path(QUrl(self.m.image(key)).toLocalFile())
-        self.assertEqual(path.read_bytes(), GIF)
+        kind, _, token = self.m.image(key).partition(":")
+        self.assertEqual(kind, "movie")
+        self.assertEqual(self.m.previews.reels[token], image_source(GIF))
         self.c.sessionEnded.emit()
-        self.assertFalse(path.exists())
+        self.assertFalse(self.m.previews.reels)

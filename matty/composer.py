@@ -1,6 +1,5 @@
 """Represent emoji as one editable Qt document object, preserving the original shortcode."""
 
-import base64
 import re
 from collections import OrderedDict
 
@@ -92,6 +91,7 @@ class EmojiEditor(QObject):
             self.doc.clear()
 
     def _available(self, key, data):
+        key = key.removeprefix("still:")
         if key.startswith("emoji/"):
             self.imageAvailable.emit(key.split("/")[1])
             self.schedule()
@@ -117,15 +117,9 @@ class EmojiEditor(QObject):
         if not re.fullmatch(r"[a-zA-Z0-9]+", ident):
             return None
         key = "emoji/" + ident + "/image"
-        src = self.media.image(key)
-        if src.startswith("file:///proc/self/fd/"):
-            # The animated picker gets a seekable descriptor. The text
-            # document needs only the first frame from the cached bytes.
-            src = self.media.cache.get(key, "")
-        if not src or len(src) > 3 * 1024 * 1024:
-            return None
-        image = QImage.fromData(base64.b64decode(src.partition(",")[2]))
-        if image.isNull():
+        # The text document needs only the first frame of a moving emoji.
+        image = self.media.pixels(key)
+        if image is None:
             return None
         small = image.scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         buf = QBuffer()

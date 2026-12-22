@@ -1,14 +1,15 @@
 """Manage draft preparation, requests and transient previews of the final upload bytes."""
 
 import base64
+import os
 import weakref
 from dataclasses import dataclass
 from threading import Event
 
-from PySide6.QtCore import QBuffer, QIODevice, QObject, QSize, Qt, QThreadPool, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QImage, QImageReader, QPainter
-from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QSize, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import QImage, QPainter
 
+from . import decoder
 from .media import STILL_LIMIT, video_format
 from .paste import MAX_BYTES, MAX_FILES
 from .upload_limits import LARGE_FILE, effective_limit, over_limit
@@ -17,14 +18,14 @@ from .upload_preparation import prepare_upload
 TILE = QSize(192, 192)
 
 
-def _thumbnail(image):
+def _thumbnail(image, tile=TILE):
     if image.isNull():
         return ""
     # Copy pixels onto a new canvas. Never propagate original comments,
     # profiles, animation frames or file bytes to the QML image cache.
-    size = image.size().boundedTo(TILE)
+    size = image.size().boundedTo(tile)
     if size != image.size():
-        size = image.size().scaled(TILE, Qt.KeepAspectRatio)
+        size = image.size().scaled(tile, Qt.KeepAspectRatio)
     if size.isEmpty():
         return ""
     clean = QImage(size, QImage.Format_RGB32)
@@ -43,19 +44,21 @@ def _thumbnail(image):
 def picture(data):
     if not data or len(data) > MAX_BYTES:
         return ""
-    buf = QBuffer()
-    buf.setData(data)
-    buf.open(QIODevice.ReadOnly)
-    reader = QImageReader(buf)
-    if bytes(reader.format()) not in (b"png", b"gif", b"jpeg", b"webp", b"avif", b"bmp"):
+    found = decoder.probe(data)
+    if not found or max(found[1:]) > 16384:
         return ""
-    size = reader.size()
-    if size.isEmpty() or size.width() * size.height() > 40_000_000 or max(size.toTuple()) > 16384:
+    return _thumbnail(decoder.uploads.picture(data, TILE.toTuple()))
+
+
+def video_picture(data, kind, cancelled):
+    try:
+        fd = decoder.sealed(data)
+    except OSError:
         return ""
-    reader.setAutoTransform(True)
-    if size != size.boundedTo(TILE):
-        reader.setScaledSize(size.scaled(TILE, Qt.KeepAspectRatio))
-    return _thumbnail(reader.read())
+    try:
+        return _thumbnail(decoder.video_frame(fd, kind, max(TILE.toTuple()), 5, cancelled))
+    finally:
+        os.close(fd)
 
 
 @dataclass
@@ -75,6 +78,7 @@ class UploadPreviews(QObject):
 
     prepared = Signal(str, object, str)
     encoding = Signal(str, int, int)
+    framed = Signal(object, str)
 
     def __init__(self, client):
         super().__init__(client)
@@ -87,9 +91,10 @@ class UploadPreviews(QObject):
         self.prepared.connect(self._prepared, Qt.QueuedConnection)
         self.encoding.connect(self._progress, Qt.QueuedConnection)
         self.current = ""
-        self.player = self.sink = None
-        self.timeout = QTimer(self, singleShot=True, interval=5000)
-        self.timeout.timeout.connect(self._finish_frame)
+        self.decoding = None
+        self.frames = QThreadPool(self)
+        self.frames.setMaxThreadCount(1)
+        self.framed.connect(self._framed, Qt.QueuedConnection)
         self.start = QTimer(self, singleShot=True, interval=0)
         self.start.timeout.connect(self._next_frame)
         client.sessionEnded.connect(self.clear)
@@ -244,6 +249,7 @@ class UploadPreviews(QObject):
     def shutdown(self):
         self.clear()
         self.worker.waitForDone(2000)
+        self.frames.waitForDone(2000)
 
     def _account_ended(self, serial):
         owner = self.client._active
@@ -269,42 +275,26 @@ class UploadPreviews(QObject):
             if not job.data:
                 continue
             self.current = key
-            self.player = player = QMediaPlayer(self)
-            self.sink = QVideoSink(player)
-            player.setVideoSink(self.sink)
-            self.sink.videoFrameChanged.connect(self._frame, Qt.QueuedConnection)
-            player.errorOccurred.connect(self._error, Qt.QueuedConnection)
-            buf = QBuffer(player)
-            buf.setData(job.data)
-            job.data = b""
-            buf.open(QIODevice.ReadOnly)
-            self.timeout.start()
-            player.setSourceDevice(buf, QUrl("frame." + job.kind))
-            player.play()
+            data, job.data = job.data, b""
+            stop = self.decoding = Event()
+
+            def work(data=data, kind=job.kind):
+                preview = video_picture(data, kind, stop)
+                if not stop.is_set():
+                    self.framed.emit(stop, preview)
+
+            self.frames.start(work)
             return
 
-    @Slot()
-    def _error(self):
-        if self.player and self.sender() is self.player:
-            self._finish_frame()
-
-    @Slot(QVideoFrame)
-    def _frame(self, frame):
-        if not self.sink or self.sender() is not self.sink or not frame.isValid():
-            return
-        if not 0 < frame.width() * frame.height() <= 16_777_216:
-            self._finish_frame()
-            return
-        self._finish_frame(_thumbnail(frame.toImage()))
+    @Slot(object, str)
+    def _framed(self, job, preview):
+        if job is self.decoding:
+            self._finish_frame(preview)
 
     def _finish_frame(self, preview=""):
-        self.timeout.stop()
-        if self.player:
-            self.player.stop()
-            self.player.setVideoSink(None)
-            self.player.setSource(QUrl())
-            self.player.deleteLater()
-            self.player = self.sink = None
+        stop, self.decoding = self.decoding, None
+        if stop:
+            stop.set()
         key, self.current = self.current, ""
         job = self.jobs.get(key)
         if job:

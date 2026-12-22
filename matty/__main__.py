@@ -347,6 +347,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     engine = QQmlApplicationEngine()
     cues = UiSounds(engine)
     engine.addImageProvider("matty-preview", media.previewProvider())
+    plugin.show_pictures(media.previews)
     for name, obj in dict(
         client=client,
         share=share,

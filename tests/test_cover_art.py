@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from decoding import settle
 from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtNetwork import QHostAddress, QTcpServer
@@ -107,7 +108,8 @@ class CoverArt(unittest.TestCase):
         self.assertFalse(self.received)
         self.assertFalse(m.cache)
         self.load()(image(), "", 200, {"cache-control": "private, no-store"})
-        self.assertTrue(self.received.pop()[1].startswith("data:image/png;"))
+        settle(m)
+        self.assertTrue(self.received.pop()[1].startswith("image://matty-preview/"))
         self.assertFalse(m.cache)
         for url, kind in ((SPOTIFY, "JPEG"), (YOUTUBE, "PNG")):
             key = "cover:" + url
@@ -119,8 +121,9 @@ class CoverArt(unittest.TestCase):
             count = c.req.call_count
             self.assertFalse(m.image(key))
             callback(image(kind), "", 200)
+            settle(m)
             self.assertEqual(self.received.pop(), (key, m.image(key)))
-            self.assertTrue(m.image(key).startswith(f"data:image/{kind.lower()};"))
+            self.assertTrue(m.cache[key].startswith(f"data:image/{kind.lower()};"))
             self.assertEqual(c.req.call_count, count)
         self.assertFalse(c.history.mock_calls)
         c.sessionEnded.emit()

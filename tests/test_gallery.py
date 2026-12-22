@@ -35,6 +35,7 @@ class GalleryTests(unittest.TestCase):
         engine = self.engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("client", self.client)
         engine.rootContext().setContextProperty("media", self.media)
+        engine.addImageProvider("matty-preview", self.media.previewProvider())
         engine.loadData(
             b"""
             import QtQuick
@@ -222,7 +223,7 @@ class GalleryTests(unittest.TestCase):
         self.until(lambda: self.win.property("seekable") and self.win.property("at") > 100)
         self.until(lambda: "files/a2/still" in self.media.cache)
         self.assertNotIn("files/a2/still", self.media.no_still)
-        self.assertTrue(self.media.image("files/a2/still").startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.media.cache["files/a2/still"].startswith("data:image/jpeg;base64,"))
         self.assertEqual(len(self.client.pending), 1)
         idle = self.win.findChild(QObject, "galleryVideoIdle")
         strip = self.win.findChild(QQuickItem, "galleryActionStrip")

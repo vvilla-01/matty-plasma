@@ -1,6 +1,5 @@
 """Remote-controlled, local-only media browsing. Expose row numbers, never file URLs."""
 
-import base64
 import os
 import weakref
 from collections import OrderedDict
@@ -11,6 +10,7 @@ from PySide6.QtCore import (
     Property,
     QAbstractListModel,
     QModelIndex,
+    QSize,
     QStandardPaths,
     Qt,
     QThreadPool,
@@ -18,6 +18,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
+from .decoder import video_frame
 from .paste import (
     LIMIT_MESSAGE,
     MAX_FILES,
@@ -30,9 +31,9 @@ from .paste import (
     read_snapshot,
     snapshot,
 )
-from .recording_compression import _input, _run, container, memory_file
+from .recording_compression import container
 from .upload_limits import size_text
-from .upload_previews import picture
+from .upload_previews import _thumbnail, picture
 
 KINDS = {
     suffix: kind
@@ -130,48 +131,7 @@ def _preview(item, kind, stop):
         fmt = container(src.read(16))
         if fmt not in ("mov", "matroska", "avi", "ogg"):
             return ""
-        # Seekable input by descriptor, no autodetected playlists, no network,
-        # no temporary files. Decode one silent frame on the preview worker.
-        command = [
-            "/usr/bin/ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-max_alloc",
-            "67108864",
-            "-filter_threads",
-            "1",
-            "-threads",
-            "1",
-            "-hwaccel",
-            "none",
-            *_input(fmt),
-            "-map",
-            "0:V:0",
-            "-frames:v",
-            "1",
-            "-an",
-            "-sn",
-            "-dn",
-            "-map_metadata",
-            "-1",
-            "-map_metadata:s",
-            "-1",
-            "-vf",
-            "scale=320:200:force_original_aspect_ratio=decrease",
-            "-c:v",
-            "mjpeg",
-            "-threads",
-            "1",
-            "-f",
-            "image2pipe",
-            "pipe:1",
-        ]
-        with memory_file() as out:
-            if _run(command, src, out, stop, 5, 262144) and out.tell():
-                out.seek(0)
-                return "data:image/jpeg;base64," + base64.b64encode(out.read()).decode("ascii")
-    return ""
+        return _thumbnail(video_frame(src.fileno(), fmt, 320, 5, stop), QSize(320, 200))
 
 
 class MediaPicker(QAbstractListModel):

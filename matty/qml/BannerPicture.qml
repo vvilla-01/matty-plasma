@@ -9,7 +9,7 @@ Rectangle {
     property bool covered: false
     readonly property bool paused: photo.paused
     readonly property bool ready: photo.status === Image.Ready
-    readonly property bool failed: photo.status === Image.Error
+    readonly property bool failed: photo.failed
     readonly property var part: crop.length === 4 ? crop : [0, 0, 1, 1]
     readonly property real ratio: Math.max(1, photo.implicitWidth) / Math.max(1, photo.implicitHeight)
     color: ui.subtle
@@ -26,10 +26,9 @@ Rectangle {
     onCoveredChanged: if (!covered) photo.paused = false
     onPlayingChanged: if (!playing) photo.paused = false
 
-    AnimatedImage {
+    Movie {
         id: photo
-        source: frame.picture
-        cache: false
+        picture: frame.picture
         playing: frame.playing && visible
         width: Math.max(frame.width / frame.part[2], frame.height * frame.ratio / frame.part[3])
         height: width / frame.ratio

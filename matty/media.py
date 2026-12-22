@@ -7,14 +7,12 @@ import re
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from urllib.parse import urlencode
 from weakref import WeakMethod
 
 from PySide6.QtCore import (
     QBuffer,
-    QFile,
-    QFileDevice,
     QIODevice,
     QObject,
     QStandardPaths,
@@ -25,15 +23,14 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QImage, QImageReader
-from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from PySide6.QtQuick import QQuickImageProvider
 
-from .banner import GifPreview
+from .decoder import video_frame
 from .formatting import _web, beside_gifs, markdown
 from .normalization import QtNormalizer
 from .offline import direct
+from .picture_info import probe
+from .pictures import PREVIEW_BOX, PreviewProvider, moving
 from .storage import IMAGE_LIMIT
 
 
@@ -74,10 +71,8 @@ VIDEO_LIMIT = 128 * MIB
 STILL_LIMIT = 2 * MIB
 INDEX_LIMIT = MIB // 2
 IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
-PREVIEW_BUDGET = 32 * MIB
-# Python joins this worker before Qt unloads its image format plugins at
-# process exit. The first submitted preview starts the thread.
-_preview_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-preview")
+MINIATURES = 1024
+_still_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-still")
 
 
 def filename(name):
@@ -87,21 +82,14 @@ def filename(name):
 
 
 def image_source(data, pixels=40_000_000):
-    if not data or len(data) > IMAGE_LIMIT:
+    """Check the format and size only. The pixels are decoded in another process."""
+    found = probe(data) if data and len(data) <= IMAGE_LIMIT else None
+    if not found:
         return ""
-    buffer = QBuffer()
-    buffer.setData(data)
-    buffer.open(QIODevice.ReadOnly)
-    reader = QImageReader(buffer)
-    kind = bytes(reader.format())
-    if kind not in (b"png", b"gif", b"jpeg", b"webp", b"avif", b"bmp"):
+    kind, width, height = found
+    if width * height > (min(pixels, 12_000_000) if kind == "gif" else pixels):
         return ""
-    size = reader.size()
-    if size.isEmpty() or size.width() * size.height() > pixels:
-        return ""
-    if kind == b"gif" and (size.width() * size.height() > 12_000_000 or reader.read().isNull()):
-        return ""
-    return f"data:image/{kind.decode()};base64," + base64.b64encode(data).decode()
+    return f"data:image/{kind};base64," + base64.b64encode(data).decode()
 
 
 def miniature(value):
@@ -158,29 +146,32 @@ def _mp4_index(data, content_range):
     return None
 
 
-def _preview_source(player, data, tail, size):
+def _probe_file(data, tail, size):
     # Give FFmpeg native seeks, including for a trailing MP4 index. Sparse
     # memory files retain the exact sample offsets without downloading or
-    # allocating the intervening movie bytes. The parent owns the descriptor.
-    handle = QFile(player)
-    fd = os.memfd_create("matty-poster")
+    # allocating the intervening movie bytes.
+    handle = os.fdopen(os.memfd_create("matty-poster", os.MFD_CLOEXEC), "w+b", buffering=0)
+    fd = handle.fileno()
     try:
         if os.pwrite(fd, data, 0) != len(data) or (
             tail and os.pwrite(fd, tail, size - len(tail)) != len(tail)
         ):
             raise OSError("Incomplete video probe")
-        if not handle.open(fd, QIODevice.ReadOnly, QFileDevice.AutoCloseHandle):
-            raise OSError("Cannot read video probe")
     except OSError:
-        os.close(fd)
+        handle.close()
         raise
-    return QUrl.fromLocalFile(f"/proc/self/fd/{fd}")
+    return handle
 
 
 def _poster_jpeg(frame):
     if not frame.isValid() or not 0 < frame.width() * frame.height() <= 16_777_216:
         return b""
-    image = frame.toImage()
+    return _poster(frame.toImage())
+
+
+def _poster(image):
+    if image.isNull():
+        return b""
     if max(image.width(), image.height()) > 720:
         image = image.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     buffer = QBuffer()
@@ -204,123 +195,12 @@ def bound_reply(reply, limit):
     reply.readyRead.connect(check)
 
 
-def _decode_preview(src):
-    # Give Qt a native reader. A Python QBuffer can call back into Python
-    # while an image plugin holds a lock shared with the GUI thread.
-    header, _, payload = src.partition(",")
-    kind = header.removeprefix("data:image/").removesuffix(";base64")
-    data = base64.b64decode(payload)
-    with os.fdopen(os.memfd_create("matty-preview"), "wb", buffering=0) as handle:
-        if handle.write(data) != len(data):
-            return QImage()
-        reader = QImageReader(f"/proc/self/fd/{handle.fileno()}", kind.encode("ascii"))
-        reader.setAutoTransform(True)
-        original = reader.size()
-        if max(original.width(), original.height()) > 1080:
-            reader.setScaledSize(original.scaled(1080, 1080, Qt.KeepAspectRatio))
-        return reader.read()
-
-
-class PreviewProvider(QQuickImageProvider):
-    """Keep scaled preview pixels private to this engine, outside Qt's global cache."""
-
-    done = Signal(str, str, QImage)
-    ready = Signal(str, str)
-    missing = Signal(str)
-
-    def __init__(self):
-        super().__init__(QQuickImageProvider.ImageType.Image)
-        self.serial = 0
-        self.tokens = {}
-        self.sources = OrderedDict()
-        self.aspects = {}
-        self.pixels = OrderedDict()
-        self.used = 0
-        self.loading = None
-        self.done.connect(self._publish, Qt.QueuedConnection)
-
-    def register(self, key, src):
-        # A new URL for every replacement, even across sign-outs and servers
-        # with identical file IDs. Share the existing bounded base64 string.
-        if key not in self.tokens:
-            self.serial += 1
-            self.tokens[key] = str(self.serial)
-        token = self.tokens[key]
-        if token in self.pixels:
-            self.pixels.move_to_end(token)
-            return "image://matty-preview/" + token
-        if self.loading != token:
-            self.sources[key] = src
-            self.sources.move_to_end(key)
-            self._next()
-        return ""
-
-    def drop(self, key):
-        token = self.tokens.pop(key, None)
-        self.sources.pop(key, None)
-        self.aspects.pop(token, None)
-        image = self.pixels.pop(token, None)
-        if image is not None:
-            self.used -= image.sizeInBytes()
-
-    def clear(self):
-        self.tokens.clear()
-        self.sources.clear()
-        self.aspects.clear()
-        self.pixels.clear()
-        self.used = 0
-
-    def aspect(self, key):
-        return self.aspects.get(self.tokens.get(key))
-
-    def decoded(self, key):
-        return self.tokens.get(key) in self.pixels
-
-    def _next(self):
-        # Favor newly visible tiles. Decode only one at a time and publish
-        # on the GUI thread. Qt can cancel a loader while recycling an item,
-        # so never call into Python from Qt's own pixmap reader thread.
-        if self.loading or not self.sources:
-            return
-        key, src = self.sources.popitem()
-        token = self.loading = self.tokens[key]
-
-        def run():
-            try:
-                image = _decode_preview(src)
-            except (MemoryError, ValueError, OSError):
-                image = QImage()
-            try:
-                self.done.emit(key, token, image)
-            except RuntimeError:
-                pass  # The owning engine has already shut down.
-
-        _preview_worker.submit(run)
-
-    @Slot(str, str, QImage)
-    def _publish(self, key, token, image):
-        self.loading = None
-        if self.tokens.get(key) == token:
-            if image.isNull():
-                self.missing.emit(key)
-            else:
-                self.aspects[token] = image.width() / image.height()
-                self.pixels[token] = image
-                self.used += image.sizeInBytes()
-                while self.used > PREVIEW_BUDGET:
-                    self.used -= self.pixels.popitem(last=False)[1].sizeInBytes()
-                self.ready.emit(key, "image://matty-preview/" + token)
-        self._next()
-
-    def requestImage(self, token, size, requested):
-        image = self.pixels.get(token)
-        return QImage(image) if image is not None else QImage()
-
-
 class Media(QObject):
     ready = Signal(str, str)
     imageFailed = Signal(str, str)
     previewMissing = Signal(str)
+    unreadable = Signal(str)
+    _still_ready = Signal(object, bytes)
     video = Signal(str)
     videoFailed = Signal(str)
     videoEnded = Signal()
@@ -332,6 +212,7 @@ class Media(QObject):
         self.client = client
         self.cache = {}
         self.previews = None
+        self.miniatures = OrderedDict()
         self._recent = (OrderedDict(), OrderedDict())
         self._usage = [0, 0]
         self.writer = QThreadPool(self)
@@ -341,7 +222,6 @@ class Media(QObject):
         if hasattr(client, "_ahead"):
             client._ahead.writer = WeakMethod(self._enqueue)
         self.pending = set()
-        self.animations = OrderedDict()
         self.external = set()
         self.external_epoch = 0
         self.cover_replies = set()
@@ -356,11 +236,10 @@ class Media(QObject):
         self.no_still = OrderedDict()
         self.still_key = ""
         self.still_target = None
-        self.decoder = self.sink = None
+        self._decoding = None
+        self._still_ready.connect(self._still_decoded, Qt.QueuedConnection)
         self._normalizer = None
         self._player = None
-        self.timeout = QTimer(self, singleShot=True, interval=5000)
-        self.timeout.timeout.connect(self._finish_still)
         client.sessionEnded.connect(self._switch)
         if hasattr(client, "accountEnded"):
             client.accountEnded.connect(self._revoke)
@@ -390,11 +269,9 @@ class Media(QObject):
         self.generation += 1
         self._cancel_external()
         self._cancel_covers()
-        for movie in self.animations.values():
-            movie.clear()
-        self.animations.clear()
         if self.previews:
             self.previews.clear()
+        self.miniatures.clear()
         self.cache.clear()
         for index in self._recent:
             index.clear()
@@ -446,10 +323,23 @@ class Media(QObject):
                     hasDimensions=bool(known) or has_dimensions,
                     aspect=known or (w / h if has_dimensions else 16 / 9),
                     size=size if type(size) is int and 0 < size < 2**53 else 0,
-                    miniature=miniature(f.get("mini_preview")),
+                    miniature=self._miniature(key, f.get("mini_preview")),
                 )
             )
         return result
+
+    def _miniature(self, ident, value):
+        """A key for the tiny picture inside a post, available before any download."""
+        key = f"mini/{ident}"
+        if key not in self.miniatures:
+            src = miniature(value)
+            if not src:
+                return ""
+            self.miniatures[key] = src
+            if len(self.miniatures) > MINIATURES:
+                self._provider().drop(self.miniatures.popitem(last=False)[0])
+        self.miniatures.move_to_end(key)
+        return key
 
     @Slot(str, "QVariantList", "QVariantList", result=str)
     def gifHtml(self, source, custom, ready):
@@ -541,8 +431,11 @@ class Media(QObject):
             if not src.startswith(("data:image/jpeg;", "data:image/png;")):
                 return
             if "no-store" not in (headers or {}).get("cache-control", "").lower():
-                self._remember(key, src)
-            self.ready.emit(key, src)
+                shown = self._remember(key, src)
+            else:
+                shown = self._provider().register(key, src)
+            if shown:
+                self.ready.emit(key, shown)
 
         # Use the signed-in server's manual-redirect transport, never the
         # anonymous GIF network manager or the encrypted attachment store.
@@ -610,22 +503,30 @@ class Media(QObject):
     def previewProvider(self):
         self.previews = PreviewProvider()
         self.previews.ready.connect(self.ready)
-        self.previews.missing.connect(self.previewMissing)
+        self.previews.missing.connect(self._undecodable)
         return self.previews
+
+    def _provider(self):
+        return self.previews or self.previewProvider()
+
+    def _undecodable(self, key):
+        if key.endswith("/preview"):
+            self.previewMissing.emit(key)
+        self.unreadable.emit(key)
+
+    def pixels(self, key):
+        """One finished still for text and icons, or None. The ready signal says when to ask again."""
+        if key not in self.cache:
+            self.image(key)
+        src = self.cache.get(key)
+        if not src:
+            return None
+        # A moving picture needs a second entry for its first frame.
+        return self._provider().still("still:" + key if moving(src) else key, src)
 
     @Slot(str, result=bool)
     def decodedPreview(self, key):
         return bool(self.previews and self.previews.decoded(key))
-
-    @Slot(str, result=bool)
-    def animatedWebp(self, key):
-        # Inspect the VP8X animation flag without decoding the entire file.
-        src = self.cache.get(key, "")
-        prefix = "data:image/webp;base64,"
-        if not src.startswith(prefix):
-            return False
-        header = base64.b64decode(src[len(prefix) : len(prefix) + 28])
-        return len(header) == 21 and header[12:16] == b"VP8X" and bool(header[20] & 2)
 
     def _cached_source(self, key):
         for index in self._recent:
@@ -633,32 +534,16 @@ class Media(QObject):
                 index.move_to_end(key)
                 break
         src = self.cache[key]
-        if src.startswith("data:image/gif;base64,"):
-            # AnimatedImage with cache disabled needs a seekable stream to repeat frames.
-            if key not in self.animations:
-                if len(self.animations) >= 64:
-                    self._drop(next(iter(self.animations)))
-                self.animations[key] = GifPreview()
-            self.animations.move_to_end(key)
-            return self.animations[key].show(src)
-        if (
-            self.previews
-            and key.startswith("files/")
-            and key.endswith(("/preview", "/thumbnail", "/still"))
-            and not self.animatedWebp(key)
-        ):
-            return self.previews.register(key, src)
-        return src
+        whole = key.startswith("files/") and not key.endswith(("/preview", "/thumbnail", "/still"))
+        return self._provider().register(key, src, None if whole else PREVIEW_BOX)
 
     def _drop(self, key):
         self.cache.pop(key, None)
         if self.previews:
             self.previews.drop(key)
+            self.previews.drop("still:" + key)
         for group, index in enumerate(self._recent):
             self._usage[group] -= index.pop(key, 0)
-        movie = self.animations.pop(key, None)
-        if movie:
-            movie.clear()
 
     def _remember(self, key, src):
         # A few full-size photos should not evict every avatar, emoji and
@@ -721,6 +606,9 @@ class Media(QObject):
 
     @Slot(str, result=str)
     def image(self, key):
+        if key.startswith("mini/"):
+            src = self.miniatures.get(key)
+            return self._provider().register(key, src) if src else ""
         if not key or self.client.api.demo or not self.client.api.my_id:
             return ""
         cover = key.startswith("cover:")
@@ -854,39 +742,32 @@ class Media(QObject):
         request(0, STILL_LIMIT, got)
 
     def _decode_still(self, data, tail=b"", size=0):
-        self.decoder = player = QMediaPlayer(self)
         try:
-            source = _preview_source(player, data, tail, size)
+            handle = _probe_file(data, tail, size)
         except OSError:
             self._finish_still(remember=False)
             return
-        self.sink = QVideoSink(player)
-        player.setVideoSink(self.sink)
-        self.sink.videoFrameChanged.connect(self._frame, Qt.QueuedConnection)
-        player.errorOccurred.connect(self._decoder_error, Qt.QueuedConnection)
-        self.timeout.start()
-        player.setSource(source)
-        player.play()
+        cancelled = self._decoding = Event()
 
-    @Slot()
-    def _decoder_error(self):
-        if self.decoder and self.sender() is self.decoder:
-            self._finish_still()
+        def run():
+            with handle:
+                image = video_frame(handle.fileno(), video_format(data[:16]), 720, 5, cancelled)
+            try:
+                self._still_ready.emit(cancelled, _poster(image))
+            except RuntimeError:
+                pass  # Matty is closing.
 
-    @Slot(QVideoFrame)
-    def _frame(self, frame):
-        if not self.sink or self.sender() is not self.sink or not frame.isValid():
-            return
-        self._finish_still(_poster_jpeg(frame))
+        _still_worker.submit(run)
+
+    @Slot(object, bytes)
+    def _still_decoded(self, job, data):
+        if job is self._decoding:
+            self._finish_still(data)
 
     def _stop_decoder(self):
-        self.timeout.stop()
-        if self.decoder:
-            self.decoder.stop()
-            self.decoder.setVideoSink(None)
-            self.decoder.setSource(QUrl())
-            self.decoder.deleteLater()
-            self.decoder = self.sink = None
+        job, self._decoding = self._decoding, None
+        if job:
+            job.set()
 
     def _finish_still(self, data=b"", remember=True):
         self._stop_decoder()
