@@ -236,6 +236,18 @@ Choose **Manage** in a public or private channel. Matty checks your current role
 
 In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
 
+### Matty Plugin settings
+
+System admins can change the plugin's settings from here. Open **Server admin** from the workspace menu or your profile and choose **Plugin settings**. This needs Matty Plugin 4.10 or newer.
+
+- Pick a section, or type in **Find a setting**. Edits in several sections are saved together with **Save**. Closing with unsaved edits asks first.
+- A saved password or key is never shown. Type a new one to replace it, or choose **Remove the saved one**.
+- Under **App check**, a change that would lock out this copy of Matty, or every browser, asks before it is saved. Undo it in the System Console, which stays open to system admins.
+- If somebody else changes the settings meanwhile, Matty reads them again and keeps your edits for you to review.
+- The birthday list and tools such as backups and clip moderation stay in the System Console. Each section names what it has there.
+
+On TV, press **OK** on a choice to step through its options.
+
 ### Reading messages
 
 By default, the main chat shows thread replies in time order alongside other messages. Select the reply context to open its thread. On TV, hold **OK** and choose **Reply in thread**. Thread drafts stay separate. To group replies under the original message, turn off **Settings → Chat → Show thread replies in main chat**.

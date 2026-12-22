@@ -28,6 +28,7 @@ Item {
             searchDelay.stop()
             query.clear()
             password.clear()
+            settings.dismiss()
             for (const popup of [dashboard, account, approval]) ui.dismissForSwitch(popup)
         }
         function onActionDone() { password.clear() }
@@ -54,6 +55,13 @@ Item {
         title: qsTr("Server admin")
         preferred: 560
         Heading { text: qsTr("Matty Plugin") }
+        AdaptiveButton {
+            objectName: "pluginSettingsOpen"
+            title: qsTr("Plugin settings")
+            glyph: "configure"
+            enabled: !manager.info.installing
+            onTriggered: extras.pluginSettings.open()
+        }
         ExtraText {
             visible: !!manager.update.running
             color: ui.muted
@@ -118,6 +126,8 @@ Item {
             }
         }
     }
+
+    PluginSettings { id: settings }
 
     ExtraSheet {
         id: account
