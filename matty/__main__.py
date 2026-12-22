@@ -458,8 +458,11 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     def sync():
         if win.property("quitting"):
             return
-        count = client.alertCount
-        tray.setToolTip(f"Matty · {count} alerts on other servers" if count else "Matty")
+        count = len(client.unreadRows)
+        tooltip = f"Matty · {count} unread chat{'s' if count != 1 else ''}" if count else "Matty"
+        if client.unreadMentions:
+            tooltip += f" · @ {client.unreadMentions}"
+        tray.setToolTip(tooltip)
         tray.setVisible(
             bool(client.accounts) and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable()
         )
@@ -470,6 +473,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     client.changed.connect(sync)
     client.prefs.connect(sync)
     client.accountChanged.connect(sync)
+    client.unreadChanged.connect(sync)
 
     timeline = win.findChild(QObject, "timeline")
 
@@ -669,7 +673,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         win.quittingChanged.disconnect(retire_window)
         if probe is None:
             app.aboutToQuit.disconnect(closing)
-        for signal in (client.changed, client.prefs, client.accountChanged):
+        for signal in (client.changed, client.prefs, client.accountChanged, client.unreadChanged):
             signal.disconnect(sync)
         client.panelChanged.disconnect(bind_panel)
         win.removeEventFilter(pointer)

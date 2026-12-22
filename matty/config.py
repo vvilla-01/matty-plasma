@@ -22,6 +22,7 @@ DEFAULTS = {
     "accent": "System",
     "notifications": True,
     "notifyAllDms": True,
+    "activityBanners": True,
     "previews": not QUBES,
     "stayOpen": False,
     "confirmLinks": True,

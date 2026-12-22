@@ -1,0 +1,156 @@
+"""Loopback read counters, transient events and durable navigation state."""
+
+import unittest
+from unittest.mock import patch
+
+from PySide6.QtWidgets import QApplication
+
+if __package__:
+    from . import test_session as fixture
+else:
+    import test_session as fixture
+
+
+class Unreads(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture.SessionTests.setUpClass()
+        cls.app = QApplication.instance()
+
+    setUp = fixture.SessionTests.setUp
+    make_client = fixture.SessionTests.make_client
+    tearDown = fixture.SessionTests.tearDown
+    until = fixture.SessionTests.until
+    login = fixture.SessionTests.login
+
+    def send(self, pid, channel="town", mention=False, **fields):
+        post = dict(
+            fixture.HELLO,
+            id=pid,
+            channel_id=channel,
+            create_at=1700000000000,
+            message="Never copy this into Unread",
+        )
+        post.update(fields)
+        self.client._active._event(
+            "posted", dict(post=post, team_id="dev", mentions=["iris"] if mention else [])
+        )
+        self.app.processEvents()
+        return post
+
+    def test_server_counts_survive_disabled_notifications_and_merge_live_messages(self):
+        self.server.channels[0] = dict(fixture.CHANNELS[0], total_msg_count=7)
+        self.server.overrides["GET", "/users/me/teams/dev/channels/members"] = (
+            200,
+            [dict(channel_id="town", msg_count=4, mention_count=1)],
+        )
+        c = self.client
+        c._settings["notifications"] = False
+        arrivals = []
+        c.unreadArrived.connect(arrivals.append)
+        self.login()
+        self.until(lambda: c.unreadMentions == 1)
+        self.assertEqual(c.unreadRows[0]["messages"], 3)
+        self.send("second", mention=True)
+        self.send("second", mention=True)
+        self.send("system", type="system_join_channel")
+        self.send("self", user_id="iris")
+        self.assertEqual(c.unreadRows[0]["messages"], 4)
+        self.assertEqual(c.unreadMentions, 2)
+        self.assertEqual(arrivals, [])
+        self.assertFalse(c._active.alerts)
+        self.assertNotIn("Never copy", repr((c.unreadRows, c._active.unreads)))
+        self.assertNotIn(self.server.token, repr(c.unreadRows))
+        c._active._event("channel_viewed", dict(channel_id="town", user_id="otto"))
+        self.app.processEvents()
+        self.assertEqual(c.unreadMentions, 2)
+        c._active._event("channel_viewed", dict(channel_id="town", user_id="iris"))
+        self.until(lambda: not c.unreadRows)
+        self.assertFalse(c.channel["unread"])
+
+    def test_muting_deletion_and_expired_desktop_notification(self):
+        self.server.overrides["GET", "/users/me/teams/dev/channels/members"] = (
+            200,
+            [dict(channel_id="town", msg_count=1, notify_props={"mark_unread": "mention"})],
+        )
+        self.login()
+        c = self.client
+        arrivals = []
+        c.unreadArrived.connect(arrivals.append)
+        self.send("quiet")
+        self.assertFalse(c.unreadRows)
+        self.assertFalse(arrivals)
+        mention = self.send("ping", mention=True)
+        self.assertEqual(arrivals, [c.unreadRows[0]["id"]])
+        c._active.dismiss("ping")
+        self.app.processEvents()
+        self.assertEqual(c.unreadMentions, 1)
+        c._active._event("post_deleted", dict(post=mention))
+        self.until(lambda: not c.unreadRows)
+        self.assertFalse(c.unreadMentions)
+
+    def test_thread_receipts_and_channel_read_are_scoped(self):
+        c = self.client
+        c._settings["showThreadReplies"] = False
+        self.login()
+        self.send("reply", mention=True, root_id="hello")
+        self.send("dm", channel="direct")
+        self.send("another")
+        self.assertEqual(
+            [(r["thread"], r["direct"]) for r in c.unreadRows],
+            [(True, False), (False, True), (False, False)],
+        )
+        self.assertEqual(c.unreadRows[1]["label"], "Otto")
+        thread = c.unreadRows[0]["id"]
+        c._active.seen("town", "")
+        self.until(lambda: len(c.unreadRows) == 2)
+        with patch.object(c, "_open") as opened:
+            c.openUnread(thread)
+            opened.assert_called_once_with("town", "hello")
+        c._active.seen("town", "hello", 1700000000000)
+        self.until(lambda: len(c.unreadRows) == 1)
+        self.assertTrue(c.unreadRows[0]["direct"])
+        c._active._event("user_removed", dict(channel_id="direct", user_id="iris"))
+        self.until(lambda: not c.unreadRows)
+
+    def test_reconnect_respects_remote_read_and_keeps_grouped_and_newer_replies(self):
+        c = self.client
+        c._settings["showThreadReplies"] = False
+        self.login()
+        self.send("rootping", mention=True)
+        self.send("reply", mention=True, root_id="hello")
+        self.assertEqual(c.unreadMentions, 2)
+        self.server.overrides["GET", "/users/me/teams/dev/channels/members"] = (
+            200,
+            [dict(channel_id="town", msg_count=1, last_viewed_at=1700000000000)],
+        )
+        c._sync()
+        self.until(lambda: c.unreadMentions == 1 and not c.api.replies)
+        self.assertTrue(c.unreadRows[0]["thread"])
+        self.assertEqual(set(c._active.alerts), {"reply"})
+        self.send("next", mention=True, create_at=1700000000100)
+        c._sync()
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.unreadMentions, 2)
+        self.assertEqual(set(c._active.unreads), {"next", "reply"})
+
+    def test_server_read_of_root_does_not_depend_on_hidden_reply_timestamp(self):
+        c = self.client
+        c._settings["showThreadReplies"] = False
+        self.login()
+        c.channel.update(unread=True, mentions=1, last_post_at=1700000001000)
+        c.navigation.emit()
+        self.until(lambda: c.unreadMentions == 1)
+        c._active.seen("town", "", 1700000000000, inline=False, delivered=True)
+        self.until(lambda: not c.unreadRows)
+
+    def test_read_through_one_mention_keeps_newer_equal_timestamp(self):
+        self.login()
+        c = self.client
+        self.send("first", mention=True)
+        self.send("second", mention=True)
+        c._active.seen("town", "", 1700000000000, "first")
+        self.app.processEvents()
+        self.assertEqual(list(c._active.unreads), ["second"])
+        self.assertEqual(c.unreadMentions, 1)
+        self.assertEqual(c.channel["mentions"], 1)

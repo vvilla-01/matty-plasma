@@ -24,7 +24,7 @@ FocusScope {
     readonly property string modelName: hp ? qsTr("HP MCE 438584-001") : keyboard ? qsTr("Keyboard") : qsTr("TV remote")
     readonly property var bindings: (hp ? [
         [qsTr("DVD Menu"), qsTr("Channel tools / viewer controls")],
-        [qsTr("Guide"), qsTr("Open channels")],
+        [qsTr("Guide"), qsTr("Channels / twice for Unread")],
         [qsTr("Live TV"), qsTr("Jump to latest")],
         [qsTr("Recorded TV"), qsTr("Search messages")],
         [qsTr("CH + / −"), qsTr("Previous / next channel")],
@@ -40,7 +40,7 @@ FocusScope {
         ["Esc", qsTr("Return to messages")]
     ] : keyboard ? [
         ["F6", qsTr("Channel tools")],
-        ["Ctrl + K", qsTr("Find channels")],
+        ["Ctrl + K / U", qsTr("Channels / Unread")],
         ["Ctrl + F", qsTr("Search messages")],
         ["Ctrl + E", qsTr("Emoji picker")],
         ["End", qsTr("Jump to latest")],

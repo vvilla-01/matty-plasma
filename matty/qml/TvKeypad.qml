@@ -233,7 +233,10 @@ Item {
         if (!["home","guide","previous","next","search","info","write","emoji","recent"].includes(action)) return false
         if (repeat) return true
         if (action==="home") ui.openHome()
-        else if (action==="guide") ui.openChannels()
+        else if (action==="guide") {
+            if (sidebar.visible && ui.tv) ui.search("unread")
+            else ui.openChannels()
+        }
         else if (action==="search") ui.search("search")
         else if (action==="previous" || action==="next") {
             const rows=client.sidebarRows.filter(row=>row.id && row.type!=="H" && row.type!=="V")

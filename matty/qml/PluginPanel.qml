@@ -114,7 +114,7 @@ FocusScope {
                    event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const item = root.Window.window.activeFocusItem
             const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Down
-            const header = [close, refresh, settings].filter(x => x.visible && x.enabled)
+            const header = [close, unreadButton, refresh, settings].filter(x => x.visible && x.enabled)
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
@@ -181,6 +181,17 @@ FocusScope {
                 running: plugin.busy
                 implicitHeight: 24 * root.u
                 implicitWidth: implicitHeight
+            }
+            Tool {
+                id: unreadButton
+                objectName: "panelUnread"
+                visible: client.unreadRows.length>0
+                icon.name: "mail-unread"
+                text: client.unreadMentions ? "@ "+client.unreadMentions :
+                      root.narrow ? String(client.unreadRows.length) : qsTr("%1 unread").arg(client.unreadRows.length)
+                hint: qsTr("Unread chats on all servers")
+                onClicked: ui.search("unread")
+                onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
             }
             Tool {
                 id: refresh

@@ -11,6 +11,38 @@ FocusScope {
     readonly property bool onTimeline: messages.activeFocus && !messages.earlierFocused
     readonly property bool chatReady: visible && ui.active && client.signedIn && !ui.popupFocused && !ui.mediaSurface &&
         !menuOpen && !pasteOpen && !sidebar.menuOpen && !preferences.visible && !finder.visible && !keyboard.visible
+    // A delayed focus request can reach the timeline behind a modal sheet.
+    // Check for its full-window backdrop too. The keypad's suggestion strip
+    // uses a window-sized parent but leaves the conversation unobstructed.
+    readonly property bool covered: {
+        const overlay = C.Overlay.overlay
+        return !!overlay && overlay.children.some(item => item !== remoteTyping && item.visible &&
+            item.width >= overlay.width && item.height >= overlay.height)
+    }
+    // A popup can cover a visible timeline without deactivating the window.
+    // Keep its reading position while covered, and only acknowledge the latest
+    // post when the conversation is back in view and still following the end.
+    readonly property bool readingChat: chatReady && !covered && ui.visible && ui.visibility !== Window.Minimized &&
+        !ui.launching && !ui.launchTransition && !ui.quitting && !ui.tvLanding && !ui.showingPlugin &&
+        !ui.focusInActivity && !restore.visible && !quitTv.visible && !reactionDefaults.visible &&
+        !details.visible && !directPane.visible && !voiceLogin.visible && !openLink.visible &&
+        !upload.visible && !download.visible
+    // Workspace changes can expose the timeline between two property writes
+    // without painting it. Disarm immediately and wait for bindings to settle
+    // before any scroll or focus callback can acknowledge the conversation.
+    property bool receiptsReady: false
+    function armReceipts() {
+        if (!readingChat) return
+        receiptsReady=true
+        client.visibleState(true, followingEnd)
+    }
+    onReadingChatChanged: {
+        if (readingChat) Qt.callLater(armReceipts)
+        else {
+            receiptsReady=false
+            client.visibleState(false, followingEnd)
+        }
+    }
     readonly property bool vimEnabled: !!client.settings.vimKeys && ui.controller==="Keyboard" && chatReady
     readonly property bool dictationReady: chatReady && activeFocus && !ui.quitting && !client.template &&
         !!client.channelId && compose.visible && compose.enabled && !compose.readOnly && !compose.inputMethodComposing
@@ -88,7 +120,7 @@ FocusScope {
         return true
     }
     function moveButton(button, event) {
-        const header=[backButton,jumpButton,follow,pins,find,members,infoButton]
+        const header=[backButton,serverAlerts,jumpButton,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
         if (!tv && (!inHeader || (event.modifiers & ~Qt.KeypadModifier))) return
         const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
@@ -184,7 +216,7 @@ FocusScope {
         unread=0
         scrollOffset=0
         restoring=false
-        client.visibleState(visible,true)
+        client.visibleState(receiptsReady && readingChat,true)
         schedulePosition()
     }
     function schedulePosition() {
@@ -296,7 +328,7 @@ FocusScope {
         followingEnd=scrollOffset<20 && (!remote || messages.currentIndex===messages.count-1) &&
                      !(motion.running && motion.direction<0)
         refreshUnread()
-        client.visibleState(visible,followingEnd)
+        client.visibleState(receiptsReady && readingChat,followingEnd)
         if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
             client.nearStart()
     }
@@ -367,7 +399,6 @@ FocusScope {
             motion.stop()
             remove.close()
         }
-        client.visibleState(visible,followingEnd)
         if (visible) schedulePosition()
     }
     Connections {
@@ -413,7 +444,7 @@ FocusScope {
             chat.followingEnd=false
             chat.selectedPost=chat.anchorPost=id
             chat.anchorOffset=0
-            client.visibleState(chat.visible,false)
+            client.visibleState(chat.receiptsReady && chat.readingChat,false)
             chat.schedulePosition()
             if (chat.tv) chat.focusMessages()
         }
@@ -484,19 +515,44 @@ FocusScope {
                     Layout.fillWidth: true
                     C.Label {
                         objectName: "chatServer"
-                        Layout.fillWidth: true; elide: Text.ElideMiddle
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
                         color: ui.muted; text: ui.serverName; textFormat: Text.PlainText
                         font.pixelSize: (chat.tv ? 14 : 12)*chat.u
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Switch server · %1").arg(ui.serverName)
+                        Accessible.onPressAction: sidebar.switchServer()
+                        TapHandler { onTapped: sidebar.switchServer() }
                     }
-                    C.Label {
+                    C.AbstractButton {
+                        id: serverAlerts
                         objectName: "chatServerAlerts"
-                        visible: client.alertCount>0
-                        text: client.alertCount>99 ? "99+" : client.alertCount
-                        color: "white"; horizontalAlignment: Text.AlignHCenter; font.bold: true
-                        leftPadding: 6; rightPadding: 6; font.pixelSize: 12*chat.u
-                        background: Rectangle { radius: height/2; color: "#b42444" }
+                        readonly property bool nativeKeys: chat.tv
+                        readonly property int count: ui.narrow && ui.serverName ? client.unreadRows.length : 0
+                        readonly property int mentions: count ? client.unreadMentions : 0
+                        visible: count>0
+                        implicitWidth: implicitContentWidth + 18*chat.u
+                        implicitHeight: (chat.tv ? 28 : 23)*chat.u
+                        text: (mentions ? "@ " : "") + qsTr("%1 unread").arg(count>99 ? "99+" : count)
+                        Accessible.name: mentions ? qsTr("Open unread chats · %1 unread · %2 mentions").arg(count).arg(mentions)
+                                                  : qsTr("Open unread chats · %1 unread").arg(count)
+                        contentItem: C.Label {
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: serverAlerts.text
+                            color: serverAlerts.mentions || ui.accent.hslLightness<=.56 ? "white" : "#111723"
+                            font.pixelSize: (chat.tv ? 15 : 12)*chat.u
+                            font.weight: Font.DemiBold
+                        }
+                        background: Rectangle {
+                            radius: height/2
+                            color: serverAlerts.mentions ? "#b42444" : ui.accent
+                            border.color: ui.fg
+                            border.width: serverAlerts.activeFocus || (!chat.tv && serverAlerts.hovered) ? 2 : 0
+                        }
+                        onClicked: ui.search("unread")
+                        onVisibleChanged: if (!visible && activeFocus && chat.chatReady) chat.focusMessages()
+                        Keys.onPressed: event=>chat.moveButton(serverAlerts,event)
                     }
-                    TapHandler { onTapped: sidebar.switchServer() }
                 }
                 C.Label {
                     text: client.rootId ? qsTr("Thread in %1").arg(client.channel.display_name) : client.channel.display_name || qsTr("Conversations")

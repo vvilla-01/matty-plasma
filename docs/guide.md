@@ -38,6 +38,14 @@ On Bigscreen, press Menu from expanded playback to switch servers. Press Up from
 
 After a reported network loss or a switch between Ethernet and Wi-Fi, Matty checks the existing server connections and retries dropped ones. An established voice call that needs to rejoin comes back muted on the original account. Switching workspaces alone keeps the existing call.
 
+### Find unread chats
+
+Open **Unread** in the sidebar or press **Ctrl+U**. On Bigscreen, choose **Home → Activity → Unread**. Activity opens directly on Unread when messages are waiting. On an HP MCE remote, press **Guide** for channels and **Guide** again for Unread. Press **Down** to browse the list and **OK** to open a conversation on its original server.
+
+The list puts mentions first, then direct and group messages, then other unread channels. The red **@** badge counts mentions. A blue dot marks other unread activity. The number on the Unread tab counts conversations across connected servers. Live replies appear with their channel unless you use grouped threads. Opening the list leaves the messages unread. Return to the latest messages in a chat to mark it read.
+
+If you're in Settings or another part of Matty, an in-app banner shows a mention for eight seconds. Other messages get a shorter banner. Turn off **Settings → Notifications → Show new message banners inside Matty** to keep just the badges and KDE alerts. Turning off previews hides conversation and server names in the banner and the Home activity summary. The Unread list still identifies the destinations when you open it. Muted channels only appear for mentions.
+
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
 For alerts after quitting, configure [UnifiedPush](push.md) per server under **Settings → Notifications**. This option needs a compatible distributor and saved session. A small D-Bus receiver starts on delivery and exits when idle.
@@ -72,7 +80,7 @@ In TV Settings, **Up** and **Down** move through enabled settings across categor
 
 Open **Settings → Controller**. On TV, press OK before browsing controller layouts, then OK to apply one. **Auto** uses HP MCE on Bigscreen and Keyboard on desktop. Choosing the **TV remote** or **Keyboard** profile suspends the MCE number pad without changing your saved T9 mode. In the **Keyboard** profile, enable **Vim shortcuts** for a second set of controls.
 
-- **Keyboard** uses F6 for channel tools, Ctrl+K for channels and Ctrl+F for search. The regular keyboard shortcuts remain available with Vim shortcuts enabled.
+- **Keyboard** uses F6 for channel tools, Ctrl+U for unread chats, Ctrl+K for channels and Ctrl+F for search. The regular keyboard shortcuts remain available with Vim shortcuts enabled.
 - **Vim shortcuts** work while reading messages. Press **j** or **k** to move down or up, **h** for channels, **i** or **l** to write, **/** to search, **gg** for the first loaded message and **Shift+G** for the latest. Press **Esc** in the composer to return to the messages. Text fields keep normal typing.
 - **TV remote** needs only directions, OK and Back. From the message list, tap **Right** to write or hold **Right** for half a second to reach the channel tools.
 - **HP MCE 438584-001** uses the [438584-001 button layout](https://www.keystoneenterprises.com/hp-remote-control-all-in-one-tv-remote-for-windows-media-center-438584-001.html) and [Linux RC6 MCE bindings](https://github.com/torvalds/linux/blob/master/drivers/media/rc/keymaps/rc-rc6-mce.c). Plasma can reserve the ⓘ and Start buttons. Matty listens for keys in its focused window and never changes the system keymap. Menu and Info still work where [Bigscreen](https://plasma-bigscreen.org/docs/inputs/) passes them through.
@@ -93,7 +101,7 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
 | Recorded TV and Live TV | Search messages or jump to the newest post respectively |
 | Hold ● Record or F9 | Dictate a draft in chat. Release to finish |
-| Guide and CH +/− | Open the channel list or move between visible text conversations |
+| Guide and CH +/− | Guide opens channels, then Unread. CH +/− moves between visible text conversations |
 | Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
 | DVD Menu in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
@@ -103,7 +111,7 @@ Press **Down** from **Earlier messages** to resume reading the oldest loaded pos
 
 Open **Home → Messages** for direct and group messages. The channel list omits the automatic Direct Messages dropdown. Favorites and conversations you place in a custom category stay there.
 
-On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Mentions** in the sidebar. Use the tabs to switch between personal mentions in this team, followed threads and saved posts. Choose the active tab again to refresh it. Open a result to read it in context.
+On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Unread** in the sidebar. The tabs group unread chats across servers, personal mentions in this team, followed threads and saved posts. Unread updates automatically. Open a result to read it in context.
 
 Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
 
@@ -296,7 +304,7 @@ Matty ships as a pair of unsigned development RPMs. One contains the app and the
 Read the [security and trust guide](security.md). If you received a local build with its checksums, run `bash tools/install_confined.sh --check-only` from the source directory to check the pair. Then run the following commands from the directory containing the RPMs.
 
 ```sh
-sudo dnf install ./matty-plasma-0.35.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.35.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.36.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.36.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

@@ -40,11 +40,25 @@ C.Dialog {
     readonly property Item closeButton: tv ? dismiss.item : standardButton(C.Dialog.Close)
     readonly property color foreground: tv ? ui.fg : palette.windowText
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#09172a" : "white"
-    readonly property bool activity: ["mentions","threads","unreadThreads","saved"].includes(mode)
-    readonly property Item activeTab: mode==="mentions" ? mentions : mode==="saved" ? saved : threads
+    readonly property bool unread: mode==="unread"
+    readonly property bool activity: unread || ["mentions","threads","unreadThreads","saved"].includes(mode)
+    readonly property Item activeTab: unread ? unreadTab : mode==="mentions" ? mentions : mode==="saved" ? saved : threads
+    readonly property var unreadRows: visible && activity ? client.unreadRows : []
+    function loadFeed(initial) {
+        searchDelay.stop()
+        // The unread list is local to the signed-in sessions. Discard a late
+        // response from the previous feed without starting another search.
+        if (unread) client.cancelFinder()
+        else client.search(mode,initial)
+    }
+    function openUnread(id) {
+        if (!id || !visible || !unread) return
+        ui.dismissForSwitch(finder)
+        client.openUnread(id)
+    }
     readonly property var rooms: {
         const byId = Object.create(null)
-        if (visible && (activity || mode==="search" || mode==="pinned" || mode==="channels")) {
+        if (visible && !unread && (activity || mode==="search" || mode==="pinned" || mode==="channels")) {
             for (const room of client.channels) {
                 const name=room.display_name || room.name || ""
                 byId[room.id]=(["P","O"].includes(room.type) ? "# " : "") + name
@@ -116,7 +130,7 @@ C.Dialog {
         selected=[]
         grouping=false
     }
-    onOpened: if (tv) {
+    onOpened: if (tv || unread) {
         if (inbox) focusResults()
         else if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
         else if (activity) activeTab.forceActiveFocus(Qt.TabFocusReason)
@@ -130,8 +144,7 @@ C.Dialog {
         conversation=client.channelId
         mode = kind; grouping=false; selected=[]
         query.text=initial
-        searchDelay.stop()
-        client.search(mode,initial)
+        loadFeed(initial)
         // Direct conversations are local. Populate before open(), which can
         // emit opened synchronously on styles without a transition.
         open()
@@ -172,7 +185,7 @@ C.Dialog {
             visible: finder.activity && !!text
             horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText
             elide: Text.ElideRight; color: finder.tv ? ui.muted : finder.foreground
-            text: finder.mode==="saved" ? ui.serverName : sidebar.team.display_name || ""
+            text: finder.unread ? qsTr("All servers") : finder.mode==="saved" ? ui.serverName : sidebar.team.display_name || ""
         }
         C.Label {
             visible: finder.tv && results.count>1 && results.activeFocus
@@ -227,6 +240,7 @@ C.Dialog {
         required property string feed
         objectName: "activity-"+feed
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         Layout.preferredWidth: 1
         highlighted: tab===finder.activeTab
         Accessible.role: Accessible.PageTab
@@ -239,12 +253,12 @@ C.Dialog {
         onClicked: {
             // Pressing the selected tab again refreshes that feed.
             if (!highlighted) finder.mode=feed
-            client.search(finder.mode,"")
+            finder.loadFeed("")
         }
         Keys.onPressed: event=>{
             if (event.key===Qt.Key_Left || event.key===Qt.Key_Right) {
-                const tabs=[mentions,threads,saved]
-                tabs[(tabs.indexOf(tab)+(event.key===Qt.Key_Left ? 2 : 1))%3].forceActiveFocus(Qt.TabFocusReason)
+                const tabs=[mentions,threads,saved,unreadTab]
+                tabs[(tabs.indexOf(tab)+(event.key===Qt.Key_Left ? tabs.length-1 : 1))%tabs.length].forceActiveFocus(Qt.TabFocusReason)
             } else if (event.key===Qt.Key_Up && finder.tv) {
                 dismiss.takeFocus()
             } else if (event.key===Qt.Key_Select) {
@@ -252,7 +266,10 @@ C.Dialog {
             } else if (event.key===Qt.Key_Down) {
                 if (!highlighted) tab.click()
                 if (threadFilter.visible) threadFilter.forceActiveFocus(Qt.TabFocusReason)
-                else if (results.count) results.forceActiveFocus(Qt.TabFocusReason)
+                else if (results.count) {
+                    if (finder.unread) results.currentIndex=0
+                    results.forceActiveFocus(Qt.TabFocusReason)
+                }
             } else return
             event.accepted=true
         }
@@ -270,6 +287,13 @@ C.Dialog {
             FeedTab { id: mentions; feed: "mentions"; text: qsTr("Mentions"); icon.name: "notifications" }
             FeedTab { id: threads; feed: "threads"; text: qsTr("Threads"); icon.name: "view-conversation-balloon" }
             FeedTab { id: saved; feed: "saved"; text: qsTr("Saved"); icon.name: "bookmarks" }
+            FeedTab {
+                id: unreadTab
+                feed: "unread"
+                readonly property int count: finder.unreadRows.length
+                text: count ? qsTr("Unread (%1)").arg(count>99 ? "99+" : count) : qsTr("Unread")
+                icon.name: width>155*ui.scale ? "mail-unread" : ""
+            }
         }
         RowLayout {
             visible: finder.inbox ? finder.filtering : finder.scoped || ["channels","teams","search","people","direct"].includes(finder.mode)
@@ -394,11 +418,31 @@ C.Dialog {
             objectName: "finderResults"
             enabled: !finder.pending
             readonly property bool nativeKeys: finder.tv
+            // Replacing a QVariantList resets ListView's currentIndex. Preserve
+            // the selected conversation across priority changes and new tags.
+            readonly property var incoming: finder.unread ? finder.unreadRows : []
+            property var unreadModel: []
+            onIncomingChanged: {
+                const index=currentIndex
+                const key=unreadModel[index]?.id
+                const focused=activeFocus
+                unreadModel=incoming
+                if (!finder.unread || !finder.visible) return
+                if (!incoming.length) {
+                    if (focused) unreadTab.forceActiveFocus(Qt.TabFocusReason)
+                    return
+                }
+                const match=key ? incoming.findIndex(item=>item.id===key) : -1
+                currentIndex=match>=0 ? match : key ? Math.min(index,incoming.length-1) : 0
+                if (focused) positionViewAtIndex(currentIndex,ListView.Contain)
+            }
             onActiveFocusChanged: if (activeFocus && count && currentIndex<0) currentIndex=0
             Keys.onPressed: event=>{
-                if (!finder.tv) return
+                if (!finder.tv && !finder.unread) return
                 if ([Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return].includes(event.key)) {
-                    if (currentItem) currentItem.click()
+                    if (finder.unread) {
+                        if (!event.isAutoRepeat) finder.openUnread(unreadModel[currentIndex]?.id)
+                    } else if (currentItem) currentItem.click()
                 } else if (event.key===Qt.Key_Up || event.key===Qt.Key_Left) {
                     if (event.key===Qt.Key_Up && currentIndex>0) decrementCurrentIndex()
                     else if (finder.inbox && !finder.filtering) filterMessages.forceActiveFocus(Qt.TabFocusReason)
@@ -417,20 +461,21 @@ C.Dialog {
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true
             spacing: finder.tv ? 6*ui.scale : 0
             highlightMoveDuration: 0
-            model: finder.grouping ? client.results.filter(person=>person.id!==client.myId) : client.results
+            model: finder.unread ? unreadModel : finder.grouping ? client.results.filter(person=>person.id!==client.myId) : client.results
             C.ScrollBar.vertical: C.ScrollBar {
                 id: scrollbar
                 policy: finder.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
             }
-            C.BusyIndicator { anchors.centerIn: parent; running: client.searching; visible: running }
+            C.BusyIndicator { anchors.centerIn: parent; running: !finder.unread && client.searching; visible: running }
             C.Label {
                 anchors.centerIn: parent
                 width: parent.width-20*ui.scale
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText
-                visible: !client.searching && !results.count
+                visible: (finder.unread || !client.searching) && !results.count
                 color: finder.tv ? ui.muted : finder.foreground
-                text: client.searchError || (finder.scoped && !query.text.trim() ? qsTr("Search this conversation") :
+                text: finder.unread ? qsTr("No unread conversations.") :
+                      client.searchError || (finder.scoped && !query.text.trim() ? qsTr("Search this conversation") :
                       finder.mode==="search" && !query.text ? qsTr("Search across this team") :
                       finder.inbox && !finder.filtering ? qsTr("Choose New message to start a conversation.") :
                       finder.mode==="mentions" ? qsTr("No mentions of @%1 in this team.").arg(client.me.username || "") :
@@ -445,6 +490,7 @@ C.Dialog {
                 readonly property bool person: finder.mode==="people"
                 readonly property bool direct: finder.inbox && modelData.type==="D"
                 readonly property bool room: finder.mode==="channels"
+                readonly property bool tagged: finder.unread && modelData.mentions>0
                 readonly property bool picked: finder.grouping && finder.recipients.includes(modelData.id)
                 readonly property string membership: room ? (finder.rooms[modelData.id] ? qsTr("Joined") : qsTr("Join")) : ""
                 readonly property string channel: finder.rooms[modelData.channel_id] || ""
@@ -459,15 +505,17 @@ C.Dialog {
                     }
                 }
                 width: Math.max(0,results.width-(finder.tv ? 0 : scrollbar.width+2))
-                height: Math.ceil(Math.max((finder.inbox ? 76 : finder.tv ? 56 : 36)*ui.scale, details.implicitHeight+row.topPadding+row.bottomPadding))
+                height: Math.ceil(Math.max((finder.inbox ? 76 : finder.unread ? finder.tv ? 80 : 60 : finder.tv ? 56 : 36)*ui.scale, details.implicitHeight+row.topPadding+row.bottomPadding))
                 leftPadding: (finder.inbox ? 82 : person ? 58 : 12)*ui.scale
                 rightPadding: indicator.visible ? indicator.implicitWidth+24*ui.scale : 12*ui.scale
-                highlighted: finder.tv && results.activeFocus && ListView.isCurrentItem
-                Accessible.name: [row.author,row.channel,heading.text,subtitle.text,indicator.text].filter(Boolean).join(", ")
+                highlighted: (finder.tv || finder.unread) && results.activeFocus && ListView.isCurrentItem
+                Accessible.name: [row.author,row.channel,heading.text,subtitle.text,
+                    tagged ? qsTr("%1 mentions").arg(modelData.mentions) : indicator.text].filter(Boolean).join(", ")
                 Accessible.selected: picked
                 activeFocusOnTab: !finder.tv
                 readonly property bool nativeKeys: finder.tv
-                readonly property color ink: finder.tv ? highlighted ? finder.onAccent : ui.fg : palette.text
+                readonly property color ink: finder.tv ? highlighted ? finder.onAccent : ui.fg :
+                    highlighted ? palette.highlightedText : palette.text
                 Binding { target: row.background; property: "visible"; value: false; when: finder.tv }
                 Rectangle {
                     visible: finder.tv; z: -1
@@ -497,11 +545,21 @@ C.Dialog {
                     id: indicator
                     anchors { right: parent.right; rightMargin: 12*ui.scale; verticalCenter: parent.verticalCenter }
                     visible: !!text
-                    color: finder.tv && !row.highlighted ? ui.accent : row.ink
+                    padding: finder.unread ? 5*ui.scale : 0
+                    leftPadding: finder.unread ? 11*ui.scale : 0
+                    rightPadding: leftPadding
+                    color: finder.unread ? "white" : finder.tv && !row.highlighted ? ui.accent : row.ink
                     font.weight: Font.DemiBold
-                    text: finder.inbox ? (row.modelData.muted ? qsTr("Muted") : row.modelData.unread ? qsTr("Unread") : "›") :
+                    text: row.tagged ? "@ " + (row.modelData.mentions>99 ? "99+" : row.modelData.mentions) :
+                          finder.unread ? (row.modelData.messages>0 ? qsTr("%1 new").arg(row.modelData.messages>99 ? "99+" : row.modelData.messages) : qsTr("Unread")) :
+                          finder.inbox ? (row.modelData.muted ? qsTr("Muted") : row.modelData.unread ? qsTr("Unread") : "›") :
                           row.picked ? qsTr("✓ Selected") : row.membership
                     font.pixelSize: Math.round((finder.tv ? 17 : 14)*ui.scale)
+                    background: Rectangle {
+                        visible: finder.unread
+                        color: row.tagged ? "#b8214b" : "#14599a"
+                        radius: height/2
+                    }
                 }
                 contentItem: ColumnLayout {
                     id: details
@@ -516,10 +574,11 @@ C.Dialog {
                     C.Label {
                         id: heading
                         Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText
-                        font.pixelSize: (finder.inbox ? 20 : finder.tv ? 17 : 15)*ui.scale
-                        font.weight: finder.inbox || row.person || row.room ? Font.DemiBold : Font.Normal
+                        font.pixelSize: (finder.inbox || (finder.unread && finder.tv) ? 20 : finder.tv ? 17 : 15)*ui.scale
+                        font.weight: finder.unread || finder.inbox || row.person || row.room ? Font.DemiBold : Font.Normal
                         color: row.ink
-                        text: row.person ? ui.fullname(row.modelData) : row.room ? row.modelData.display_name || row.modelData.name || "" :
+                        text: finder.unread ? row.modelData.label || "" :
+                            row.person ? ui.fullname(row.modelData) : row.room ? row.modelData.display_name || row.modelData.name || "" :
                             row.modelData.message || row.modelData.display_name || row.modelData.username || qsTr("Attachment")
                         elide: Text.ElideRight
                     }
@@ -540,11 +599,17 @@ C.Dialog {
                     C.Label {
                         id: subtitle
                         Layout.fillWidth: true; elide: Text.ElideRight; opacity: .8; textFormat: Text.PlainText
-                        readonly property double timestamp: row.modelData.last_reply_at || row.modelData.create_at || 0
-                        wrapMode: row.room ? Text.Wrap : Text.NoWrap; maximumLineCount: row.room ? 2 : 1
+                        readonly property double timestamp: row.modelData.last || row.modelData.last_reply_at || row.modelData.create_at || 0
+                        wrapMode: row.room || finder.unread ? Text.Wrap : Text.NoWrap; maximumLineCount: row.room || finder.unread ? 2 : 1
                         color: row.ink
                         visible: !!text
-                        text: row.person ? ["@"+row.modelData.username, row.modelData.is_bot ? qsTr("Bot") : "",
+                        text: finder.unread ? [
+                            row.modelData.siteName, row.modelData.teamName,
+                            row.modelData.thread ? qsTr("Thread") : row.modelData.direct ? qsTr("Direct message") : "",
+                            row.tagged && row.modelData.messages>0 ? qsTr("%1 new").arg(row.modelData.messages) : "",
+                            timestamp ? Qt.formatDateTime(new Date(timestamp),"ddd hh:mm") : ""
+                        ].filter(Boolean).join("  ·  ")
+                            : row.person ? ["@"+row.modelData.username, row.modelData.is_bot ? qsTr("Bot") : "",
                                             row.modelData.id===client.myId ? qsTr("You") : "",portrait.item?.presenceLabel].filter(Boolean).join("  ·  ")
                             : row.room ? [row.modelData.type==="P" ? qsTr("Private") : qsTr("Public"),row.modelData.purpose].filter(Boolean).join("  ·  ")
                             : finder.inbox ? (row.direct ? [qsTr("Direct message"),portrait.item?.presenceLabel].filter(Boolean).join("  ·  ") : qsTr("Group message"))
@@ -553,7 +618,9 @@ C.Dialog {
                     }
                 }
                 onClicked: {
-                    if (finder.grouping) {
+                    if (finder.unread) {
+                        finder.openUnread(modelData.id)
+                    } else if (finder.grouping) {
                         const personId=modelData.id
                         finder.issue=""
                         if (picked) finder.selected=finder.selected.filter(user=>user.id!==personId)
@@ -573,7 +640,7 @@ C.Dialog {
             visible: finder.tv
             spacing: 16*ui.scale
             TvHint { button: "↑ ↓"; action: qsTr("Move") }
-            TvHint { button: qsTr("OK"); action: finder.inbox ? qsTr("Open") : qsTr("Select") }
+            TvHint { button: qsTr("OK"); action: finder.inbox || finder.unread ? qsTr("Open") : qsTr("Select") }
             Item { Layout.fillWidth: true }
             TvHint { visible: finder.inbox; button: "←"; action: qsTr("Search") }
             TvHint { visible: finder.inbox; button: "→"; action: qsTr("New message") }

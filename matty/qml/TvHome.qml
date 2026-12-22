@@ -12,6 +12,16 @@ FocusScope {
     readonly property string title: client.channel.display_name || client.channel.name || qsTr("Conversations")
     readonly property string teamName: sidebar.team.display_name || ui.serverName
     readonly property string description: client.channelDescription(client.channel.header || client.channel.purpose || "")
+    readonly property var unreadRows: visible ? client.unreadRows : []
+    readonly property var priority: unreadRows[0] || ({})
+    readonly property int mentions: visible ? client.unreadMentions : 0
+    readonly property string activityTitle: mentions ? (mentions===1 ? qsTr("1 mention") : qsTr("%1 mentions").arg(mentions)) :
+        priority.direct ? qsTr("Direct message") : priority.thread ? qsTr("Thread reply") : qsTr("New messages")
+    readonly property string activityLocation: {
+        if (!client.settings.previews) return ""
+        const location=[priority.label,priority.siteName].filter(Boolean).join("  ·  ")
+        return unreadRows.length>1 ? qsTr("Includes %1").arg(location) : location
+    }
     readonly property var others: {
         if (!visible) return []
         const rows=client.sidebarRows.filter(c=>c.id && c.id!==client.channelId && c.type!=="H")
@@ -145,7 +155,7 @@ FocusScope {
             }
         }
         contentItem: Item {
-            implicitWidth: caption.implicitWidth + (tile.symbol ? 31*screen.u : 0) + (tile.badge ? 31*screen.u : 0)
+            implicitWidth: caption.implicitWidth + (tile.symbol ? 31*screen.u : 0) + (dot.visible ? dot.width+9*screen.u : 0)
             K.Icon {
                 id: icon
                 visible: !!tile.symbol
@@ -211,43 +221,107 @@ FocusScope {
             Tile { id: servers; objectName: "homeServers"; small: true; symbol: client.isDemo ? "application-exit" : "network-server"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Servers"); badge: client.alertCount; onClicked: client.isDemo ? client.disconnectServer() : sidebar.switchServer() }
             Tile { id: lookup; objectName: "homeSearch"; small: true; symbol: "search"; text: qsTr("Search"); onClicked: ui.search("search") }
             Tile { id: settings; objectName: "homeSettings"; small: true; symbol: "configure"; text: qsTr("Settings"); onClicked: ui.settings() }
-            Tile { id: activity; objectName: "homeActivity"; small: true; symbol: "notifications"; text: qsTr("Activity"); onClicked: ui.search("mentions") }
+            Tile {
+                id: activity; objectName: "homeActivity"; small: true
+                symbol: "notifications"; text: qsTr("Activity")
+                badge: screen.unreadRows.length
+                Accessible.name: badge ? qsTr("Activity, %1 unread conversations").arg(badge) + ", " + screen.activityTitle : text
+                onClicked: ui.search(badge ? "unread" : "mentions")
+            }
             Label { visible: !screen.tight; Layout.leftMargin: 10*screen.u; text: Qt.formatTime(screen.now,"hh:mm"); font.pixelSize: Math.round(20*screen.u); font.weight: Font.DemiBold }
         }
-        ColumnLayout {
+        RowLayout {
             Layout.fillHeight: true; Layout.fillWidth: true
-            spacing: 4*screen.u
-            Item { Layout.fillHeight: true }
-            Label {
-                visible: !screen.shortView && !!text; text: screen.teamName
-                Layout.maximumWidth: screen.width*.55
-                color: ui.accent
-                font.weight: Font.DemiBold
+            spacing: 20*screen.u
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 4*screen.u
+                Label {
+                    visible: !screen.shortView && !!text; text: screen.teamName
+                    Layout.maximumWidth: screen.width*.55
+                    color: ui.accent
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.maximumWidth: screen.width*.65
+                    text: (["O","P"].includes(client.channel.type) ? "# " : "")+screen.title
+                    font.pixelSize: Math.round((screen.compact ? 32 : 41)*screen.u)
+                    font.bold: true
+                }
+                Label { visible: !screen.compact && !!text; text: screen.description; textFormat: Text.RichText; color: ui.muted; Layout.maximumWidth: screen.width*.57; maximumLineCount: 1 }
+                Tile {
+                    id: resume
+                    objectName: "homeResume"
+                    small: true
+                    Layout.topMargin: (screen.compact ? 5 : 12)*screen.u
+                    Layout.preferredHeight: 47*screen.u
+                    symbol: "view-conversation-balloon"
+                    text: qsTr("Open conversation")
+                    badge: client.channel.mentions || 0
+                    unread: !!client.channel.unread && !client.channel.muted
+                    onClicked: ui.resumeChat()
+                }
             }
-            Label {
-                Layout.maximumWidth: screen.width*.65
-                text: (["O","P"].includes(client.channel.type) ? "# " : "")+screen.title
-                font.pixelSize: Math.round((screen.compact ? 32 : 41)*screen.u)
-                font.bold: true
+            Item { Layout.fillWidth: true; visible: unreadSummary.visible }
+            // A glance at the highest-priority conversation, without moving
+            // focus from Open conversation or exposing message bodies.
+            Rectangle {
+                id: unreadSummary
+                objectName: "homeUnreadSummary"
+                visible: activity.badge>0 && screen.width>=660*screen.u
+                Layout.preferredWidth: Math.min(325*screen.u,screen.width*.36)
+                implicitHeight: summary.implicitHeight+(screen.compact ? 16 : 30)*screen.u
+                radius: 16*screen.u
+                color: Qt.alpha(ui.panel,.96)
+                border.color: Qt.alpha(ui.fg,.16)
+                ColumnLayout {
+                    id: summary
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors { left: parent.left; right: parent.right; margins: 17*screen.u }
+                    spacing: 4*screen.u
+                    Label {
+                        Layout.fillWidth: true
+                        color: ui.muted; font.weight: Font.DemiBold
+                        font.pixelSize: Math.round(15*screen.u)
+                        text: qsTr("Activity  ·  %1 unread").arg(activity.badge)
+                    }
+                    RowLayout {
+                        spacing: 9*screen.u
+                        Rectangle {
+                            Layout.preferredHeight: 29*screen.u; Layout.preferredWidth: Layout.preferredHeight
+                            radius: width/2
+                            color: screen.mentions ? "#b8214b" : "#14599a"
+                            Label {
+                                visible: screen.mentions>0
+                                anchors.centerIn: parent
+                                text: "@"; font.bold: true; color: "white"
+                            }
+                            K.Icon {
+                                visible: !screen.mentions
+                                anchors.centerIn: parent
+                                source: screen.priority.direct ? "mail-message" : "mail-unread"
+                                width: 18*screen.u; height: width; color: "white"; isMask: true
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: screen.activityTitle
+                            font.pixelSize: Math.round(21*screen.u); font.bold: true
+                        }
+                    }
+                    Label {
+                        visible: !screen.compact && !!text
+                        Layout.fillWidth: true
+                        text: screen.activityLocation
+                    }
+                }
             }
-            Label { visible: !screen.compact && !!text; text: screen.description; textFormat: Text.RichText; color: ui.muted; Layout.maximumWidth: screen.width*.57; maximumLineCount: 1 }
-            Tile {
-                id: resume
-                objectName: "homeResume"
-                small: true
-                Layout.topMargin: (screen.compact ? 5 : 12)*screen.u
-                Layout.preferredHeight: 47*screen.u
-                symbol: "view-conversation-balloon"
-                text: qsTr("Open conversation")
-                onClicked: ui.resumeChat()
-            }
-            Item { Layout.fillHeight: true }
         }
         RowLayout {
             Layout.fillWidth: true; spacing: 14*screen.u
             Layout.preferredHeight: (screen.compact ? 80 : 99)*screen.u
             Layout.maximumHeight: Layout.preferredHeight
-            Tile { id: channels; objectName: "homeChannels"; large: true; symbol: "view-list-details"; text: qsTr("Channels"); onClicked: ui.openChannels() }
+            Tile { id: channels; objectName: "homeChannels"; large: true; symbol: "view-list-details"; text: qsTr("Channels"); badge: client.channelMentions; unread: client.unreadChannels; onClicked: ui.openChannels() }
             Tile { id: direct; objectName: "homeDirect"; large: true; symbol: "mail-message"; text: qsTr("Messages"); badge: client.directCount; tone: ui.dark ? "#b3a5ff" : "#6b4bb6"; onClicked: ui.search("direct") }
             Tile { id: live; objectName: "homeLive"; large: true; visible: plugin.available; symbol: "video-display-symbolic"; text: qsTr("Live"); tone: ui.dark ? "#ff9aaa" : "#a72d4b"; badge: plugin.liveCount; onClicked: screen.section(0) }
             Tile { id: clips; objectName: "homeClips"; large: true; visible: plugin.available; symbol: "media-playback-start"; text: qsTr("Clips"); tone: ui.dark ? "#ffd184" : "#a16010"; onClicked: screen.section(1) }

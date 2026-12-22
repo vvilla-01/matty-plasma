@@ -66,7 +66,7 @@ Rectangle {
         if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
     }
     function shortcuts() {
-        return [workspace,search,mentions,threads,saved,voiceButton,panel].filter(item=>item.visible)
+        return [workspace,search,mentions,threads,saved,voiceButton,panel,unreads].filter(item=>item.visible)
     }
     // Keep the highlighted row rather than the open chat when crossing
     // columns. Channel delegates can be replaced while the rail has focus.
@@ -239,10 +239,10 @@ Rectangle {
             }
             Rectangle {
                 visible: link.count>0; implicitWidth: Math.max(19*nav.u,badge.implicitWidth+10); implicitHeight: 19*nav.u
-                radius: height/2; color: "#d93a54"
-                C.Label { id: badge; text: link.count; anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
+                radius: height/2; color: link===unreads && !client.unreadMentions ? "#146690" : "#c02749"
+                C.Label { id: badge; text: (link===unreads && client.unreadMentions ? "@ " : "")+(link.count>99 ? "99+" : link.count); anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
             }
-            Rectangle { visible: !link.count && link.bold && !link.chosen && !link.focused; implicitHeight: 7; implicitWidth: 7; radius: 4; color: ui.accent }
+            Rectangle { visible: !link.count && link.bold; implicitHeight: 8*nav.u; implicitWidth: implicitHeight; radius: height/2; color: link.focused ? nav.onAccent : ui.accent }
         }
     }
     RowLayout {
@@ -405,6 +405,15 @@ Rectangle {
                     NavItem { id: saved; objectName: "sidebarSaved"; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
                     NavItem { id: voiceButton; objectName: "sidebarMumble"; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
                     NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
+                    NavItem {
+                        id: unreads
+                        objectName: "sidebarUnreads"
+                        text: qsTr("Unread")
+                        glyph: "mail-unread"
+                        count: client.unreadMentions || client.unreadRows.length
+                        Accessible.name: qsTr("%1 unread chats, %2 mentions").arg(client.unreadRows.length).arg(client.unreadMentions)
+                        onClicked: ui.search("unread")
+                    }
                 }
                 Rectangle { visible: !browser.guide; x: 12; y: links.height+2*browser.gap; height: 1; width: Math.max(0,parent.width-24); color: ui.line }
                 ListView {

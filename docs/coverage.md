@@ -1,6 +1,12 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.35.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.36.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.36.0
+
+- **Unread** brings mentions, direct messages and channel activity from connected servers together. Press **Ctrl+U** or use **Guide** twice on an HP MCE remote.
+- Bigscreen Home, chat, the channel list, the plugin panel and Settings show pending activity. In-app banners respect notification and preview settings.
+- A covered or minimized conversation stays unread until you return to its latest messages. The list also follows read receipts from other devices.
 
 ## Changes in 0.35.0
 

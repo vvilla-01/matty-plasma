@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
-from . import policy, webpush
+from . import policy, unreads, webpush
 from .config import Config, Wallet, atomic, read_regular, unlink_private
 from .conversations import valid_id
 from .network import Transport
@@ -488,6 +488,22 @@ class Push(QObject):
             )
         if a and a.user and a.api.my_id == data["user"]:
             thread = data.get("root") or ""
+            kind = data.get("channel_type")
+            direct = kind in ("D", "G")
+            # Push does not carry an explicit mention bit. Classify DMs
+            # separately and leave ambiguous packets as ordinary unread.
+            a.note_unread(
+                pid,
+                unreads.Event(
+                    data["channel"],
+                    thread,
+                    data["at"],
+                    data.get("team") or "",
+                    kind in ("O", "P"),
+                    direct,
+                    str(data.get("channel_name") or "")[:160],
+                ),
+            )
             a.record(data["channel"], thread, pid, data["at"])
             self.client.serverNotification.emit(
                 a.serial, title, text, data["channel"], thread, pid, data.get("team") or "", data["at"]

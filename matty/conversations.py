@@ -24,7 +24,7 @@ def unread(channel, member, collapsed):
     mentions = number(member.get("mention_count" + suffix, member.get("mention_count")))
     props = member.get("notify_props")
     muted = isinstance(props, dict) and props.get("mark_unread") == "mention"
-    return dict(unread=total > read, mentions=mentions, muted=muted)
+    return dict(unread=total > read, mentions=mentions, muted=muted, unreadCount=max(0, total - read))
 
 
 def categories(payload):

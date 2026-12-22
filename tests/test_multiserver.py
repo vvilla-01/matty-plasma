@@ -71,6 +71,43 @@ class MultiServer(unittest.TestCase):
         self.assertEqual({a["url"] for a in c.accounts if a["online"]}, {self.server.url, self.other.url})
         self.assertEqual([a["url"] for a in c.accounts if a["active"]], [self.other.url])
 
+    def test_unread_routes_by_sign_in_and_server_without_consuming_another_server(self):
+        self.connect_both()
+        c = self.client
+        c._settings["notifications"] = False
+        post(self.server, "same")
+        post(self.other, "same")
+        self.until(lambda: c.unreadMentions == 2)
+        self.assertFalse(self.notes)
+        self.assertEqual({r["siteName"] for r in c.unreadRows}, {"Alpha", "Beta"})
+        alpha = next(r["id"] for r in c.unreadRows if r["siteName"] == "Alpha")
+        c.openUnread(alpha)
+        self.ready(self.server)
+        self.assertEqual(c.channelId, "town")
+        self.server.broadcast("channel_viewed", channel_id="town", user_id="iris")
+        self.until(lambda: c.unreadMentions == 1)
+        self.assertEqual(c.unreadRows[0]["siteName"], "Beta")
+        with patch.object(c, "_activate") as jump:
+            c.openUnread(alpha)
+            jump.assert_not_called()
+        self.other.broadcast("channel_viewed", channel_id="town", user_id="iris")
+        self.until(lambda: not c.unreadRows)
+        self.assertFalse(self.notes)
+
+    def test_parked_server_reconciles_membership_without_dropping_direct_messages(self):
+        self.connect_both()
+        c = self.client
+        alpha = c._accounts[self.server.url]
+        post(self.server, "lost")
+        post(self.server, "dm", channel_id="direct")
+        self.until(lambda: len(alpha.unreads) == 2)
+        self.server.channels = [fixture.CHANNELS[1]]
+        alpha.memberships()
+        self.until(lambda: "town" not in alpha.channels and not alpha.api.replies)
+        self.assertEqual(set(alpha.unreads), {"dm"})
+        self.assertEqual(set(alpha.alerts), {"dm"})
+        self.assertTrue(any(r["direct"] and r["siteName"] == "Alpha" for r in c.unreadRows))
+
     def test_parked_server_alerts_and_drafts_are_isolated_across_switches(self):
         c = self.client
         fixture.SessionTests.login(self)

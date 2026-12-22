@@ -7,8 +7,11 @@ import org.kde.kirigami as K
 C.ApplicationWindow {
     id: ui
     objectName: "mainWindow"
+    readonly property string unreadTitle: client.unreadRows.length ?
+        "(" + (client.unreadMentions ? "@ " + client.unreadMentions + " · " : "") +
+        qsTr("%1 unread").arg(client.unreadRows.length) + ") " : ""
     title: client.template ? qsTr("Matty • Template settings") : client.signedIn
-           ? [client.channel.display_name,ui.serverName,"Matty"].filter(Boolean).join(" — ") : "Matty"
+           ? ui.unreadTitle + [client.channel.display_name,ui.serverName,"Matty"].filter(Boolean).join(" — ") : "Matty"
     width: Math.min(1250, Screen.width * 0.94)
     height: Math.min(830, Screen.height * 0.92)
     minimumWidth: 560
@@ -182,8 +185,8 @@ C.ApplicationWindow {
     property bool channelsFromHome: false
     function openHome() {
         if (!tv || !client.signedIn) return
-        showingPlugin=false
         tvLanding=true
+        showingPlugin=false
         Qt.callLater(home.enter)
     }
     function resumeChat() {
@@ -196,9 +199,9 @@ C.ApplicationWindow {
     }
     function openChannels() {
         channelsFromHome=tvLanding
-        tvLanding=false
-        showingPlugin=false
         showNav=true
+        showingPlugin=false
+        tvLanding=false
         Qt.callLater(sidebar.focusActive)
     }
     function leaveHome() {
@@ -274,9 +277,9 @@ C.ApplicationWindow {
     function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
         if (!showingPlugin) panelFromHome=tvLanding
-        tvLanding=false
         voiceSelection=-1
         showingPlugin = true
+        tvLanding=false
         showNav = !narrow
         if (kind) plugin.showPost(kind,key)
     }
@@ -285,8 +288,8 @@ C.ApplicationWindow {
         if (tv && tvLanding) { leaveHome(); return }
         if (showingPlugin) {
             if (tv && panelFromHome) { openHome(); return }
-            showingPlugin = false
             showNav = true
+            showingPlugin = false
             // Wait for hidden TV channel delegates to regain their geometry.
             Qt.callLater(()=>{ if (showNav && !showingPlugin && client.signedIn) sidebar.focusActive() })
             return
@@ -316,10 +319,14 @@ C.ApplicationWindow {
     function dictationKey(action: string): bool { return chat.dictationKey(action) }
     onActiveChanged: if (active && !quitting) {
         if (startMinimized) startMinimized=false
-        client.markViewed()
     }
     onNarrowChanged: showNav = !narrow || !client.channelId
     Shortcut { sequence: "Ctrl+,"; enabled: !ui.launching && !ui.popupFocused; onActivated: ui.settings() }
+    Shortcut {
+        sequence: "Ctrl+U"
+        enabled: !ui.launching && client.signedIn && !ui.popupFocused && !ui.mediaSurface
+        onActivated: ui.search("unread")
+    }
     Shortcut { sequence: "Ctrl+K"; enabled: !ui.launching && client.signedIn; onActivated: ui.search("channels") }
     Shortcut { sequence: "Ctrl+F"; enabled: !ui.launching && client.signedIn; onActivated: ui.search("search") }
     Shortcut {
@@ -411,6 +418,7 @@ C.ApplicationWindow {
     TvKeyboard { id: keyboard }
     TvKeypad { id: remoteTyping }
     Notices {}
+    UnreadNotice {}
     LaunchSplash {
         id: splash
         anchors.fill: parent

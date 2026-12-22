@@ -13,7 +13,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QHttpMultiPart, QHttpPart
 
 from . import conversations as conv
-from . import reactions, spotify, vacuumtube
+from . import reactions, spotify, unreads, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
@@ -84,6 +84,8 @@ class Client(QObject):
     draftRestored = Signal(str)
     newPost = Signal(bool)
     accountChanged = Signal()
+    unreadChanged = Signal()
+    unreadArrived = Signal(str)
     panelChanged = Signal()
     playbackChanged = Signal()
     channelLost = Signal(str, str)
@@ -113,6 +115,37 @@ class Client(QObject):
     @Property(int, notify=accountChanged)
     def alertCount(self):
         return sum(len(account.alerts) for account in self._accounts.values() if not account.active)
+
+    @Property(LIST, notify=unreadChanged)
+    def unreadRows(self):
+        return self._unread_rows
+
+    @Property(int, notify=unreadChanged)
+    def unreadMentions(self):
+        return sum(row["mentions"] for row in self._unread_rows)
+
+    def _refresh_unread(self):
+        pending, self._pending_unread = self._pending_unread, set()
+        rows = unreads.rows(self)
+        if rows != self._unread_rows:
+            self._unread_rows = rows
+            self.unreadChanged.emit()
+        for row in rows:
+            if row["id"] in pending and self._settings["notifications"]:
+                self.unreadArrived.emit(row["id"])
+                break
+
+    @Slot(str)
+    def openUnread(self, key):
+        # Resolve against live memberships, not a row number or a route supplied by QML.
+        for row, (account, team, channel, root) in unreads.conversations(self):
+            if key == row["id"]:
+                if account:
+                    self._activate(account, (team, channel, root))
+                else:
+                    self._open(channel)
+                return
+        self.feedback.emit("This conversation is no longer unread.")
 
     servers = prop("servers", LIST, prefs)
     settings = prop("settings", MAP, prefs)
@@ -328,6 +361,12 @@ class Client(QObject):
         self.window = None
         self.sso = None
         self._accounts = {}
+        self._unread_rows, self._pending_unread = [], set()
+        self._unread_timer = QTimer(self, singleShot=True, interval=0)
+        self._unread_timer.timeout.connect(self._refresh_unread)
+        self.navigation.connect(self._unread_timer.start)
+        self.accountChanged.connect(self._unread_timer.start)
+        self.prefs.connect(self._unread_timer.start)
         self._active = None
         self._idle_plugin, self._idle_voice = plugin, voice
         self._playing = self.routing = None
@@ -554,7 +593,7 @@ class Client(QObject):
         self._cached_session = False
         self._synced = False
         self.atEnd = True
-        self.visibleChat = True
+        self.visibleChat = False
         self._pat = False
         self._requestedUsers = set()
         self._html = {}
@@ -1623,6 +1662,8 @@ class Client(QObject):
             self.feedback.emit(error)
         elif isinstance(data, list):
             self._teams = data
+            if self._active and all(isinstance(t, dict) and conv.valid_id(t.get("id")) for t in data):
+                self._active.prune_unreads({t["id"] for t in data}, set(self._active.unreads))
             self.navigation.emit()
             if data:
                 team, channel, root = self._landing or ("", "", "")
@@ -1655,6 +1696,8 @@ class Client(QObject):
     def _select_team(self, tid, destination=None):
         if not self._signedIn or not conv.valid_id(tid):
             return
+        if self._active and self._teamId:
+            self._active.remember_channels(self._channels)
         self._gen += 1
         self._member_fetch += 1
         self._recent_pages.clear()
@@ -1720,6 +1763,7 @@ class Client(QObject):
     def _channelsForTeam(self, tid, select):
         self._team_fetch += 1
         request, revision = self._team_fetch, self._count_revision.copy()
+        pending = set(self._active.unreads) if self._active else set()
         loaded = set()
 
         def loaded_part(part):
@@ -1754,6 +1798,8 @@ class Client(QObject):
                         continue
                     self._counts[cid] = member
                     self._last_seen[cid] = conv.number(member.get("last_viewed_at"))
+                if self._active and pending:
+                    self._active.reconcile_reads(self._counts, pending)
                 self._label_channels()
                 if (
                     not self._unread_since
@@ -1787,14 +1833,17 @@ class Client(QObject):
             ]
             if not self._channels:
                 self.startupFallback.emit()
-            lost = previous.keys() - {c["id"] for c in self._channels}
+            present = {c["id"] for c in self._channels}
+            if self._active:
+                self._active.prune_unreads({tid}, pending, present)
+            lost = previous.keys() - present
             for removed in lost:
                 self._forget_conversation(removed)
             if self._channelId in lost:
                 self._close_lost_channel()
             for c in self._channels:
                 old = previous.get(c["id"], {})
-                for key in ("muted", "mentions", "unread"):
+                for key in ("muted", "mentions", "unread", "unreadCount"):
                     if key in old:
                         c[key] = old[key]
             peers = []
@@ -2062,7 +2111,7 @@ class Client(QObject):
         self.outbox.forget(cid)
         if self._active:
             self.channelLost.emit(self._active.serial, cid)
-            self._active.channels.pop(cid, None)
+            self._active.forget_unreads(cid)
             for pid, row in list(self._active.alerts.items()):
                 if row[0] == cid:
                     self._active.dismiss(pid)
@@ -2187,7 +2236,7 @@ class Client(QObject):
             self._returning_to_panel = False
             self.showPanel.emit("", "")
         if self._demo:
-            self._channel.update(unread=False, mentions=0)
+            self._channel.update(unread=False, mentions=0, unreadCount=0)
             peer = self._channel.get("peer")
             self._memberIds = self._channel.get("participants") or (
                 list(dict.fromkeys([self._myId, peer])) if peer else list(self.users)
@@ -2616,8 +2665,12 @@ class Client(QObject):
             inline = not self._collapsed_threads
 
             def done(data, err, *_):
+                if err:
+                    if account is self._active and cid == self._channelId and self._viewed == latest:
+                        self._viewed = ""
+                    return
                 if (
-                    not err
+                    account is self._active
                     and cid == self._channelId
                     and self._viewed == latest
                     and not self._rootId
@@ -2625,15 +2678,8 @@ class Client(QObject):
                     and self._last_delivered().get("id") == latest
                 ):
                     if account:
-                        account.seen(cid, "", stamp, inline=inline)
-                    self._count_revision[cid] = object()
+                        account.seen(cid, "", stamp, inline=inline, delivered=True)
                     self._last_seen[cid] = stamp
-                    self._counts.pop(cid, None)
-                    self._channel.update(unread=False, mentions=0)
-                    for entry in self._channels:
-                        if entry["id"] == cid:
-                            entry.update(unread=False, mentions=0)
-                    self.navigation.emit()
 
             self.req(
                 "POST",
@@ -2719,8 +2765,11 @@ class Client(QObject):
                 cid = data.get("channel_id")
                 if conv.valid_id(cid):
                     self._forget_conversation(cid)
+                    self._channels = [channel for channel in self._channels if channel["id"] != cid]
                     if cid == self._channelId:
                         self._close_lost_channel()
+                    else:
+                        self.navigation.emit()
             self._sync()
             if self._channelId:
                 self._loadMembers(self._channelId)
@@ -2732,7 +2781,13 @@ class Client(QObject):
 
     def _alert(self, post, data, account=None):
         account = account or self._active
-        if not account or account in self._closing:
+        if (
+            not account
+            or account in self._closing
+            or post.get("delete_at")
+            or str(post.get("type", "")).startswith("system_")
+            or post.get("user_id") == account.api.my_id
+        ):
             return
         cid, root = post.get("channel_id"), post.get("root_id") or ""
         if (
@@ -2770,13 +2825,32 @@ class Client(QObject):
         thread = root if collapsed else ""
         if not thread:
             account.latest[cid] = post["id"]
-        if account.active:
-            if channel and not thread:
+        if mention or not muted:
+            account.note_unread(
+                post["id"],
+                unreads.Event(
+                    cid,
+                    root,
+                    stamp,
+                    team,
+                    mention,
+                    direct,
+                    str(data.get("channel_display_name") or "")[:160],
+                ),
+            )
+            if not direct or mention or self._settings["notifyAllDms"]:
+                self._pending_unread.add(unreads.key(account, cid, thread))
+        if channel and not thread:
+            channel["unread"] = True
+            channel["unreadCount"] = conv.number(channel.get("unreadCount")) + 1
+            channel["mentions"] = conv.number(channel.get("mentions")) + int(mention)
+            channel["last_post_at"] = stamp
+            if account.active:
                 self._count_revision[cid] = object()
-                channel["unread"] = True
-                channel["mentions"] = conv.number(channel.get("mentions")) + int(mention)
-                channel["last_post_at"] = stamp
                 self._counts.pop(cid, None)
+            else:
+                account.read_revision[cid] = object()
+        if account.active:
             if not direct:
                 for entry in self._teams:
                     if entry["id"] == team:
@@ -2789,10 +2863,8 @@ class Client(QObject):
                             entry["unread"] = entry.get("unread") or not muted
                             entry["mentions"] = conv.number(entry.get("mentions")) + int(mention)
             self.navigation.emit()
-        if (
-            not self._settings["notifications"]
-            or str(post.get("type", "")).startswith("system_")
-            or not (mention or (direct and not muted and self._settings["notifyAllDms"]))
+        if not self._settings["notifications"] or not (
+            mention or (direct and not muted and self._settings["notifyAllDms"])
         ):
             return
         preview = self._settings["previews"]
@@ -2894,14 +2966,8 @@ class Client(QObject):
                     return
                 account.seen(channel, read_root, stamp, post, inline=inline)
                 if account.active and not read_root and account.latest.get(channel) == post:
-                    self._count_revision[channel] = object()
                     if stamp:
                         self._last_seen[channel] = stamp
-                    self._counts.pop(channel, None)
-                    for item in self._channels:
-                        if item["id"] == channel:
-                            item.update(unread=False, mentions=0)
-                    self.navigation.emit()
 
             if read_root:
                 if not conv.valid_id(team):

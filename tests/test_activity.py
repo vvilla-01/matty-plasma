@@ -67,6 +67,9 @@ class Activity(unittest.TestCase):
                     QTest.qWait(270 if key in (ok, back) else 60)
 
             press(up, right, right, right, ok)
+            self.assertEqual(win.activeFocusItem().objectName(), "activity-unread")
+            self.assertEqual([row["mentions"] for row in client.unreadRows], [2, 0])
+            press(right, ok)
             self.assertEqual(win.activeFocusItem().objectName(), "activity-mentions")
             self.check_rows(win, client)
             press(right, ok, down)
@@ -80,13 +83,97 @@ class Activity(unittest.TestCase):
             self.check_rows(win, client)
             press(back)
             self.assertEqual(win.activeFocusItem().objectName(), "homeActivity")
-            press(ok, down, down)
+            press(ok, right, ok, down, down)
             self.assertEqual(win.activeFocusItem().objectName(), "finderResult-lounge4")
             press(ok)
             self.assertEqual((client.channelId, client.rootId), ("lounge", "lounge2"))
             self.assertTrue(win.findChild(QObject, "timeline").hasActiveFocus())
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_guide_twice_opens_unread_and_ok_goes_to_the_selected_chat(self):
+        def probe(win, client):
+            self.prepare(win, client)
+            for key in (Qt.Key_Guide, Qt.Key_Guide):
+                QTest.keyClick(win, key)
+                QTest.qWait(260)
+            self.assertEqual(win.activeFocusItem().objectName(), "activity-unread")
+            QTest.keyClick(win, Qt.Key_Down)
+            QTest.qWait(160)
+            self.assertEqual(win.activeFocusItem().objectName(), "finderResult-demo:gaming:")
+            # A live update reprioritizes the other row without changing
+            # which conversation OK will open.
+            music = next(channel for channel in client.channels if channel["id"] == "music")
+            music.update(mentions=1, last_post_at=2000000000000)
+            client.navigation.emit()
+            QTest.qWait(240)
+            self.assertEqual(win.activeFocusItem().objectName(), "finderResult-demo:gaming:")
+            QTest.keyClick(win, Qt.Key_Select)
+            QTest.qWait(360)
+            self.assertEqual(client.channelId, "gaming")
+            self.assertTrue(win.findChild(QObject, "timeline").hasActiveFocus())
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_banner_respects_previews_keeps_focus_and_clears_on_read(self):
+        def probe(win, client):
+            self.prepare(win, client)
+            ctx = QQmlEngine.contextForObject(win)
+
+            def qml(code):
+                expr = QQmlExpression(ctx, win, code)
+                result = expr.evaluate()[0]
+                self.assertFalse(expr.hasError(), expr.error().toString())
+                return result
+
+            qml("ui.settings()")
+            QTest.qWait(240)
+            focus = win.activeFocusItem()
+            key = client.unreadRows[0]["id"]
+            client.unreadArrived.emit(key)
+            QTest.qWait(270)
+            banner = win.findChild(QObject, "unreadNotice")
+            self.assertTrue(banner.property("visible"))
+            self.assertTrue(banner.property("tagged"))
+            location = win.findChild(QObject, "unreadNoticeLocation")
+            self.assertNotIn("gaming", location.property("text"))
+            self.assertEqual(win.activeFocusItem(), focus)
+            client.setting("previews", True)
+            QTest.qWait(100)
+            self.assertIn("gaming", location.property("text"))
+            client.unreadArrived.emit(client.unreadRows[1]["id"])
+            self.assertEqual(banner.property("rowId"), key)
+            next(c for c in client.channels if c["id"] == "gaming").update(unread=False, mentions=0)
+            client.navigation.emit()
+            QTest.qWait(280)
+            self.assertFalse(banner.property("visible"))
+            self.assertEqual(win.activeFocusItem(), focus)
+            client.setting("activityBanners", False)
+            next(c for c in client.channels if c["id"] == "music").update(mentions=1)
+            client.navigation.emit()
+            QTest.qWait(120)
+            client.unreadArrived.emit(client.unreadRows[0]["id"])
+            QTest.qWait(240)
+            self.assertFalse(banner.property("visible"))
+            self.assertEqual(client.unreadMentions, 1)
+            self.assertIn("1 unread", win.title())
+
+        cfg = Config()
+        cfg.settings.update(previews=False, notifications=True, navigationSounds=False)
+        self.assertEqual(_window(self.app, cfg, "Bigscreen", probe=probe), 0)
+
+    def test_desktop_unread_keyboard_shortcut(self):
+        def probe(win, client):
+            self.prepare(win, client)
+            QTest.keyClick(win, Qt.Key_U, Qt.ControlModifier)
+            QTest.qWait(240)
+            self.assertEqual(win.activeFocusItem().objectName(), "activity-unread")
+            QTest.keyClick(win, Qt.Key_Down)
+            QTest.keyClick(win, Qt.Key_Return)
+            QTest.qWait(300)
+            self.assertEqual(client.channelId, "gaming")
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
 
     def test_desktop_sidebar_and_tab_click(self):
         def probe(win, client):

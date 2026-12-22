@@ -52,11 +52,11 @@ Coverage includes every regular file in `/usr/share/matty-plasma` except the res
 
 Use the existing Matty release signers. Sign the exact bytes from step 1 with no newline conversion or extra wrapping. Place these three files in the RPM source directory beside the source archive.
 
-| File for 0.35.0 | Contents |
+| File for 0.36.0 | Contents |
 | --- | --- |
-| `matty-plasma-0.35.0.manifest.txt` | Unchanged manifest |
-| `matty-plasma-0.35.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
-| `matty-plasma-0.35.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
+| `matty-plasma-0.36.0.manifest.txt` | Unchanged manifest |
+| `matty-plasma-0.36.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
+| `matty-plasma-0.36.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
 
 Use raw binary signatures. Base64 is only used for the plugin's HTTP release response. The two algorithms match the [plugin release verifier](https://github.com/vvilla-01/matty-plugin/blob/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6/server/release/release.go). See [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) for the verifier interface.
 

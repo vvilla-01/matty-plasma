@@ -21,7 +21,7 @@ C.Dialog {
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
         {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames]},
-        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
+        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
@@ -157,6 +157,17 @@ C.Dialog {
             text: prefs.title
             font.pixelSize: Math.round((prefs.tv ? 31 : 21) * ui.scale)
             font.weight: Font.DemiBold
+        }
+        C.Label {
+            objectName: "prefsUnread"
+            Layout.topMargin: prefs.padding
+            Layout.rightMargin: prefs.padding
+            visible: client.signedIn && client.unreadRows.length>0
+            text: (client.unreadMentions ? "@ "+client.unreadMentions+"   ·   " : "") +
+                  qsTr("%1 unread").arg(client.unreadRows.length)
+            font.pixelSize: (prefs.tv ? 18 : 14)*ui.scale
+            font.weight: Font.DemiBold
+            color: client.unreadMentions ? (ui.dark ? "#ff96ac" : "#b82448") : ui.accent
         }
         AdaptiveButton {
             id: closeAction
@@ -494,6 +505,7 @@ C.Dialog {
                     Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
                     Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
+                    Option { id: activityBanners; visible: !prefs.tv || prefs.section===1; key: "activityBanners"; enabled: client.settings.notifications; text: qsTr("Show new message banners inside Matty") }
                     Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
                     Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
                     Hint { visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }

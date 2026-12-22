@@ -77,6 +77,8 @@ class Account(QObject):
         self.recent_emoji = []
         self.channels, self.latest, self.recent = {}, {}, {}
         self.alerts = {}
+        self.unreads, self.team_names = {}, {}
+        self.read_revision = {}
         # A panel is created only after this account has been opened. Its
         # transport is never rebound to a different Mattermost login.
         self.plugin = self.voice = None
@@ -181,8 +183,103 @@ class Account(QObject):
         self.client.accountChanged.emit()
 
     def remember_channels(self, rows):
+        self.team_names.update((team["id"], team.get("display_name", "")) for team in self.client.teams)
         for row in rows:
-            self.channels[row["id"]] = {k: row[k] for k in ("type", "team_id", "muted") if k in row}
+            self.channels[row["id"]] = {
+                k: row[k]
+                for k in (
+                    "type",
+                    "team_id",
+                    "muted",
+                    "display_name",
+                    "last_post_at",
+                    "unread",
+                    "mentions",
+                    "unreadCount",
+                )
+                if k in row
+            }
+            if not conv.is_direct(row):
+                self.channels[row["id"]]["team_id"] = row.get("team_id") or self.client.teamId
+
+    def note_unread(self, pid, event):
+        # This small index survives native notification expiry and server switches.
+        self.unreads[pid] = event
+        if len(self.unreads) > 2048:
+            del self.unreads[next(iter(self.unreads))]
+        self.client._unread_timer.start()
+
+    def forget_unreads(self, cid):
+        self.channels.pop(cid, None)
+        self.read_revision.pop(cid, None)
+        self.unreads = {k: v for k, v in self.unreads.items() if v.channel != cid}
+        self.client._unread_timer.start()
+
+    def reconcile_reads(self, members, pending):
+        """Apply read receipts missed during a socket outage, up to the snapshot only."""
+        for pid in pending & self.unreads.keys():
+            event = self.unreads[pid]
+            if event.root and self.client._collapsed_threads:
+                continue
+            member = members.get(event.channel, {})
+            if event.stamp and event.stamp <= conv.number(member.get("last_viewed_at")):
+                del self.unreads[pid]
+                self.dismiss(pid)
+                self.client._unread_timer.start()
+
+    def prune_unreads(self, teams, pending, present=None):
+        """Drop stale team/channel metadata only after a complete membership list."""
+
+        def lost(cid, team):
+            if present is None:
+                return team and team not in teams
+            return team in teams and cid not in present
+
+        missing = {
+            cid for cid, c in self.channels.items() if not conv.is_direct(c) and lost(cid, c.get("team_id"))
+        }
+        for pid, event in self.unreads.items():
+            if pid in pending and not event.direct and lost(event.channel, event.team):
+                missing.add(event.channel)
+        # A newer event can belong to a channel joined during the request.
+        missing.difference_update(e.channel for pid, e in self.unreads.items() if pid not in pending)
+        if not missing:
+            return
+        for cid in missing:
+            self.channels.pop(cid, None)
+            self.read_revision.pop(cid, None)
+        self.unreads = {k: e for k, e in self.unreads.items() if e.channel not in missing}
+        for pid, alert in list(self.alerts.items()):
+            if alert.channel in missing:
+                self.dismiss(pid)
+        self.client._unread_timer.start()
+
+    def _remove_unread(self, pid):
+        event = self.unreads.pop(pid, None)
+        if not event:
+            return
+        if not event.root or not self.client._collapsed_threads:
+            cid = event.channel
+            for channel in self._channel_rows(cid):
+                count = max(0, conv.number(channel.get("unreadCount")) - 1)
+                channel.update(
+                    unreadCount=count,
+                    unread=bool(count),
+                    mentions=max(0, conv.number(channel.get("mentions")) - int(event.mention)),
+                )
+            if self.active:
+                self.client.navigation.emit()
+        self.client._unread_timer.start()
+
+    def _channel_rows(self, cid):
+        if cid in self.channels:
+            yield self.channels[cid]
+        if self.active:
+            active = next((row for row in self.client.channels if row["id"] == cid), None)
+            if active is not None:
+                yield active
+            if self.client.channelId == cid and self.client.channel is not active:
+                yield self.client.channel
 
     def prepare_panel(self):
         if not self.plugin:
@@ -239,6 +336,9 @@ class Account(QObject):
         self.refresh.stop()
         self.revision += 1
         revision = self.revision
+        read_revision = self.read_revision.copy()
+        pending = set(self.unreads)
+        rooms, counts = {}, {}
 
         def current():
             return not self.closed and not self.active and self.revision == revision
@@ -247,28 +347,65 @@ class Account(QObject):
             if not current() or error or not isinstance(data, list):
                 return
             ids = [t["id"] for t in data if isinstance(t, dict) and conv.valid_id(t.get("id"))]
+            self.team_names = {
+                t["id"]: t.get("display_name", "")
+                for t in data
+                if isinstance(t, dict) and conv.valid_id(t.get("id"))
+            }
+            if len(ids) == len(data):
+                self.prune_unreads(set(ids), pending)
             if ids and self.team not in ids:
                 self.team = ids[0]
             for tid in ids:
                 path = f"/users/me/teams/{tid}/channels"
-                self.request("GET", path + "?include_deleted=false", channels)
+                self.request(
+                    "GET",
+                    path + "?include_deleted=false",
+                    lambda data, error, *_, team=tid: channels(team, data, error),
+                )
                 self.request("GET", path + "/members", members)
 
-        def channels(data, error, *_):
+        def update(cid):
+            # The two existing membership requests may finish in either order.
+            if cid not in rooms and cid not in self.channels:
+                return
+            snapshot = self.channels.setdefault(cid, {})
+            if cid in rooms:
+                room = rooms[cid]
+                snapshot.update(
+                    type=room.get("type"),
+                    team_id=room.get("team_id") or snapshot.get("team_id", ""),
+                    last_post_at=conv.number(room.get("last_post_at")),
+                )
+                if room.get("display_name"):
+                    snapshot["display_name"] = room["display_name"]
+            if cid in counts:
+                state = conv.unread(rooms.get(cid, {}), counts[cid], self.client._collapsed_threads)
+                snapshot["muted"] = state["muted"]
+                if cid in rooms and read_revision.get(cid) == self.read_revision.get(cid):
+                    snapshot.update(state)
+            self.client._unread_timer.start()
+
+        def channels(team, data, error):
             if current() and not error and isinstance(data, list):
+                present = set()
                 for row in data:
-                    if isinstance(row, dict) and conv.valid_id(row.get("id")):
-                        self.channels.setdefault(row["id"], {}).update(
-                            type=row.get("type"), team_id=row.get("team_id") or ""
-                        )
+                    if isinstance(row, dict) and conv.valid_id(row.get("id")) and not row.get("delete_at"):
+                        if not conv.is_direct(row) and not row.get("team_id"):
+                            row = dict(row, team_id=team)
+                        present.add(row["id"])
+                        rooms[row["id"]] = row
+                        update(row["id"])
+                if len(present) == len(data):
+                    self.prune_unreads({team}, pending, present)
 
         def members(data, error, *_):
             if current() and not error and isinstance(data, list):
                 for row in data:
                     if isinstance(row, dict) and conv.valid_id(row.get("channel_id")):
-                        self.channels.setdefault(row["channel_id"], {})["muted"] = conv.unread(
-                            {}, row, False
-                        )["muted"]
+                        counts[row["channel_id"]] = row
+                        update(row["channel_id"])
+                self.reconcile_reads(counts, pending)
 
         self.request("GET", "/users/me/teams", teams)
 
@@ -285,6 +422,8 @@ class Account(QObject):
         if event == "post_deleted":
             removed = decoded(data.get("post"))
             self.dismiss(removed.get("id"))
+            if conv.valid_id(removed.get("id")):
+                self._remove_unread(removed["id"])
             if conv.valid_id(removed.get("id")) and conv.valid_id(removed.get("channel_id")):
                 self.client.mediaRemoved.emit(self.serial, removed["channel_id"], removed["id"])
         if conv.valid_id(cid) and (
@@ -325,7 +464,7 @@ class Account(QObject):
                 or (event == "user_removed" and data.get("user_id") == self.api.my_id)
             ):
                 self.invalidate(cid)
-                self.channels.pop(cid, None)
+                self.forget_unreads(cid)
                 self.outbox.forget(cid)
                 if self.channel == cid:
                     self.channel = self.thread = ""
@@ -366,9 +505,38 @@ class Account(QObject):
             self.client.dismissAlert.emit(self.serial, pid)
             self.client.accountChanged.emit()
 
-    def seen(self, cid, root, shown=0, through=None, *, inline=None):
+    def seen(self, cid, root, shown=0, through=None, *, inline=None, delivered=False):
         if inline is None:
             inline = not self.client._collapsed_threads
+        self.read_revision[cid] = object()
+        through_known = through in self.unreads
+        for pid, event in list(self.unreads.items()):
+            if (
+                event.channel == cid
+                and (event.root == root or (not root and inline))
+                and (not shown or event.stamp <= shown)
+            ):
+                del self.unreads[pid]
+            if pid == through:
+                break
+        if not root and (not through or through_known or self.latest.get(cid) == through):
+            # A notification action can be older than a second post with
+            # the same timestamp. Preserve that post in the sidebar as well.
+            remaining = [e for e in self.unreads.values() if e.channel == cid and (inline or not e.root)]
+            for channel in self._channel_rows(cid):
+                # A grouped channel's last_post_at may be a hidden reply.
+                # A successful view of the exact latest root is authoritative.
+                if delivered or remaining or not shown or conv.number(channel.get("last_post_at")) <= shown:
+                    channel.update(
+                        unread=bool(remaining),
+                        mentions=sum(e.mention for e in remaining),
+                        unreadCount=len(remaining),
+                    )
+            if self.active:
+                self.client._count_revision[cid] = object()
+                self.client._counts.pop(cid, None)
+                self.client.navigation.emit()
+        self.client._unread_timer.start()
         for pid, alert in list(self.alerts.items()):
             in_scope = alert.channel == cid and (alert.root == root or (not root and inline))
             if in_scope and (not shown or alert.stamp <= shown):
