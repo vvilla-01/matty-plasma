@@ -5,6 +5,7 @@ import base64
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -38,6 +39,16 @@ def check_log(kind, context, description):
     ):
         errors.append(description)
         print(description, file=sys.stderr)
+
+
+def settled(check, timeout=5):
+    """Wait for a picture from the separate decoder."""
+    until = time.monotonic() + timeout
+    while not check():
+        if time.monotonic() > until:
+            return False
+        QTest.qWait(20)
+    return True
 
 
 def run(*_):
@@ -80,7 +91,8 @@ def run(*_):
         assert card.property("hasBanner") == with_banner
         assert banner.isVisible() == fade.isVisible() == with_banner
         if with_banner:
-            assert banner.property("ready")
+            # The banner comes back from the separate picture process.
+            assert settled(lambda: banner.property("ready"))
             assert banner.size() == fade.size() == card.size()
         for name in ("profileAvatar", "profileName", "profileHandle", "profileClock"):
             item = win.findChild(QObject, name)
@@ -91,7 +103,7 @@ def run(*_):
             assert 0 <= point.x() <= card.width() - item.width() + 1, name
             assert 0 <= point.y() <= card.height() - item.height() + 1, name
         ink = win.findChild(QObject, "profileName").property("color")
-        assert ink == (Qt.white if with_banner else win.property("fg"))
+        assert (ink == Qt.white) == with_banner  # otherwise the person's own color
 
     def opening_focus():
         # New details can arrive well after the initial selection. Keep the

@@ -25,6 +25,16 @@ real = QApplication.exec
 errors = []
 
 
+def settled(check, timeout=5):
+    """Wait for a picture from the separate decoder."""
+    until = time.monotonic() + timeout
+    while not check():
+        if time.monotonic() > until:
+            return False
+        QTest.qWait(20)
+    return True
+
+
 def picture(width, height):
     image = QImage(width, height, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.blue)
@@ -215,10 +225,19 @@ def run(*_):
             # The photo's dimensions are reversed and the video has none.
             # Check actual painted content, not just the layout's size hints.
             sizes = [(70, 140), (160, 90), (400, 20)]
-            assert abs(tiles[1].width() / tiles[1].height() - 20 / 12) < 0.01
+            # The tiny picture comes back from the separate picture process.
+            assert settled(
+                lambda: abs(tiles[1].width() / tiles[1].height() - 20 / 12) < 0.01,
+            )
             initial_height = tiles[2].height()
             for tile, size in zip(tiles, sizes, strict=True):
                 media.ready.emit(tile.property("file")["preview"], picture(*size))
+            assert settled(
+                lambda: all(
+                    abs(t.width() / t.height() - w / h) < 0.01
+                    for t, (w, h) in zip(tiles, sizes, strict=True)
+                ),
+            )
             QTest.qWait(260)
             for tile, (w, h) in zip(tiles, sizes, strict=True):
                 still = next(child for child in walk(tile) if child.property("path"))
