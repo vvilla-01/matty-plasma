@@ -35,9 +35,9 @@ On Qubes, install both packages in the template. Use the template's normal packa
 
 The KDE Sonnet Hunspell plugin [enumerates Flatpak locale runtimes](https://github.com/KDE/sonnet/blob/master/src/plugins/hunspell/hunspellclient.cpp). On a system with KDE Flatpaks this caused a directory read denial for `org.kde.Platform.Locale` of type `var_lib_t`. Version 0.22 disables automatic Sonnet checks on Matty's multiline editors. T9 remains available. No permission to list `var_lib_t` was added.
 
-The optional media handoff uses the existing short-lived VacuumTube session D-Bus service. The user session starts a root-owned Python script as the logged-in user outside Matty's domain. It checks sender UID and, with SELinux enabled, the sender's `matty_plasma_t` label. The service only checks for the two fixed Flatpak IDs or opens validated media in them. It passes a canonical YouTube URL to `rocks.shy.VacuumTube` or a validated Spotify resource type and ID to `com.spotify.Client`. Matty credentials, pasted markup and tracking parameters are excluded. The selected resource is shared with the chosen app and provider. Cross-qube links bypass both integrations. Template editing never probes or launches a player.
+The optional media handoff uses the existing short-lived VacuumTube session D-Bus service. The user session starts a root-owned Python script as the logged-in user outside Matty's domain. It checks sender UID and, with SELinux enabled, the sender's `matty_plasma_bus_t` label, which only Matty's own bus filter carries. The service only checks for the two fixed Flatpak IDs or opens validated media in them. It passes a canonical YouTube URL to `rocks.shy.VacuumTube` or a validated Spotify resource type and ID to `com.spotify.Client`. Matty credentials, pasted markup and tracking parameters are excluded. The selected resource is shared with the chosen app and provider. Cross-qube links bypass both integrations. Template editing never probes or launches a player.
 
-The RPM also provides `ceo.villa.MattyPlasma.Qubes` on the session bus. The service runs as the desktop user outside the client domain. It checks sender UID and the Matty domain on SELinux systems, verifies the source qube type locally, and accepts only web URLs or sealed file descriptors with a permitted extension. It stages a private file under the user runtime directory while the Qubes helper runs, then removes it. Qubes policy controls the actual destination. Matty gains no shell or direct qrexec socket permissions. See [cross-qube routing](qubes.md#choose-where-items-open).
+The RPM also provides `ceo.villa.MattyPlasma.Qubes` on the session bus. The service runs as the desktop user outside the client domain. It checks sender UID and the domain of Matty's bus filter on SELinux systems, verifies the source qube type locally, and accepts only web URLs or sealed file descriptors with a permitted extension. It stages a private file under the user runtime directory while the Qubes helper runs, then removes it. Qubes policy controls the actual destination. Matty gains no shell or direct qrexec socket permissions. See [cross-qube routing](qubes.md#choose-where-items-open).
 
 | Object | Purpose |
 |---|---|
@@ -46,15 +46,37 @@ The RPM also provides `ceo.villa.MattyPlasma.Qubes` on the session bus. The serv
 | `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
 | `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
+| `matty_plasma_media_t` | `/usr/libexec/matty-plasma-media` decodes pictures and single video frames. It has no network, opens no home file and reaches no session service. |
+| `matty_plasma_live_t` | `/usr/libexec/matty-plasma-live` receives and decodes one live stream. It has UDP and no TCP. Sound leaves it as plain samples, so it has no connection to the sound server or the microphone. |
+| `matty_plasma_pixels_t` | Anonymous memory in which both decoders return plain pixels. |
+| `matty_plasma_bus_t` and `matty_plasma_bus_tmp_t` | `/usr/libexec/matty-plasma-bus` runs `xdg-dbus-proxy` with fixed rules. The second type covers its sockets under the user runtime directory. |
 | `matty_plasma_sso_exec_t` and `matty_plasma_sso_t` | The GitLab or Twitch browser starts from `/usr/libexec/matty-plasma-sso` in a separate domain. Its temporary profile uses `matty_plasma_sso_tmp_t`. GitLab can return a session credential over a private pipe. The Twitch helper receives the short-lived player address, a layout selection and a fixed mute-only command through the existing pipe. |
 
 The root-owned launcher enters the browser domain, then replaces itself with the packaged browser worker in the same domain and process. Both check the SELinux context and input and output pipes. The worker starts with a fixed interpreter, a fixed script and an allowlist of display and locale variables. This lets libraries read its private driver settings without granting `noatsecure` on the domain transition. Its diagnostics stay on private stderr. It uses software decoding and a private, absent smart-card socket path. Opening the embedded Twitch player needs no access to the journal socket, PC/SC, the DMA heap or another domain’s System V semaphore. On quit, Matty closes the browser input pipe and waits for it to exit before releasing the UI.
+
+## Separate decoders
+
+Pictures, video thumbnails and live streams come from other people, and codecs are complicated. The process that holds the login never runs an image codec on them, nor a video codec for thumbnails and live streams. It sends the bytes in sealed anonymous memory and takes back plain pixels, after checking their size and seals. A crash or a timeout costs one picture, and the next one starts a fresh helper. Signing out or switching servers also replaces it.
+
+On top of SELinux, each helper drops privileges by itself with a system call filter, [Landlock](https://docs.kernel.org/userspace-api/landlock.html) and limits on memory and time. This also applies in a source checkout and with SELinux disabled. The live helper loads a fixed list of GStreamer plugins, without the plugin scanner or its cache, and decodes in software.
+
+Videos and clips that you play still decode inside the main process, through Qt Multimedia. Files you attach are cleaned and compressed by FFmpeg in the main domain.
+
+## Session bus and session sockets
+
+A login session's D-Bus can start programs outside every sandbox. Up to 0.37.0 a compromised Matty process could have used `org.freedesktop.Flatpak` for this, although systemd itself refused it. The application no longer connects to the bus. Before anything else loads, the launcher starts a filter in its own domain, and the policy denies `matty_plasma_t` the real socket. The [rules](../selinux/bus.py) are part of the root-owned helper. Matty cannot change them.
+
+The filter passes Matty's own names, notifications, the tray, the desktop wallet, UnifiedPush distributors, the two Matty bridge services, the lock state, input methods and a few portal calls: opening a web link, reading appearance settings, the power profile and registering the application. It refuses everything else, including systemd, Flatpak, KWin, KRunner, global shortcuts, screen casting and changes to the environment of new programs. Web links open through the desktop portal, so the browser starts in its own domain. The wallet service itself does not separate applications, so a compromised Matty process could still ask it for other entries in an open wallet.
+
+The launcher also uses Landlock to limit which sockets with a path the application can connect to: the display, sound, the filtered bus, and system services for names, users and logging. This covers sockets such as a terminal multiplexer, the systemd user manager or the accessibility bus, which SELinux labels like the display socket. It needs Linux 7.1 or later. If a screen reader or another accessibility tool is active when Matty starts, a second filter with [Flatpak's rules](https://docs.flatpak.org/en/latest/sandbox-permissions.html) covers the accessibility bus. Start Matty again after turning on a screen reader.
+
+If the filter cannot start, Matty prints a message and continues without the session bus. Saved logins, notifications and the tray are then missing.
 
 The browser keeps Chromium's sandbox. Only the browser domain gets the user namespace setup permissions it needs, including capabilities scoped to a noninitial user namespace. Neither domain receives host administrative or tracing capabilities. The browser has no rule to open the main client's saved settings and history. It uses a separate temporary home and no desktop session bus. X11 itself has weaker client isolation than Wayland.
 
 On app qubes and systems using software rendering, the launcher selects Qt's raster scene graph and Mesa softpipe. Qt can use an offscreen graphics context for video even when the window uses the raster renderer. The installed self-test converts a synthetic YUV frame to catch failures in this path. The policy grants no process `execmem` permission.
 
-The Fedora launcher selects software video codecs in Qt Multimedia and blocks automatic VA driver discovery in the UI and its GStreamer subprocesses. Intel iHD can otherwise try to synchronize with System V memory owned by the desktop session. Both GStreamer's optional udmabuf allocator and Mesa's software Vulkan driver can probe `/dev/udmabuf` during a fresh media scan. The launcher skips both for Matty only. Qt Quick still uses the GPU on supported hardware. Software decoding can increase CPU use at high resolutions.
+The Fedora launcher selects software video codecs in Qt Multimedia and blocks automatic VA driver discovery. Intel iHD can otherwise try to synchronize with System V memory owned by the desktop session. Both GStreamer's optional udmabuf allocator and Mesa's software Vulkan driver can probe `/dev/udmabuf` during a media scan. The launcher skips both for Matty only. Qt Quick still uses the GPU on supported hardware. Software decoding can increase CPU use at high resolutions.
 
 The policy permits mapping the user font cache and reading udev device records. It uses Fedora's desktop logging and NetworkManager D-Bus interfaces. The network monitor can query connectivity. Both WebRTC paths disable TCP ICE before collecting candidates. The linked policy test rejects permission to accept or listen for TCP connections, access unconfined System V shared memory or semaphores, write udev runtime files, or open the DMA device.
 
@@ -68,11 +90,11 @@ The Bigscreen media browser scans local Pictures and Videos when the user opens 
 
 The upload worker runs the packaged FFmpeg and ffprobe binaries in the existing Matty domain. Each process receives the selected input descriptor, an anonymous in-memory output and a minimal environment. Recording inputs use an explicit demuxer and the FFmpeg `fd` protocol alone. No additional policy permissions are required. The installed self-test encodes synthetic silence without accessing recording devices or a server.
 
-The client uses desktop D-Bus for wallet, tray and notifications, inherited buffers for KWin and PipeWire, and the system TLS trust store. Ordinary home files can be read for uploads. Generic KDE configuration can be read for themes. These permissions apply to SELinux types, not just files explicitly selected in a picker. The desktop bus also serves other applications. Treat the policy as a restriction on a trusted desktop client. It cannot isolate data from other unconfined processes of the user.
+The client uses the filtered bus for wallet, tray and notifications, inherited buffers for KWin and PipeWire, and the system TLS trust store. Ordinary home files can be read for uploads. Generic KDE configuration can be read for themes. These permissions apply to SELinux types, not just files explicitly selected in a picker. Treat the policy as a restriction on a trusted desktop client. It cannot isolate data from other unconfined processes of the user.
 
 Server addresses and ports are user-configurable. The client can initiate outbound TCP, use DNS and bind unprivileged UDP ports for media. Apply server allowlists and network isolation through the firewall or qube policy. Offline template mode blocks application transport in code. The policy does not create a network namespace for the template editor.
 
-The desktop client and the D-Bus activated push receiver enter the same application domain through the RPM launcher. The Fedora session-bus interface allows name acquisition for Dolphin sharing and the UnifiedPush connector. This permission covers the session bus as a class. It grants no system-bus name acquisition. The policy checker requires session-bus acquisition for the app and rejects system-bus acquisition or name ownership by the isolated browser.
+The desktop client and the D-Bus activated push receiver enter the same application domain through the RPM launcher. Only the bus filter may acquire names, for Dolphin sharing, the UnifiedPush connector, the tray and the call controls. The SELinux permission covers the session bus as a class, and the filter's rules name the services. The policy checker rejects a direct session-bus connection from the application, and name ownership on the system bus or by any other Matty domain.
 
 ## Verify the installed process and audit events
 
@@ -83,7 +105,7 @@ QT_QPA_PLATFORM=wayland /usr/bin/matty-plasma --self-test-selinux
 QT_QPA_PLATFORM=xcb /usr/bin/matty-plasma --self-test-selinux
 ```
 
-It creates and removes a private profile, renders the template, desktop and TV windows, exercises D-pad, OK and Back, exports synthetic settings and checks encrypted history. It skips real login and microphone capture. To confirm a normal login session, keep Matty open and run the following.
+It creates and removes a private profile, renders the template, desktop and TV windows, exercises D-pad, OK and Back, exports synthetic settings and checks encrypted history. It skips real login and microphone capture. It also decodes a picture and prepares a live stream in the separate helpers, and checks that the session bus itself is out of reach. To confirm a normal login session, keep Matty open and run the following.
 
 ```sh
 getenforce
@@ -124,6 +146,6 @@ Manifest mode checks the paths and modes against the currently installed mapping
 
 ## Lock screen and output monitoring
 
-The MPRIS call row uses the existing session-bus permission. It accepts no commands to open a URL, launch an app or change the system volume. The desktop client reads local PipeWire-Pulse sink and port data using the packaged `/usr/bin/pactl` in the same application domain. This adds no SELinux rules or access to input devices. The session lock, Media Controller shortcuts and audio routing remain under Plasma’s control.
+The MPRIS call row passes through the session bus filter. It accepts no commands to open a URL, launch an app or change the system volume. The desktop client reads local PipeWire-Pulse sink and port data using the packaged `/usr/bin/pactl` in the same application domain. This adds no SELinux rules or access to input devices. The session lock, Media Controller shortcuts and audio routing remain under Plasma’s control.
 
 Direct commands require a session-bus sender with the current UID and an executable link resolving to `/usr/libexec/kscreenlocker_greet` or `/usr/bin/kded6`. The app ignores calls it cannot identify. See the [security guide](security.md) for the limits of these checks. The linked policy checker also checks host capabilities, raw and packet sockets, BPF and performance event access. These checks add no permissions.

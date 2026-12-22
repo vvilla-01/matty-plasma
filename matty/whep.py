@@ -533,6 +533,7 @@ class Player(QObject):
             self._meter.set_property("post-messages", self._normalize)
         if pipe.set_state(self.Gst.State.PLAYING) == self.Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("Could not start the sound output")
+        self.peer.tell("play")
 
     def _report_timing(self):
         if self.peer:

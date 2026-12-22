@@ -170,5 +170,7 @@ def confine(*, read=(), memory=0, output=0, cpu=0, network=False, execute=False)
     ):
         if value or limit == resource.RLIMIT_CORE:
             resource.setrlimit(limit, (value, value))
-    _landlock(["/usr", "/etc", "/dev/null", "/dev/urandom", *read])
+    # libffi finds its own code in this process's memory map. Without that it
+    # would write some to memory, which the SELinux policy never lets run.
+    _landlock(["/usr", "/etc", "/dev/null", "/dev/urandom", "/proc/self", *read])
     _seccomp(network, execute)

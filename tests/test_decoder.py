@@ -170,6 +170,7 @@ class Confinement(unittest.TestCase):
             "refused(subprocess.Popen, ['/usr/bin/true'])\n"
             "refused(os.kill, os.getppid(), 0)\n"
             "refused(os.unshare, os.CLONE_NEWUSER)\n"
+            "refused(open, f'/proc/{os.getppid()}/environ')\n"
             "open('/etc/passwd').read()\n"
         )
         kinds = "[(f, t) for f in (socket.AF_UNIX, socket.AF_INET, socket.AF_INET6) for t in (1, 2)]"

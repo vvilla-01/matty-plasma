@@ -10,7 +10,7 @@ Use the distribution's Qt bindings so Kirigami, KDE controls and Plasma Bigscree
 sudo dnf install python3-pyside6 python3-gobject python3-cryptography python3-protobuf \
   qt6-qtdeclarative qt6-qtsvg qt6-qtwebsockets qt6-qtmultimedia qt6-qtwebengine \
   kf6-kirigami kf6-syntax-highlighting kf6-qqc2-desktop-style kf6-knotifications breeze-icon-theme \
-  libsecret openssl opus vosk-api-devel /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
+  libsecret libseccomp xdg-dbus-proxy openssl opus vosk-api-devel /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
   gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-libs libnice-gstreamer1
 ./matty-plasma --demo
 ```
@@ -38,6 +38,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 - `normalization.py` measures decoded PCM with [Qt’s audio buffer output](https://doc.qt.io/qt-6/qaudiobufferoutput.html). The Fedora Qt FFmpeg backend uses a [per-player gain](https://doc.qt.io/qt-6/qaudiooutput.html). Live WHEP uses [GStreamer level messages](https://gstreamer.freedesktop.org/documentation/level/index.html) upstream of its volume element. Both paths target about −18 dBFS RMS, with fast attenuation, slow recovery and no amplification above unity. Hold the existing gain during silence. Always detach the meter before destroying the player. Exercise enabled, disabled and enabled again during muted, docked playback in `tools/check_continuity.py`.
 - `reading.py` tracks visible replies independently of remote read receipts. Test deletes, updates, delayed delivery and history loads while partway up a thread. For the gallery, test media-key seeking, photo indicators, overlay visibility, touch paging and restoring focus.
 - `client.py` manages application and conversation state. `network.py` scopes authentication to a selected server and invalidates outstanding callbacks when switching. `config.py` and `storage.py` separate public config, wallet entries and encrypted snapshots.
+- `decoder.py` hands pictures and thumbnails to `decode_worker.py`, and `live.py` runs one `live_worker.py` per stream. Both workers call `confine.py` before touching foreign bytes, while they still have a single thread. `pictures.py` gives the finished pixels to QML. Never pass bytes from a server to `QImageReader`, `QImage.fromData` or an `AnimatedImage` in the application, which `tests/test_decoder.py` checks. `session_access.py` and `selinux/bus.py` set up the filtered session bus. Add a name or call there before using a new D-Bus service.
 - `extras.py` and `extra_admin.py` handle interactive integrations, profiles and admin workflows. `plugin.py`, `release.py` and `whep.py` implement the Matty Plugin panel and player.
 - `composer.py` preserves emoji shortcodes in Qt text documents. `formatting.py` renders message parts, code and link cards. `paste.py`, `media.py` and `banner.py` handle clipboard review, the attachment gallery and profile banners.
 - `audio_routes.py` reconciles Qt audio outputs with the local Pulse default and active ports. Test a rapid A/B/A switch with an explicit third output, a stale Qt default and a same-sink jack change. Check the actual receiving sink and microphone state as well as the picker label.

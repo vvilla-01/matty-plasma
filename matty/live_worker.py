@@ -46,10 +46,11 @@ PLUGINS = """
 coreelements webrtc nice dtls srtp sctp rtp rtpmanager udp opus opusparse audioconvert audioresample
 audiorate app playback typefindfunctions videoconvertscale videoparsersbad vpx openh264 dav1d libav
 """.split()
-NEEDED = ("webrtcbin", "nicesrc", "appsink", "decodebin")
+NEEDED = ("webrtcbin", "nicesrc", "appsink", "decodebin", "valve")
 SAMPLES = "audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved"
 SLOTS = 3
-_SOUND = f"{SAMPLES} ! fdsink name=output fd=1 sync=true async=false"
+# Closed until the application listens, so that no backlog of old samples delays the rest.
+_SOUND = f"{SAMPLES} ! valve name=heard drop=true drop-mode=forward-sticky-events ! fdsink name=output fd=1 sync=true async=false"
 
 
 def load(extra=()):
@@ -63,6 +64,8 @@ def load(extra=()):
         GST_REGISTRY_FORK="no",
     )
     os.environ["GST_REGISTRY_1_0"] = "/dev/null/registry"
+    # ORC would write machine code at run time. This process may never run such memory.
+    os.environ["ORC_CODE"] = "backup"
     import gi
 
     for module in ("Gst", "GstWebRTC", "GstSdp", "GstVideo"):
@@ -214,6 +217,7 @@ class Live:
         self.stopped = Event()
         self.pictures = Pictures(self.tell)
         self.pipe = self.pc = self.ice = self.gate = self.screen = self.reader = None
+        self.heard = None
         self.hidden = False
         self.warm = Event()
         self.delay = 0
@@ -300,11 +304,8 @@ class Live:
                     "queue name=pcm max-size-time=500000000 max-size-buffers=0 max-size-bytes=0 ! " + _SOUND
                 )
             elif kind == "video":
-                gate = ""
-                if Gst.ElementFactory.find("valve"):
-                    gate = "valve name=picture drop-mode=forward-sticky-events ! "
                 tail = (
-                    f"{gate}decodebin ! "
+                    "valve name=picture drop-mode=forward-sticky-events ! decodebin ! "
                     "queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! "
                     "videoconvert ! video/x-raw,format=I420 ! "
                     "appsink name=screen max-buffers=1 drop=true sync=true async=false "
@@ -323,7 +324,9 @@ class Live:
             )
             entry = branch.get_by_name("rtp").get_static_pad("sink")
             branch.add_pad(Gst.GhostPad.new("sink", entry))
-            if kind == "video":
+            if kind == "audio":
+                self.heard = branch.get_by_name("heard")
+            else:
                 self.gate = branch.get_by_name("picture")
                 branch.get_by_name("screen").set_property("ts-offset", self.delay)
             pipe.add(branch)
@@ -345,7 +348,7 @@ class Live:
             self._valve()
 
     def _valve(self):
-        if not self.gate or self.gate.get_property("drop") == self.hidden:
+        if self.gate.get_property("drop") == self.hidden:
             return
         self.gate.set_property("drop", self.hidden)
         if not self.hidden:
@@ -413,6 +416,9 @@ class Live:
                     self.answer(request["sdp"])
                 except (TypeError, ValueError, RuntimeError):
                     self.fail("answer")
+            case "play":
+                if self.heard:
+                    self.heard.set_property("drop", False)
             case "show":
                 self.show(request["on"] is True)
             case "delay":
