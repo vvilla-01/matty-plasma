@@ -238,7 +238,7 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 
 ### Matty Plugin settings
 
-System admins can change the plugin's settings from here. Open **Server admin** from the account menu or your profile and choose **Plugin settings**. This needs Matty Plugin 4.10 or newer.
+System admins can change the plugin's settings from here. Open **Server admin** from the workspace menu or your profile and choose **Plugin settings**. This needs Matty Plugin 4.10 or newer.
 
 - Pick a section, or type in **Find a setting**. Edits in several sections are saved together with **Save**. Closing with unsaved edits asks first.
 - A saved password or key is never shown. Type a new one to replace it, or choose **Remove the saved one**.
