@@ -19,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.29.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.29.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.30.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.30.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -59,6 +59,8 @@ The policy permits mapping the user font cache and reading udev device records. 
 Each signed-in server has a separate live socket within the same application domain. The RPM launcher sets the client's XDG data home to its private cache subtree so KDE notification setup can probe a writable location under Matty's own label. Existing user settings and wallet entries retain their locations.
 
 The upload encoder can opt into a single DRM render node using the existing GPU permissions. It checks the device number, vendor and installed driver. In the confined domain it allows only Intel i965 or AMD radeonsi in the system driver directory. It never enables Intel iHD there. The FFmpeg child gets an explicit driver and no display, session bus or user plugin paths. Qubes and forced software sessions skip probing. If the driver fails, Matty discards the output and retries in software.
+
+Run `/usr/bin/matty-plasma --check-encoding FILE` in a normal desktop terminal to verify upload compression in the installed domain. It checks enforcing mode and the application domain before reading a recording and again after encoding. It checks file identity, requires a validated VA-API result, omits the filename from its report and discards the encoded bytes. Exit status 0 confirms hardware compression, 2 means software or no conversion, and 1 indicates a failed check. The installer also accepts `--check-encoding FILE` to run this test as the desktop user before reviewing the audit log.
 
 The Bigscreen media browser scans local Pictures and Videos when the user opens it. It keeps previews in memory, skips links and hidden paths, and rechecks file identity and conversation before attaching. Its single-frame video previews use software decoding.
 
@@ -112,7 +114,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.29.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.30.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

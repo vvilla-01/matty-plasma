@@ -2,7 +2,7 @@
 # Install a trusted local Matty build in a Fedora targeted-policy desktop session.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
-default_build=0.29.0-1.fc45
+default_build=0.30.0-1.fc45
 
 installer_error() {
     echo "$1" >&2
@@ -43,6 +43,12 @@ check_local_rpm() {
 }
 
 check_only=0
+recording=
+if [[ ${1:-} == --check-encoding ]]; then
+    [[ -n ${2:-} ]] || installer_error "Specify a local recording after --check-encoding."
+    recording=$2
+    shift 2
+fi
 if [[ ${1:-} == --check-only ]]; then
     check_only=1
     shift
@@ -54,7 +60,7 @@ if (($# == 0)); then
     set -- "$root/../matty-plasma-$expected.noarch.rpm" "$root/../matty-plasma-selinux-$expected.noarch.rpm"
 fi
 if (($# != 2)); then
-    echo "Usage: $0 [--check-only] [APP.rpm POLICY.rpm]" >&2
+    echo "Usage: $0 [--check-encoding FILE] [--check-only] [APP.rpm POLICY.rpm]" >&2
     exit 2
 fi
 for file in "$@"; do
@@ -107,6 +113,9 @@ fi
 status=0
 started=$(date +%s)
 QT_QPA_PLATFORM=$platform /usr/bin/matty-plasma --self-test-selinux || status=$?
+if [[ -n $recording && $status == 0 ]]; then
+    /usr/bin/matty-plasma --check-encoding "$recording" || status=$?
+fi
 sleep 1
 sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/audit_matty.py --since "$started" || status=$?
 exit "$status"

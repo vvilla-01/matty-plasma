@@ -35,6 +35,7 @@ Item {
     function profile(user) {
         if (!user?.id) return
         clock = Date.now()
+        profileBody.column = 0
         biography.expanded = false
         plugin.profile(user.id)
         extras.profile(user)
@@ -76,7 +77,7 @@ Item {
             imageFile.close()
             for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
-            for (const popup of [integration, commandLink, extensions, profileSheet, editSheet, statusSheet, removeBanner,
+            for (const popup of [integration, commandLink, extensions, presenceMenu, profileSheet, editSheet, statusSheet, removeBanner,
                                   memberPane, statusEmoji])
                 ui.dismissForSwitch(popup)
         }
@@ -151,10 +152,31 @@ Item {
         font.pixelSize: Math.round(14 * ui.scale)
         height: client.bigscreen ? Math.max(implicitHeight, 34 * ui.scale) : implicitHeight
     }
+    component ProfileAction: PanelButton {
+        id: action
+        mediaAction: true
+        font.pixelSize: Math.round((client.bigscreen ? 18 : 14) * ui.scale)
+        width: client.bigscreen ? Math.max(profileBody.half, implicitWidth) : implicitWidth
+        height: client.bigscreen ? implicitHeight : Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                                                           implicitContentHeight + topPadding + bottomPadding)
+        onVisibleChanged: if (client.bigscreen && profileSheet.opened) Qt.callLater(profileBody.reveal)
+        onEnabledChanged: if (client.bigscreen && profileSheet.opened) Qt.callLater(profileBody.reveal)
+        Keys.onPressed: event => profileBody.navigate(action, event)
+    }
     ExtraSheet {
         id: profileSheet
         objectName: "profileSheet"
         title: hub.mine ? qsTr("Your profile") : qsTr("Profile")
+        tvClose: PanelButton {
+            id: closeProfile
+            objectName: "profileClose"
+            mediaAction: true
+            text: qsTr("Close")
+            icon.name: "window-close"
+            Keys.onPressed: event => profileBody.navigate(closeProfile, event)
+            onClicked: profileSheet.reject()
+        }
+        onActiveFocusChanged: if (activeFocus && client.bigscreen) Qt.callLater(profileBody.reveal)
         onClosed: { extras.closeProfile(); plugin.closeProfile() }
         error: hub.state.profileError || ""
         preferred: 456
@@ -169,6 +191,85 @@ Item {
             Layout.minimumWidth: 0
             Layout.preferredHeight: implicitHeight
             spacing: Math.round(10 * ui.scale)
+            readonly property int gap: client.bigscreen ? spacing : 6
+            readonly property real half: Math.floor((width - gap) / 2)
+            property int column: 0
+
+            // Read the rows actually laid out by Flow. Visible controls vary
+            // with permissions, live activity and whether this is our profile.
+            function groups() {
+                const rows = []
+                if (camera.visible && camera.enabled) rows.push([camera])
+                if (bioToggle.visible) rows.push([bioToggle])
+                for (const area of [activityActions, guestActions, statusActions, ownActions]) {
+                    if (!area.visible || !area.enabled) continue
+                    let y = null
+                    for (let n = 0; n < area.children.length; ++n) {
+                        const button = area.children[n]
+                        if (!button.visible || !button.enabled) continue
+                        if (button.y !== y) rows.push([])
+                        y = button.y
+                        rows[rows.length-1].push(button)
+                    }
+                }
+                for (let i = 0; i < ranks.rows.count; ++i) {
+                    const row = ranks.rows.itemAt(i)
+                    if (row?.visible) rows.push([row])
+                }
+                rows.push([profileSheet.tvCloseButton])
+                return rows
+            }
+            function navigate(item, event) {
+                if (!client.bigscreen) return
+                const key = event.key
+                if (key === Qt.Key_Select || key === Qt.Key_Return || key === Qt.Key_Enter) {
+                    event.accepted = true
+                    if (!event.isAutoRepeat) item.click()
+                    return
+                }
+                if (![Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(key)) return
+                event.accepted = true
+                const rows = groups()
+                const i = rows.findIndex(row => row.includes(item))
+                if (i < 0) {
+                    profileSheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
+                    return
+                }
+                const row = rows[i]
+                const j = row.indexOf(item)
+                if (key === Qt.Key_Left || key === Qt.Key_Right) {
+                    const step = Qt.application.layoutDirection === Qt.RightToLeft ? -1 : 1
+                    const next = j + (key === Qt.Key_Left ? -step : step)
+                    if (row[next]) {
+                        column = next
+                        row[next].forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    return
+                }
+                // A full-width award or a short row shouldn't forget the
+                // preferred column when the next row has several actions.
+                if (row.length > 1) column = j
+                const dir = key === Qt.Key_Down ? 1 : -1
+                const view = profileSheet.contentItem.contentItem
+                if (rows.length === 1) {
+                    view.contentY = Math.max(0, Math.min(view.contentHeight - view.height,
+                                                         view.contentY + dir * view.height * .8))
+                    return
+                }
+                const next = rows[(i + dir + rows.length) % rows.length]
+                if (!i && dir < 0) view.contentY = 0
+                next[Math.min(column, next.length-1)]?.forceActiveFocus(Qt.TabFocusReason)
+            }
+            function reveal() {
+                if (!client.bigscreen || !profileSheet.opened || !profileSheet.activeFocus) return
+                const item = ui.activeFocusItem
+                if (item === profileSheet.tvCloseButton) return
+                // A live update can move an action below the fold, hide it
+                // or replace the focused award delegate altogether.
+                if (groups().some(row => row.includes(item))) profileSheet.reveal(item)
+                else profileSheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
+            }
+            onPositioningComplete: if (client.bigscreen && profileSheet.opened) Qt.callLater(reveal)
             BannerPicture {
                 objectName: "profileBanner"
                 width: profileBody.width
@@ -199,12 +300,15 @@ Item {
                 ActionIcon {
                     id: camera
                     objectName: "changeProfilePicture"
+                    mediaAction: true
+                    readonly property bool nativeKeys: client.bigscreen
+                    Keys.onPressed: event => profileBody.navigate(camera, event)
                     anchors.top: avatar.top
                     anchors.right: avatar.right
                     anchors.rightMargin: -Math.round(5 * ui.scale)
                     visible: hub.mine && !client.isDemo
                     enabled: !hub.state.saving
-                    width: Math.round(29 * ui.scale)
+                    width: Math.round((client.bigscreen ? 39 : 29) * ui.scale)
                     height: width
                     padding: Math.round(6 * ui.scale)
                     glyph: "camera-photo"
@@ -256,7 +360,7 @@ Item {
                     onTapped: biography.expanded = !biography.expanded
                 }
             }
-            ProfileButton {
+            ProfileAction {
                 id: bioToggle
                 objectName: "expandProfileBio"
                 visible: biography.visible && (biography.expanded || biography.truncated)
@@ -297,29 +401,25 @@ Item {
                          ? hub.activity.steamGame : ""].filter(Boolean).join(" · ") : ""
             }
             Flow {
+                id: activityActions
                 width: profileBody.width
-                spacing: 6
-                visible: watchButton.visible || steamButton.visible
-                ProfileButton {
+                spacing: profileBody.gap
+                readonly property bool watch: !!hub.stream && !client.isDemo &&
+                    (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
+                readonly property bool steam: !!hub.activity.steamUrl && !client.isDemo
+                visible: watch || steam
+                ProfileAction {
                     id: watchButton
                     objectName: "watchProfile"
-                    visible: !!hub.stream && !client.isDemo && (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
+                    visible: activityActions.watch
                     readonly property bool playing: hub.twitch && client.twitch.site===client.site &&
                         client.twitch.login===hub.stream.twitchLogin
                     readonly property string actionName: !hub.twitch ? qsTr("Open live stream") :
                         playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Open Twitch")
                     Accessible.name: actionName
                     text: client.bigscreen ? "" : actionName
-                    icon.name: client.bigscreen ? "" : "media-playback-start"
-                    width: client.bigscreen ? 56*ui.scale : implicitWidth
-                    height: client.bigscreen ? 48*ui.scale : implicitHeight
-                    MediaGlyph {
-                        anchors.centerIn: parent
-                        width: 28*ui.scale
-                        height: width
-                        glyph: !client.bigscreen ? "" : watchButton.playing ? "process-stop" : "media-playback-start"
-                        ink: watchButton.palette.buttonText
-                    }
+                    icon.name: client.bigscreen && playing ? "process-stop" : "media-playback-start"
+                    width: client.bigscreen ? (activityActions.steam ? profileBody.half : 56*ui.scale) : implicitWidth
                     onClicked: {
                         const stream = hub.stream
                         if (!stream) return
@@ -328,49 +428,58 @@ Item {
                         else { plugin.watch(stream.handle); ui.showPlugin(); plugin.selectSection(0) }
                     }
                 }
-                ProfileButton {
+                ProfileAction {
                     id: steamButton
-                    visible: !!hub.activity.steamUrl && !client.isDemo
+                    objectName: "profileSteam"
+                    visible: activityActions.steam
                     text: qsTr("Steam profile")
                     icon.name: "internet-web-browser"
                     onClicked: client.openLink(hub.activity.steamUrl)
                 }
             }
-            Kirigami.Separator { width: profileBody.width }
+            Kirigami.Separator { width: profileBody.width; visible: !client.bigscreen }
+            Rectangle { width: profileBody.width; height: 1; color: ui.line; visible: client.bigscreen }
             Flow {
+                id: guestActions
                 visible: !hub.mine
                 width: profileBody.width
-                spacing: 6
-                ProfileButton {
+                spacing: profileBody.gap
+                ProfileAction {
+                    objectName: "profileMessage"
                     text: qsTr("Message")
-                    icon.name: "mail-message-new"
-                    highlighted: true
+                    icon.name: client.bigscreen ? "mail-message" : "mail-message-new"
+                    highlighted: !client.bigscreen
                     onClicked: { const uid = hub.person.id; hub.returnToChat(); client.direct(uid) }
                 }
-                ProfileButton {
+                ProfileAction {
+                    objectName: "profileMention"
                     text: qsTr("Mention")
                     icon.name: "mail-flag"
                     onClicked: { const name = hub.person.username; hub.returnToChat(); client.mention(name) }
                 }
-                ProfileButton {
+                ProfileAction {
+                    objectName: "profileManage"
                     visible: hub.isAdmin && !hub.person.is_bot && !client.isDemo
                     text: qsTr("Manage")
                     icon.name: "configure"
                     onClicked: extras.openAdmin(hub.person.id)
                 }
-                ProfileButton {
+                ProfileAction {
+                    objectName: "profileRemoveGuestBanner"
                     visible: hub.isAdmin && !!hub.activity.hasBanner && !client.isDemo
                     text: qsTr("Remove banner")
+                    icon.name: client.bigscreen ? "window-close" : ""
                     onClicked: removeBanner.open()
                 }
             }
             Flow {
                 id: statusActions
-                spacing: Math.round(8*ui.scale)
+                spacing: client.bigscreen ? profileBody.gap : Math.round(8*ui.scale)
                 visible: hub.mine && !client.isDemo
                 width: profileBody.width
                 enabled: !hub.state.saving
                 ComboBox {
+                    visible: !client.bigscreen
                     Accessible.name: qsTr("Presence")
                     font.pixelSize: Math.round(14 * ui.scale)
                     height: statusButton.height
@@ -381,30 +490,57 @@ Item {
                     displayText: currentIndex < 0 ? qsTr("Set presence") : currentText
                     onActivated: extras.setPresence(hub.presence[currentIndex])
                 }
-                ProfileButton { id: statusButton; icon.name: "face-smile"; text: qsTr("Set status"); onClicked: hub.editStatus() }
+                ProfileAction {
+                    id: presenceButton
+                    objectName: "profilePresence"
+                    visible: client.bigscreen
+                    text: hub.words[hub.presence.indexOf(hub.state.presence)] || qsTr("Set presence")
+                    Accessible.name: qsTr("Presence · %1").arg(text)
+                    icon.name: "go-down"
+                    onClicked: {
+                        const overlay = Overlay.overlay
+                        presenceMenu.popup(overlay, (overlay.width-presenceMenu.width)/2, (overlay.height-presenceMenu.height)/2)
+                    }
+                }
+                ProfileAction {
+                    id: statusButton
+                    objectName: "profileStatus"
+                    icon.name: client.bigscreen ? "smiley-add" : "face-smile"
+                    text: qsTr("Set status")
+                    onClicked: hub.editStatus()
+                }
             }
             Flow {
+                id: ownActions
                 visible: hub.mine && !client.isDemo
                 width: profileBody.width
-                spacing: 6
+                spacing: profileBody.gap
                 enabled: !hub.state.saving
-                ProfileButton { icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
-                ProfileButton {
+                ProfileAction { objectName: "profileEdit"; icon.name: "document-edit"; text: qsTr("Edit profile"); onClicked: hub.editProfile() }
+                ProfileAction {
+                    objectName: "profileSetBanner"
                     visible: hub.canSetBanner
                     text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
                     icon.name: "image-x-generic"
                     onClicked: { imageFile.banner = true; imageFile.open() }
                 }
-                ProfileButton {
+                ProfileAction {
+                    objectName: "profileAdjustBanner"
                     visible: hub.canSetBanner && hub.activity.bannerType === "image/gif"
                     enabled: !!hub.activity.banner
                     text: qsTr("Adjust banner")
                     icon.name: "transform-crop"
                     onClicked: plugin.bannerEditor.adjust()
                 }
-                ProfileButton { visible: !!hub.activity.hasBanner; text: qsTr("Remove banner"); onClicked: removeBanner.open() }
-                ProfileButton { text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
-                ProfileButton { visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
+                ProfileAction {
+                    objectName: "profileRemoveBanner"
+                    visible: !!hub.activity.hasBanner
+                    icon.name: client.bigscreen ? "window-close" : ""
+                    text: qsTr("Remove banner")
+                    onClicked: removeBanner.open()
+                }
+                ProfileAction { objectName: "profilePlugins"; text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
+                ProfileAction { objectName: "profileAdmin"; visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
             }
             ExtraText {
                 width: profileBody.width
@@ -423,8 +559,31 @@ Item {
                 objectName: "profileRanks"
                 width: profileBody.width
                 records: plugin.profileAwards
+                navigation: client.bigscreen ? profileBody : null
+                onRecordsChanged: if (client.bigscreen && profileSheet.opened) Qt.callLater(profileBody.reveal)
             }
         }
+    }
+    WorkspaceMenu {
+        id: presenceMenu
+        objectName: "profilePresenceMenu"
+        z: profileSheet.z + 1
+        onOpened: {
+            currentIndex = Math.max(0, hub.presence.indexOf(hub.state.presence))
+            itemAt(currentIndex)?.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onClosed: if (profileSheet.opened && presenceButton.visible && presenceButton.enabled)
+            presenceButton.forceActiveFocus(Qt.TabFocusReason)
+        component PresenceOption: WorkspaceAction {
+            required property int choice
+            text: hub.words[choice]
+            icon.name: hub.state.presence === hub.presence[choice] ? "checkmark" : "user"
+            onTriggered: extras.setPresence(hub.presence[choice])
+        }
+        PresenceOption { choice: 0 }
+        PresenceOption { choice: 1 }
+        PresenceOption { choice: 2 }
+        PresenceOption { choice: 3 }
     }
 
     BannerEditor { id: bannerEditor }

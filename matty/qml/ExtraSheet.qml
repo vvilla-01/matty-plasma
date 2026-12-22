@@ -14,6 +14,10 @@ Dialog {
     property bool busy: false
     property bool canSubmit: true
     property string error: ""
+    // A sheet with its own remote navigation can include the footer in
+    // that navigation. Other forms keep their default close/cancel button.
+    property Component tvClose: null
+    readonly property Item tvCloseButton: customClose.item
     signal submitted()
     parent: Overlay.overlay
     x: Math.round(((parent?.width || 0) - width) / 2)
@@ -27,7 +31,21 @@ Dialog {
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: {
         view.contentItem.contentY = 0
-        dismiss.takeFocus()
+        if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
+        else dismiss.takeFocus()
+    }
+    function reveal(item) {
+        if (!visible || !item) return
+        for (let p = item; p; p = p.parent) {
+            if (p !== body) continue
+            const y = item.mapToItem(body, 0, 0).y
+            const top = view.contentItem.contentY
+            const bottom = y + item.height + 6
+            if (y < top) view.contentItem.contentY = Math.max(0, y - 6)
+            else if (bottom > top + view.height)
+                view.contentItem.contentY = Math.min(Math.max(0, view.contentHeight - view.height), bottom - view.height)
+            return
+        }
     }
     background: Rectangle {
         color: ui.bg
@@ -52,8 +70,27 @@ Dialog {
         contentHeight: body.implicitHeight
         implicitHeight: body.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical.policy: contentHeight > availableHeight + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: !customClose.active && contentHeight > availableHeight + 1
+                                     ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
+        // Keep the profile indicator outside the scrolling content and focus chain.
+        Rectangle {
+            parent: view
+            visible: customClose.active && view.contentHeight > view.availableHeight + 1
+            anchors.right: parent.right
+            height: parent.height
+            width: Math.round(4 * ui.scale)
+            radius: width/2
+            color: ui.line
+            Rectangle {
+                readonly property var area: view.contentItem.visibleArea
+                width: parent.width
+                height: Math.max(12*ui.scale, parent.height * (area?.heightRatio || 0))
+                y: Math.min(parent.height-height, Math.max(0, parent.height * (area?.yPosition || 0)))
+                radius: width/2
+                color: Qt.alpha(ui.accent,.75)
+            }
+        }
         ColumnLayout {
             id: body
             spacing: Math.round(10 * ui.scale)
@@ -63,19 +100,7 @@ Dialog {
         Connections {
             target: sheet.parent?.Window.window ?? null
             function onActiveFocusItemChanged() {
-                if (!sheet.visible || !target) return
-                const item = target.activeFocusItem
-                for (let p = item; p; p = p.parent) {
-                    if (p === body) {
-                        const y = item.mapToItem(body, 0, 0).y
-                        const top = view.contentItem.contentY
-                        const bottom = y + item.height + 6
-                        if (y < top) view.contentItem.contentY = Math.max(0, y - 6)
-                        else if (bottom > top + view.height)
-                            view.contentItem.contentY = Math.min(Math.max(0, view.contentHeight - view.height), bottom - view.height)
-                        break
-                    }
-                }
+                if (target) sheet.reveal(target.activeFocusItem)
             }
         }
     }
@@ -99,9 +124,17 @@ Dialog {
                 Layout.preferredHeight: 24
                 Layout.preferredWidth: 24
             }
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !customClose.active }
+            Loader {
+                id: customClose
+                active: client.bigscreen && !!sheet.tvClose
+                sourceComponent: sheet.tvClose
+                Layout.fillWidth: true
+                visible: active
+            }
             AdaptiveButton {
                 id: dismiss
+                visible: !customClose.active
                 Layout.fillWidth: client.bigscreen
                 title: sheet.primary ? qsTr("Cancel") : qsTr("Close")
                 tvRight: submit.visible && submit.enabled ? submit.item : null

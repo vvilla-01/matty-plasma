@@ -6,11 +6,14 @@ import QtQuick.Controls as QQC
 Column {
     id: list
     required property var records
+    property Item navigation: null
+    readonly property alias rows: awards
     readonly property string text: records.map(r => [r.title, ...r.pages].join(" · ")).join("\n")
     readonly property real unit: ui.scale
     spacing: Math.round(5 * unit)
     visible: records.length > 0
     Repeater {
+        id: awards
         model: list.records
         delegate: Rectangle {
             id: row
@@ -19,7 +22,7 @@ Column {
             objectName: "profileAward-" + index
             readonly property bool compact: modelData.compact
             readonly property bool paged: modelData.pages.length > 1
-            readonly property bool handlesDpad: paged
+            readonly property bool handlesDpad: paged || !!list.navigation
             readonly property real margin: Math.round((compact ? 6 : 9) * list.unit)
             readonly property color tint: modelData.rank === 1 ? "#e1b044" :
                                           modelData.rank === 2 ? "#96aec6" :
@@ -41,7 +44,15 @@ Column {
             Accessible.description: paged ? qsTr("Press OK for more months") : ""
             Accessible.onPressAction: turn(1)
             Keys.onPressed: event => {
-                if (!paged) return
+                if (list.navigation && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                    list.navigation.navigate(row, event)
+                    return
+                }
+                if (!paged) {
+                    if (list.navigation && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                        event.accepted = true
+                    return
+                }
                 switch (event.key) {
                 case Qt.Key_Left: turn(-1); break
                 case Qt.Key_Right: case Qt.Key_Select: case Qt.Key_Return: case Qt.Key_Enter:

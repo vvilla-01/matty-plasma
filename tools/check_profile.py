@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise own profile as plugin, presence and banner data arrive independently."""
+"""Exercise personal and guest profiles, remote navigation and live updates."""
 
 import base64
 import os
@@ -11,7 +11,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from PySide6.QtCore import QObject, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -51,6 +52,88 @@ def run(*_):
         if e.hasError():
             raise AssertionError(e.error().toString())
         return value
+
+    def focused(name, key=None):
+        if key is not None:
+            QTest.keyClick(win, key)
+            QTest.qWait(40)
+        item = win.activeFocusItem()
+        assert item and item.objectName() == name, (name, item and item.objectName())
+        assert item.isVisible() and item.isEnabled()
+        if not name.startswith("profileAward-"):
+            assert item.property("mediaFace"), name
+        if name != "profileClose":
+            view = win.findChild(QObject, "profileSheet").property("contentItem")
+            top = item.mapToItem(view, QPointF()).y()
+            assert -2 <= top <= view.height() - item.height() + 2, (name, top, item.height(), view.height())
+        return item
+
+    def remote_ok():
+        for edge in (QEvent.KeyPress, QEvent.KeyRelease):
+            QApplication.sendEvent(win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0))
+        QTest.qWait(300)
+
+    def own_actions():
+        focused("profileClose")
+        focused("changeProfilePicture", Qt.Key_Down)
+        if win.findChild(QObject, "expandProfileBio").property("visible"):
+            focused("expandProfileBio", Qt.Key_Down)
+        focused("profilePresence", Qt.Key_Down)
+        remote_ok()
+        menu = win.findChild(QObject, "profilePresenceMenu")
+        assert menu.property("visible") and menu.property("count") == 4
+        QTest.keyClick(win, Qt.Key_Escape)
+        QTest.qWait(300)
+        assert not menu.property("visible")
+        focused("profilePresence")
+        focused("profileStatus", Qt.Key_Right)
+        focused("profileSetBanner", Qt.Key_Down)
+        focused("profileEdit", Qt.Key_Left)
+        focused("profilePresence", Qt.Key_Up)
+
+    def guest_actions():
+        # Two activity controls, Message/Mention, a single Manage action
+        # and a long awards list with a paged entry.
+        uid = "mara"
+        plugin._snapshot["people"][uid] = {"live": "demo-stream"}
+        plugin._snapshot["streams"] = [{"handle": "demo-stream", "source": "twitch", "twitchLogin": uid}]
+        steam = {
+            "inGame": True,
+            "game": "Hades II",
+            "url": "https://steamcommunity.com/profiles/12345678901234567",
+        }
+        plugin._accounts = {"steam": {"on": True}, "people": {uid: {"steam": steam}}}
+        rows = [{"title": "Champion", "kind": "months", "gold": [f"2026-{i:02}" for i in range(1, 8)]}]
+        rows.extend({"title": f"Achievement {i}", "rank": i} for i in range(1, 10))
+        plugin._boards = {"people": {uid: {"rows": rows}}}
+        plugin.cardsChanged.emit()
+        qml("ui.profile({id:'mara',username:'mara',first_name:'Mara',status:'online'})")
+        QTest.qWait(350)
+        focused("profileClose")
+        focused("watchProfile", Qt.Key_Down)
+        focused("profileSteam", Qt.Key_Right)
+        focused("profileMention", Qt.Key_Down)
+        focused("profileMention", Qt.Key_Right)
+        focused("profileMessage", Qt.Key_Left)
+        focused("watchProfile", Qt.Key_Up)
+        focused("profileMessage", Qt.Key_Down)
+        focused("profileMention", Qt.Key_Right)
+        focused("profileManage", Qt.Key_Down)
+        focused("profileAward-0", Qt.Key_Down)
+        assert focused("profileAward-0", Qt.Key_Right).property("page") == 1
+        focused("profileManage", Qt.Key_Up)
+        focused("profileMention", Qt.Key_Up)
+        focused("profileManage", Qt.Key_Down)
+        for i in range(len(rows)):
+            focused(f"profileAward-{i}", Qt.Key_Down)
+        focused("profileClose", Qt.Key_Down)
+        focused("profileAward-9", Qt.Key_Up)
+        plugin._boards = {}
+        plugin._notify()
+        QTest.qWait(150)
+        focused("profileClose")
+        remote_ok()
+        assert not win.findChild(QObject, "profileSheet").property("visible")
 
     def execute():
         try:
@@ -114,10 +197,17 @@ def run(*_):
                     assert sheet.property("height") <= win.height()
                     assert win.findChild(QObject, "profileRanks").property("text").count("Top player") == 4
                     assert win.findChild(QObject, "profileBanner").property("ready")
+                    if c.bigscreen and w == 1310:
+                        own_actions()
 
                     QTest.keyClick(win, Qt.Key_Escape)
                     QTest.qWait(360)
                     assert not sheet.property("visible"), (qml("ui.popupFocused"), win.activeFocusItem())
+                if c.bigscreen:
+                    guest_actions()
+                    print(
+                        "PASS — TV profile actions, HP MCE OK, preferred column and scrolling through awards"
+                    )
                 c.disconnectServer()
             assert not errors, "Qt reported a layout error"
             print(

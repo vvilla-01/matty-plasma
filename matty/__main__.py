@@ -37,6 +37,12 @@ def arguments():
     )
     mode.add_argument("--demo", action="store_true", help="Open a local sample workspace")
     mode.add_argument(
+        "--check-encoding",
+        type=Path,
+        metavar="FILE",
+        help="Verify confined GPU upload compression locally. Discard the result without sending it.",
+    )
+    mode.add_argument(
         "--self-test-selinux",
         action="store_true",
         help="Test the installed RPM in its enforcing SELinux domain with an isolated, offline profile",
@@ -47,8 +53,10 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.29.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.30.0")
     args = parser.parse_args()
+    if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
+        parser.error("Use --check-encoding FILE by itself.")
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
     if args.push and len(sys.argv) != 2:
@@ -74,6 +82,11 @@ def main():
         from .push import receive
 
         return receive()
+    if args.check_encoding:
+        disable_dumping()
+        from .encoding_check import check_encoding
+
+        return check_encoding(args.check_encoding)
     if args.self_test_selinux:
         from .selinux_smoke import run
 
@@ -119,7 +132,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.29.0")
+    app.setApplicationVersion("0.30.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(

@@ -4,13 +4,13 @@ import os
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
-from PySide6.QtMultimedia import QVideoSink
+from PySide6.QtMultimedia import QVideoFrameFormat, QVideoSink
 from PySide6.QtWidgets import QApplication
 
-from matty.whep import Player
+from matty.whep import Player, _picture
 
 
 class BackgroundLiveTests(unittest.TestCase):
@@ -103,16 +103,134 @@ class BackgroundLiveTests(unittest.TestCase):
         self.assertFalse(p.active or p._idle.isActive())
         self.assertIsNone(p.pipe)
 
-    def test_hidden_negotiation_and_repeated_foregrounding_keep_audio_and_resume_video(self):
+    def test_dynamic_sinks_redistribute_latency_once_per_batch(self):
+        p = self.player
+        p._open("Live", handle="channel")
+        kind = SimpleNamespace(ERROR=1, EOS=2, ELEMENT=4, LATENCY=8)
+        p.Gst = Mock(MessageType=kind)
+        p.pipe = Mock()
+        p.pc = Mock()
+        p.started = time.monotonic()
+        pop = p.pipe.get_bus.return_value.pop_filtered
+        latency = SimpleNamespace(type=kind.LATENCY)
+        pop.side_effect = [latency, latency, None, None]
+        p._poll()
+        p._poll()
+        self.assertTrue(pop.call_args.args[0] & kind.LATENCY)
+        p.pipe.recalculate_latency.assert_called_once_with()
+
+    def test_queued_picture_cannot_cross_a_live_session_change(self):
+        p = self.player
+        old = p._open("First", handle="channel")
+        p._picture_ready.emit(old)
+        serial = p._open("Second", handle="other")
+        p.Gst, p.pipe = Mock(), Mock()
+        p.attach(Mock())
+        p._latest = frame = object()
+        self.app.processEvents()
+        self.assertIs(p._latest, frame)
+        p.sink.setVideoFrame.assert_not_called()
+        p._picture_ready.emit(serial)
+        self.app.processEvents()
+        p.sink.setVideoFrame.assert_called_once_with(frame)
+        self.assertIsNone(p._latest)
+
+    def gst(self, *elements):
         try:
             import gi
 
             gi.require_version("Gst", "1.0")
+            gi.require_version("GstVideo", "1.0")
             from gi.repository import Gst
         except (ValueError, ImportError):
             self.skipTest("GStreamer introspection unavailable")
         Gst.init(None)
-        for element in (
+        for element in elements:
+            if not Gst.ElementFactory.find(element):
+                self.skipTest("Missing local fixture element " + element)
+        return Gst
+
+    def test_padded_live_i420_survives_sample_release_with_correct_colors(self):
+        Gst = self.gst("videotestsrc", "appsink")
+        from gi.repository import GstVideo
+
+        pipe = Gst.parse_launch(
+            "videotestsrc num-buffers=1 pattern=red ! "
+            "video/x-raw,format=I420,width=162,height=94,colorimetry=bt709 ! "
+            "appsink name=screen sync=false wait-on-eos=false"
+        )
+        try:
+            pipe.set_state(Gst.State.PLAYING)
+            sample = pipe.get_by_name("screen").emit("try-pull-sample", 2 * Gst.SECOND)
+            self.assertIsNotNone(sample)
+            info = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
+            self.assertGreater(info.stride[0], info.width)
+            frame = _picture(sample, GstVideo)
+            del sample
+        finally:
+            pipe.set_state(Gst.State.NULL)
+        self.assertEqual(frame.pixelFormat(), QVideoFrameFormat.PixelFormat.Format_YUV420P)
+        self.assertEqual(frame.surfaceFormat().colorSpace(), QVideoFrameFormat.ColorSpace.ColorSpace_BT709)
+        image = frame.toImage()
+        self.assertEqual((image.width(), image.height()), (162, 94))
+        for x, y in ((0, 0), (111, 32), (161, 93)):
+            color = image.pixelColor(x, y)
+            self.assertGreater(color.red(), 220)
+            self.assertLess(max(color.blue(), color.green()), 35)
+
+    def live_branch(self, Gst, caps):
+        p = self.player
+        p.Gst = Gst
+        serial = p._open("Live", handle="demo")
+        p.pipe = Gst.Pipeline.new(None)
+        p.pc = Mock()
+        p.pc.get_property.return_value.value_nick = "connected"
+        p.started = time.monotonic()
+        # Build the production receive branch on a synthetic WebRTC source pad.
+        pad = Gst.Pad.new("test", Gst.PadDirection.SRC)
+        pad.set_active(True)
+        pad.store_sticky_event(Gst.Event.new_stream_start("local-test"))
+        pad.store_sticky_event(Gst.Event.new_caps(Gst.Caps.from_string(caps)))
+        p._incoming(p.pc, pad, serial)
+        self.assertFalse(p.error, p.error)
+        branch = pad.get_peer()
+        pad.unlink(branch)
+        pad.set_active(False)
+        return branch
+
+    def test_clocked_opus_continues_during_a_slow_gui_update(self):
+        Gst = self.gst("audiotestsrc", "opusenc", "rtpopuspay", "rtpopusdepay", "opusdec", "fakesink")
+        p = self.player
+        with patch("matty.whep._AUDIO_SINK", "fakesink name=sound sync=true async=false"):
+            branch = self.live_branch(
+                Gst,
+                "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,clock-rate=(int)48000",
+            )
+        source = Gst.parse_bin_from_description(
+            "audiotestsrc is-live=true wave=silence ! audio/x-raw,rate=48000,channels=2 ! "
+            "opusenc inband-fec=true packet-loss-percentage=5 ! rtpopuspay pt=111",
+            True,
+        )
+        p.pipe.add(source)
+        self.assertEqual(source.get_static_pad("src").link(branch), Gst.PadLinkReturn.OK)
+        decoder = p.pipe.get_by_name("speech")
+        self.assertTrue(decoder.get_property("plc") and decoder.get_property("use-inband-fec"))
+        self.assertEqual(int(p.pipe.get_by_name("pcm").get_property("leaky")), 0)
+        sink = p.pipe.get_by_name("sound")
+        p.ticker.start()
+        self.assertNotEqual(p.pipe.set_state(Gst.State.PLAYING), Gst.StateChangeReturn.FAILURE)
+
+        def rendered():
+            return sink.get_property("stats").get_value("rendered")
+
+        self.until(lambda: p.ready and rendered() >= 5)
+        before = rendered()
+        time.sleep(0.25)  # No Qt event processing during this interval.
+        self.assertGreaterEqual(rendered(), before + 4)
+        self.assertFalse(p.error, p.error)
+
+    def test_hidden_negotiation_and_repeated_foregrounding_keep_audio_and_resume_video(self):
+        Gst = self.gst(
             "videotestsrc",
             "vp8enc",
             "rtpvp8pay",
@@ -124,32 +242,15 @@ class BackgroundLiveTests(unittest.TestCase):
             "appsink",
             "audiotestsrc",
             "fakesink",
-        ):
-            if not Gst.ElementFactory.find(element):
-                self.skipTest("Missing local fixture element " + element)
-        p = self.player
-        p.Gst = Gst
-        p.setBackgrounded(True)
-        serial = p._open("Live", handle="demo")
-        p.pipe = pipe = Gst.Pipeline.new(None)
-        p.pc = Mock()
-        p.pc.get_property.return_value.value_nick = "connected"
-        p.started = time.monotonic()
-        # Build the production receive branch on a synthetic WebRTC source pad.
-        pad = Gst.Pad.new("test", Gst.PadDirection.SRC)
-        pad.set_active(True)
-        pad.store_sticky_event(Gst.Event.new_stream_start("local-test"))
-        caps = Gst.Caps.from_string(
-            "application/x-rtp,media=video,encoding-name=VP8,payload=(int)96,clock-rate=(int)90000"
         )
-        pad.store_sticky_event(Gst.Event.new_caps(caps))
-        p._incoming(p.pc, pad, serial)
-        self.assertFalse(p.error, p.error)
-        branch = pad.get_peer()
-        pad.unlink(branch)
-        pad.set_active(False)
+        p = self.player
+        p.setBackgrounded(True)
+        branch = self.live_branch(
+            Gst, "application/x-rtp,media=video,encoding-name=VP8,payload=(int)96,clock-rate=(int)90000"
+        )
+        pipe, serial = p.pipe, p.serial
         src = Gst.parse_bin_from_description(
-            "videotestsrc is-live=true ! video/x-raw,width=64,height=48,framerate=20/1 ! "
+            "videotestsrc is-live=true ! video/x-raw,width=64,height=48,framerate=60/1 ! "
             "vp8enc deadline=1 keyframe-max-dist=10 ! rtpvp8pay pt=96",
             True,
         )
@@ -191,7 +292,14 @@ class BackgroundLiveTests(unittest.TestCase):
             self.assertFalse(gate.get_property("drop") or p.error)
             self.assertEqual(p.serial, serial)
             self.assertTrue(p.sink.setVideoFrame.call_args.args[0].isValid())
+            # Only the GStreamer clock drives frames, even if the bus timer is stopped.
+            p.ticker.stop()
+            shown = p.sink.setVideoFrame.call_count
+            self.until(lambda: p.sink.setVideoFrame.call_count >= shown + 6)
+            p.ticker.start()
             p.setBackgrounded(True)
+        reader = p._video_reader
         self.assertTrue(pipe.send_event(Gst.Event.new_eos()))
         self.until(lambda: p.error)
         self.assertIsNone(p.pipe)
+        self.assertFalse(reader.is_alive())

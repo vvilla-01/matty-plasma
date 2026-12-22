@@ -142,6 +142,8 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
+Matty Plugin streams follow the incoming video clock. Audio has its own queue and Opus can conceal packet loss and use recovery data when the sender supplies it. Matty buffers up to 100 ms more network jitter than before, which can add a little live delay. Playback is independent of the upload encoder.
+
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
 
 **Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
@@ -170,6 +172,8 @@ Matty prepares chat attachments locally in the background. Your original stays u
 - Qubes, software-only sessions and unsupported devices use VP9 and Opus in WebM. Matty also falls back to software if hardware encoding fails or the result fails validation. Both paths target up to 1080p and 30 fps. A smaller software retry targets 720p and 24 fps if needed. Supported lossless audio such as WAV and FLAC converts to Ogg Opus.
 - For images of 128 KiB or more, Matty tries a high-quality JPEG with a 2560-pixel long edge or a lossless PNG. It keeps screenshot pixels intact and leaves animated images animated.
 - Small files and efficient recordings usually skip lossy conversion. Matty still removes identifying metadata. Documents keep their names and contents.
+
+To verify the installed RPM’s GPU encoder without connecting to a server, run `/usr/bin/matty-plasma --check-encoding "/path/to/recording.mp4"` as your desktop user. Choose a high-bitrate SDR recording under your home directory. This uses the normal upload preparation code with the default size limit and discards the output. Only a validated hardware result prints **PASS GPU**. A software retry or an already efficient video reports no GPU result.
 
 You can attach up to ten files. Supported local recording files can be up to 1 GiB before compression. The app allows up to 256 MiB per finished upload or the server’s advertised maximum, whichever is smaller. A server or proxy can impose a lower limit. Matty identifies HTTP 413 rejections separately. Clipboard image decoding is limited to 64 MiB.
 
@@ -217,7 +221,7 @@ On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
-For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In a linked profile, use OK or Left and Right on a multi-page award to explore previous months. Animated banners pause after a second behind another profile screen.
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. On Bigscreen profiles, use Left and Right within an action row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
@@ -261,7 +265,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.29.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.29.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.30.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.30.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
