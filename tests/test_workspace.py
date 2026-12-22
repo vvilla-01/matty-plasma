@@ -11,7 +11,8 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QImage, QKeyEvent
+from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
@@ -127,6 +128,77 @@ class Workspace(unittest.TestCase):
         win.raise_.assert_called_once()
         win.requestActivate.assert_called_once()
         win.hide.assert_not_called()
+
+    def test_bigscreen_tasks_close_retires_a_playing_window_before_worker_shutdown(self):
+        active_at_shutdown = []
+
+        def probe(win, client):
+            self.tv(win, client)
+            win.showFullScreen()
+            client.setting("stayOpen", True)
+            player = client.playback
+            serial = player._open("Live", handle="channel")
+            player.audio = volume = Mock()
+            image = QImage(160, 90, QImage.Format_ARGB32)
+            image.fill(Qt.red)
+            player.sink.setVideoFrame(QVideoFrame(image))
+            QTest.qWait(60)
+            self.assertTrue(self.qml("playback.expanded"))
+            context = QQmlEngine.contextForObject(win)
+            quit_requested = QSignalSpy(context.engine().quit)
+            share = context.contextProperty("share")
+            win.showMinimized()
+            QTest.qWait(40)
+            self.assertTrue(player.active)
+            self.assertFalse(player.muted or win.property("quitting"))
+            self.assertEqual(quit_requested.count(), 0)
+            win.showFullScreen()
+            QTest.qWait(40)
+            self.assertEqual(player.serial, serial)
+            self.assertTrue(player.sink.videoFrame().isValid())
+            # Simulate both a tray-capable shell and a queued activation.
+            win.setProperty("canHide", True)
+            self.assertTrue(share.activate())
+            self.assertTrue(win.close())
+            self.assertTrue(win.property("quitting"))
+            self.assertEqual(quit_requested.count(), 1)
+            volume.set_property.assert_called_once_with("mute", True)
+            self.assertFalse(share.activate())
+            _show_window(win, True, True, "kwin-stale")
+            QTest.qWait(50)
+            self.assertFalse(win.isVisible())
+            self.assertIsNone(win.property("activityOrigin"))
+            shutdown = client._upload_previews.shutdown
+
+            def wait_for_workers():
+                active_at_shutdown.append((player.active, player.sink is not None))
+                shutdown()
+
+            self.enterContext(patch.object(client._upload_previews, "shutdown", wait_for_workers))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+        self.assertEqual(active_at_shutdown, [(False, False)])
+
+    def test_desktop_tray_hide_can_reactivate_without_interrupting_live_audio(self):
+        def probe(win, client):
+            client.demo()
+            win.showNormal()
+            QTest.qWait(80)
+            player = client.playback
+            serial = player._open("Live", handle="channel")
+            player.audio = volume = Mock()
+            QTest.qWait(40)
+            share = QQmlEngine.contextForObject(win).contextProperty("share")
+            win.setProperty("canHide", True)
+            self.assertFalse(win.close())
+            self.assertFalse(win.isVisible() or win.property("quitting"))
+            self.assertTrue(share.activate())
+            QTest.qWait(80)
+            self.assertTrue(win.isVisible() and player.active)
+            self.assertEqual(player.serial, serial)
+            volume.set_property.assert_not_called()
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
 
     def tv(self, win, client):
         self.win = win

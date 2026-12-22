@@ -29,6 +29,7 @@ C.ApplicationWindow {
     readonly property string attachmentSite: chat.viewer.movie ? chat.viewer.ownerSite : ""
     property Item activityOrigin: null
     readonly property Item focusedBar: {
+        if (quitting) return null
         for (let item = activeFocusItem; item; item = item.parent)
             if (item===callBar || item===playback || item===attachmentPlayback) return item
         return null
@@ -66,6 +67,7 @@ C.ApplicationWindow {
         else returnFromActivity()
     }
     function returnFromActivity() {
+        if (quitting) return
         const origin=activityOrigin
         activityOrigin=null
         if (origin && origin.visible && origin.enabled && origin.Window.window===ui)
@@ -103,11 +105,22 @@ C.ApplicationWindow {
         }
     }
     property bool quitting: false
+    onQuittingChanged: if (quitting) activityOrigin=null
     function quitMatty() {
+        if (quitting) return
         quitting=true
         Qt.quit()
     }
-    onClosing: event => { if (canHide && !quitting) { event.accepted = false; hide() } }
+    onClosing: event => {
+        if (quitting) return
+        // Bigscreen Tasks sends a real close. Home and minimize only
+        // change visibility and should leave the live session alone.
+        if (tv) quitMatty()
+        else if (canHide) {
+            event.accepted=false
+            hide()
+        }
+    }
     readonly property bool tv: client.bigscreen
     readonly property string controller: client.settings.controller==="Auto"
         ? (tv ? "HP MCE" : "Keyboard") : client.settings.controller
@@ -288,7 +301,7 @@ C.ApplicationWindow {
     }
     function tvEditing(field) { return keyboard.visible && keyboard.field===field }
     function tvKey(action: string, repeat: bool): bool { return remoteTyping.handle(action,repeat) }
-    onActiveChanged: if (active) {
+    onActiveChanged: if (active && !quitting) {
         if (startMinimized) startMinimized=false
         client.markViewed()
     }
@@ -309,6 +322,7 @@ C.ApplicationWindow {
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: ui.quitMatty() }
     readonly property bool popupFocused: {
+        if (quitting) return false
         const overlay = C.Overlay.overlay
         for (let item = activeFocusItem; item; item = item.parent)
             if (item === overlay) return true

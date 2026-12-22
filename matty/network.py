@@ -69,24 +69,37 @@ class Transport(QObject):
         self.replies = set()
         self.socket = None
         self.retry = 1
-        self.seq = 1
+        self.seq = 0
+        self._authenticated = False
         self.retry_timer = QTimer(self, singleShot=True)
         self.retry_timer.timeout.connect(self.listen)
+        # A proxy can accept TCP but never upgrade, or answer pings while
+        # Mattermost never acknowledges the authentication challenge.
+        self.handshake = QTimer(self, singleShot=True, interval=20000)
+        self.handshake.timeout.connect(self._handshake_timeout)
         self.ping = QTimer(self, interval=30000)
         self.ping.timeout.connect(self._ping)
         self.probe = QTimer(self, singleShot=True, interval=5000)
         self.probe.timeout.connect(self._probe_timeout)
         self.waiting = False
 
+    def _close_socket(self, *, abort):
+        # Detach first. abort() may emit disconnected synchronously or,
+        # during an incomplete upgrade, not emit it at all.
+        ws, self.socket = self.socket, None
+        self._authenticated = self.waiting = False
+        self.handshake.stop()
+        self.ping.stop()
+        self.probe.stop()
+        if ws is not None:
+            if abort:
+                ws.abort()
+            ws.deleteLater()
+
     def reset(self):
         self.epoch += 1
         self.retry_timer.stop()
-        self.ping.stop()
-        self.probe.stop()
-        if self.socket:
-            socket, self.socket = self.socket, None
-            socket.abort()
-            socket.deleteLater()
+        self._close_socket(abort=True)
         for reply in list(self.replies):
             reply.abort()
         self.http.clearAccessCache()
@@ -132,7 +145,7 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
-        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.30.0 (Linux; KDE)")
+        req.setRawHeader(b"User-Agent", b"MattyPlasma/0.31.0 (Linux; KDE)")
         if token:
             req.setRawHeader(b"Authorization", b"Bearer " + token.encode())
         if not media:
@@ -256,19 +269,35 @@ class Transport(QObject):
             self.probe.start()
             self.socket.ping()
 
+    def _lost(self, ws, *, abort=False):
+        if ws is None or self.socket is not ws:
+            return
+        epoch = self.epoch
+        self._close_socket(abort=abort)
+        self.connection.emit(False)
+        if epoch == self.epoch and self.socket is None:
+            self.retry_timer.start(self.retry * 1000)
+            self.retry = min(self.retry * 2, 60)
+
+    def _handshake_timeout(self):
+        if not self._authenticated:
+            self._lost(self.socket, abort=True)
+
     def _probe_timeout(self):
         if self.socket and self.ping.isActive():
-            self.socket.abort()
+            self._lost(self.socket, abort=True)
 
     def _ping(self):
         if self.socket:
             if self.waiting:
-                self.socket.abort()
+                self._lost(self.socket, abort=True)
             else:
                 self.waiting = True
                 self.socket.ping()
 
     def send(self, action, data):
+        if not self._authenticated and action != "authentication_challenge":
+            return
         if self.socket and self.socket.isValid():
             self.seq += 1
             self.socket.sendTextMessage(json.dumps({"seq": self.seq, "action": action, "data": data}))
@@ -283,23 +312,25 @@ class Transport(QObject):
             or self.socket
         ):
             return
+        self.retry_timer.stop()
         epoch, base, token = self.epoch, self.base, self.token
         target = QUrl(re.sub("^http", "ws", base) + "/api/v4/websocket")
         ws = self.socket = QWebSocket(parent=self)
         ws.setMaxAllowedIncomingFrameSize(8 * 1024 * 1024)
         ws.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.seq = 0
-        authenticated = False
+        self._authenticated = False
 
         def current():
             return self.socket is ws and epoch == self.epoch and base == self.base and token == self.token
 
         def connected():
-            if not current() or ws.requestUrl() != target:
-                ws.abort()
+            if not current() or self.seq:
+                return
+            if ws.requestUrl() != target:
+                self._lost(ws, abort=True)
                 return
             self.waiting = False
-            self.ping.start()
             self.send("authentication_challenge", {"token": token})
 
         def pong(*_):
@@ -308,7 +339,6 @@ class Transport(QObject):
                 self.probe.stop()
 
         def receive(msg):
-            nonlocal authenticated
             if not current():
                 return
             try:
@@ -317,32 +347,30 @@ class Transport(QObject):
                 return
             if not isinstance(obj, dict):
                 return
-            if obj.get("seq_reply") == 1 and not authenticated:
+            if not self._authenticated:
+                reply = obj.get("seq_reply")
+                if self.seq != 1 or type(reply) is not int or reply != 1:
+                    return
                 if obj.get("status") == "OK":
-                    authenticated = True
+                    self._authenticated = True
+                    self.handshake.stop()
+                    self.ping.start()
                     self.retry = 1
                     self.connection.emit(True)
                 else:
-                    ws.abort()
+                    self._lost(ws, abort=True)
                     if epoch == self.epoch:
                         self.rejected.emit()
-            elif authenticated and isinstance(obj.get("event"), str) and isinstance(obj.get("data"), dict):
+            elif isinstance(obj.get("event"), str) and isinstance(obj.get("data"), dict):
                 self.realtime.emit(obj["event"], obj["data"])
 
         def lost(*_):
-            if self.socket is ws:
-                self.socket = None
-                self.ping.stop()
-                self.probe.stop()
-                ws.deleteLater()
-                self.connection.emit(False)
-                if epoch == self.epoch and self.socket is None:
-                    self.retry_timer.start(self.retry * 1000)
-                    self.retry = min(self.retry * 2, 60)
+            self._lost(ws)
 
         ws.connected.connect(connected)
         ws.pong.connect(pong)
         ws.textMessageReceived.connect(receive)
         ws.disconnected.connect(lost)
         ws.errorOccurred.connect(lost)
+        self.handshake.start()
         ws.open(target)

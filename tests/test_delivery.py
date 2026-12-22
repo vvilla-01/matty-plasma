@@ -89,6 +89,20 @@ class Delivery(unittest.TestCase):
         self.assertEqual(c.posts[-1]["id"], "server0")
         self.assertFalse(c.outbox.items)
 
+    def test_confirmed_quit_blocks_new_sends_but_preserves_real_acknowledgements(self):
+        c = self.client
+        c.send("already submitted", "")
+        c.draft("new draft")
+        c.begin_shutdown()
+        c.send("new draft", "")
+        c._enqueue("late shortcut", standalone=True)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(c.outbox.items), 1)
+        self.assertEqual(c.currentDraft(), "new draft")
+        self.calls[0][0](self.confirm(), "", 201, {})
+        self.assertEqual(c.posts[-1]["id"], "server0")
+        self.assertFalse(c.outbox.items)
+
     def test_parked_server_and_thread_do_not_leak_or_replay(self):
         c = self.client
         self.server.overrides["GET", "/posts/hello/thread"] = (200, {"posts": {"hello": fixture.HELLO}})
@@ -127,9 +141,16 @@ class Delivery(unittest.TestCase):
             self.calls[0][0](self.confirm(), "", 201, {})
             snapshots[0]({"posts": {"hello": fixture.HELLO}}, "")
             self.assertEqual(c.posts[-1]["message"], "delivered")
+            self.assertEqual([row["id"] for row in c.posts], ["hello", "server0"])
+            self.assertFalse(c.outbox.items or c.loading)
+            self.assertEqual(len(snapshots), 1)
+            # A later refresh includes the same confirmation. It should
+            # replace the merged row without appending another copy.
+            c.load()
             self.assertEqual(len(snapshots), 2)
             snapshots[1]({"posts": {"hello": fixture.HELLO, "server0": self.confirm()}}, "")
-            self.assertEqual(len(c.posts), 2)
+            self.assertEqual([row["id"] for row in c.posts], ["hello", "server0"])
+            self.assertFalse(c.loading)
 
     def test_membership_revocation_and_logout_block_retry(self):
         c = self.client

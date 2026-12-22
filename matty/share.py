@@ -109,6 +109,7 @@ class Share(QObject):
         super().__init__()
         self._bus = self._client = self._show = self._context = None
         self._receiver = _Receiver(self)
+        self._closed = False
         self._raise_pending = None
         self._files = []
         self._text = ""
@@ -193,12 +194,17 @@ class Share(QObject):
                 time.sleep(0.05)
         return 1
 
-    def close(self):
-        if self._bus:
-            self._bus.unregisterService(SERVICE)
-            self._bus.unregisterObject(OBJECT)
-        self._bus = self._client = self._show = self._context = None
+    def retire(self):
+        self._closed = True
         self._raise_pending = None
+
+    def close(self):
+        self.retire()
+        bus, self._bus = self._bus, None
+        if bus:
+            bus.unregisterService(SERVICE)
+            bus.unregisterObject(OBJECT)
+        self._client = self._show = self._context = None
         self._files.clear()
         self._text = ""
 
@@ -208,12 +214,16 @@ class Share(QObject):
             self.activate(self._raise_pending)
 
     def activate(self, token=""):
+        if self._closed:
+            return False
         self._raise_pending = token if self._show is None else None
         if self._show:
             self._show(token=token)
         return True
 
     def offer(self, payload):
+        if self._closed:
+            return False
         try:
             files, text = offered_content(payload)
         except (ValueError, RecursionError):

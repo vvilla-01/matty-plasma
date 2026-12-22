@@ -657,17 +657,26 @@ def beside_gifs(text, ready):
     return _GIF_TOKEN.sub(omit, text).strip()
 
 
+def decorate_people(row, users):
+    """Project the current directory onto a fresh row or shallow copy of a displayed row."""
+    user = users.get(row.get("user_id"))
+    row["author"] = (
+        dict(user)
+        if user is not None
+        else {
+            "id": row.get("user_id", ""),
+            "username": (row.get("props") or {}).get("override_username") or "…",
+        }
+    )
+    if row["reacts"]:
+        row["reacts"] = [
+            dict(group, users=[display(users.get(uid, {})) for uid in group["ids"]])
+            for group in row["reacts"]
+        ]
+
+
 def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
     p = dict(post)
-    p["author"] = dict(
-        users.get(
-            p.get("user_id"),
-            {
-                "id": p.get("user_id", ""),
-                "username": (p.get("props") or {}).get("override_username") or "…",
-            },
-        )
-    )
     meta = p.get("metadata") or {}
     props = p.get("props") or {}
     p["message"] = p.get("message") or ""
@@ -751,12 +760,10 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 "name": name,
                 "emoji": EMOJI.get(name, ":" + name + ":"),
                 "image": custom.get(name, ""),
-                "users": [],
                 "ids": [],
             },
         )
-        uid = r["user_id"]
-        entry["users"].append(display(users.get(uid, {})))
-        entry["ids"].append(uid)
+        entry["ids"].append(r["user_id"])
     p["reacts"] = list(reactions.values())
+    decorate_people(p, users)
     return p

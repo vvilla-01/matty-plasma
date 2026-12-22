@@ -163,6 +163,7 @@ Item {
             root.expand()
         }
         function onChanged() {
+            if (ui.quitting) return
             if (!root.player.active) {
                 if (root.expanded) screen.close()
             } else if (root.player.ended || root.player.paused || root.player.error) {
@@ -187,6 +188,7 @@ Item {
         enter: Transition {}
         exit: Transition {}
         onClosed: {
+            if (ui.quitting) return
             if (ui.visibility === Window.FullScreen) {
                 if (before === Window.Maximized) ui.showMaximized()
                 else if (before === Window.Windowed) ui.showNormal()

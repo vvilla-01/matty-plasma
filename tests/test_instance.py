@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtDBus import QDBusMessage
 
-from matty.instance import claim
+from matty.instance import claim, reclaim
 from matty.share import Share
 
 
@@ -48,6 +48,41 @@ class InstanceTests(unittest.TestCase):
         self.profile.symlink_to(self.home)
         with self.assertRaises(PermissionError):
             claim(self.profile)
+
+    def test_relaunch_waits_for_exiting_owner_without_extending_the_watchdog(self):
+        # A normal launch may land after the old bus name is gone but
+        # before its native playback and media workers release the lock.
+        with (
+            patch("matty.instance.claim", side_effect=[False, False, True]),
+            patch("matty.instance.time") as clock,
+        ):
+            clock.monotonic.side_effect = [101, 103]
+            self.assertTrue(reclaim(self.profile, 100))
+            self.assertEqual(clock.sleep.call_count, 2)
+        with patch("matty.instance.claim", return_value=False), patch("matty.instance.time") as clock:
+            clock.monotonic.side_effect = [109.99, 110.04]
+            self.assertFalse(reclaim(self.profile, 100))
+            clock.sleep.assert_called_once()
+
+    def test_retired_receiver_refuses_late_requests_during_unregistration(self):
+        bus, share, show = self.bus(), Share(), Mock()
+        self.assertIsNone(share.start())
+        share.bind(Mock(), show)
+
+        def late_request(*_):
+            self.assertFalse(share._receiver.Activate())
+            self.assertFalse(share._receiver.ActivateWithToken("kwin-late"))
+            self.assertFalse(share._receiver.Offer('{"text":"private"}'))
+
+        bus.unregisterService.side_effect = late_request
+        share.retire()
+        late_request()
+        bus.unregisterService.assert_not_called()
+        share.close()
+        share.close()
+        bus.unregisterService.assert_called_once()
+        show.assert_not_called()
+        self.assertFalse(share.text)
 
     def bus(self):
         bus = self.enterContext(patch("matty.share.QDBusConnection")).sessionBus.return_value

@@ -7,6 +7,8 @@ import time
 
 from .config import private_directory
 
+_SHUTDOWN_SECONDS = 10
+
 
 def claim(directory):
     # Lock the stable directory inode, never settings.json (atomically replaced
@@ -26,10 +28,13 @@ def claim(directory):
     return True
 
 
-def reclaim(directory):
+def reclaim(directory, started):
     """Retry only after a failed handoff, while the previous process exits."""
     try:
-        until = time.monotonic() + 0.5
+        # The old process drops its bus name before waiting for native
+        # workers. Its lock lives through process exit. Include time already
+        # spent forwarding in the same budget as the shutdown watchdog.
+        until = started + _SHUTDOWN_SECONDS
         while not claim(directory):
             if time.monotonic() >= until:
                 return False
@@ -44,4 +49,4 @@ def bound_shutdown():
     # holds the Python GIL. Only arm once the real event loop commits to quit.
     # SIGALRM's default disposition terminates without a core dump.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    signal.alarm(10)
+    signal.alarm(_SHUTDOWN_SECONDS)

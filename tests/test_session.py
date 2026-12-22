@@ -300,6 +300,37 @@ class SessionTests(unittest.TestCase):
             c.selectChannel("town")
             self.assertFalse(c.posts)
 
+    def test_busy_channel_does_not_restart_the_first_page_on_each_new_post(self):
+        self.login()
+        c = self.client
+        with patch.object(c, "req") as fetch:
+            c.load()
+            reply = fetch.call_args.args[2]
+            for i in range(25):
+                c.updatePost(dict(HELLO, id=f"arrival{i}", create_at=1100000 + i))
+            reply({"posts": {"hello": HELLO, "first": dict(HELLO, id="first", create_at=1)}}, "")
+            self.assertEqual(len([r for r in fetch.call_args_list if "/posts?" in r.args[1]]), 1)
+            self.assertEqual(
+                [r["id"] for r in c.posts], ["first", "hello", *[f"arrival{i}" for i in range(25)]]
+            )
+            self.assertFalse(c._loading)
+
+    def test_inflight_page_does_not_undo_reaction_or_resurrect_a_deletion(self):
+        self.login()
+        c = self.client
+        with patch.object(c, "req") as fetch:
+            c.load()
+            stale = fetch.call_args.args[2]
+            c._reaction({"post_id": "hello", "user_id": "iris", "emoji_name": "heart"}, True)
+            stale({"posts": {"hello": HELLO}}, "")
+            self.assertEqual(c.posts[0]["reacts"][0]["ids"], ["iris"])
+            retry = fetch.call_args.args[2]
+            self.assertIsNot(stale, retry)
+            c.updatePost(dict(HELLO, delete_at=123))
+            retry({"posts": {"hello": HELLO}}, "")
+            self.assertFalse(c.posts)
+            self.assertIsNot(fetch.call_args.args[2], retry)
+
     def test_disconnected_response_cannot_override_reconnect_refresh(self):
         self.login()
         c = self.client
@@ -973,6 +1004,72 @@ class SessionTests(unittest.TestCase):
             requests[-1][2](None, "Denied", 403)
             self.assertNotIn("town", c._rosters)
             self.assertFalse(c.members)
+
+    def test_presence_and_profile_updates_reuse_rendered_posts(self):
+        c = self.client
+        c.config.settings["collapsed"] = False
+        self.server.messages = {
+            str(i): dict(HELLO, id=str(i), user_id="iris", create_at=i + 1) for i in range(100)
+        }
+        self.server.messages["0"].update(
+            user_id="otto", message="**Look** https://example.invalid/otter.gif", reply_count=1
+        )
+        self.server.messages["1"]["root_id"] = "0"
+        self.server.messages["2"]["metadata"] = {"reactions": [{"user_id": "otto", "emoji_name": "heart"}]}
+        self.server.messages["3"].update(reply_count=1, participants=[{"id": "otto"}])
+        self.login()
+        c.receive("status_change", {"user_id": "otto", "status": "online"})
+        old = c._posts
+        self.assertEqual(len(old), 100)
+        self.assertTrue(old[0]["inlineGifs"])
+        changed = []
+        c.timelineModel.dataChanged.connect(lambda start, *_: changed.append(start.row()))
+        with patch("matty.client.decorate", wraps=decorate) as render:
+            c.users["other"] = {"id": "other", "username": "other"}
+            with patch.object(c, "_label_channels") as labels, patch.object(c, "_sort_members") as sort:
+                c.receive("status_change", {"user_id": "other", "status": "online"})
+                labels.assert_not_called()
+                sort.assert_not_called()
+            self.assertIs(c._posts, old)
+            c.receive("status_change", {"user_id": "otto", "status": "away"})
+            self.assertEqual(changed, [0, 3])
+            self.assertEqual(c.posts[0]["author"]["status"], "away")
+            self.assertEqual(c.posts[3]["faces"][0]["status"], "away")
+            self.assertEqual(old[3]["faces"][0]["status"], "online")
+            changed.clear()
+            c.receive("user_updated", {"user": dict(PEER, nickname="River")})
+            self.assertEqual(changed, [0, 1, 2, 3])
+            self.assertTrue(c.posts[1]["replyTo"].startswith("River · "))
+            self.assertEqual(c.posts[2]["reacts"][0]["users"], ["River"])
+            self.assertEqual(old[2]["reacts"][0]["users"], ["Otto"])
+            self.assertIs(c._posts[0]["parts"], old[0]["parts"])
+            self.assertIs(c._posts[0]["inlineGifs"], old[0]["inlineGifs"])
+            self.assertIs(c._posts[99], old[99])
+            render.assert_not_called()
+            projected = c.posts
+            c._render()
+            self.assertEqual(render.call_count, 100)
+            self.assertEqual(c.posts, projected)
+
+    def test_member_pages_update_author_and_outbox_without_reformatting(self):
+        self.login()
+        c = self.client
+        item = c.outbox.add("town", "", "iris", "Pending", [], 2000000)
+        item.error = "Retry"
+        c._render()
+        with patch.object(c, "req") as fetch, patch("matty.client.decorate", wraps=decorate) as render:
+            c._loadMembers("town")
+            fetch.call_args.args[2]([dict(ME, nickname="Violet"), dict(PEER, nickname="River")], "")
+            fetch.call_args.args[2]([{"user_id": "otto", "status": "dnd"}], "")
+            render.assert_not_called()
+        self.assertEqual(c.posts[0]["author"]["nickname"], "River")
+        self.assertEqual(c.posts[0]["author"]["status"], "dnd")
+        self.assertEqual(c.posts[-1]["author"]["nickname"], "Violet")
+        self.assertEqual(c.posts[-1]["sendError"], "Retry")
+        self.assertTrue(c.posts[-1]["localOnly"])
+        projected = c.posts
+        c._render()
+        self.assertEqual(c.posts, projected)
 
     def test_rosters_bounded_and_invalidated_on_membership_change_or_logout(self):
         self.login()

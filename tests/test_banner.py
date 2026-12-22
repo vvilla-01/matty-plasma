@@ -208,7 +208,11 @@ class Banners(unittest.TestCase):
                 property color muted: "silver"
                 property color accent: "blue"
                 property color line: "gray"
-                QtObject { id: client; property bool bigscreen: true }
+                QtObject {
+                    id: client
+                    property bool bigscreen: true
+                    signal prefs()
+                }
                 BannerEditor {}
             }
         """,

@@ -37,6 +37,9 @@ def arguments():
     )
     mode.add_argument("--demo", action="store_true", help="Open a local sample workspace")
     mode.add_argument(
+        "--live-timing", action="store_true", help="Print local live playback counters every ten seconds"
+    )
+    mode.add_argument(
         "--check-encoding",
         type=Path,
         metavar="FILE",
@@ -53,7 +56,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.30.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.31.0")
     args = parser.parse_args()
     if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("Use --check-encoding FILE by itself.")
@@ -105,6 +108,8 @@ def main():
         return 1
 
     app = _application()
+    if args.live_timing:
+        app.setProperty("mattyLiveTiming", True)
     mode = "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else ""
     return _window(
         app,
@@ -132,7 +137,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.30.0")
+    app.setApplicationVersion("0.31.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -259,6 +264,8 @@ def _show_window(win, bigscreen, wayland, token=""):
 
 
 def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None, minimized=False):
+    from time import monotonic
+
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThreadPool, QTimer, QUrl
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
@@ -297,17 +304,17 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
                 print("Quit Matty before opening an offline workspace.", file=sys.stderr)
                 return 1
         else:
+            started = monotonic()
             status = share.start(
                 share_files,
                 share_text,
                 background=minimized,
                 primary=primary,
-                recover=lambda: reclaim(cfg.path.parent),
+                recover=lambda: reclaim(cfg.path.parent, started),
             )
             if status is not None:
                 return status
         app.aboutToQuit.connect(bound_shutdown)
-        app.aboutToQuit.connect(share.close)
     root = Path(__file__).resolve().parent
     api = Transport(cfg.template or probe is not None)
     plugin = Plugin(api)
@@ -396,9 +403,19 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             win.requestActivate()
 
     def closing():
-        activation.stop()
         win.setProperty("quitting", True)
 
+    def retire_window():
+        # A Tasks close is final before Qt emits aboutToQuit. Refuse late
+        # launch and delivery requests now, without synchronously calling
+        # the bus from inside a window close or activation event.
+        if win.property("quitting"):
+            activation.stop()
+            share.retire()
+            push.retire()
+            client.begin_shutdown()
+
+    win.quittingChanged.connect(retire_window)
     activation.timeout.connect(activate)
     if probe is None:
         app.aboutToQuit.connect(closing)
@@ -422,12 +439,16 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     )
 
     def sync():
+        if win.property("quitting"):
+            return
         count = client.alertCount
         tray.setToolTip(f"Matty · {count} alerts on other servers" if count else "Matty")
         tray.setVisible(
             bool(client.accounts) and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable()
         )
-        win.setProperty("canHide", tray.isVisible() and client.settings["stayOpen"])
+        win.setProperty(
+            "canHide", not client.bigscreen and tray.isVisible() and client.settings["stayOpen"]
+        )
 
     client.changed.connect(sync)
     client.prefs.connect(sync)
@@ -606,6 +627,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         # Stop accepting activations and prevent late state changes from
         # resurrecting the tray, device monitor or panel while Qt tears down.
         closing()
+        win.quittingChanged.disconnect(retire_window)
         if probe is None:
             app.aboutToQuit.disconnect(closing)
         for signal in (client.changed, client.prefs, client.accountChanged):

@@ -19,7 +19,7 @@ Enter your Mattermost site URL, including any deployment subpath. **Save server*
 
 Matty runs one window per user profile. Opening it again, including with **Desktop** or **Bigscreen**, raises the current window and keeps its layout, calls and drafts. Quit first to switch launch modes or open the offline template editor. A repeated login launch leaves your window where it is.
 
-**Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing the window also quits unless you enabled **Keep running in the system tray when closed**. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
+**Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing Matty from Bigscreen **Tasks** also quits. Use **Home** or minimize to keep listening. On desktop, **Keep running in the system tray when closed** lets you hide the window instead of quitting. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
 
 ## Use several servers at once
 
@@ -142,7 +142,9 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
-Matty Plugin streams follow the incoming video clock. Audio has its own queue and Opus can conceal packet loss and use recovery data when the sender supplies it. Matty buffers up to 100 ms more network jitter than before, which can add a little live delay. Playback is independent of the upload encoder.
+Matty Plugin streams use a 300 ms network jitter buffer. Matty smooths corrections from the relay across frames and times the music by audio sample count. Opus can conceal packet loss and use recovery data when the sender supplies it. Playback is independent of the upload encoder.
+
+For a local playback check, quit Matty and start `matty-plasma --bigscreen --live-timing` from a terminal. While watching a Matty Plugin stream, the terminal shows counters every ten seconds. `samples_add` and `samples_drop` count audio samples inserted or removed to repair a timing gap. `opusdec_plc-num-samples` counts decoder concealment, and `rtpjitterbuffer_num-lost` and `rtpjitterbuffer_num-late` cover both tracks. Look for increases while you hear a skip. The counters restart with each stream. They exclude media, user identifiers and URLs. The check is off on normal launches.
 
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
 
@@ -265,7 +267,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.30.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.30.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.31.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.31.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

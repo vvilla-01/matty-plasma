@@ -58,7 +58,7 @@ class Account(QObject):
         self.refresh.timeout.connect(self.memberships)
         self.revision = 0
         self.closed = self.online = self.cached = self.checking = False
-        self.was_online = False
+        self._connection_gap = False
         self.user = {}
         self.key = None
         self.history = None
@@ -156,17 +156,20 @@ class Account(QObject):
     def _connection(self, online):
         if self.closed:
             return
+        # REST can finish loading a workspace before the first WebSocket
+        # handshake succeeds. Carry that gap across workspace switches.
+        recovering = online and self._connection_gap
+        self._connection_gap = not online
         self.online = online
         if self.active:
-            self.client._connection(online)
-        elif online and self.was_online:
+            self.client._connection(online, recovering=recovering)
+        elif recovering:
             if self.panel_running:
                 self.plugin.refresh()
             # Recover membership changes missed while disconnected.
             self.refresh.start()
         if online:
             self.client._drain(self)
-        self.was_online |= online
         self.client.accountChanged.emit()
 
     def remember_channels(self, rows):

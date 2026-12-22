@@ -21,7 +21,7 @@ from .composer import POST_PATH, TAG_NAME
 from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
-from .formatting import BROADCASTS, decorate, display
+from .formatting import BROADCASTS, decorate, decorate_people, display
 from .media_picker import MediaPicker
 from .media_privacy import recording_type
 from .network import valid_token
@@ -341,6 +341,7 @@ class Client(QObject):
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
         self._closing = set()
+        self._quitting = False
         self._ahead = LoadAhead(self)
         self._upload_previews = UploadPreviews(self)
         self._media_picker = MediaPicker(self)
@@ -1460,11 +1461,23 @@ class Client(QObject):
             self._clear_workspace()
         self._mount(account, destination=destination)
 
+    def begin_shutdown(self):
+        # Stop accepting new sends immediately. Already submitted messages
+        # can still be settled by a real server response until disconnect.
+        if not self._quitting:
+            self._quitting = True
+            self.playback.protectOutput()
+
     def shutdown(self):
         # The window is leaving permanently. Avoid rebinding the chat,
         # but explicitly drain work normally cancelled by sessionEnded.
+        self.begin_shutdown()
         self.window = None
         self.blockSignals(True)
+        # The player may belong to a parked server. Release its audio device
+        # and Qt sink before waiting for upload and media picker workers.
+        if self.playback.active:
+            self.playback.stop()
         self._ahead.reset()
         self._upload_previews.shutdown()
         self._media_picker.shutdown()
@@ -1538,13 +1551,13 @@ class Client(QObject):
     def req(self, method, path, cb, body=None, **kw):
         return self.api.request(method, API + path, cb, body, **kw)
 
-    def _connection(self, online):
+    def _connection(self, online, *, recovering=False):
         if not online:
             self._recent_pages.clear()
             self._fresh_page = False
         self._online = online
         self.changed.emit()
-        if online and self._synced:
+        if online and (recovering or self._synced):
             self._ahead.reset()
             self._rosters.clear()
             if self._channelId:
@@ -1805,11 +1818,39 @@ class Client(QObject):
             ),
         )
 
-    def _people(self):
-        self._sort_members()
-        self._label_channels()
-        self.roster.emit()
-        self._render()
+    def _people(self, *, status_user=None):
+        if status_user is None or status_user in self._memberIds:
+            self._sort_members()
+            self.roster.emit()
+        if status_user is None:
+            self._label_channels()
+        elif any(c.get("peer") == status_user for c in self._channels):
+            # DM rows already reference the live user dictionary. Presence
+            # cannot change a label, unread count or channel sort order.
+            self.navigation.emit()
+        # Presence and directory updates cannot change ordering, unread
+        # boundaries, markup or media. Keep the Qt snapshot intact and copy
+        # only rows with an author change or additional people to resolve.
+        posts = None
+        for i, row in enumerate(self._posts):
+            if (
+                not row["reacts"]
+                and "replyTo" not in row
+                and not row.get("faces")
+                and row["author"] == self.users.get(row.get("user_id"))
+            ):
+                continue
+            updated = row.copy()
+            decorate_people(updated, self.users)
+            if not row.get("localOnly"):
+                self._decorate_thread(updated)
+            if updated != row:
+                if posts is None:
+                    posts = self._posts.copy()
+                posts[i] = updated
+        if posts is not None:
+            self._posts = posts
+            self.timeline.emit()
 
     def _note_names(self, users):
         if self.history and self.history.note_people(users) and not self._names_timer.isActive():
@@ -2242,7 +2283,10 @@ class Client(QObject):
             return
         # A reconnect can start another refresh of the same conversation.
         # An earlier reply must not replace the newer page or clear its busy state.
-        request = self._page_request = object()
+        # Track only IDs, never a second copy of media or post bodies. New
+        # top-level arrivals can be merged into a slow initial page without
+        # starting the same request over for every post in a busy channel.
+        arrivals = self._page_request = {}
         history = self.history
         current = history and history.watch(cid)
         since = self._cursor if history and self.raw and not before and not root else 0
@@ -2250,8 +2294,9 @@ class Client(QObject):
             self._catchup.stop()
 
         def got(data, error, status=0, *_):
-            if gen != self._gen or request is not self._page_request:
+            if gen != self._gen or arrivals is not self._page_request:
                 return
+            self._page_request = None
             self._loading = False
             self.changed.emit()
             if error:
@@ -2282,7 +2327,10 @@ class Client(QObject):
                 return
             if ahead and (self.history is not history or not self._ahead.allowed()):
                 return
-            if (not before and revision != self._timeline_revision) or (
+            # Edits, deletions, replies and changes to a sync cursor still
+            # require a fresh authoritative page. Never revive deleted rows.
+            only_arrivals = not (since or root) and revision + len(arrivals) == self._timeline_revision
+            if (not before and revision != self._timeline_revision and not only_arrivals) or (
                 self.history and (self.history is not history or not current())
             ):
                 # The cache changed or an edit or deletion arrived during the request.
@@ -2306,6 +2354,10 @@ class Client(QObject):
             if root and (data.get("posts") or {}).get(root):
                 posts.append(data["posts"][root])
             fresh = {p["id"]: p for p in posts}
+            if arrivals and not before:
+                for pid in arrivals:
+                    if pid in self.raw and pid not in records:
+                        fresh[pid] = self.raw[pid]
             for post in posts:
                 self.outbox.acknowledge(post)
             if before:
@@ -2374,10 +2426,28 @@ class Client(QObject):
             )
             self.req("GET", path, got)
 
+    def _decorate_thread(self, row):
+        root = row.get("root_id")
+        if root and not self._rootId and conv.valid_id(root):
+            parent = self.raw.get(root)
+            row["replyTo"] = ""
+            if parent and not parent.get("delete_at") and parent.get("channel_id") == self._channelId:
+                author = display(self.users.get(parent.get("user_id"), {}))
+                excerpt = " ".join((parent.get("message") or "")[:200].split())
+                row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
+        if row.get("reply_count") and not self._rootId:
+            # Status updates can mutate the directory in place. Keep the
+            # previous model's faces independent until dataChanged is sent.
+            row["faces"] = [
+                dict(self.users.get(person["id"], person))
+                for person in (row.get("participants") or [])[:4]
+                if isinstance(person, dict) and conv.valid_id(person.get("id"))
+            ]
+
     def _render(self, arrival="", *, changed=None):
         # Page merges and socket events have a known dependency set. Reuse
         # Markdown, card and media work for unchanged rows. A full render
-        # still runs for a roster, emoji, flag or settings change.
+        # still runs for an emoji, flag or settings change.
         prior = {r["id"]: r for r in self._posts if not r.get("localOnly")} if changed is not None else {}
         previews = self._settings["linkPreviews"]
         items = sorted(self.raw.values(), key=lambda p: p.get("create_at", 0))
@@ -2405,23 +2475,7 @@ class Client(QObject):
                 row["localOnly"] = False
                 if row.get("clip") or row.get("plan"):
                     row["shareOwner"] = self.plugin.shareOwner
-                root = p.get("root_id")
-                if root and not self._rootId and conv.valid_id(root):
-                    parent = self.raw.get(root)
-                    row["replyTo"] = ""
-                    if (
-                        parent
-                        and not parent.get("delete_at")
-                        and parent.get("channel_id") == self._channelId
-                    ):
-                        author = display(self.users.get(parent.get("user_id"), {}))
-                        excerpt = " ".join((parent.get("message") or "")[:200].split())
-                        row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
-                if row.get("reply_count") and not self._rootId:
-                    row["faces"] = []
-                    for person in (p.get("participants") or [])[:4]:
-                        if isinstance(person, dict) and conv.valid_id(person.get("id")):
-                            row["faces"].append(self.users.get(person["id"], person))
+                self._decorate_thread(row)
             if text:
                 rendered[text] = row["body"]
             row["newDivider"] = bool(
@@ -2560,7 +2614,7 @@ class Client(QObject):
             person = self.users[data["user_id"]]
             if person.get("status") != data.get("status"):
                 person["status"] = data.get("status")
-                self._people()
+                self._people(status_user=data["user_id"])
         elif (
             event == "typing"
             and self._settings["showTyping"]
@@ -2822,6 +2876,15 @@ class Client(QObject):
         self._recent_pages.drop(self._channelId)
         self._timeline_revision += 1
         new = pid not in self.raw
+        if (
+            self._page_request is not None
+            and len(self._page_request) < PAGE
+            and new
+            and not p.get("root_id")
+            and not p.get("delete_at")
+            and not p.get("edit_at")
+        ):
+            self._page_request[pid] = None
         if self.history and (p.get("delete_at") or p.get("edit_at") or not new):
             self.history.changed(self._channelId)
         if p.get("delete_at"):
@@ -2901,7 +2964,9 @@ class Client(QObject):
 
     def _enqueue(self, text, standalone=False):
         owner = self._active
-        if not owner or owner.closed or owner in self._closing or not self._channelId or self._template:
+        if self._quitting or not owner or owner.closed or owner in self._closing:
+            return
+        if not self._channelId or self._template:
             return
         if len(self.outbox.items) >= 64:
             self.feedback.emit(
@@ -2948,7 +3013,8 @@ class Client(QObject):
     def _drain(self, owner):
         box = owner.outbox
         if (
-            owner.closed
+            self._quitting
+            or owner.closed
             or owner in self._closing
             or not owner.online
             or not box.history
@@ -3017,6 +3083,8 @@ class Client(QObject):
 
     @Slot(str, bool)
     def resolvePost(self, key, retry):
+        if self._quitting:
+            return
         item = self.outbox.items.get(key)
         if not (
             item
@@ -3043,7 +3111,9 @@ class Client(QObject):
 
     @Slot(str, str)
     def send(self, message, edit):
-        if self._sending or not self._channelId or not (message.strip() or self._attachments):
+        if self._quitting or self._sending or not self._channelId:
+            return
+        if not (message.strip() or self._attachments):
             return
         if edit and (reason := self.editReason(edit)):
             self.feedback.emit(reason)
@@ -3165,6 +3235,9 @@ class Client(QObject):
         if add:
             entries.append(r)
         p["metadata"] = dict(meta, reactions=entries)
+        # An older REST response must not erase a reaction received during
+        # the request. Older-page overlaps already retain current rows.
+        self._timeline_revision += 1
         self._render(changed={p["id"]})
 
     @Slot(str, str)
@@ -3775,7 +3848,8 @@ class Client(QObject):
 
     def _can_upload(self):
         return (
-            self._signedIn
+            not self._quitting
+            and self._signedIn
             and self._active not in self._closing
             and not (self._demo or self._template or self.api.demo or self.api.offline)
             and bool(self._channelId)

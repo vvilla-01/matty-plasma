@@ -10,7 +10,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtMultimedia import QVideoFrameFormat, QVideoSink
 from PySide6.QtWidgets import QApplication
 
-from matty.whep import Player, _picture
+from matty.whep import Player, _live_output, _picture, _smooth_reports, _timing_counters
 
 
 class BackgroundLiveTests(unittest.TestCase):
@@ -197,6 +197,94 @@ class BackgroundLiveTests(unittest.TestCase):
         pad.unlink(branch)
         pad.set_active(False)
         return branch
+
+    def test_relay_reports_slew_without_disabling_drift_tracking(self):
+        Gst = self.gst("rtpbin", "pulsesink", "fakesink")
+        peer = Gst.Bin.new(None)
+        rtp = Gst.ElementFactory.make("rtpbin", "rtpbin")
+        peer.add(rtp)
+        _smooth_reports(peer)
+        self.assertEqual(rtp.get_property("ts-offset-smoothing-factor"), 8)
+        self.assertEqual(rtp.get_property("min-ts-offset"), 12_000_000)
+        self.assertEqual(rtp.get_property("max-ts-offset-adjustment"), 50_000)
+        self.assertEqual(rtp.get_property("buffer-mode").value_nick, "slave")
+        self.assertEqual(rtp.get_property("rtcp-sync").value_nick, "always")
+        output = Gst.Bin.new(None)
+        output.connect("element-added", _live_output)
+        pulse = Gst.ElementFactory.make("pulsesink")
+        output.add(pulse)  # NULL state, no connection to a sound device.
+        self.assertEqual(pulse.get_property("slave-method").value_nick, "none")
+        self.assertTrue(pulse.get_property("sync"))
+        output.add(Gst.ElementFactory.make("fakesink"))
+
+    def test_timing_is_opt_in_and_does_not_log_stream_names(self):
+        Gst = self.gst("audiorate", "queue", "rtpjitterbuffer")
+        self.assertIsNone(self.player._timing)
+        self.app.setProperty("mattyLiveTiming", True)
+        try:
+            player = Player(self.plugin)
+        finally:
+            self.app.setProperty("mattyLiveTiming", False)
+        self.addCleanup(player.stop)
+        player.Gst = Gst
+        player.pipe = Gst.parse_launch(
+            "queue name=pcm ! audiorate name=private rtpjitterbuffer name=secret"
+        )
+        player.started = time.monotonic()
+        player.handle = "private-handle"
+        counters = _timing_counters(player.pipe, Gst)
+        self.assertIn("samples_drop", counters)
+        self.assertIn("rtpjitterbuffer_num-lost", counters)
+        self.assertTrue(all(type(v) is int for v in counters.values()))
+        with patch("builtins.print") as output:
+            player._report_timing()
+            self.assertNotIn("private", str(output.call_args))
+            self.assertNotIn("secret", str(output.call_args))
+            self.assertIn("samples_add=0", output.call_args.args)
+            player._timing.start()
+            output.side_effect = BrokenPipeError()
+            player._report_timing()
+            self.assertFalse(player._timing.isActive())
+
+    def test_forwarding_variation_cannot_move_the_music_beat(self):
+        Gst = self.gst("appsrc", "appsink", "audiorate", "opusdec", "rtpopusdepay")
+        p = self.player
+        with patch("matty.whep._AUDIO_SINK", "fakesink"):
+            self.live_branch(
+                Gst,
+                "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,clock-rate=(int)48000",
+            )
+        # Isolate the installed PCM stage and feed the same continuous tone
+        # timeline under alternating early/late sender clock corrections.
+        pace = p.pipe.get_by_name("pace")
+        pace.get_parent().remove(pace)
+        pipe = Gst.Pipeline.new(None)
+        src, sink = Gst.ElementFactory.make("appsrc"), Gst.ElementFactory.make("appsink")
+        for element in (src, pace, sink):
+            pipe.add(element)
+        src.set_property("format", Gst.Format.TIME)
+        src.set_property(
+            "caps",
+            Gst.Caps.from_string("audio/x-raw,format=S16LE,channels=2,rate=48000,layout=interleaved"),
+        )
+        sink.set_property("sync", False)
+        self.assertTrue(src.link(pace) and pace.link(sink))
+        origin = 7 * Gst.SECOND
+        try:
+            pipe.set_state(Gst.State.PLAYING)
+            for i, jitter in enumerate((0, 7, 10, 4, -6, -12, -9, 0) * 5):
+                samples = bytes([i]) * (960 * 4)
+                packet = Gst.Buffer.new_wrapped(samples)
+                packet.pts = origin + (20 * i + jitter) * Gst.MSECOND
+                packet.duration = 20 * Gst.MSECOND
+                packet.set_flags(Gst.BufferFlags.RESYNC)
+                self.assertEqual(src.emit("push-buffer", packet), Gst.FlowReturn.OK)
+                frame = sink.emit("try-pull-sample", Gst.SECOND).get_buffer()
+                self.assertEqual(frame.pts, origin + 20 * i * Gst.MSECOND)
+                self.assertEqual(frame.extract_dup(0, frame.get_size()), samples)
+            self.assertEqual((pace.get_property("add"), pace.get_property("drop")), (0, 0))
+        finally:
+            pipe.set_state(Gst.State.NULL)
 
     def test_clocked_opus_continues_during_a_slow_gui_update(self):
         Gst = self.gst("audiotestsrc", "opusenc", "rtpopuspay", "rtpopusdepay", "opusdec", "fakesink")

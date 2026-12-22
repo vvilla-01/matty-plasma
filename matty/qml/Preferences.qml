@@ -455,7 +455,7 @@ C.Dialog {
                     Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
                     Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
-                    Option { id: stayOpen; visible: !prefs.tv || prefs.section===1; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
+                    Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
                     Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
                     Hint { visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
                     SettingAction {

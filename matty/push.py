@@ -67,6 +67,7 @@ class Push(QObject):
         super().__init__(client)
         self.cfg, self.client = cfg, client
         self.bus = None
+        self._retired = False
         self.statuses = {}
         self.pending = {}
         self.requests = set()
@@ -97,8 +98,14 @@ class Push(QObject):
             except Exception:
                 return
 
-    def close(self):
+    def retire(self):
+        # Retire immediately, before the queued Qt quit. A late delivery
+        # must not return an acknowledgement when its work would be lost.
+        self._retired = True
         self.pending.clear()
+
+    def close(self):
+        self.retire()
         if self.bus is not None:
             self.bus.close()
             self.bus = None
@@ -182,6 +189,8 @@ class Push(QObject):
         self.changed.emit()
 
     def update(self):
+        if self._retired:
+            return
         c = self.client
         if not self.cfg.settings["notifications"] or not self.cfg.settings["remember"]:
             self.pending.clear()
@@ -207,6 +216,8 @@ class Push(QObject):
             self.subscribe(a, self.names[index])
 
     def subscribe(self, account, name):
+        if self._retired:
+            return
         site = account.site
         ticket = (account, account.api.epoch)
         if self.pending.get(site) == ticket:
@@ -341,7 +352,7 @@ class Push(QObject):
                 req.deleteLater()
 
     def send(self, site, token, method, suffix, body, keys):
-        if not site.startswith("https://") or self.cfg.template:
+        if self._retired or not site.startswith("https://") or self.cfg.template:
             return
         api = Transport()
         api.base, api.token = site, token
@@ -370,7 +381,8 @@ class Push(QObject):
 
     def handle(self, token, matches, method, fields):
         if (
-            self.cfg.warning
+            self._retired
+            or self.cfg.warning
             or self.cfg.template
             or not self.cfg.settings["remember"]
             or not self.cfg.settings["notifications"]
@@ -382,7 +394,7 @@ class Push(QObject):
             if marker.get("hash") != digest(token) or not matches(marker["provider"]):
                 continue
             keys, bearer = self.record(site)
-            if not secrets.compare_digest(token, keys["token"]):
+            if self._retired or not secrets.compare_digest(token, keys["token"]):
                 return False
             if not self.client:
                 self.idle.start()

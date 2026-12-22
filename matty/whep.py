@@ -8,6 +8,7 @@ from time import monotonic
 from PySide6.QtCore import (
     Property,
     QBuffer,
+    QCoreApplication,
     QIODevice,
     QObject,
     QRectF,
@@ -46,7 +47,66 @@ VIDEO = ";".join(
         "encoding-name=AV1,payload=(int)45",
     ]
 )
-_AUDIO_SINK = "autoaudiosink"
+_AUDIO_SINK = "autoaudiosink name=output"
+
+
+def _smooth_reports(peer):
+    """Keep long-term A/V sync without stepping the clock at every relay report."""
+    rtp = peer.get_by_name("rtpbin")
+    if rtp is None:
+        return
+    # Each track's report may describe a different forwarding delay. Keep
+    # sender drift tracking, but average eight reports, ignore small changes
+    # and spread the rest over frames instead of a single discontinuity.
+    for prop, value in (
+        ("ts-offset-smoothing-factor", 8),
+        ("min-ts-offset", 12_000_000),
+        ("max-ts-offset-adjustment", 50_000),
+    ):
+        if rtp.find_property(prop):
+            rtp.set_property(prop, value)
+
+
+def _live_output(_bin, sink):
+    # Pulse clock estimates on PipeWire can jump by an output quantum.
+    # The default second skew controller turned those estimates into
+    # 20-80 ms holes even with continuous PCM. Let RTP track sender drift
+    # and keep the sink clocked, without another skip/repeat controller.
+    factory = sink.get_factory()
+    if factory and factory.get_name() == "pulsesink":
+        sink.set_property("slave-method", 2)  # GST_AUDIO_BASE_SINK_SLAVE_NONE
+
+
+def _timing_counters(pipe, Gst):
+    """Only numeric counters. Never serialize caps, session descriptions, URLs or tags."""
+    data = {}
+    elements = pipe.iterate_recurse()
+    while True:
+        status, element = elements.next()
+        if status != Gst.IteratorResult.OK:
+            break
+        factory = element.get_factory()
+        name = factory.get_name() if factory else ""
+        if name == "audiorate":
+            for key in ("in", "add", "drop"):
+                data["samples_" + key] = int(element.get_property(key))
+        elif name == "queue" and element.get_name() == "pcm":
+            data["queued_ms"] = int(element.get_property("current-level-time")) // Gst.MSECOND
+        elif name in ("rtpjitterbuffer", "opusdec", "appsink", "pulsesink"):
+            stats = element.get_property("stats")
+            if not stats:
+                continue
+            keys = {
+                "rtpjitterbuffer": ("num-lost", "num-late"),
+                "opusdec": ("plc-num-samples",),
+                "appsink": ("rendered", "dropped"),
+                "pulsesink": ("dropped",),
+            }
+            for field in keys[name]:
+                if stats.has_field(field):
+                    key = name + "_" + field
+                    data[key] = data.get(key, 0) + int(stats.get_value(field))
+    return data
 
 
 def playback_answer(data, site):
@@ -241,6 +301,11 @@ class Player(QObject):
         # Bus and level messages only. The appsink's media clock paces pictures.
         self.ticker = QTimer(self, interval=40)
         self.ticker.timeout.connect(self._poll)
+        self._timing = None
+        app = QCoreApplication.instance()
+        if app and app.property("mattyLiveTiming"):
+            self._timing = QTimer(self, interval=10000)
+            self._timing.timeout.connect(self._report_timing)
         self._offer.connect(self._post_offer)
         self._problem.connect(self._failure)
 
@@ -424,6 +489,8 @@ class Player(QObject):
         self._ended = False
         self._lead = 0
         self.ticker.stop()
+        if self._timing is not None:
+            self._timing.stop()
         self._idle.stop()
         self._video_stop.set()
         pipe, self.pipe = self.pipe, None
@@ -584,6 +651,7 @@ class Player(QObject):
         pc.set_property("bundle-policy", rtc.WebRTCBundlePolicy.MAX_BUNDLE)
         # Give both tracks the same jitter budget for bursty Wi-Fi delivery.
         pc.set_property("latency", 300)
+        _smooth_reports(pc)
         self.ice.get_property("agent").set_property("upnp", False)
         pc.connect("pad-added", self._incoming, serial)
         if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
@@ -603,7 +671,20 @@ class Player(QObject):
 
         self.started = monotonic()
         self.ticker.start()
+        if self._timing is not None:
+            self._timing.start()
         pc.emit("create-offer", None, Gst.Promise.new_with_change_func(offered, None))
+
+    def _report_timing(self):
+        if self.pipe is None:
+            return
+        try:
+            counters = _timing_counters(self.pipe, self.Gst)
+            elapsed = int(monotonic() - self.started)
+            print(f"Matty live {elapsed}s", *(f"{k}={v}" for k, v in sorted(counters.items())), flush=True)
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            # A closed console or unsupported stats must never interrupt playback.
+            self._timing.stop()
 
     @Slot(int, object)
     def _post_offer(self, serial, offer):
@@ -646,6 +727,10 @@ class Player(QObject):
                 tail = (
                     "rtpopusdepay ! opusdec name=speech plc=true use-inband-fec=true ! "
                     "audioconvert ! audioresample ! "
+                    # Derive adjacent PCM timestamps from sample counts even
+                    # when the relay marks a small adjustment as RESYNC. Start
+                    # at the first audio sample, never fill from stream zero.
+                    "audiorate name=pace skip-to-first=true tolerance=40000000 ! "
                     "queue name=pcm max-size-time=500000000 max-size-buffers=0 max-size-bytes=0 ! "
                     f"{meter}volume name=vol ! {_AUDIO_SINK}"
                 )
@@ -670,6 +755,10 @@ class Player(QObject):
             if serial != self.serial:
                 return
             if kind == "audio":
+                output = branch.get_by_name("output")
+                if output is not None:
+                    # Let GStreamer choose the device, including in an AppVM.
+                    output.connect("element-added", _live_output)
                 with self._audio_lock:
                     self.audio = branch.get_by_name("vol")
                     self.audio.set_property("mute", self._muted)

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, Signal, Slot
@@ -117,8 +118,12 @@ class PortWatcher(QObject):
         env.insert("LC_ALL", "C")
         env.insert("PULSE_SERVER", "unix:" + str(self.socket))
         job.setProcessEnvironment(env)
-        job.setProgram("/usr/bin/pactl")
-        job.setArguments(args)
+        if args == ["subscribe"]:
+            job.setProgram(sys.executable)
+            job.setArguments(["-IB", str(Path(__file__).with_name("port_monitor.py")), str(os.getpid())])
+        else:
+            job.setProgram("/usr/bin/pactl")
+            job.setArguments(args)
         job.setStandardErrorFile(QProcess.nullDevice())
         return job
 

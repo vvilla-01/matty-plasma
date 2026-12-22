@@ -99,6 +99,12 @@ class Delivery(unittest.TestCase):
             a.api.request.call_args.args[2](reply, "")
             cfg.settings[key] = True
         p.subscribe(a, dist)
+        p.retire()
+        with patch.object(p, "marker") as marker, patch("matty.push.Transport") as transport:
+            self.assertFalse(p.handle("late", lambda _: True, "Message", {"message": [1]}))
+            p.send(site, "late", "POST", "/confirm", {}, {})
+            marker.assert_not_called()
+            transport.assert_not_called()
         p.close()
         a.api.request.call_args.args[2](reply, "")
         vault.get.assert_not_called()
