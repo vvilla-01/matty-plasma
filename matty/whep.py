@@ -197,6 +197,13 @@ class Player(QObject):
     replayId = Property(str, lambda self: self._replay_id, notify=changed)
     clipInfo = Property("QVariantMap", lambda self: self._clip_info, notify=changed)
 
+    @Property(bool, notify=changed)
+    def held(self):
+        """The streamer paused, which leaves the last picture standing."""
+        return self.live and any(
+            stream.get("handle") == self.handle and stream.get("paused") for stream in self.plugin.streams
+        )
+
     @Property(int, notify=progress)
     def position(self):
         return max(0, self.media.position() - self._lead) if self.media else 0

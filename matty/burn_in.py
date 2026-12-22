@@ -3,6 +3,7 @@
 from itertools import count, cycle
 
 from PySide6.QtCore import Property, QEvent, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 REACH = 4
 STEP_MS = 60_000
@@ -121,7 +122,10 @@ class BurnIn(QObject):
             return
         self._stage = stage
         self._position = None
-        if stage == DIMMED and self._rests:
+        if stage == RESTING:
+            # Hover last ran minutes ago, so no item can hide a parked arrow.
+            QGuiApplication.setOverrideCursor(Qt.BlankCursor)
+        elif self._rests:
             self._rest.start()
         self.changed.emit()
 
@@ -133,6 +137,8 @@ class BurnIn(QObject):
         else:
             self._dim.stop()
         if self._stage != AWAKE:
+            if self._stage == RESTING:
+                QGuiApplication.restoreOverrideCursor()
             self._stage = AWAKE
             self.changed.emit()
 
@@ -151,6 +157,9 @@ class BurnIn(QObject):
             # Accepting it here turns a shortcut into a plain key press.
             if covered:
                 event.accept()
+            else:
+                # A shortcut may take the key from here without any key press.
+                self.wake()
             return covered
         self._held = key if covered else None
         self.wake()
@@ -199,7 +208,11 @@ class BurnIn(QObject):
         if kind in _KEYS:
             return self._key(event)
         if kind in (QEvent.MouseMove, QEvent.TabletMove) or kind in _PRESSES or kind in _RELEASES:
-            return self._pointer(event)
+            held = self._pointer(event)
+            if held:
+                # Qt turns a refused pen event into a click.
+                event.accept()
+            return held
         if kind in _TOUCHES:
             return self._touch(event)
         if kind == QEvent.Wheel:

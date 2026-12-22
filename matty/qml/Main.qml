@@ -445,7 +445,7 @@ C.ApplicationWindow {
     TvKeypad { id: remoteTyping }
     Notices {}
     UnreadNotice {}
-    BurnInGuard { id: guard; callStatus: callState.text }
+    BurnInGuard { id: guard; microphone: callBar.micStatus }
     LaunchSplash {
         id: splash
         anchors.fill: parent
@@ -470,6 +470,8 @@ C.ApplicationWindow {
             spacing: 6*ui.scale
             readonly property bool compact: ui.width<790*ui.scale
             readonly property bool micOn: ui.inCall && !ui.call.muted
+            readonly property string micStatus: !ui.inCall ? "" : micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
+                mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off")
             function controls() {
                 return [callOwner,channels,microphone,leave].filter(item=>item.visible && item.enabled)
             }
@@ -499,11 +501,7 @@ C.ApplicationWindow {
                     font.weight: Font.DemiBold
                     color: ui.fg; textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    text: !ui.inCall ? "" : [
-                        callBar.micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
-                            mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off"),
-                        ui.callName, ui.call.label
-                    ].filter(Boolean).join("  ·  ")
+                    text: !ui.inCall ? "" : [callBar.micStatus, ui.callName, ui.call.label].filter(Boolean).join("  ·  ")
                 }
                 C.Label {
                     Layout.fillWidth: true

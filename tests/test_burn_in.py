@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
-from PySide6.QtGui import QMouseEvent, QPointingDevice, QWindow
+from PySide6.QtGui import QGuiApplication, QImage, QInputMethodEvent, QMouseEvent, QPointingDevice, QWindow
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -30,6 +30,17 @@ def move(win, pos):
 
 def middle(item):
     return item.mapToScene(item.boundingRect().center()).toPoint()
+
+
+def brightness(win):
+    picture = win.grabWindow().convertToFormat(QImage.Format_Grayscale8)
+    size = picture.size()
+    samples = [
+        picture.pixelColor(x, y).red()
+        for x in range(0, size.width(), 9)
+        for y in range(0, size.height(), 9)
+    ]
+    return sum(samples) / len(samples)
 
 
 class Seen(QObject):
@@ -221,6 +232,105 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(expr.hasError(), expr.error().toString())
         return value
 
+    def rest(self, guard):
+        guard._enter(DIMMED)
+        guard._enter(RESTING)
+        self.assertTrue(guard.resting)
+
+    def test_covers_dialogs_too(self):
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            self.qml("settings()")
+            QTest.qWait(400)
+            bright = brightness(win)
+            guard._enter(DIMMED)
+            QTest.qWait(1100)
+            self.assertAlmostEqual(brightness(win) / bright, 0.5, delta=0.06)
+            self.assertIsNone(QGuiApplication.overrideCursor())
+            guard._enter(RESTING)
+            QTest.qWait(1100)
+            self.assertLess(brightness(win), 1)
+            self.assertEqual(QGuiApplication.overrideCursor().shape(), Qt.BlankCursor)
+            guard.wake()
+            QTest.qWait(50)
+            self.assertAlmostEqual(brightness(win) / bright, 1, delta=0.02)
+            self.assertIsNone(QGuiApplication.overrideCursor())
+
+        for mode in ("Bigscreen", "Desktop"):
+            with self.subTest(mode):
+                self.run_window(mode, check)
+
+    def test_shortcuts_wake(self):
+        # A matched shortcut takes the key before any key press is sent.
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            self.qml("showPlugin()")
+            QTest.qWait(200)
+            guard._enter(DIMMED)
+            QTest.keyClick(win, Qt.Key_Escape)
+            self.assertFalse(win.property("showingPlugin"))
+            self.assertFalse(guard.dimmed)
+
+        self.run_window("Desktop", check)
+
+    def test_call_status_leaves_out_names(self):
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            line = win.findChild(QObject, "burnInCall")
+            self.assertEqual(line.property("text"), "")
+            mumble = QQmlEngine.contextForObject(win).contextProperty("mumble")
+            mumble._resuming = True
+            mumble.destination = {"name": "Private room"}
+            mumble.changed.emit()
+            mumble.rosterChanged.emit()
+            self.assertIn("Private room", win.findChild(QObject, "callState").property("text"))
+            self.assertEqual(line.property("text"), "Mic off")
+            mumble._resuming = False
+            mumble.destination = None
+            mumble.changed.emit()
+            self.assertEqual(line.property("text"), "")
+
+        self.run_window("Bigscreen", check)
+
+    def test_full_screen_playback(self):
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            player = client.plugin.player
+            player._active = player._ready = True
+            player.changed.emit()
+            self.qml("playback.expand()")
+            QTest.qWait(200)
+            self.assertTrue(guard.busy)
+
+            # The next step must not look like a hand on the mouse.
+            move(win, QPointF(600, 300))
+            move(win, QPointF(640, 300))
+            self.qml("playback.hideControls()")
+            self.assertFalse(self.qml("playback.chrome"))
+            for _ in range(3):
+                guard.step()
+                QTest.qWait(80)
+            self.assertFalse(self.qml("playback.chrome"))
+            move(win, QPointF(660, 300))
+            self.assertTrue(self.qml("playback.chrome"))
+
+            player._paused = True
+            player.changed.emit()
+            self.assertFalse(guard.busy)
+            player._paused = False
+            player.handle = "a"
+            player.changed.emit()
+            self.assertTrue(guard.busy)
+            snapshot = client.plugin._snapshot
+            for paused in (True, False):
+                streams = [dict(row, paused=paused) for row in snapshot["streams"]]
+                client.plugin._update(dict(snapshot, streams=streams))
+                self.assertEqual(guard.busy, not paused)
+            player.stop()
+            self.assertFalse(guard.busy)
+
+        self.run_window("Desktop", check)
+
     def test_follows_the_oled_theme(self):
         def check(win, client, guard):
             option = win.findChild(QObject, "option_burnInProtection")
@@ -272,8 +382,7 @@ class WindowTests(unittest.TestCase):
         def check(win, client, guard):
             client.setting("theme", "OLED")
             self.assertTrue(guard.rests)
-            guard._enter(DIMMED)
-            guard._enter(RESTING)
+            self.rest(guard)
             QTest.qWait(1400)
             rest = win.findChild(QObject, "burnInRest")
             card = win.findChild(QObject, "burnInCard")
@@ -292,8 +401,7 @@ class WindowTests(unittest.TestCase):
             self.assertIs(win.activeFocusItem(), focus)
             self.assertTrue(win.property("tvLanding"))
             # Neither does Back offer to quit, though it is a window shortcut.
-            guard._enter(DIMMED)
-            guard._enter(RESTING)
+            self.rest(guard)
             QTest.keyClick(win, Qt.Key_Escape)
             QTest.qWait(50)
             self.assertFalse(self.qml("quitTv.visible"))
@@ -326,6 +434,10 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(composer.objectName(), "composer")
             guard._enter(DIMMED)
             composer.setProperty("text", "from an on-screen keyboard")
+            self.assertFalse(guard.dimmed)
+            guard._enter(DIMMED)
+            QCoreApplication.sendEvent(composer, QInputMethodEvent("に", []))
+            self.assertEqual(composer.property("preeditText"), "に")
             self.assertFalse(guard.dimmed)
 
         self.run_window("Desktop", check)

@@ -411,6 +411,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     def activate():
         nonlocal pending_token
         token, pending_token = pending_token, ""
+        burn_in.wake()
         _show_window(win, client.bigscreen, app.platformName().startswith("wayland"), token)
 
     def first_frame():

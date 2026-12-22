@@ -516,8 +516,8 @@ C.Dialog {
                     Hint {
                         id: burnInHint
                         visible: burnInProtection.visible
-                        text: prefs.tv ? qsTr("Softens bright areas and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10.") :
-                              qsTr("Softens bright areas and moves the picture slightly every minute. Matty dims after 5 minutes without input.")
+                        text: prefs.tv ? qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10.") :
+                              qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input.")
                     }
                     Option { id: members; visible: !prefs.tv || prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
                     Option { id: colorNames; visible: !prefs.tv || prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }

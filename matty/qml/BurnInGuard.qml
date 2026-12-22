@@ -8,18 +8,19 @@ import org.kde.kirigami as K
 Item {
     id: guard
     objectName: "burnInGuard"
-    property string callStatus: ""
+    property string microphone: ""
     readonly property bool resting: burnIn.resting
     readonly property bool animated: K.Units.longDuration>0 && K.Units.shortDuration>0
-    parent: ui.contentItem.parent
+    // Beside the popup overlay rather than under it.
+    parent: C.Overlay.overlay.parent
     anchors.fill: parent
     z: 10000000
 
     Binding { target: burnIn; property: "on"; value: ui.sparePanel && ui.visible && ui.visibility!==Window.Minimized }
     Binding { target: burnIn; property: "rests"; value: ui.tv }
     Binding { target: burnIn; property: "busy"; value: ui.watching }
-    // An on-screen keyboard edits the text without sending any key to the window.
-    readonly property int typed: ui.activeFocusItem?.length ?? 0
+    // An on-screen keyboard or input method edits the text without sending any key to the window.
+    readonly property string typed: [ui.activeFocusItem?.length, ui.activeFocusItem?.preeditText].join()
     onTypedChanged: burnIn.wake()
 
     // Whole device pixels keep text sharp. The TV layout is magnified, so its
@@ -75,7 +76,6 @@ Item {
             ScriptAction { script: rest.drift() }
             NumberAnimation { target: card; property: "opacity"; to: 1; duration: guard.animated ? 700 : 0 }
         }
-        MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.BlankCursor }
         Column {
             id: card
             objectName: "burnInCard"
@@ -95,7 +95,7 @@ Item {
                 font.weight: Font.Light
             }
             // A covered microphone must never be a surprise.
-            Line { objectName: "burnInCall"; visible: !!text; text: guard.callStatus }
+            Line { objectName: "burnInCall"; visible: !!text; text: guard.microphone }
             Line {
                 objectName: "burnInUnread"
                 visible: client.signedIn && client.unreadRows.length>0
