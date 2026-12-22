@@ -1,0 +1,10 @@
+[matty-plasma]
+name=Matty Plasma for Fedora 45
+baseurl=https://vvilla-01.github.io/matty-plasma/fedora/45/
+enabled=1
+includepkgs=matty-plasma,matty-plasma-selinux
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-matty-plasma
+gpgcheck=1
+repo_gpgcheck=1
+sslverify=1
+skip_if_unavailable=1
