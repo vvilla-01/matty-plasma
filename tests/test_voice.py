@@ -4,9 +4,11 @@ import json
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 from PySide6.QtWidgets import QApplication
 
+from matty import voice_peer
 from matty.voice import Voice, channels_for
 from matty.voice_peer import check_answer, voice_offer
 
@@ -92,6 +94,84 @@ class VoiceTests(unittest.TestCase):
         v._signal('{"self":{"channel":2}}')
         self.assertTrue(v.muted)
         self.assertFalse(self.commands[-1]["mic"])
+
+    def test_microphone_is_local_and_resolved_on_each_activation(self):
+        v = self.voice
+        v.microphone_source = Mock(side_effect=["alsa_input.usb_test", ""])
+        self.join()
+        v.toggleMute()
+        self.api.calls[-1][2]({"muted": False}, "", 200, {})
+        v.microphone_source.assert_not_called()
+        v._signal('{"self":{"channel":2,"source":"server_choice"}}')
+        v._signal('{"self":{"channel":2}}')
+        v.microphone_source.assert_called_once_with()
+        self.assertEqual(self.commands[-1], {"mic": True, "deaf": False, "source": "alsa_input.usb_test"})
+        v.toggleMute()
+        self.assertEqual(self.commands[-1], {"mic": False, "deaf": False})
+        self.api.calls[-1][2]({"muted": True}, "", 200, {})
+        v.toggleMute()
+        self.api.calls[-1][2]({"muted": False}, "", 200, {})
+        self.assertEqual(v.microphone_source.call_count, 2)
+        self.assertEqual(self.commands[-1], {"mic": True, "deaf": False})
+        for _, body, _ in self.api.calls:
+            self.assertNotIn("alsa_input.usb_test", json.dumps(body))
+
+    def test_missing_microphone_returns_server_to_mute_without_opening_default(self):
+        self.join()
+        v = self.voice
+        v.microphone_source = lambda: None
+        v._signal('{"self":{"channel":2}}')
+        v.toggleMute()
+        self.api.calls[-1][2]({"muted": False}, "", 200, {})
+        op, body, done = self.api.calls[-1]
+        self.assertEqual((op, body), ("state", {"muted": True, "deafened": False}))
+        done(body, "", 200, {})
+        v._signal('{"self":{"channel":2}}')
+        self.assertTrue(v.connected and v.muted)
+        self.assertFalse(v.micPending)
+        self.assertIn("microphone unavailable", v.status)
+        self.assertFalse(any(c.get("mic") for c in self.commands))
+
+    def test_peer_sets_and_clears_source_only_in_null_state(self):
+        peer = voice_peer.Peer.__new__(voice_peer.Peer)
+        peer.pipeline = Mock()
+        peer.selector = Mock()
+        peer.mic = Mock()
+        peer.pending = b""
+        peer.answered = True
+        peer.recording = False
+        commands = (
+            b'{"mic":true,"source":"alsa_input.usb_test"}\n'
+            b'{"mic":true,"source":"ignored"}\n'
+            b'{"mic":false}\n'
+            b'{"mic":true}\n'
+        )
+        with (
+            patch.object(voice_peer, "Gst", create=True) as gst,
+            patch.object(voice_peer.os, "read", return_value=commands),
+        ):
+            peer.mic.get_state.return_value = (None, gst.State.NULL, None)
+            self.assertTrue(peer._command())
+            self.assertEqual(
+                peer.mic.method_calls,
+                [
+                    call.get_state(0),
+                    call.set_property("device", "alsa_input.usb_test"),
+                    call.set_state(gst.State.PLAYING),
+                    call.set_state(gst.State.NULL),
+                    call.get_state(0),
+                    call.set_property("device", None),
+                    call.set_state(gst.State.PLAYING),
+                ],
+            )
+            peer._record(False)
+            peer.mic.reset_mock()
+            peer.mic.get_state.return_value = (None, gst.State.READY, None)
+            with patch.object(voice_peer, "send") as send:
+                peer._record(True, "alsa_input.usb_test")
+                send.assert_called_once_with(micError=True)
+            self.assertFalse(peer.recording)
+            peer.mic.set_property.assert_not_called()
 
     def test_server_move_mutes_and_ignores_late_unmute(self):
         self.join()

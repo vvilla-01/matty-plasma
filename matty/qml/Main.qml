@@ -301,6 +301,7 @@ C.ApplicationWindow {
     }
     function tvEditing(field) { return keyboard.visible && keyboard.field===field }
     function tvKey(action: string, repeat: bool): bool { return remoteTyping.handle(action,repeat) }
+    function dictationKey(action: string): bool { return chat.dictationKey(action) }
     onActiveChanged: if (active && !quitting) {
         if (startMinimized) startMinimized=false
         client.markViewed()

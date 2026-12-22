@@ -7,7 +7,7 @@ import time
 
 from google.protobuf.message import DecodeError
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
-from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QAudioSource, QMediaDevices
+from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QAudioSource, QMediaDevices, QtAudio
 from PySide6.QtNetwork import QAbstractSocket, QSsl, QSslError, QSslSocket
 
 from . import Mumble_pb2 as pb
@@ -175,6 +175,7 @@ class Mumble(QObject):
         self.playback = playback
         self.privateOutput = is_headset
         self.resolveDefault = None
+        self.input_device = None
         self._devices = self._output = None
         self._selection = ""
         self._options = []
@@ -796,7 +797,8 @@ class Mumble(QObject):
     def _stop_mic(self):
         if self.mic:
             mic, self.mic = self.mic, None
-            mic.stop()
+            if mic.state() != QtAudio.State.StoppedState:
+                mic.stop()
             mic.deleteLater()
             self.input = None
             self.encoder = None
@@ -867,8 +869,8 @@ class Mumble(QObject):
         if self.mic:
             self._stop_mic()
         elif self.connected and not self.busy and not self.deaf and not self.held:
-            device = QMediaDevices.defaultAudioInput()
-            if device.isNull() or not device.isFormatSupported(audio_format()):
+            device = self.input_device() if self.input_device else QMediaDevices.defaultAudioInput()
+            if device is None or device.isNull() or not device.isFormatSupported(audio_format()):
                 self.notice.emit("No microphone with 48 kHz mono capture. Check audio permissions.")
                 return
             self.encoder = Opus(True)

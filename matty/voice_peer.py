@@ -254,10 +254,22 @@ class Peer:
         if pad.link(sink) != Gst.PadLinkReturn.OK:
             send(error="Cannot connect an incoming voice track.")
 
-    def _record(self, enable):
+    def _record(self, enable, source=""):
         if self.recording == enable:
             return
         if enable:
+            # pulsesrc is locked out of the pipeline's state changes. Set its
+            # device before opening it, clearing any previous explicit source.
+            if (
+                not isinstance(source, str)
+                or len(source) > 512
+                or "\x00" in source
+                or self.mic.get_state(0)[1] != Gst.State.NULL
+            ):
+                self.mic.set_state(Gst.State.NULL)
+                send(micError=True)
+                return
+            self.mic.set_property("device", source or None)
             if self.mic.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
                 self.mic.set_state(Gst.State.NULL)
                 send(micError=True)
@@ -300,7 +312,7 @@ class Peer:
                 elif "mic" in msg:
                     deaf = bool(msg.get("deaf"))
                     self.pipeline.get_by_name("output").set_property("mute", deaf)
-                    self._record(self.answered and msg["mic"] is True and not deaf)
+                    self._record(self.answered and msg["mic"] is True and not deaf, msg.get("source", ""))
             except Exception:
                 send(error="The voice server sent an invalid connection description.")
                 self.loop.quit()

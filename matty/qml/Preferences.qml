@@ -24,7 +24,7 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]}
     ]
@@ -95,7 +95,8 @@ C.Dialog {
                 view.contentY=Math.min(bound,Math.max(0,y-margin))
                 return
             }
-            const last = item===useVacuumTube ? tubeHint : item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
+            const last = item===microphone ? microphoneHint : item===useVacuumTube ? tubeHint :
+                item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -538,6 +539,51 @@ C.Dialog {
                     Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
                     Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
                     Section { visible: !prefs.tv || prefs.section===4; text: prefs.categories[4].title }
+                    RowLayout {
+                        visible: !client.template && (!prefs.tv || prefs.section===4)
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 14*ui.scale
+                        C.Label {
+                            text: qsTr("Microphone")
+                            color: prefs.tv ? ui.fg : palette.windowText
+                            font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale
+                        }
+                        Choice {
+                            id: microphone
+                            key: "microphone"
+                            Layout.minimumWidth: 0
+                            Accessible.name: qsTr("Default microphone")
+                            readonly property var devices: !client.template && prefs.visible && visible ? microphones.options : []
+                            model: devices.map(device=>device.name)
+                            saved: devices.findIndex(device=>device.key===client.settings.microphone)
+                            chosen: index=>{
+                                const device=devices[index]
+                                if (device) client.setting("microphone",device.key)
+                            }
+                            // Do not accept a stale popup index after a device is unplugged.
+                            onDevicesChanged: if (!prefs.tv && prefs.visible && popup.visible) popup.close()
+                            delegate: C.ItemDelegate {
+                                id: inputChoice
+                                required property int index
+                                required property string modelData
+                                width: microphone.width
+                                highlighted: microphone.highlightedIndex===index
+                                text: modelData
+                                contentItem: C.Label {
+                                    text: inputChoice.text
+                                    textFormat: Text.PlainText
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+                    Hint {
+                        id: microphoneHint
+                        visible: microphone.visible
+                        text: qsTr("Used for calls and dictation. Changing this setting mutes your mic. If the selected mic is unavailable, Matty won’t record.")
+                    }
                     Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
                     Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
                     Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }

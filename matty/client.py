@@ -18,7 +18,7 @@ from . import reactions, spotify, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
-from .config import Wallet, atomic, normalize, read, validate
+from .config import PERSONAL, Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import BROADCASTS, decorate, decorate_people, display
@@ -586,9 +586,13 @@ class Client(QObject):
 
     @Slot(str, "QVariant")
     def setting(self, key, value):
-        private = key == "startMinimized"
-        if private and (
-            self._template or (value and not (self._settings["remember"] and self._settings["autoConnect"]))
+        private = key in PERSONAL
+        if private and self._template:
+            return
+        if (
+            key == "startMinimized"
+            and value
+            and not (self._settings["remember"] and self._settings["autoConnect"])
         ):
             return
         try:

@@ -84,6 +84,7 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
 | Recorded TV and Live TV | Search messages or jump to the newest post respectively |
+| Hold ● Record or F9 | Dictate a draft in chat. Release to finish |
 | Guide and CH +/− | Open the channel list or move between visible text conversations |
 | Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
 | DVD Menu in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
@@ -97,6 +98,16 @@ Open **Home → Messages** for direct and group messages. The channel list omits
 On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Mentions** in the sidebar. Use the tabs to switch between personal mentions in this team, followed threads and saved posts. Choose the active tab again to refresh it. Open a result to read it in context.
 
 Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
+
+### Voice to text
+
+Open a channel, message or thread. Hold **● Record** on the HP MCE or TV remote in Bigscreen, or **F9** on a keyboard in either layout. Use the small recording button beside DVD Menu on the HP MCE. **Recorded TV** still opens search and the red color key still goes Home.
+
+Under **Settings → Voice and video → Microphone**, leave **System default** selected to follow KDE, or choose a specific input for Matty. On TV press **OK**, browse with **Left** and **Right**, then press **OK** to save. **Back** cancels. The choice applies to dictation, direct Mumble and bridge calls. Changing it stops capture and mutes your call. If the selected device is unavailable, reconnect it or pick another. Matty keeps the choice on this device and omits it from exported settings and Qubes templates.
+
+The listening bar shows provisional words. Release to stop the microphone and add the final text at the cursor. Review it before sending. A hold ends automatically after two minutes. Leaving the conversation, changing the draft or switching away cancels unfinished speech. Mute an active Mumble call first.
+
+The Fedora RPM includes a small [US English Vosk model](https://alphacephei.com/vosk/models). Matty processes microphone audio in memory on this device. It does not save or upload the audio. The resulting text follows the same draft and typing indicator settings as typed text. In Qubes, attach a microphone to the AppVM only when you want to dictate. Template setup needs no microphone or model download.
 
 ### HP Media Center number pad
 
@@ -273,7 +284,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.32.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.32.1-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.33.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.33.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

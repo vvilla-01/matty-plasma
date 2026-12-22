@@ -1,11 +1,13 @@
 Name:           matty-plasma
-Version:        0.32.1
+Version:        0.33.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        LicenseRef-Private AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND Unlicense AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
 Source0:        %{name}-%{version}.tar.gz
+Source1:        https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 BuildArch:      noarch
 BuildRequires:  python3
+BuildRequires:  coreutils
 BuildRequires:  make
 BuildRequires:  bzip2
 BuildRequires:  selinux-policy-devel
@@ -30,6 +32,7 @@ Requires:       breeze-icon-theme
 Requires:       libsecret
 Requires:       openssl
 Requires:       opus
+Requires:       vosk-api-devel
 Requires:       pulseaudio-utils
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
@@ -41,8 +44,9 @@ Suggests:       plasma-bigscreen
 Suggests:       gstreamer1-plugin-openh264
 
 %description
-Native Qt Quick client with chat, direct Mumble, Matty Plugin integration,
-Bigscreen remote navigation and an offline editor for Qubes templates.
+Native Qt Quick client with chat, offline US English dictation, direct Mumble,
+Matty Plugin integration, Bigscreen remote navigation and an offline editor
+for Qubes templates.
 
 %package selinux
 Summary:        Targeted SELinux policy for Matty Plasma
@@ -56,6 +60,7 @@ Confine the packaged Matty Plasma client in a dedicated application domain.
 Install this module in the same transaction as the application on Fedora.
 
 %prep
+echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  %{SOURCE1}" | sha256sum --check -
 %setup -q
 
 %build
@@ -65,6 +70,7 @@ bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 
 %install
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
+python3 -IB -m zipfile -e "%{SOURCE1}" "%{buildroot}%{_datadir}/matty-plasma-speech"
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
 install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
@@ -97,12 +103,14 @@ fi
 %{_datadir}/selinux/packages/matty_plasma.pp.bz2
 
 %files
+%license data/vosk-model-LICENSE
 %doc README.md docs
 %{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_libexecdir}/matty-plasma-vacuumtube
 %{_datadir}/matty-plasma
+%{_datadir}/matty-plasma-speech
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
 %{_datadir}/kio/servicemenus/matty-plasma-share.desktop

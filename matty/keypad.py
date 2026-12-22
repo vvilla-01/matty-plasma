@@ -14,6 +14,7 @@ from .keypad_words import CHAT_EXPANSIONS, KEYS, SHORT_FORMS, SHORT_PRONOUNS, SM
 # Qt may leave the RC-6 special buttons unmapped. Scan codes below are XKB
 # keycodes (Linux input-event codes plus eight), not infrared scan codes.
 _XKB = {
+    175: Qt.Key_MediaRecord,
     182: Qt.Key_Escape,
     360: Qt.Key_Select,
     363: Qt.Key_Clear,
@@ -33,6 +34,7 @@ _XKB = {
 # as native XKB codes. DVD Menu is distinct from Plasma's Menu shortcut.
 _MCE = {397: "options", 394: "recent", 385: "recent", 374: "search"}
 _XF86 = {
+    0x1008FF1C: Qt.Key_MediaRecord,
     0x1008FF55: Qt.Key_Clear,
     0x1008FFA3: Qt.Key_Red,
     0x1008FFA4: Qt.Key_Green,
@@ -632,6 +634,51 @@ class Keypad(QObject):
         super().__init__()
         self._index = None
         self._context = None
+        self._dictation_key = None
+
+    def dictation(self, win, event):
+        """Pair a foreground Record/F9 press with one release, even if the editor changes focus."""
+        kind = event.type()
+        if kind not in (QEvent.KeyPress, QEvent.KeyRelease):
+            if self._dictation_key is not None and kind in (
+                QEvent.FocusOut,
+                QEvent.WindowDeactivate,
+                QEvent.Hide,
+                QEvent.Close,
+            ):
+                self._dictation_key = None
+                win.dictationKey("cancel")
+            return False
+        key = event.key()
+        if key in (0, Qt.Key_unknown):
+            key = translated(event)
+        if key not in (Qt.Key_MediaRecord, Qt.Key_F9):
+            return False
+        if self._dictation_key is not None:
+            if key != self._dictation_key:
+                return False
+            # Qt can generate repeating release/press pairs while the button is down.
+            if kind == QEvent.KeyRelease and not event.isAutoRepeat():
+                self._dictation_key = None
+                win.dictationKey("release" if win.isActive() else "cancel")
+            return True
+        if (
+            kind != QEvent.KeyPress
+            or event.isAutoRepeat()
+            or event.modifiers() != Qt.NoModifier
+            or not win.isActive()
+        ):
+            return False
+        # Transport Record is separate from the remote's red colour key and Recorded TV.
+        if key == Qt.Key_MediaRecord and (
+            not win.property("tv") or win.property("controller") not in ("HP MCE", "TV remote")
+        ):
+            return False
+        self._dictation_key = key
+        if win.dictationKey("press"):
+            return True
+        self._dictation_key = None
+        return False
 
     @Slot(QQuickItem, bool)
     def remoteEditor(self, field, remote):
@@ -835,6 +882,9 @@ class Keypad(QObject):
             win.tvKey("finish", False)
             return False
         key = translated(event)
+        if key == Qt.Key_MediaRecord:
+            # An unclaimed raw Record press must not be re-sent as a second start request.
+            return False
         action = _ACTIONS.get(key, "finish")
         # Profile-specific bindings only apply inside this Bigscreen window.
         # Keep standard Qt shortcuts, navigation and Back in every profile.

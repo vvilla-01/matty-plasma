@@ -9,9 +9,41 @@ FocusScope {
     property real u: ui.scale
     readonly property bool tv: client.bigscreen
     readonly property bool onTimeline: messages.activeFocus && !messages.earlierFocused
-    readonly property bool vimEnabled: !!client.settings.vimKeys && ui.controller==="Keyboard" &&
-        visible && ui.active && client.signedIn && !ui.popupFocused && !ui.mediaSurface &&
+    readonly property bool chatReady: visible && ui.active && client.signedIn && !ui.popupFocused && !ui.mediaSurface &&
         !menuOpen && !pasteOpen && !sidebar.menuOpen && !preferences.visible && !finder.visible && !keyboard.visible
+    readonly property bool vimEnabled: !!client.settings.vimKeys && ui.controller==="Keyboard" && chatReady
+    readonly property bool dictationReady: chatReady && activeFocus && !ui.quitting && !client.template &&
+        !!client.channelId && compose.visible && compose.enabled && !compose.readOnly && !compose.inputMethodComposing
+    // A bridge can still report muted while an unmute request is in flight.
+    readonly property bool openMic: ui.inCall && (!ui.call.muted || (ui.call!==mumble && ui.call.micPending))
+    readonly property string destination: JSON.stringify([client.site,client.myId,client.channelId,client.rootId,editing])
+    onDestinationChanged: if (dictation.busy) dictation.cancel()
+    onDictationReadyChanged: if (!dictationReady && dictation.busy) dictation.cancel()
+    onOpenMicChanged: if (openMic && dictation.busy) dictation.cancel()
+    function dictationKey(action) {
+        if (action==="press") {
+            if (!dictationReady) return false
+            if (openMic) ui.toast(qsTr("Mute your call before dictating."))
+            else if (!dictation.busy) {
+                remoteTyping.finish()
+                dictation.start()
+            }
+        } else if (action==="release" && dictationReady && !openMic) dictation.finish()
+        else dictation.cancel()
+        return true
+    }
+    Connections {
+        target: dictation
+        function onCommitted(text) {
+            if (!chat.dictationReady || chat.openMic) return
+            const at=compose.cursorPosition
+            const before=compose.text.slice(0,at)
+            const after=compose.text.slice(at)
+            const value=(/\S$/.test(before) ? " " : "") + text + (/^[^\s.,!?;:]/.test(after) ? " " : "")
+            chat.append(value)
+            compose.cursorPosition=at+value.length
+        }
+    }
     property string linkedPost: ""
     Timer { id: linkHighlight; interval: 3000; onTriggered: chat.linkedPost="" }
     function remoteWrite() {
@@ -130,6 +162,7 @@ FocusScope {
     property bool restoring: false
     property string selectedPost: ""
     function enter() {
+        if (dictation.busy) dictation.cancel()
         chat.editing = ""
         compose.text = client.currentDraft()
         compose.cursorPosition=compose.length
@@ -289,6 +322,7 @@ FocusScope {
         if (!chat.editing) client.draft(emojiEditor.message())
     }
     function submit() {
+        if (dictation.busy) return
         if (!compose.text.trim() && !client.attachments.length) return
         const message=emojiEditor.message()
         // Keep intentional whitespace (including Markdown line breaks).
@@ -767,6 +801,32 @@ FocusScope {
                 }
             }
             Rectangle {
+                visible: dictation.busy
+                Layout.fillWidth: true
+                implicitHeight: Math.round((chat.tv ? 50 : 40)*chat.u)
+                radius: 11*chat.u
+                color: ui.panel
+                border.color: ui.accent
+                RowLayout {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14*chat.u }
+                    spacing: 10*chat.u
+                    Rectangle {
+                        implicitWidth: 12*chat.u; implicitHeight: implicitWidth; radius: width/2
+                        color: dictation.listening ? "#ef5350" : ui.accent
+                    }
+                    C.Label {
+                        text: dictation.listening ? qsTr("Listening…") : qsTr("Finishing…")
+                        color: ui.fg; font.bold: true; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
+                    }
+                    C.Label {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: dictation.preview || (dictation.listening ? qsTr("Release to add to your draft") : "")
+                        textFormat: Text.PlainText; elide: Text.ElideLeft
+                        color: dictation.preview ? ui.fg : ui.muted; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
+                    }
+                }
+            }
+            Rectangle {
                 id: editorBox
                 Layout.fillWidth: true
                 implicitHeight: inputRow.implicitHeight + 12
@@ -815,6 +875,7 @@ FocusScope {
                                 else if (remoteEntry) Qt.inputMethod.hide()
                             }
                             onTextChanged: {
+                                if (dictation.busy) dictation.cancel()
                                 t9Space=false
                                 emojiEditor.schedule()
                                 if ((activeFocus || ui.tvEditing(compose)) && !chat.editing) {
@@ -903,6 +964,7 @@ FocusScope {
                 TvHint { button: parent.typing ? (remoteTyping.mode || "#") : "→"; action: parent.typing ? qsTr("Mode") : qsTr("Write") }
                 TvHint { button: "2–9"; action: qsTr("Type"); visible: !parent.typing && ui.remoteDigits && chat.width>(parent.shortcut ? 1040 : 870)*chat.u }
                 TvHint { button: qsTr("Hold →"); action: qsTr("Tools"); visible: !parent.typing && ui.controller==="HP MCE" && chat.width>(parent.shortcut ? 1200 : 1020)*chat.u }
+                TvHint { button: ui.controller==="Keyboard" ? qsTr("Hold F9") : qsTr("Hold ● Record"); action: qsTr("Dictate"); visible: parent.typing && chat.width>810*chat.u }
                 Item { Layout.fillWidth: true }
                 TvHint { button: ui.controller==="Keyboard" ? "Esc" : qsTr("Back"); action: parent.typing ? qsTr("Messages") : client.rootId ? qsTr("Channel") : qsTr("Home") }
             }

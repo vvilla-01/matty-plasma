@@ -22,7 +22,7 @@ FocusScope {
     readonly property color highlight: ui.tv ? ui.accent : palette.highlight
     readonly property color inverse: ui.tv ? (ui.accent.hslLightness>.56 ? "#09172a" : "white") : palette.highlightedText
     readonly property string modelName: hp ? qsTr("HP MCE 438584-001") : keyboard ? qsTr("Keyboard") : qsTr("TV remote")
-    readonly property var bindings: hp ? [
+    readonly property var bindings: (hp ? [
         [qsTr("DVD Menu"), qsTr("Channel tools / viewer controls")],
         [qsTr("Guide"), qsTr("Open channels")],
         [qsTr("Live TV"), qsTr("Jump to latest")],
@@ -54,7 +54,7 @@ FocusScope {
         [qsTr("Hold OK"), qsTr("Message actions")],
         ["OK ×2", qsTr("Quick reaction")],
         [qsTr("Back"), qsTr("Return to chat or home")]
-    ]
+    ]).concat([[keyboard ? qsTr("Hold F9") : qsTr("Hold ● Record"), qsTr("Dictate a chat draft")]])
     SystemPalette { id: palette }
     onActiveFocusChanged: if (!activeFocus) {
         if (editing) changeEditing(false)

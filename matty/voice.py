@@ -87,6 +87,7 @@ class Voice(QObject):
         self.api = api
         self.sounds = True
         self.effects = {}
+        self.microphone_source = None
         self._sink_name = ""
         self._cue_device = None
         self._worker = None
@@ -260,6 +261,7 @@ class Voice(QObject):
         for timer in (self._wait, self._recover, self._pending):
             timer.stop()
         self._busy = self._connected = self._recording = self._restricted = False
+        self._source_name = ""
         self._remote_mute = self._remote_deaf = self._want_mic = False
         self._requested_state = None
         self._safety_pending = False
@@ -460,7 +462,7 @@ class Voice(QObject):
         self.changed.emit()
 
     def _apply_local(self):
-        self._recording = bool(
+        recording = bool(
             self.connected
             and self._want_mic
             and not self._restricted
@@ -468,9 +470,29 @@ class Voice(QObject):
             and not self.deafened
             and self._online()
         )
-        if not self._recording and self._session in self._talking:
-            self._talking.remove(self._session)
-        self._write(mic=self._recording, deaf=self.deafened)
+        if recording and not self._recording:
+            # Resolve locally only when both the user and server allow capture.
+            # A missing preference must never silently open the default input.
+            try:
+                source = self.microphone_source() if self.microphone_source is not None else ""
+            except Exception:
+                source = None
+            if not isinstance(source, str) or len(source) > 512 or "\x00" in source:
+                self._silence()
+                self._status = (
+                    "Selected microphone unavailable. Reconnect it or choose another in Settings."
+                )
+                return
+            self._source_name = source
+        self._recording = recording
+        if not recording:
+            self._source_name = ""
+            if self._session in self._talking:
+                self._talking.remove(self._session)
+        if self._source_name:
+            self._write(mic=True, deaf=False, source=self._source_name)
+        else:
+            self._write(mic=recording, deaf=self.deafened)
         if not self._pending.isActive() and (
             (self._want_mic and self._remote_mute) or (not self._deaf and self._remote_deaf)
         ):

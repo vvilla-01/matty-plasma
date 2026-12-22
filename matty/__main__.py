@@ -56,7 +56,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.32.1")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.33.0")
     args = parser.parse_args()
     if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("Use --check-encoding FILE by itself.")
@@ -137,7 +137,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.32.1")
+    app.setApplicationVersion("0.33.0")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(
@@ -276,11 +276,13 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .client import Client
     from .composer import EmojiEditor
     from .connectivity import Connectivity
+    from .dictation import Dictation
     from .extras import Extras
     from .instance import bound_shutdown, claim, reclaim
     from .keypad import Keypad, translated
     from .lock_controls import CallControls
     from .media import Media
+    from .microphones import Microphones
     from .mumble import Mumble
     from .network import Transport
     from .plugin import Plugin
@@ -327,10 +329,14 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     media = Media(client)
     editor = EmojiEditor(media)
     keypad = Keypad()
+    dictation = Dictation(client)
+    dictation.notice.connect(client.feedback)
+    client.sessionEnded.connect(dictation.cancel)
     mumble = Mumble(api, voice)
     mumble.notice.connect(client.feedback)
     routing = PanelVoice(client, mumble)
     client.routing = routing
+    microphones = Microphones(client, routing, dictation)
     routes = AudioRoutes(client, routing, inactive=demo or probe is not None)
     controls = CallControls(client, routing, inactive=demo or probe is not None)
     routing.changed.connect(client._schedule_trim)
@@ -351,6 +357,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         callControls=controls,
         emojiEditor=editor,
         remotePad=keypad,
+        dictation=dictation,
+        microphones=microphones,
         navigationCues=cues,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
@@ -413,6 +421,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             activation.stop()
             share.retire()
             push.retire()
+            dictation.cancel()
             client.begin_shutdown()
 
     win.quittingChanged.connect(retire_window)
@@ -508,6 +517,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             ):
                 if not event.isAutoRepeat():
                     mumble.hold(event.type() == QEvent.Type.KeyPress and win.isActive())
+                return True
+            if target is win and keypad.dictation(win, event):
                 return True
             if (
                 not client.bigscreen
@@ -644,6 +655,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         routes.inactive = True
         routes.watch(False)
         controls.inactive = True
+        dictation.close()
+        microphones.close()
         controls.close()
         push.close()
         mumble.leave()
@@ -663,6 +676,12 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(engine, QEvent.Type.DeferredDelete)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        if probe is None:
+            # Qt 6.12 queues part of PipeWire stream disposal on a multimedia
+            # object after device loss. Finish that work before QApplication
+            # goes away, without running another input, timer or socket loop.
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 if __name__ == "__main__":

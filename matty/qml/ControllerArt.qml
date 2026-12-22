@@ -174,8 +174,11 @@ Canvas {
         for (let j=0;j<4;j++) key(j%2*6-3,-21+Math.floor(j/2)*6,4,4,false,1)
         key(0,0,15,7)
         line([-2,-2,2,2]); line([2,-2,-2,2])
-        key(-18,15,26,9)
-        ring(-18,15,2)
+        key(-18,15,26,9,true)
+        c.beginPath()
+        c.arc(-18,15,2.6,0,Math.PI*2)
+        c.fillStyle="#ef5350"
+        c.fill()
         key(18,15,26,10,true)
         label(18,15,"DVD",7,true)
         for (let j=-1;j<2;j+=2) {
@@ -202,7 +205,7 @@ Canvas {
         label(12,121,"↵",8)
         label(0,136,"hp",10)
         if (width/scale>=191) {
-            for (let [x,y,t] of [[-29,-90,"Rec TV"],[29,-90,"Live TV"],[32,-65,"Guide"],[18,15,"DVD"]]) {
+            for (let [x,y,t] of [[-29,-90,"Rec TV"],[29,-90,"Live TV"],[32,-65,"Guide"],[-18,15,"Record"],[18,15,"DVD"]]) {
                 const s=x>0 ? 1 : -1
                 line([s*39,y,s*51,y],true,1.4)
                 label(s*74,y,t,10,true)

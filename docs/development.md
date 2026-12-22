@@ -10,7 +10,7 @@ Use the distribution's Qt bindings so Kirigami, KDE controls and Plasma Bigscree
 sudo dnf install python3-pyside6 python3-gobject python3-cryptography python3-protobuf \
   qt6-qtdeclarative qt6-qtsvg qt6-qtwebsockets qt6-qtmultimedia qt6-qtwebengine \
   kf6-kirigami kf6-syntax-highlighting kf6-qqc2-desktop-style kf6-knotifications breeze-icon-theme \
-  libsecret openssl opus /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
+  libsecret openssl opus vosk-api-devel /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
   gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-libs libnice-gstreamer1
 ./matty-plasma --demo
 ```
@@ -104,9 +104,26 @@ The profile test switches account details, GIF banners, board rankings and windo
 
 The category and channel administration tests use sample workspaces and loopback HTTP fixtures. The workspace tests cover XF86OK, returning from Messages and Settings, popup stacking, personal autostart preferences and incremental post rendering. Run them under the default Qt style and the installed Plasma style. For an installed login check, use a disposable session and test account. Launch `/usr/bin/matty-plasma --autostart` before and after opting in. Verify the first launch exits without connecting, the second restores the session minimized, and launching Matty normally raises the same window. Test both layouts and check the audit log.
 
+## Offline dictation
+
+Fedora 45 ships `/usr/lib64/libvosk.so` in [vosk-api-devel](https://packages.fedoraproject.org/pkgs/vosk-api/vosk-api-devel/fedora-45.html). DNF also installs OpenFst. The Matty RPM supplies [Alpha Cephei’s US English model](https://alphacephei.com/vosk/models), `vosk-model-small-en-us-0.15`, under `/usr/share/matty-plasma-speech/`. The upstream README remains in the model directory. The copyright notice and Apache 2.0 license ship as `data/vosk-model-LICENSE` in the source tree and as an RPM license file.
+
+The standalone `matty/dictation_worker.py` process reads 16 kHz mono signed 16-bit little-endian PCM from standard input. It emits one JSON object per line with a `partial` draft or a `final` transcript. Recognition runs locally without a network connection. A source checkout or per-user install uses the same system library and model paths. Install the system RPM to provide both before testing dictation from the checkout.
+
 ## Build the local RPM
 
-The archive supplied with the project already uses the expected source directory. Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. From the extracted source tree, with the source archive in the parent directory, run the following.
+Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `python3`, `coreutils`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. Start in the extracted source tree with the project archive in its parent directory. For a new archive, run `tools/archive.sh` from a clean checkout. It writes the archive there and excludes developer caches, local dependencies and repository metadata.
+
+The build takes the project archive as `Source0` and the unmodified model ZIP as `Source1`. Fetch the model once on a connected machine and check its SHA-256 digest.
+
+```sh
+curl --fail --location --proto '=https' \
+  --output ../vosk-model-small-en-us-0.15.zip \
+  https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  ../vosk-model-small-en-us-0.15.zip' | sha256sum --check -
+```
+
+For an offline builder, copy both archives into the parent directory before continuing. The spec repeats the checksum verification during `%prep` and extracts the verified model during `%install`. No download takes place during the build or on first launch.
 
 ```sh
 desktop-file-validate data/ceo.villa.MattyPlasma.desktop
@@ -116,7 +133,7 @@ appstreamcli validate --no-net data/*.xml
 rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 ```
 
-For a new archive, start from a clean source tree and use `tools/archive.sh`. The script excludes developer caches, local dependencies and repository metadata. The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.
+The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. Both are unsigned. No signing key from the existing Matty projects is involved.
 
 For release staging and Qubes template setup, see [signed RPM repositories](updates.md). Keep all signing material outside the checkout.
 

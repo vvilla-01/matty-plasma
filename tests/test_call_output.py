@@ -97,6 +97,22 @@ class DirectOutput(unittest.TestCase):
         self.assertEqual(c.selectedOutput, "")
         self.assertEqual(c.outputOptions, [])
 
+    def test_preferred_microphone_is_used_and_missing_device_stays_muted(self):
+        call = self.call
+        call.input_device = Mock(return_value=None)
+        with patch("matty.mumble.QAudioSource") as recorder, patch("matty.mumble.Opus"):
+            call._toggle_capture()
+            recorder.assert_not_called()
+            self.assertTrue(call.muted)
+            selected = Output("External mic")
+            call.input_device.return_value = selected
+            call._toggle_capture()
+            self.assertIs(recorder.call_args.args[0], selected)
+            self.assertFalse(call.muted)
+            with patch.object(call, "speak"):
+                self.assertTrue(call.muteMicrophone())
+            recorder.return_value.stop.assert_called_once()
+
     def test_default_and_device_removal(self):
         c, m = self.call, self.monitor
         c._listen(9, b"")

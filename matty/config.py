@@ -52,6 +52,7 @@ DEFAULTS = {
     "autoConnect": not QUBES,
     "collapsed": True,
 }
+PERSONAL = {"startMinimized": False, "microphone": ""}
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
@@ -139,8 +140,9 @@ def validate(data, *, private=False):
     clean["default"] = normalize(default) if default else next(iter(s["url"] for s in clean["servers"]), "")
     for key, v in data.get("settings", {}).items():
         if (
-            (key not in DEFAULTS and not (private and key == "startMinimized"))
-            or type(v) is not type(DEFAULTS.get(key, False))
+            (key not in DEFAULTS and not (private and key in PERSONAL))
+            or type(v) is not type(DEFAULTS.get(key, PERSONAL.get(key)))
+            or (key == "microphone" and v and not re.fullmatch("[0-9a-f]{64}", v))
             or (key in CHOICES and v not in CHOICES[key])
             or (key == "doubleTapReaction" and v and v not in EMOJI)
             or (key == "quickReactions" and not valid_pins(v))
@@ -295,7 +297,7 @@ class Config:
         ) / "matty-plasma/settings.json"
         self.template = template
         self.warning = ""
-        self.settings = dict(DEFAULTS, quickReactions=[], startMinimized=False)
+        self.settings = dict(DEFAULTS, quickReactions=[], **PERSONAL)
         self.account_reactions = {}
         self.account_favorites = {}
         self.servers = []
@@ -375,8 +377,9 @@ class Config:
     def save(self, destination=None):
         personal = destination is None and not self.template
         settings = self.settings.copy()
-        if not personal or not settings["startMinimized"]:
-            settings.pop("startMinimized")
+        for key, default in PERSONAL.items():
+            if not personal or settings[key] == default:
+                del settings[key]
         data = {"version": 1, "servers": self.servers, "default": self.default, "settings": settings}
         if personal and self.account_reactions:
             data["accountReactions"] = self.account_reactions

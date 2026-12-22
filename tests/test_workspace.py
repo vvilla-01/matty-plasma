@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QObject, QProcess, Qt, QTimer
 from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlEngine, QQmlExpression
@@ -264,6 +264,130 @@ class Workspace(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
         self.assertFalse(server.errors, server.errors)
+
+    def test_dictation_preview_draft_and_conversation_change(self):
+        # A tiny pipe peer and in-memory input exercise Qt capture and process
+        # handling without ever opening the real microphone or loading a model.
+        root = Path(os.environ["HOME"])
+        (root / "am").mkdir()
+        (root / "am/final.mdl").touch()
+        worker = root / "fake.py"
+        worker.write_text(
+            "import sys\n"
+            'print(\'{"partial":"tomorrow"}\', flush=True)\n'
+            "assert sys.stdin.buffer.read() == b'pcm!'\n"
+            'print(\'{"final":"tomorrow morning"}\')\n'
+        )
+        self.enterContext(patch("matty.dictation.LIBRARY", str(worker)))
+        self.enterContext(patch("matty.dictation.MODEL", bytes(root)))
+        self.enterContext(patch("matty.dictation._WORKER", worker))
+        microphone = self.enterContext(patch("matty.dictation.microphone"))
+
+        def fake_mic(parent):
+            buf = QBuffer(parent)
+            buf.setData(b"pcm!")
+            buf.open(QIODevice.ReadOnly)
+            mic = Mock()
+            mic.start.return_value = buf
+            return mic
+
+        microphone.side_effect = fake_mic
+
+        def probe(win, client):
+            self.tv(win, client)
+            speech = QQmlEngine.contextForObject(win).contextProperty("dictation")
+            commits = QSignalSpy(speech.committed)
+            posted = QSignalSpy(client.posted)
+            self.press("F9")
+            microphone.assert_not_called()
+            self.press("OK")
+            editor = win.findChild(QObject, "composer")
+            editor.setProperty("text", "see you!")
+            editor.setProperty("cursorPosition", 7)
+            QTest.keyPress(win, Qt.Key_MediaRecord)
+            self.assertTrue(speech.listening)
+            for _ in range(40):
+                if speech.preview:
+                    break
+                QTest.qWait(50)
+            self.assertEqual(speech.preview, "tomorrow")
+            self.assertEqual(editor.property("text"), "see you!")
+            self.qml("chat.submit()")
+            QTest.keyRelease(win, Qt.Key_MediaRecord)
+            self.assertFalse(speech.listening)
+            self.assertTrue(commits.count() or commits.wait(3000))
+            self.assertEqual(client.currentDraft(), "see you tomorrow morning!")
+            self.assertEqual(editor.property("cursorPosition"), 24)
+            self.focus("composer")
+            QTest.keyPress(win, Qt.Key_F9)
+            self.assertTrue(speech.listening)
+            client.selectChannel("lounge" if client.channelId != "lounge" else "announcements")
+            QTest.qWait(120)
+            self.assertFalse(speech.busy)
+            QTest.keyRelease(win, Qt.Key_F9)
+            QTest.qWait(120)
+            self.assertEqual(commits.count(), 1)
+            self.assertEqual(posted.count(), 0)
+            self.assertFalse(client.currentDraft())
+
+            # A muted bridge that is awaiting unmute confirmation must
+            # cancel a hold and prevent the next press from opening input.
+            client._settings["allowWebRTC"] = True
+            client.voice._number = 1
+            client.voice.changed.emit()
+            self.assertTrue(self.qml("ui.inCall && ui.call.muted"))
+            QTest.keyPress(win, Qt.Key_F9)
+            self.assertTrue(speech.listening)
+            client.voice._requested_state = (True, False)
+            client.voice.changed.emit()
+            self.assertFalse(speech.busy)
+            QTest.keyRelease(win, Qt.Key_F9)
+            microphone.reset_mock()
+            self.press("F9")
+            microphone.assert_not_called()
+            client.voice._requested_state = None
+            client.voice._number = -1
+            client.voice.changed.emit()
+            self.assertEqual(commits.count(), 1)
+            # A quit can follow device loss before the worker sends finished.
+            speech.start()
+            child = speech._job
+            self.assertTrue(child.waitForStarted(2000))
+            speech.cancel()
+            speech.close()
+            self.assertEqual(child.state(), QProcess.NotRunning)
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_desktop_dictation_missing_assets_or_microphone_preserves_draft(self):
+        def probe(win, client):
+            self.win = win
+            win.showNormal()
+            win.requestActivate()
+            client.demo()
+            QTest.qWait(260)
+            self.qml("chat.remoteWrite()")
+            self.focus("composer")
+            editor = win.findChild(QObject, "composer")
+            editor.setProperty("text", "unsent")
+            speech = QQmlEngine.contextForObject(win).contextProperty("dictation")
+            notices = QSignalSpy(speech.notice)
+            with patch("matty.dictation.microphone", return_value=None) as mic:
+                with patch("matty.dictation.LIBRARY", "/nonexistent/missing.so"):
+                    self.press("F9")
+                mic.assert_not_called()
+                self.assertEqual(notices.count(), 1)
+                self.assertIn("Offline dictation", notices.at(0)[0])
+                with patch("matty.dictation.Path") as path:
+                    path.return_value.is_file.return_value = True
+                    self.press("F9")
+                mic.assert_called_once_with(speech)
+                self.assertEqual(notices.count(), 2)
+                self.assertIn("Microphone", notices.at(1)[0])
+            self.assertFalse(speech.busy or speech.listening)
+            self.assertEqual(client.currentDraft(), "unsent")
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
 
     def test_inbox_and_explicit_search(self):
         def probe(win, client):
