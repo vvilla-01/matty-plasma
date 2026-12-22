@@ -165,6 +165,7 @@ FocusScope {
                     ink: tool.foreground
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     visible: tool.labelled
                     text: tool.label
@@ -536,6 +537,7 @@ FocusScope {
                         Accessible.name: mentions ? qsTr("Open unread chats · %1 unread · %2 mentions").arg(count).arg(mentions)
                                                   : qsTr("Open unread chats · %1 unread").arg(count)
                         contentItem: C.Label {
+                            textFormat: Text.PlainText
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: serverAlerts.text
@@ -867,6 +869,7 @@ FocusScope {
                     required property var modelData
                     Layout.fillWidth: true
                     text: modelData.label
+                    contentItem: ExtraText { text: modelData.label }
                     onClicked: chat.take(modelData)
                 }
             }
@@ -885,6 +888,7 @@ FocusScope {
                         color: dictation.listening ? "#ef5350" : ui.accent
                     }
                     C.Label {
+                        textFormat: Text.PlainText
                         text: dictation.listening ? qsTr("Listening…") : qsTr("Finishing…")
                         color: ui.fg; font.bold: true; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
                     }
@@ -933,7 +937,7 @@ FocusScope {
                             background: Item {}
                             readOnly: client.composerBusy
                             placeholderTextColor: ui.muted
-                            placeholderText: client.rootId ? qsTr("Reply to thread") : qsTr("Message %1").arg(client.channel.display_name || "")
+                            placeholderText: client.rootId ? qsTr("Reply to thread") : qsTr("Message %1").arg(ui.plain(client.channel.display_name || ""))
                             Component.onCompleted: {
                                 emojiEditor.attach(textDocument,Math.round(20*chat.u))
                                 remotePad.remoteEditor(compose,remoteEntry)
@@ -1078,7 +1082,7 @@ FocusScope {
             model: qubeFiles.post.files || []
             WorkspaceAction {
                 required property var modelData
-                text: modelData.name || qsTr("Attachment")
+                text: ui.plain(modelData.name || qsTr("Attachment"))
                 icon.name: "document-open"
                 onTriggered: client.qubes.ask(qubeFiles.post.id,modelData.id)
             }

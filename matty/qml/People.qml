@@ -51,6 +51,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true; Layout.preferredHeight: 62*people.u; Layout.leftMargin: 16; Layout.rightMargin: 8
             C.Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; font.weight: Font.DemiBold; font.pixelSize: 16*people.u; color: ui.fg
                 text: qsTr("Members") + "  " + people.users.length
             }
@@ -114,6 +115,7 @@ Rectangle {
                 function openProfile() { ui.profile(modelData) }
                 width: ListView.view.width
                 C.Label {
+                    textFormat: Text.PlainText
                     visible: entry.index === 0 || people.group(people.users[entry.index - 1]) !== entry.group
                     text: ({online:qsTr("Online"),away:qsTr("Away"),dnd:qsTr("Do not disturb"),offline:qsTr("Offline")})[entry.group]
                         + "  " + people.totals[entry.group]
@@ -171,6 +173,7 @@ Rectangle {
                                     text: ui.fullname(entry.modelData); textFormat: Text.PlainText
                                 }
                                 C.Label {
+                                    textFormat: Text.PlainText
                                     objectName: "memberLevel"
                                     visible: entry.level >= 0; color: entry.look.text || ui.muted
                                     text: qsTr("Lv %1").arg(entry.level)

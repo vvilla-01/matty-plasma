@@ -192,6 +192,7 @@ C.Popup {
                 font.pixelSize: (sheet.tv ? 24 : 20)*sheet.u; font.weight: Font.DemiBold
             }
             C.Label {
+                textFormat: Text.PlainText
                 visible: sheet.tv && choices.count>6
                 text: qsTr("%1 of %2").arg(choices.currentIndex+1).arg(choices.count)
                 color: ui.muted

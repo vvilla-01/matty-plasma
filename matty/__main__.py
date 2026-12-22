@@ -286,6 +286,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .microphones import Microphones
     from .mumble import Mumble
     from .network import Transport
+    from .offline import keep_interface_offline
     from .plugin import Plugin
     from .push import Push
     from .routing import PanelVoice
@@ -342,6 +343,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     routes = AudioRoutes(client, routing, inactive=demo or probe is not None)
     controls = CallControls(client, routing, inactive=demo or probe is not None)
     routing.changed.connect(client._schedule_trim)
+    keep_interface_offline()
     engine = QQmlApplicationEngine()
     cues = UiSounds(engine)
     engine.addImageProvider("matty-preview", media.previewProvider())

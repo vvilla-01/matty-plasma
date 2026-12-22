@@ -26,6 +26,7 @@ C.CheckBox {
             opacity: option.enabled ? 1 : .45
             spacing: 10 * ui.scale
             C.Label {
+                textFormat: Text.PlainText
                 id: optionText
                 text: option.text
                 color: option.activeFocus ? option.onAccent : ui.fg

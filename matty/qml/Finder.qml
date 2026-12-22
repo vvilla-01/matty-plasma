@@ -188,6 +188,7 @@ C.Dialog {
             text: finder.unread ? qsTr("All servers") : finder.mode==="saved" ? ui.serverName : sidebar.team.display_name || ""
         }
         C.Label {
+            textFormat: Text.PlainText
             visible: finder.tv && results.count>1 && results.activeFocus
             Layout.topMargin: finder.padding; Layout.rightMargin: 8*ui.scale
             text: qsTr("%1 of %2").arg(results.currentIndex+1).arg(results.count)
@@ -542,6 +543,7 @@ C.Dialog {
                     }
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     id: indicator
                     anchors { right: parent.right; rightMargin: 12*ui.scale; verticalCenter: parent.verticalCenter }
                     visible: !!text

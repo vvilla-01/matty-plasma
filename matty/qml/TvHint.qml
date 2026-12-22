@@ -17,10 +17,11 @@ RowLayout {
         implicitHeight: 24*ui.scale
         implicitWidth: key.implicitWidth+14*ui.scale
         C.Label {
+            textFormat: Text.PlainText
             id: key; anchors.centerIn: parent
             color: hint.ink; font.pixelSize: 14*ui.scale; font.weight: Font.DemiBold
             text: hint.button
         }
     }
-    C.Label { color: hint.actionInk; font.pixelSize: 15*ui.scale; text: hint.action }
+    C.Label { textFormat: Text.PlainText; color: hint.actionInk; font.pixelSize: 15*ui.scale; text: hint.action }
 }

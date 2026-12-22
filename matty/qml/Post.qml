@@ -105,6 +105,7 @@ Item {
             Layout.bottomMargin: 10*row.u
             Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
             C.Label {
+                textFormat: Text.PlainText
                 font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted
                 text: new Date().toDateString()===new Date(row.post.create_at).toDateString() ? qsTr("Today") : Qt.formatDate(new Date(row.post.create_at),"ddd, d MMM yyyy")
             }
@@ -138,6 +139,7 @@ Item {
                         TapHandler { onTapped: ui.profile(row.post.author) }
                     }
                     C.Label {
+                        textFormat: Text.PlainText
                         readonly property int level: ui.levelOf(row.post.author)
                         objectName: "postLevel"
                         visible: level >= 0
@@ -146,7 +148,7 @@ Item {
                         font.pixelSize: (row.tv ? 14 : 11.5)*row.u
                         font.weight: Font.DemiBold
                     }
-                    C.Label { text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
+                    C.Label { textFormat: Text.PlainText; text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
                     K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
                     K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
                     Item { Layout.fillWidth: true }
@@ -393,6 +395,7 @@ Item {
                                 source: "mail-reply-sender"; isMask: true; color: ui.accent
                             }
                             C.Label {
+                                textFormat: Text.PlainText
                                 text: replies.text
                                 color: ui.fg
                                 font.pixelSize: (row.tv ? 15 : 13)*row.u

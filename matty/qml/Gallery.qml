@@ -445,6 +445,7 @@ C.Popup {
                 anchors.margins: 10*gallery.u
                 spacing: 10*gallery.u
                 C.Label {
+                    textFormat: Text.PlainText
                     visible: gallery.files.length>1
                     text: (gallery.position+1)+" / "+gallery.files.length
                     font.pixelSize: 14*gallery.u
@@ -622,6 +623,7 @@ C.Popup {
                     }
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     visible: gallery.movie
                     font.pixelSize: 13*gallery.u
                     color: "white"

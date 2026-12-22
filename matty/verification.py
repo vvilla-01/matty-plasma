@@ -113,6 +113,8 @@ def report(access, status, release, refusal, proof=None):
             state, detail = "checking", "Proving this computer to the server…"
         elif proof.get("problem") and app.get("check") != "off":
             detail += " " + proof["problem"]
+    # Why it refused this attempt says more than its last verdict.
+    reason = proof.get("reason") or attest.reason(app)
     mode = app.get("check")
     labels = {"off": "Off", "report": "Report only", "require": "Required"}
     label = labels.get(mode, "") if isinstance(mode, str) else ""
@@ -126,7 +128,7 @@ def report(access, status, release, refusal, proof=None):
         releaseState=release[0],
         releaseDetail=release[1],
         version=version,
-        serverReason=attest.reason(app) if state not in ("verified", "off") else "",
+        serverReason=reason if state not in ("verified", "off") else "",
         fingerprint=proof.get("fingerprint", ""),
         canProve=bool(proof.get("ready")) and state in ("blocked", "failed", "pending"),
     )

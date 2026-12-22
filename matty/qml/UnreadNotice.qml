@@ -58,6 +58,7 @@ Rectangle {
             implicitWidth: 37*notice.u; implicitHeight: implicitWidth; radius: width/2
             color: notice.tagged ? "#c02749" : "#215a92"
             C.Label {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: notice.tagged ? "@" : "●"
                 color: "white"; font.weight: Font.Bold; font.pixelSize: (notice.tagged ? 22 : 14)*notice.u
@@ -67,6 +68,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 1*notice.u
             C.Label {
+                textFormat: Text.PlainText
                 id: title
                 Layout.fillWidth: true
                 color: "#ffffff"; font.weight: Font.DemiBold; font.pixelSize: (ui.tv ? 19 : 16)*notice.u

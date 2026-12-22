@@ -169,6 +169,7 @@ Rectangle {
                     }
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     id: toggleLabel
                     text: toggle.text
                     color: ui.fg
@@ -236,6 +237,7 @@ Rectangle {
                         sourceSize.width: 256
                     }
                     C.Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         color: ui.fg
@@ -245,6 +247,7 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                     C.Label {
+                        textFormat: Text.PlainText
                         visible: setup.list && serverList.count>1
                         text: qsTr("%1 saved").arg(serverList.count)
                         color: ui.muted
@@ -286,7 +289,7 @@ Rectangle {
                         visible: !setup.tv
                         Layout.fillWidth: true
                         Image { visible: !setup.wide; source: "../matty.svg"; Layout.preferredHeight: 40; Layout.preferredWidth: 40 }
-                        C.Label { Layout.fillWidth: true; color: ui.fg; font.pixelSize: 26*ui.scale; font.weight: Font.DemiBold
+                        C.Label { textFormat: Text.PlainText; Layout.fillWidth: true; color: ui.fg; font.pixelSize: 26*ui.scale; font.weight: Font.DemiBold
                             wrapMode: Text.Wrap
                             text: setup.heading }
                         ActionIcon { glyph: "configure"; tip: qsTr("Settings"); onClicked: ui.settings() }
@@ -364,6 +367,7 @@ Rectangle {
                                     implicitHeight: 20*ui.scale; implicitWidth: Math.max(implicitHeight,alerts.implicitWidth+10)
                                     radius: height/2; color: "#b42444"
                                     C.Label {
+                                        textFormat: Text.PlainText
                                         id: alerts
                                         anchors.centerIn: parent; color: "white"; font.bold: true; font.pixelSize: 13*ui.scale
                                         text: entry.session?.alerts>99 ? "99+" : entry.session?.alerts || 0
@@ -445,6 +449,7 @@ Rectangle {
                                 anchors.margins: 7 * ui.scale
                                 K.Icon { isMask: true; color: ui.fg; source: "go-previous"; implicitWidth: 18 * ui.scale; implicitHeight: implicitWidth }
                                 C.Label {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
                                     color: ui.fg

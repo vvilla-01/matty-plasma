@@ -11,6 +11,7 @@ C.Dialog {
     padding: (tv ? 20 : 16)*ui.scale
     background: Rectangle { radius: 16*ui.scale; color: login.tv ? ui.panel : login.palette.window; border.color: ui.line }
     header: C.Label {
+        textFormat: Text.PlainText
         color: login.tv ? ui.fg : login.palette.windowText
         text: login.title
         leftPadding: login.padding; topPadding: login.padding

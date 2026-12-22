@@ -198,7 +198,7 @@ Rectangle {
         anchors { right: parent.right; bottom: parent.bottom }
         height: 18*nav.u; width: Math.max(height,counterText.implicitWidth+8)
         radius: height/2; color: "#b42444"
-        C.Label { id: counterText; anchors.centerIn: parent; text: counter.count>99 ? "99+" : counter.count; font.bold: true; color: "white"; font.pixelSize: 12*nav.u }
+        C.Label { textFormat: Text.PlainText; id: counterText; anchors.centerIn: parent; text: counter.count>99 ? "99+" : counter.count; font.bold: true; color: "white"; font.pixelSize: 12*nav.u }
     }
     component SideAction: ActionIcon {
         id: sideControl
@@ -240,7 +240,7 @@ Rectangle {
             Rectangle {
                 visible: link.count>0; implicitWidth: Math.max(19*nav.u,badge.implicitWidth+10); implicitHeight: 19*nav.u
                 radius: height/2; color: link===unreads && !client.unreadMentions ? "#146690" : "#c02749"
-                C.Label { id: badge; text: (link===unreads && client.unreadMentions ? "@ " : "")+(link.count>99 ? "99+" : link.count); anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
+                C.Label { textFormat: Text.PlainText; id: badge; text: (link===unreads && client.unreadMentions ? "@ " : "")+(link.count>99 ? "99+" : link.count); anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
             }
             Rectangle { visible: !link.count && link.bold; implicitHeight: 8*nav.u; implicitWidth: implicitHeight; radius: height/2; color: link.focused ? nav.onAccent : ui.accent }
         }
@@ -479,6 +479,7 @@ Rectangle {
                             width: parent.width
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
                             C.Label {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true; Layout.leftMargin: 9
                                 font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: 13*nav.u
                                 text: entry.audio ? qsTr("Voice channels") : qsTr("Channels")

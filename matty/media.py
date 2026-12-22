@@ -33,6 +33,7 @@ from PySide6.QtQuick import QQuickImageProvider
 from .banner import GifPreview
 from .formatting import _web, beside_gifs, markdown
 from .normalization import QtNormalizer
+from .offline import direct
 from .storage import IMAGE_LIMIT
 
 
@@ -347,7 +348,7 @@ class Media(QObject):
         self.cover_epoch = 0
         if hasattr(client, "prefs"):
             client.prefs.connect(self._preferences_changed)
-        self.http = QNetworkAccessManager(self)
+        self.http = direct(QNetworkAccessManager(self))
         self.fd = self.play_reply = None
         self.video_origin = None
         self.play_serial = self.generation = self.session = 0

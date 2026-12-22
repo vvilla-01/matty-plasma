@@ -180,7 +180,9 @@ class SessionTests(unittest.TestCase):
             self.api.resolve("/app/challenge", fixture("app-challenge"))
             self.api.resolve("/app/attest", {"code": "conflict"}, "Spent", 409)
         self.assertEqual(self.paths(), [])
-        self.assertIn("Spent", self.report()["sessionDetail"])
+        report = self.report()
+        self.assertNotIn("Spent", report["sessionDetail"])
+        self.assertEqual(report["serverReason"], "Spent")
 
     def test_repeated_none_does_not_loop(self):
         self.grant()

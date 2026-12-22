@@ -12,6 +12,7 @@ C.Popup {
     property string channelId
     signal channelChosen(string target)
     property var links: []
+    property string chosen
     readonly property real u: ui.scale
     function show(id) {
         const row=forChannel ? client.channelSections(id) : client.posts.find(p=>p.id===id)
@@ -19,6 +20,7 @@ C.Popup {
         if (forChannel) channelId=id
         else postId=id
         links=row.links
+        chosen=""
         open()
     }
     function label(url) {
@@ -37,9 +39,15 @@ C.Popup {
         else client.copyDestination(postId,target)
     }
     function choose(target) {
-        const allowed=valid()
+        // Follow it from onClosed. A closing popup hands focus back when its
+        // animation ends, which would take it from whatever the link opened.
+        if (valid()) chosen=target
         close()
-        if (!allowed) return
+    }
+    function follow() {
+        const target=chosen
+        chosen=""
+        if (!target) return
         if (forChannel) channelChosen(target)
         else client.openPostLink(target)
     }
@@ -60,7 +68,7 @@ C.Popup {
         choices.currentIndex=0
         choices.forceActiveFocus(Qt.TabFocusReason)
     }
-    onClosed: { postId=""; channelId=""; links=[] }
+    onClosed: { postId=""; channelId=""; links=[]; follow() }
     contentItem: ColumnLayout {
         spacing: 10*sheet.u
         RowLayout {

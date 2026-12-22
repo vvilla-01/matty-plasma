@@ -73,6 +73,7 @@ ListView {
             color: tab.ink
         }
         C.Label {
+            textFormat: Text.PlainText
             anchors.left: badge.right
             anchors.leftMargin: 10*rail.u
             anchors.right: parent.right

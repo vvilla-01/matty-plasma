@@ -13,6 +13,7 @@ from PySide6.QtNetwork import QAbstractSocket, QSsl, QSslError, QSslSocket
 from . import Mumble_pb2 as pb
 from .audio_routes import is_headset
 from .config import address, fingerprint
+from .offline import direct
 
 # The first four delays in Android's VoiceProtocol. Do not retry indefinitely.
 RETRY_SECONDS = (1, 2, 5, 10)
@@ -370,7 +371,7 @@ class Mumble(QObject):
 
     def _dial(self):
         host, port, _ = self.endpoint
-        self.socket = sock = QSslSocket(self)
+        self.socket = sock = direct(QSslSocket(self))
         sock.setProtocol(QSsl.SslProtocol.TlsV1_2OrLater)
         sock.setPeerVerifyMode(QSslSocket.PeerVerifyMode.VerifyPeer)
         sock.setReadBufferSize(9 * 1024 * 1024)

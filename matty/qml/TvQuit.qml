@@ -49,6 +49,7 @@ C.Dialog {
             ColumnLayout {
                 spacing: 4*prompt.u
                 C.Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: prompt.title
                     color: ui.fg
@@ -57,6 +58,7 @@ C.Dialog {
                     wrapMode: Text.Wrap
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: ui.inCall && ui.hasPlayback ? qsTr("This ends your call and stops playback.")

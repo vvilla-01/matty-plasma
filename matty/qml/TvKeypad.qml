@@ -277,12 +277,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: 13*pad.u
                 C.Label {
+                    textFormat: Text.PlainText
                     text: pad.mode
                     font.pixelSize: 20*pad.u
                     font.bold: true
                     color: ui.accent
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     text: pad.sequence
                     font.pixelSize: 17*pad.u
                     color: ui.muted

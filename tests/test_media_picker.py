@@ -212,7 +212,8 @@ class PickerTest(unittest.TestCase):
                 QTest.keyClick(window, key)
                 QTest.qWait(130)
                 for _ in range(80):
-                    if not client.mediaPicker.loading:
+                    # The picker takes focus once its opening animation ends.
+                    if not client.mediaPicker.loading and window.activeFocusItem().objectName() == name:
                         break
                     QTest.qWait(25)
                 QTest.qWait(35)

@@ -150,6 +150,7 @@ C.Dialog {
             sourceSize.width: 160
         }
         C.Label {
+            textFormat: Text.PlainText
             Layout.leftMargin: prefs.tv ? 0 : prefs.padding
             Layout.topMargin: prefs.padding
             Layout.fillWidth: true
@@ -159,6 +160,7 @@ C.Dialog {
             font.weight: Font.DemiBold
         }
         C.Label {
+            textFormat: Text.PlainText
             objectName: "prefsUnread"
             Layout.topMargin: prefs.padding
             Layout.rightMargin: prefs.padding
@@ -238,6 +240,7 @@ C.Dialog {
         onClosed: if (prefs.visible && sameAccount) favorite.forceActiveFocus(Qt.TabFocusReason)
     }
     component Hint: C.Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         wrapMode: Text.Wrap
@@ -246,6 +249,7 @@ C.Dialog {
         Layout.topMargin: prefs.tv ? 8*ui.scale : 0
     }
     component Section: C.Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         font.bold: true
         color: prefs.tv ? ui.fg : palette.windowText
@@ -270,6 +274,7 @@ C.Dialog {
             radius: 9*ui.scale
             border.color: button.activeFocus ? ui.fg : ui.line
             C.Label {
+                textFormat: Text.PlainText
                 anchors { left: parent.left; leftMargin: 14*ui.scale; verticalCenter: parent.verticalCenter }
                 width: parent.width - 28*ui.scale - button.trailingWidth
                 elide: Text.ElideRight
@@ -435,6 +440,7 @@ C.Dialog {
                                 Layout.preferredWidth: Layout.preferredHeight
                             }
                             C.Label {
+                                textFormat: Text.PlainText
                                 text: tab.modelData.title
                                 color: tab.ink
                                 Layout.fillWidth: true
@@ -454,6 +460,7 @@ C.Dialog {
                          : qsTr("OK to edit or toggle. Left returns to categories.")
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     visible: ui.height > 600*ui.scale
                     color: ui.muted
                     font.pixelSize: Math.round(14*ui.scale)
@@ -838,7 +845,7 @@ C.Dialog {
                         onClicked: client.copyCode(plugin.verificationReport.fingerprint)
                     }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
-                    C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+                    C.Label { textFormat: Text.PlainText; visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
                 }
             }
         }

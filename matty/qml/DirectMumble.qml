@@ -107,6 +107,7 @@ C.Dialog {
         onClosed: if (pane.recovering && pane.opened) Qt.callLater(pane.firstFocus)
     }
     component Copy: C.Label {
+        textFormat: Text.PlainText
         color: pane.ink
         font.pixelSize: (pane.tv ? 17 : 14)*pane.u
     }

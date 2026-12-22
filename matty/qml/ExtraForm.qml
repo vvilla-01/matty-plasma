@@ -57,6 +57,11 @@ ExtraSheet {
                 visible: field.type === "bool"
                 checked: field.initial === "true"
                 text: field.name
+                contentItem: ExtraText {
+                    text: toggle.text
+                    leftPadding: toggle.indicator.width + toggle.spacing
+                    verticalAlignment: Text.AlignVCenter
+                }
                 Layout.fillWidth: true
             }
             ExtraChoice {
@@ -70,8 +75,14 @@ ExtraSheet {
             Repeater {
                 model: field.type === "radio" ? (field.modelData.options || []) : []
                 delegate: RadioButton {
+                    id: option
                     required property var modelData
                     text: modelData.text
+                    contentItem: ExtraText {
+                        text: option.text
+                        leftPadding: option.indicator.width + option.spacing
+                        verticalAlignment: Text.AlignVCenter
+                    }
                     checked: field.initial === modelData.value
                     ButtonGroup.group: choice
                     Layout.fillWidth: true
@@ -83,7 +94,7 @@ ExtraSheet {
                 visible: !["textarea", "radio", "bool", "select"].includes(field.type)
                 Accessible.name: field.name
                 echoMode: field.modelData.subtype === "password" ? TextInput.Password : TextInput.Normal
-                placeholderText: field.modelData.placeholder || ""
+                placeholderText: ui.plain(field.modelData.placeholder || "")
                 maximumLength: field.modelData.max_length > 0 ? field.modelData.max_length : 32767
                 text: field.initial
             }
@@ -94,7 +105,7 @@ ExtraSheet {
                 Layout.minimumHeight: 80
                 visible: field.type === "textarea"
                 Accessible.name: field.name
-                placeholderText: field.modelData.placeholder || ""
+                placeholderText: ui.plain(field.modelData.placeholder || "")
                 text: field.initial
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText

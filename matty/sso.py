@@ -3,6 +3,7 @@
 import re
 
 from PySide6.QtCore import Qt, QUrl
+from PySide6.QtNetwork import QNetworkProxy
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
@@ -89,6 +90,8 @@ class SignInRequests(QWebEngineUrlRequestInterceptor):
 class SignIn(QWebEngineView):
     def __init__(self, base, accept, cancel):
         site_line(base)
+        # A checkout runs this browser in the app, where Qt has no way out by default.
+        QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle("Matty • GitLab")

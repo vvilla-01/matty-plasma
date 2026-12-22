@@ -67,7 +67,7 @@ def _query(endpoint, **params):
     return endpoint + "?" + urlencode(params)
 
 
-def _image(raw):
+def _image(raw, kinds=(b"png", b"gif", b"jpeg", b"webp"), side=0):
     """Accept only bounded, recognizable picture formats. Never hand a server URL to QML."""
     if not isinstance(raw, bytes) or len(raw) > 8 * 1024**2:
         return ""
@@ -78,7 +78,8 @@ def _image(raw):
     size = reader.size()
     fmt = bytes(reader.format())
     if (
-        fmt not in (b"png", b"gif", b"jpeg", b"webp")
+        fmt not in kinds
+        or (side and max(size.width(), size.height()) > side)
         or size.isEmpty()
         or size.width() * size.height() > 16777216
     ):
@@ -358,7 +359,8 @@ class Plugin(QObject):
         self._problem = self._target = self._refusal = ""
         self._access_ticket += 1
         self._proof_ticket += 1
-        self._proving, self._proof_problem, self._fingerprint = False, "", ""
+        self._proving, self._fingerprint = False, ""
+        self._proof_problem = self._proof_reason = ""
         self._proof_after, self._proof_gap = 0, 60
         self._invalidate("disconnected")
         self._pending = set()
@@ -606,6 +608,7 @@ class Plugin(QObject):
             dict(
                 busy=self._proving,
                 problem=self._proof_problem,
+                reason=self._proof_reason,
                 fingerprint=self._fingerprint,
                 ready=self._access.get("app")
                 and attest.wanted(self._access["app"], __version__, again=True),
@@ -914,7 +917,8 @@ class Plugin(QObject):
         # A server that keeps answering "none" must not turn every refresh into a proof.
         self._proof_after = now + self._proof_gap
         self._proof_gap = min(2 * self._proof_gap, 1800)
-        self._proving, self._proof_problem = True, ""
+        self._proving = True
+        self._proof_problem = self._proof_reason = ""
         self._proof_ticket += 1
         target, ticket = weakref.ref(self), self._proof_ticket
 
@@ -960,7 +964,7 @@ class Plugin(QObject):
             if status == 409 and retry:
                 return self._send_proof(ticket, key, site, uid, release, retry=False)
             if error:
-                return self._proved("The server did not take this computer's proof. " + error)
+                return self._proved("The server did not take this computer's proof.", error)
             if _map(data).get("state") in ("verified", "unverified"):
                 # An administrator's change makes a verdict "none" again. Answer that soon.
                 self._proof_after, self._proof_gap = time.monotonic() + 10, 60
@@ -972,13 +976,14 @@ class Plugin(QObject):
                 return
             word = attest.challenge(data)
             if error or not word:
-                return self._proved("The server did not offer a challenge. " + (error or ""))
+                return self._proved("The server did not offer a challenge.", error)
             self._request("POST", "/app/attest", answered, attest.body(key, site, uid, word, release))
 
         self._request("POST", "/app/challenge", challenged)
 
-    def _proved(self, problem):
-        self._proving, self._proof_problem = False, problem.strip()
+    def _proved(self, problem, reason=""):
+        self._proving, self._proof_problem = False, problem
+        self._proof_reason = attest.reason({"reason": reason})
         self._notify()
 
     @Slot()
@@ -1193,7 +1198,7 @@ class Plugin(QObject):
         picture = self._look(uid).get("picture")
         if not picture or not self.lookPictures:
             return ""
-        return self._picture(_query("/look/picture", user=uid, v=picture["v"]), profile=True)
+        return self._picture(_query("/look/picture", user=uid, v=picture["v"]), profile=True, look=True)
 
     def editable_picture(self, banner):
         if banner:
@@ -1577,7 +1582,7 @@ class Plugin(QObject):
         self.downloadsChanged.emit()
         self._next_ticket()
 
-    def _picture(self, path, profile=False):
+    def _picture(self, path, profile=False, look=False):
         allowed = self.bannersAvailable if profile else self.enabled
         if not path or not allowed or self._preview:
             return ""
@@ -1590,7 +1595,8 @@ class Plugin(QObject):
 
             def loaded(data, error, *_):
                 self._pending.discard(key)
-                self._cache[key] = "" if error else _image(data)
+                limits = ((b"gif", b"jpeg"), 640) if look else ()
+                self._cache[key] = "" if error else _image(data, *limits)
                 while len(self._cache) > 60 or sum(len(s) for s in self._cache.values()) > 32 * 1024**2:
                     self._cache.popitem(last=False)
                 if profile:

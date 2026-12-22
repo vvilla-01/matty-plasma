@@ -167,7 +167,7 @@ ExtraSheet {
             stepSize: 0.05
             onMoved: sheet.zoomAt(value)
         }
-        Label { text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
+        Label { textFormat: Text.PlainText; text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
         Button {
             text: qsTr("Reset")
             icon.name: "edit-undo"

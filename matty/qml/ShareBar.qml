@@ -167,6 +167,7 @@ Rectangle {
             contentItem: RowLayout {
                 spacing: 8*bar.u
                 C.Label {
+                    textFormat: Text.PlainText
                     Layout.leftMargin: 12*bar.u
                     Layout.preferredWidth: 80*bar.u
                     color: ui.muted
@@ -182,6 +183,7 @@ Rectangle {
                     font.pixelSize: Math.round(16*bar.u)
                 }
                 C.Label {
+                    textFormat: Text.PlainText
                     text: dest.enabled ? "›" : ""
                     color: ui.accent
                     Layout.rightMargin: 12*bar.u
@@ -207,6 +209,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 C.Label {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     color: ui.fg
                     font.pixelSize: Math.round(23*bar.u)
@@ -328,6 +331,7 @@ Rectangle {
                                 text: doc.modelData.name
                             }
                             C.Label {
+                                textFormat: Text.PlainText
                                 text: Qt.locale().formattedDataSize(doc.modelData.size)
                                 font.pixelSize: Math.round(15*bar.u)
                                 color: ui.accent

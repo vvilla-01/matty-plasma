@@ -148,6 +148,7 @@ Popup {
                     Accessible.name: attachLabel.text
                     Accessible.onPressAction: keys.confirm()
                     Label {
+                        textFormat: Text.PlainText
                         id: attachLabel
                         anchors.centerIn: parent
                         font.bold: true; font.pixelSize: 19*picker.u
@@ -188,6 +189,7 @@ Popup {
                                     ink: location.current ? ui.accent : ui.fg
                                 }
                                 Label {
+                                    textFormat: Text.PlainText
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: location.modelData; color: ui.fg
                                     font.pixelSize: 17*picker.u; font.bold: location.current

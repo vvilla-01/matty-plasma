@@ -229,6 +229,7 @@ C.Popup {
                 color: ui.fg
             }
             C.Label {
+                textFormat: Text.PlainText
                 color: ui.accent
                 font.pixelSize: Math.round((editor.tv ? 16 : 14)*editor.u)
                 text: editor.selected.missing ? qsTr("Pin unavailable") : editor.selected.pinned ? qsTr("Pinned") :

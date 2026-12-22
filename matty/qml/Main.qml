@@ -261,6 +261,8 @@ C.ApplicationWindow {
         return plugin.level(user.id, !user.is_bot && !guest && !user.delete_at)
     }
     function fullname(u) { return u?.nickname || [u?.first_name,u?.last_name].filter(Boolean).join(" ") || u?.username || "…" }
+    // For native controls that would read a name as markup.
+    function plain(text) { return String(text).replace(/</g,"‹") }
     function toast(s) { if (s) { alertLabel.text = s; alert.open(); hideToast.restart() } }
     property int voiceSelection: -1
     signal focusRoom(int number)
@@ -639,6 +641,15 @@ C.ApplicationWindow {
     ReactionDefaults { id: reactionDefaults; z: preferences.z+2 }
     DirectMumble { id: directPane }
     VoiceLogin { id: voiceLogin }
+    Item {
+        id: tips
+        // The style's shared tooltip may read its text as markup, and much of it is names.
+        function plain(item) {
+            if (item.textFormat !== undefined) item.textFormat = Text.PlainText
+            for (const child of item.children) plain(child)
+        }
+        Component.onCompleted: plain(C.ToolTip.toolTip.contentItem)
+    }
     C.Dialog {
         id: restore
         objectName: "restoreSession"
@@ -651,6 +662,7 @@ C.ApplicationWindow {
         font.pixelSize: (ui.tv ? 18 : 14)*ui.scale
         background: Rectangle { radius: 16*ui.scale; color: ui.tv ? ui.panel : restore.palette.window; border.color: ui.line }
         header: C.Label {
+            textFormat: Text.PlainText
             color: ui.tv ? ui.fg : restore.palette.windowText
             text: restore.title
             leftPadding: restore.padding; topPadding: restore.padding

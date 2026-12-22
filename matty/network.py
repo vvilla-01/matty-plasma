@@ -10,6 +10,7 @@ from PySide6.QtWebSockets import QWebSocket
 
 from . import __version__
 from .config import normalize
+from .offline import direct
 
 REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
@@ -67,7 +68,7 @@ class Transport(QObject):
 
     def __init__(self, offline=False):
         super().__init__()
-        self.http = QNetworkAccessManager(self)
+        self.http = direct(QNetworkAccessManager(self))
         self.offline = offline
         self.demo = False
         self.base = self.token = self.my_id = self.team_id = self.channel_id = ""
@@ -336,7 +337,7 @@ class Transport(QObject):
         self.retry_timer.stop()
         epoch, base, token = self.epoch, self.base, self.token
         target = QUrl(re.sub("^http", "ws", base) + "/api/v4/websocket")
-        ws = self.socket = QWebSocket(parent=self)
+        ws = self.socket = direct(QWebSocket(parent=self))
         ws.setMaxAllowedIncomingFrameSize(8 * 1024 * 1024)
         ws.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.seq = 0

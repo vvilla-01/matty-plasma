@@ -180,6 +180,7 @@ C.Dialog {
                             Layout.minimumWidth: 0
                             visible: !!body.text
                             C.Label {
+                                textFormat: Text.PlainText
                                 text: modelData; font.weight: Font.DemiBold
                                 color: details.tv ? ui.accent : details.palette.text
                             }
@@ -199,6 +200,7 @@ C.Dialog {
             }
         }
         C.Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap; color: details.secondary
             text: details.channel.muted ? qsTr("Muted. Mentions still notify you.") :

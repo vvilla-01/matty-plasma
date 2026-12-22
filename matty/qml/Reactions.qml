@@ -75,6 +75,7 @@ C.Popup {
         RowLayout {
             Layout.fillWidth: true
             C.Label {
+                textFormat: Text.PlainText
                 text: sheet.groups.length ? qsTr("Reactions") : qsTr("React")
                 font.pixelSize: Math.round(21*sheet.u)
                 font.weight: Font.DemiBold

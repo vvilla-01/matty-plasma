@@ -166,6 +166,7 @@ FocusScope {
                 y: tile.large ? (parent.height-height-caption.height-8*screen.u)/2 : (parent.height-height)/2
             }
             Label {
+                textFormat: Text.PlainText
                 id: caption
                 x: tile.large || !tile.symbol ? 0 : icon.width+9*screen.u
                 width: Math.max(0,parent.width-x-(!tile.large && dot.visible ? dot.width+6*screen.u : 0))
@@ -176,6 +177,7 @@ FocusScope {
                 text: tile.text
             }
             Label {
+                textFormat: Text.PlainText
                 id: sub
                 x: caption.x; width: caption.width
                 y: caption.y+caption.height+2*screen.u
@@ -193,6 +195,7 @@ FocusScope {
                 anchors.right: parent.right
                 y: tile.large ? icon.y : (parent.height-height)/2
                 Label {
+                    textFormat: Text.PlainText
                     id: count
                     anchors.centerIn: parent
                     visible: !!tile.badge
@@ -212,6 +215,7 @@ FocusScope {
             Image { source: "../matty.svg"; sourceSize.width: 120; Layout.preferredWidth: 36*screen.u; Layout.preferredHeight: Layout.preferredWidth }
             Label { text: "Matty"; font.pixelSize: Math.round(24*screen.u); font.bold: true }
             Label {
+                textFormat: Text.PlainText
                 visible: !screen.tight
                 Layout.fillWidth: true
                 color: ui.muted
@@ -228,7 +232,7 @@ FocusScope {
                 Accessible.name: badge ? qsTr("Activity, %1 unread conversations").arg(badge) + ", " + screen.activityTitle : text
                 onClicked: ui.search(badge ? "unread" : "mentions")
             }
-            Label { visible: !screen.tight; Layout.leftMargin: 10*screen.u; text: Qt.formatTime(screen.now,"hh:mm"); font.pixelSize: Math.round(20*screen.u); font.weight: Font.DemiBold }
+            Label { textFormat: Text.PlainText; visible: !screen.tight; Layout.leftMargin: 10*screen.u; text: Qt.formatTime(screen.now,"hh:mm"); font.pixelSize: Math.round(20*screen.u); font.weight: Font.DemiBold }
         }
         RowLayout {
             Layout.fillHeight: true; Layout.fillWidth: true
@@ -237,12 +241,14 @@ FocusScope {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 spacing: 4*screen.u
                 Label {
+                    textFormat: Text.PlainText
                     visible: !screen.shortView && !!text; text: screen.teamName
                     Layout.maximumWidth: screen.width*.55
                     color: ui.accent
                     font.weight: Font.DemiBold
                 }
                 Label {
+                    textFormat: Text.PlainText
                     Layout.maximumWidth: screen.width*.65
                     text: (["O","P"].includes(client.channel.type) ? "# " : "")+screen.title
                     font.pixelSize: Math.round((screen.compact ? 32 : 41)*screen.u)
@@ -280,6 +286,7 @@ FocusScope {
                     anchors { left: parent.left; right: parent.right; margins: 17*screen.u }
                     spacing: 4*screen.u
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         color: ui.muted; font.weight: Font.DemiBold
                         font.pixelSize: Math.round(15*screen.u)
@@ -304,12 +311,14 @@ FocusScope {
                             }
                         }
                         Label {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: screen.activityTitle
                             font.pixelSize: Math.round(21*screen.u); font.bold: true
                         }
                     }
                     Label {
+                        textFormat: Text.PlainText
                         visible: !screen.compact && !!text
                         Layout.fillWidth: true
                         text: screen.activityLocation

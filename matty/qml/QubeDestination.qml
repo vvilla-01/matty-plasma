@@ -61,6 +61,7 @@ C.Dialog {
         border.color: sheet.tv ? ui.line : sheet.palette.mid
     }
     header: C.Label {
+        textFormat: Text.PlainText
         text: sheet.title
         color: sheet.tv ? ui.fg : sheet.palette.windowText
         font.pixelSize: Math.round((sheet.tv ? 24 : 18)*sheet.u)
@@ -121,6 +122,7 @@ C.Dialog {
                     anchors.margins: 11*sheet.u
                     K.Icon { source: "go-previous"; isMask: true; color: mode.ink; implicitWidth: 24*sheet.u; implicitHeight: implicitWidth }
                     C.Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: mode.currentText

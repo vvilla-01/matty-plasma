@@ -792,6 +792,7 @@ FocusScope {
                 }
             }
             QQC.Label {
+                textFormat: Text.PlainText
                 visible: cards.count === 0 && !plugin.busy
                 anchors.centerIn: parent
                 width: parent.width - 24

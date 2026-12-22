@@ -23,6 +23,7 @@ C.Dialog {
     title: qsTr("Voice output")
     background: Rectangle { radius: 15*picker.unit; color: ui.bg; border.color: ui.line }
     header: C.Label {
+        textFormat: Text.PlainText
         padding: picker.padding
         text: picker.title
         font.pixelSize: Math.round((client.bigscreen ? 22 : 18)*picker.unit)

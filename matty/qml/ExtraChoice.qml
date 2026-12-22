@@ -5,9 +5,10 @@ ComboBox {
     id: choice
     required property var field
     readonly property string source: field.data_source || ""
-    readonly property string hint: field.placeholder || field.name || qsTr("Choose an option")
+    readonly property string hint: ui.plain(field.placeholder || field.name || qsTr("Choose an option"))
     readonly property string initial: String(field.default_option || field.default || "")
-    model: (field.options?.length ? field.options : extras.state.options[client.teamId + ":" + source]) || []
+    model: ((field.options?.length ? field.options : extras.state.options[client.teamId + ":" + source]) || [])
+        .map(o => ({text: ui.plain(o.text), value: o.value}))
     textRole: "text"
     valueRole: "value"
     displayText: currentIndex < 0 ? hint : currentText

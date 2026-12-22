@@ -127,6 +127,7 @@ FocusScope {
                         border.color: option.current ? root.ink : option.selected ? root.highlight : Qt.alpha(root.ink,.18)
                     }
                     contentItem: C.Label {
+                        textFormat: Text.PlainText
                         text: root.editing && option.current ? "‹  "+option.text+"  ›" : (option.selected ? "✓ " : "")+option.text
                         color: option.current ? root.inverse : root.ink
                         font.pixelSize: (ui.tv ? 16 : 14)*root.u
@@ -161,6 +162,7 @@ FocusScope {
                 Layout.minimumWidth: 0
                 spacing: 4*root.u
                 C.Label {
+                    textFormat: Text.PlainText
                     objectName: "controllerName"
                     text: root.modelName
                     font.pixelSize: (ui.tv ? 20 : 16)*root.u
@@ -184,6 +186,7 @@ FocusScope {
                             color: Qt.alpha(root.ink,.06)
                             border.color: Qt.alpha(root.ink,.23)
                             C.Label {
+                                textFormat: Text.PlainText
                                 anchors.centerIn: parent
                                 text: binding.modelData[0]
                                 font.pixelSize: (ui.tv ? 14 : 13)*root.u
@@ -192,6 +195,7 @@ FocusScope {
                             }
                         }
                         C.Label {
+                            textFormat: Text.PlainText
                             text: binding.modelData[1]
                             font.pixelSize: (ui.tv ? 16 : 14)*root.u
                             color: root.ink
@@ -204,6 +208,7 @@ FocusScope {
             }
         }
         C.Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: root.keyboard && client.settings.vimKeys ? qsTr("Vim shortcuts work in the message list. Type normally in text fields.")

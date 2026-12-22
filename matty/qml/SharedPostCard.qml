@@ -101,6 +101,7 @@ Rectangle {
                 }
             }
             C.Label {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 visible: !!share.plan && share.ready
                 color: ui.accent
@@ -114,6 +115,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Label {
+                textFormat: Text.PlainText
                 font.weight: Font.DemiBold
                 color: ui.accent
                 text: {
@@ -125,6 +127,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 id: title
                 objectName: "sharedCardTitle"
                 color: share.gone ? ui.muted : ui.fg
@@ -139,6 +142,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 visible: !!text
                 text: {
                     if (share.gone || !share.current) return ""
@@ -158,6 +162,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 6*card.u
                 Label {
+                    textFormat: Text.PlainText
                     text: share.plan && share.ready ? qsTr("%n going", "", card.info.joined?.length || 0) :
                           share.clip && share.ready ? (share.replay ? qsTr("Replay") : "") : share.primary
                     color: ui.accent

@@ -81,6 +81,7 @@ Rectangle {
                         color: row.tone
                     }
                     C.Label {
+                        textFormat: Text.PlainText
                         text: card.badge(row.verdict)
                         font.pixelSize: Math.round((card.tv ? 15 : 12)*card.u)
                         font.weight: Font.DemiBold

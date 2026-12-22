@@ -193,10 +193,12 @@ C.Popup {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 spacing: 3*sheet.u
                 Label {
+                    textFormat: Text.PlainText
                     text: sheet.titles[sheet.page] || ""
                     font.weight: Font.DemiBold; font.pixelSize: (sheet.tv ? 25 : 21)*sheet.u
                 }
                 Label {
+                    textFormat: Text.PlainText
                     text: (sheet.isPrivate ? qsTr("Private") : qsTr("Public"))+"  ·  "+sheet.channel
                     color: ui.muted
                 }
@@ -286,6 +288,7 @@ C.Popup {
             RowLayout {
                 Layout.fillWidth: true
                 Label {
+                    textFormat: Text.PlainText
                     color: ui.muted
                     text: qsTr("%1 / %2").arg(Array.from(editor.text).length).arg(sheet.limit)
                 }
@@ -414,10 +417,12 @@ C.Popup {
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 12*sheet.u
             Label {
+                textFormat: Text.PlainText
                 text: sheet.person.handle || ""
                 font.pixelSize: 22*sheet.u; font.weight: Font.DemiBold
             }
             Label {
+                textFormat: Text.PlainText
                 text: sheet.person.admin ? qsTr("Channel admin") : qsTr("Channel member")
                 color: ui.muted
             }
@@ -442,6 +447,7 @@ C.Popup {
             }
         }
         Label {
+            textFormat: Text.PlainText
             visible: !!text
             text: sheet.service.message || sheet.result ||
                   (sheet.page==="member" && !role.visible && !remove.visible ?
@@ -494,15 +500,18 @@ C.Popup {
         contentItem: ColumnLayout {
             spacing: 15*sheet.u
             Label {
+                textFormat: Text.PlainText
                 font.pixelSize: 22*sheet.u; font.weight: Font.DemiBold
                 text: [sheet.channel,ui.serverName].filter(Boolean).join("  ·  ")
             }
             Label {
+                textFormat: Text.PlainText
                 text: "#"+(client.channel.name || "")
                 color: ui.muted
                 wrapMode: Text.Wrap
             }
             Label {
+                textFormat: Text.PlainText
                 text: confirmation.questions[confirmation.action] || ""
                 wrapMode: Text.Wrap
             }

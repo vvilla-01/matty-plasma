@@ -114,6 +114,7 @@ Item {
                 ColumnLayout {
                     spacing: 4*television.u
                     C.Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: television.title
                         color: ui.fg
