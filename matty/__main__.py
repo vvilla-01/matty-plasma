@@ -56,7 +56,7 @@ def arguments():
     parser.add_argument(
         "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
     )
-    parser.add_argument("--version", action="version", version="Matty Plasma 0.32.0")
+    parser.add_argument("--version", action="version", version="Matty Plasma 0.32.1")
     args = parser.parse_args()
     if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
         parser.error("Use --check-encoding FILE by itself.")
@@ -137,7 +137,7 @@ def _application():
     app.setApplicationDisplayName("Matty")
     app.setOrganizationDomain("villa.ceo")
     app.setDesktopFileName(APP_ID)
-    app.setApplicationVersion("0.32.0")
+    app.setApplicationVersion("0.32.1")
     app.setWindowIcon(application_icon())
     if "QT_QUICK_CONTROLS_STYLE" not in os.environ:
         QQuickStyle.setStyle(

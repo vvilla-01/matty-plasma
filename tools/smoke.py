@@ -97,6 +97,44 @@ def run(*_):
                         qml("ui.panelVoice(2)")
                     QTest.qWait(350)
                     assert win.activeFocusItem().objectName() == "voiceJoin2", win.activeFocusItem()
+
+                    def navigate(key, target):
+                        QTest.keyClick(win, key)
+                        QTest.qWait(80)
+                        item = win.activeFocusItem()
+                        assert (
+                            item and item.objectName() == target and item.isEnabled() and item.isVisible()
+                        ), (target, item)
+
+                    qml("pluginPanel.firstFocus()")
+                    assert win.activeFocusItem().objectName() == "pluginTab3"
+                    navigate(Qt.Key_Down, "voiceJoin0")
+                    navigate(Qt.Key_Down, "voiceJoin2")
+                    if c.bigscreen:
+                        navigate(Qt.Key_Left, "panelVoiceSettings")
+                        # A participant refresh rebuilds the delegates while
+                        # the selector is in the left column.
+                        c.voice._channels = [dict(row) for row in reversed(c.voice.channels)]
+                        c.voice.rosterChanged.emit()
+                        QTest.qWait(100)
+                        navigate(Qt.Key_Right, "voiceJoin2")
+                        navigate(Qt.Key_Up, "pluginTab3")
+                        rooms = c.voice._channels
+                        c.voice._channels = []
+                        c.voice.rosterChanged.emit()
+                        QTest.qWait(80)
+                        navigate(Qt.Key_Down, "panelVoiceSettings")
+                        navigate(Qt.Key_Up, "pluginTab3")
+                        c.voice._channels = list(reversed(rooms))
+                        c.voice.rosterChanged.emit()
+                        QTest.qWait(80)
+                        navigate(Qt.Key_Down, "voiceJoin0")
+                        navigate(Qt.Key_Up, "pluginTab3")
+                        navigate(Qt.Key_Down, "voiceJoin0")
+                        navigate(Qt.Key_Down, "voiceJoin2")
+                    join.assert_not_called()
+                    bridge.assert_not_called()
+                    print("PASS — Voice opens on Join and navigation does not start a call")
                     if "--bigscreen" in sys.argv:
                         QCoreApplication.postEvent(
                             win,

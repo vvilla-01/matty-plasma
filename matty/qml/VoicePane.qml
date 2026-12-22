@@ -18,18 +18,61 @@ Item {
     function controls() {
         return [leave, route, settings, mic, audio, hold, output].filter(x => x.visible && x.enabled)
     }
-    function firstFocus() {
-        const first = controls()[0]
-        if (first) first.forceActiveFocus(Qt.TabFocusReason)
-        else if (roomList.count) roomList.itemAt(0).focusRoom()
+    // A roster update can recreate the delegates while focus is in the
+    // controls column. Remember a room by its number, including channel 0.
+    property int returnRoom: -1
+    onVisibleChanged: if (!visible) returnRoom = -1
+
+    function roomByNumber(number) {
+        for (let i = 0; i < roomList.count; ++i) {
+            const card = roomList.itemAt(i)
+            if (card && card.modelData.number === number) return card
+        }
+        return null
     }
-    function move(item, forward, roomIndex) {
+    function firstJoin() {
+        for (let i = 0; i < roomList.count; ++i) {
+            const card = roomList.itemAt(i)
+            if (card?.joinAvailable) return card
+        }
+        return null
+    }
+    function firstFocus() {
+        returnRoom = -1
+        const room = firstJoin()
+        if (room) room.focusRoom()
+        else {
+            const first = controls()[0]
+            if (first) first.forceActiveFocus(Qt.TabFocusReason)
+            else roomList.itemAt(0)?.focusRoom()
+        }
+    }
+    function move(item, key, roomIndex) {
+        if (split && roomIndex >= 0) {
+            if (key === Qt.Key_Left) {
+                returnRoom = roomList.itemAt(roomIndex)?.modelData.number ?? -1
+                const target = settings.visible && settings.enabled ? settings : controls()[0]
+                target?.forceActiveFocus(Qt.TabFocusReason)
+            } else if (key === Qt.Key_Up && roomIndex === 0) {
+                root.headerRequested()
+            } else if (key === Qt.Key_Up || key === Qt.Key_Down) {
+                roomList.itemAt(roomIndex + (key === Qt.Key_Down ? 1 : -1))?.focusRoom()
+            }
+            return
+        }
+        if (split && key === Qt.Key_Right && roomList.count) {
+            const previous = returnRoom >= 0 ? roomByNumber(returnRoom) : null
+            const room = previous || firstJoin() || roomList.itemAt(0)
+            room?.focusRoom()
+            return
+        }
         const actions = controls()
+        const forward = key === Qt.Key_Down || key === Qt.Key_Right
         const start = roomIndex >= 0 ? actions.length + roomIndex : actions.indexOf(item)
         const next = start + (forward ? 1 : -1)
         if (next < 0) root.headerRequested()
         else if (next < actions.length) actions[next].forceActiveFocus(Qt.TabFocusReason)
-        else if (next < actions.length + roomList.count) roomList.itemAt(next - actions.length).focusRoom()
+        else if (next < actions.length + roomList.count) roomList.itemAt(next - actions.length)?.focusRoom()
     }
     function reveal(item) {
         const view = scroller.contentItem
@@ -41,12 +84,7 @@ Item {
 
     Connections {
         target: ui
-        function onFocusRoom(number) {
-            for(let i=0;i<roomList.count;i++) {
-                const card=roomList.itemAt(i)
-                if (card && card.modelData.number===number) { card.focusRoom(); return }
-            }
-        }
+        function onFocusRoom(number) { root.roomByNumber(number)?.focusRoom() }
     }
 
     component Caption: QQC.Label {
@@ -66,8 +104,7 @@ Item {
                 event.accepted = true
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down
                     || event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-                const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                root.move(button, fwd, roomIndex)
+                root.move(button, event.key, roomIndex)
                 event.accepted = true
             }
         }
@@ -150,6 +187,7 @@ Item {
                     }
                     VoiceButton {
                         id: settings
+                        objectName: "panelVoiceSettings"
                         visible: !root.ownCall && !client.isDemo
                         text: routing.mismatch ? qsTr("Current call") : qsTr("Mumble settings")
                         onClicked: ui.directVoice()
@@ -235,14 +273,15 @@ Item {
                         objectName: "voiceRoom" + modelData.number
                         readonly property bool nativeKeys: true
                         required property int index
+                        readonly property bool joinAvailable: join.visible && join.enabled
                         function focusRoom() {
-                            if (join.visible && join.enabled) join.forceActiveFocus(Qt.TabFocusReason)
-                            else card.forceActiveFocus(Qt.TabFocusReason)
+                            const target = joinAvailable ? join : card
+                            target.forceActiveFocus(Qt.TabFocusReason)
                         }
                         onActiveFocusChanged: if (activeFocus) root.reveal(card)
                         Keys.onPressed: event => {
                             if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
-                                root.move(card, event.key === Qt.Key_Down || event.key === Qt.Key_Right, index)
+                                root.move(card, event.key, index)
                                 event.accepted = true
                             }
                         }

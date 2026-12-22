@@ -126,6 +126,8 @@ The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to re
 2. Open the panel named by your administrator, usually **Matty**. Unlock it with your plugin stream token if required. Choose **Voice**, or select a room in the sidebar. Select **Join muted** to connect to that room using the built-in Mumble client. The first attempt uses your Mattermost username. A separate dialog asks for Mumble credentials if needed.
 3. Choose **Unmute**, or enable **Push to talk** and hold **F8** while Matty is active. The call stays available as you chat. Select **Move** to change rooms or **Leave** to disconnect.
 
+With **Voice** highlighted, press **Down** to focus the first available **Join muted** or **Move** button. Browse rooms with **Up** and **Down**, then press **OK** to join. In the two-column TV layout, **Left** goes to Mumble settings or call controls and **Right** returns to the same room.
+
 Direct Mumble works with WebRTC disabled. Without a saved address the panel uses the plugin bridge when available. Choose **Use bridge** explicitly to override a saved address for the session. A failed direct call never triggers a bridge call. The plugin decides which rooms and join buttons are available. The standalone **Mumble** window also lets you connect independently with your own credentials and browse the Mumble server's channel tree. See [Voice](docs/voice.md) for network and identity details.
 
 Choose **Output** during a direct Mumble or plugin bridge call to switch between the system default, a headset and HDMI without leaving voice. The selection stays with the call when you switch servers. The bridge picker needs a local PipeWire-Pulse connection. After a temporary connection loss, Matty tries to rejoin the selected room up to four times with the microphone muted. If Matty detects that the call has lost its headset, it silences voice and closes the microphone. Losing the system’s default headset mutes media. Restore listening and speaking separately.
@@ -271,7 +273,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.32.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.32.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.32.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.32.1-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
