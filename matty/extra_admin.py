@@ -9,6 +9,7 @@ from urllib.parse import quote
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import policy
+from .plugin_settings import PluginSettings
 
 MM = "/api/v4"
 MAT = "/plugins/ceo.villa.matty/api/v1"
@@ -112,12 +113,14 @@ class Admin(QObject):
     adminReady = Signal(str)
     actionDone = Signal()
     adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
+    pluginSettings = Property(QObject, lambda self: self._plugin_settings, constant=True)
 
     def __init__(self, api):
         super().__init__()
         self.api = api
         self._epoch = self._update_epoch = 0
         self._watched_plugin = None
+        self._plugin_settings = PluginSettings(self)
         self._reset_admin()
 
     def watch_plugin(self, plugin):
@@ -133,6 +136,7 @@ class Admin(QObject):
         panel = self._watched_plugin
         if not panel or not panel.appBlocked:
             return False
+        self._plugin_settings.refuse(panel.error)
         # Invalidate even a successful bundle reply issued before a refusal.
         if self._admin.get("update") or self._admin.get("looking") or self._admin.get("installing"):
             self._update_epoch += 1
@@ -147,6 +151,7 @@ class Admin(QObject):
         self._target = ""
         self._min_length = 16
         self._read = 0
+        self._plugin_settings.reset()
         self.adminChanged.emit()
 
     def _request(self, method, path, done, body=None, **options):
