@@ -8,7 +8,7 @@ Clip downloads use the existing export rules. The TV action picks a fresh name i
 
 ## Install or migrate
 
-Quit Matty, including the tray. Check the provenance of the unsigned packages before installation. From the matching source tree, with the two RPMs in its parent directory, run the following in a normal desktop terminal.
+Quit Matty, including the tray. Check where the packages came from before installation. From the matching source tree, with the two RPMs in its parent directory, run the following in a normal desktop terminal.
 
 ```sh
 ./tools/install_confined.sh

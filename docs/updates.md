@@ -1,6 +1,6 @@
 # Signed updates for Fedora 45
 
-The development RPMs are unsigned. This project has no live update repository or production signing key yet. Use [the local installation procedure](selinux.md) until a release maintainer announces both a repository and its independently verifiable key fingerprint. DNF handles updates outside the desktop client.
+Matty Plasma has no DNF repository or OpenPGP package key yet. The app files in a [release](https://github.com/vvilla-01/matty-plasma/releases) are [signed with the Matty release keys](verification.md), but the RPMs around them are not. To update, download the new pair and install it over the old one. Use [the local installation procedure](selinux.md) until a release maintainer announces both a repository and its independently verifiable key fingerprint. DNF handles updates outside the desktop client.
 
 ## Set up a Fedora template once
 

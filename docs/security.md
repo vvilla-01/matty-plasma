@@ -2,7 +2,7 @@
 
 ## Before installing
 
-Prefer the [signed repository](updates.md) once a release exists. Development RPMs are unsigned. Use a trusted build directory with a known source and keep it under your control through installation. Run `bash tools/install_confined.sh --check-only` for the default local pair. This needs no privileges. The installer checks the package names, source build, versions, timestamps and header and payload digests. It checks matching entries in the adjacent `SHA256SUMS` when present. Supplying two paths explicitly selects a custom local build and skips that manifest check. A checksum stored next to a package cannot establish who built it.
+Prefer the [signed repository](updates.md) once a release exists. Until then, RPMs carry no OpenPGP signature. The app files in a release are [signed separately](verification.md), the SELinux package is not. Use a trusted build directory with a known source and keep it under your control through installation. Run `bash tools/install_confined.sh --check-only` for the default local pair. This needs no privileges. The installer checks the package names, source build, versions, timestamps and header and payload digests. It checks matching entries in the adjacent `SHA256SUMS` when present. Supplying two paths explicitly selects a custom local build and skips that manifest check. A checksum stored next to a package cannot establish who built it.
 
 Use the [confined RPM launcher](selinux.md) on Fedora. A source checkout or user install runs with your login privileges. Never run Matty as root. Keep Fedora, Qt WebEngine, codecs and kernel security updates current.
 

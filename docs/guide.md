@@ -299,11 +299,14 @@ The workspace menu contains server plugins, account controls and server switchin
 
 ## Install on Fedora 45
 
-Matty ships as a pair of unsigned development RPMs. One contains the app and the other provides its SELinux policy. If you have a source checkout, [build both RPMs](development.md#build-the-local-rpm) first.
+Matty comes as two RPMs. One contains the app and the other provides its SELinux policy. Download both and `SHA256SUMS` from the [latest release](https://github.com/vvilla-01/matty-plasma/releases/latest) into one directory, or [build them yourself](development.md#build-the-local-rpm).
 
-Read the [security and trust guide](security.md). If you received a local build with its checksums, run `bash tools/install_confined.sh --check-only` from the source directory to check the pair. Then run the following commands from the directory containing the RPMs.
+The app inside a release carries a list of its files signed with both Matty release keys. **Settings → Verification** checks it, and Matty Plugin 4.9 uses it to recognize the release. The RPM files themselves have no OpenPGP signature yet, so DNF cannot check who built them. Compare the checksums and read the [security and trust guide](security.md) first.
+
+Run the following commands from the directory containing the RPMs.
 
 ```sh
+sha256sum --check --ignore-missing SHA256SUMS
 sudo dnf install ./matty-plasma-0.37.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.37.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
