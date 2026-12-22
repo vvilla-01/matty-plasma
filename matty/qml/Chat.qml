@@ -8,7 +8,7 @@ FocusScope {
     id: chat
     property real u: ui.scale
     readonly property bool tv: client.bigscreen
-    readonly property bool onTimeline: messages.activeFocus
+    readonly property bool onTimeline: messages.activeFocus && !messages.earlierFocused
     readonly property bool vimEnabled: !!client.settings.vimKeys && ui.controller==="Keyboard" &&
         visible && ui.active && client.signedIn && !ui.popupFocused && !ui.mediaSurface &&
         !menuOpen && !pasteOpen && !sidebar.menuOpen && !preferences.visible && !finder.visible && !keyboard.visible
@@ -39,14 +39,18 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
+    readonly property bool menuOpen: mediaChooser.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
+        // ListView is a focus scope. Focusing it alone re-enters the last
+        // focused child, even if the header has since scrolled off screen.
+        const earlier=messages.headerItem?.olderButton
+        if (earlier?.focus) earlier.focus=false
         messages.forceActiveFocus(Qt.TabFocusReason)
     }
     function handleBack() {
-        if (!chat.activeFocus || messages.activeFocus || !visible) return false
+        if (!chat.activeFocus || onTimeline || !visible) return false
         if (compose.activeFocus) chat.options=[]
         focusMessages()
         return true
@@ -165,6 +169,18 @@ FocusScope {
         if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring) return
         restoring=true
         messages.forceLayout()
+        if (messages.earlierFocused) {
+            // A page can arrive while the user is on Earlier messages.
+            // Return to the same post when the previous page moves it down.
+            if (messages.currentIndex===0 && (!selectedPost || client.timelineModel.locate(selectedPost)===0)) {
+                messages.positionViewAtBeginning()
+                restoring=false
+                motion.shift=0
+                refreshUnread()
+                return
+            }
+            focusMessages()
+        }
         if (followingEnd) {
             const index=messages.count-1
             if (messages.currentIndex!==index) messages.currentIndex=index
@@ -329,6 +345,7 @@ FocusScope {
     Connections {
         target: client
         function onOpenChat() {
+            if (mediaChooser.visible) mediaChooser.close()
             messages.cancelVim()
             chat.linkedPost=""
             linkHighlight.stop()
@@ -389,6 +406,7 @@ FocusScope {
             galleryView.switchWorkspace()
             download.close()
             upload.close()
+            mediaChooser.close()
             actions.close()
             reactions.close()
             links.close()
@@ -476,6 +494,7 @@ FocusScope {
             ListView {
                 id: messages
                 objectName: "timeline"
+                readonly property bool earlierFocused: !!headerItem?.olderButton?.activeFocus
                 // Vim is an optional second set of list bindings. Never
                 // claim keys in an editor, header button or popup.
                 readonly property bool vimFocused: chat.vimEnabled && activeFocus &&
@@ -605,15 +624,27 @@ FocusScope {
                     width: messages.width
                     height: older.visible ? older.implicitHeight+12 : 8
                     readonly property alias olderButton: older
-                    C.ToolButton {
+                    PanelButton {
                         id: older
-                        visible: !client.isDemo && !client.rootId && !!messages.count
+                        objectName: "earlierMessages"
+                        visible: !client.historyStart && !client.isDemo && !client.rootId && !!messages.count
+                        onVisibleChanged: if (!visible && focus && messages.activeFocus) chat.focusMessages()
                         anchors.centerIn: parent
                         text: qsTr("Earlier messages")
                         icon.name: "go-up"
-                        readonly property var tvUp: pins
-                        readonly property var tvDown: messages
-                        onClicked: { client.older(); if (chat.tv) chat.focusMessages() }
+                        Keys.onPressed: event=>{
+                            if (!chat.tv) return
+                            if (event.key===Qt.Key_Down) chat.focusMessages()
+                            else if (event.key===Qt.Key_Up) chat.remoteInfo()
+                            else if (event.key===Qt.Key_Select) {
+                                if (!event.isAutoRepeat) click()
+                            } else return
+                            event.accepted=true
+                        }
+                        onClicked: {
+                            if (chat.tv) chat.focusMessages()
+                            client.older()
+                        }
                     }
                 }
                 delegate: Post {
@@ -633,7 +664,7 @@ FocusScope {
                     post: modelData
                     first: index===0 || new Date(modelData.create_at).toDateString()!==new Date(modelData.previousStamp).toDateString()
                     selected: chat.linkedPost===modelData?.id ||
-                              (messages.activeFocus && messages.currentIndex===index && (client.bigscreen || motion.keyed || messages.vimFocused))
+                              (chat.onTimeline && messages.currentIndex===index && (client.bigscreen || motion.keyed || messages.vimFocused))
                     onMenuRequested: button=>chat.menu(modelData,button)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
@@ -747,7 +778,7 @@ FocusScope {
                     id: inputRow
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 7 }
                     spacing: 4
-                    ChatButton { id: attachButton; objectName: "chat-attachButton"; glyph: "mail-attachment"; tip: qsTr("Attach files"); enabled: !chat.editing; onClicked: upload.open() }
+                    ChatButton { id: attachButton; objectName: "chat-attachButton"; glyph: "mail-attachment"; tip: qsTr("Attach files"); enabled: !chat.editing; onClicked: chat.tv ? mediaChooser.open() : upload.open() }
                     C.ScrollView {
                         id: composeFrame
                         Layout.preferredWidth: 0
@@ -1048,6 +1079,11 @@ FocusScope {
             color: ui.muted
             text: qsTr("Upload adds these attachments to your draft. Send the message when you’re ready.")
         }
+    }
+    TvMediaPicker {
+        id: mediaChooser
+        onOtherFiles: upload.open()
+        onRestoreFocus: if (chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
     }
     Native.FileDialog { id: upload; fileMode: Native.FileDialog.OpenFiles; onAccepted: {for (const url of selectedFiles) client.upload(url)} }
     Native.FileDialog {

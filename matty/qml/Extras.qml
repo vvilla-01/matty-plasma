@@ -304,10 +304,22 @@ Item {
                     id: watchButton
                     objectName: "watchProfile"
                     visible: !!hub.stream && !client.isDemo && (!hub.twitch || /^[a-z0-9_]{1,25}$/.test(hub.stream.twitchLogin || ""))
-                    text: !hub.twitch ? qsTr("Open live stream") :
-                          client.twitch.site === client.site && client.twitch.login === hub.stream.twitchLogin
-                            ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Open Twitch")
-                    icon.name: "media-playback-start"
+                    readonly property bool playing: hub.twitch && client.twitch.site===client.site &&
+                        client.twitch.login===hub.stream.twitchLogin
+                    readonly property string actionName: !hub.twitch ? qsTr("Open live stream") :
+                        playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Open Twitch")
+                    Accessible.name: actionName
+                    text: client.bigscreen ? "" : actionName
+                    icon.name: client.bigscreen ? "" : "media-playback-start"
+                    width: client.bigscreen ? 56*ui.scale : implicitWidth
+                    height: client.bigscreen ? 48*ui.scale : implicitHeight
+                    MediaGlyph {
+                        anchors.centerIn: parent
+                        width: 28*ui.scale
+                        height: width
+                        glyph: !client.bigscreen ? "" : watchButton.playing ? "process-stop" : "media-playback-start"
+                        ink: watchButton.palette.buttonText
+                    }
                     onClicked: {
                         const stream = hub.stream
                         if (!stream) return

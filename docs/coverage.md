@@ -1,6 +1,12 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.24.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.29.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.29
+
+- The TV attachment picker combines recent Pictures and Videos with a folder browser and in-memory previews. VA-API can encode large videos on supported hardware. Qubes and software sessions keep the software encoder.
+- TV themes preview while highlighted. Left and Right move between channels, shortcuts and teams. Down returns from Earlier messages to the timeline.
+- TV live actions use icons with accessible names. Uploaded video controls fade after seeking.
 
 ## Changes in 0.28.1
 

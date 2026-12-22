@@ -89,11 +89,16 @@ class GalleryTests(unittest.TestCase):
         QTest.qWait(40)
 
     def focus(self, name):
+        visited = []
         for _ in range(14):
-            if self.win.activeFocusItem() and self.win.activeFocusItem().objectName() == name:
+            active = self.win.activeFocusItem()
+            if active and active.objectName() == name:
                 return
+            visited.append(active.objectName() or active.property("tip") if active else None)
             self.key(Qt.Key_Down)
-        self.fail(f"Could not focus {name}")
+        self.fail(
+            f"Could not focus {name} via {visited}, overlay opacity {self.gallery.property('overlayOpacity')}"
+        )
 
     def test_gallery_honors_all_exif_orientations_on_original_jpeg(self):
         image = self.win.findChild(QQuickItem, "galleryPhoto")
@@ -220,6 +225,7 @@ class GalleryTests(unittest.TestCase):
         self.assertTrue(self.media.image("files/a2/still").startswith("data:image/jpeg;base64,"))
         self.assertEqual(len(self.client.pending), 1)
         idle = self.win.findChild(QObject, "galleryVideoIdle")
+        strip = self.win.findChild(QQuickItem, "galleryActionStrip")
         self.assertEqual(idle.property("interval"), 4000)
         idle.setProperty("interval", 180)
         self.until(lambda: not self.gallery.property("chrome"))
@@ -234,12 +240,26 @@ class GalleryTests(unittest.TestCase):
         self.until(lambda: self.win.property("at") >= at + 9500)
         self.key(Qt.Key_AudioRewind)
         self.until(lambda: self.win.property("at") < at + 1000)
-        self.key(Qt.Key_MediaPlay)
-        self.focus("gallerySeek")
+        # A paused recording keeps its controls even if pause interrupted
+        # the fade. A slider must not pin them once playback resumes.
         QTest.qWait(260)
+        self.assertTrue(self.gallery.property("chrome") and strip.isVisible())
+        self.assertEqual(strip.opacity(), 1)
+        self.key(Qt.Key_MediaPlay)
+        self.until(lambda: self.win.property("seekable"))
+        self.focus("gallerySeek")
+        self.key(Qt.Key_Right)
         self.assertTrue(self.gallery.property("chrome"))
+        self.until(lambda: not strip.isVisible())
+        self.assertEqual(strip.opacity(), 0)
+        self.assertEqual(self.win.activeFocusItem().objectName(), "gallerySurface")
+        self.focus("gallerySeek")
         self.key(Qt.Key_Down)
         self.assertEqual(self.win.activeFocusItem().objectName(), "galleryMute")
+        self.until(lambda: not self.gallery.property("chrome"))
+        self.assertEqual(self.win.activeFocusItem().objectName(), "gallerySurface")
+        self.key(Qt.Key_Info)
+        self.assertTrue(self.gallery.property("chrome"))
         self.key(Qt.Key_Info)
         self.assertFalse(self.gallery.property("chrome"))
         self.assertTrue(self.gallery.protectOutput())

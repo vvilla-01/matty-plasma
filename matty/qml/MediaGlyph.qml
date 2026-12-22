@@ -16,6 +16,10 @@ Loader {
     readonly property string drawing: {
         if (!tv) return ""
         switch (glyph) {
+        case "document-open-recent": return "M2.5 12 A9.5 9.5 0 1 1 21.5 12 A9.5 9.5 0 1 1 2.5 12 M12 6.5 V12 L16 14.5"
+        case "folder": return "M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22"
+        case "image-x-generic": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V18 Q21 20 19 20 H5 Q3 20 3 18 Z M3 16 L9 10 14 15 17 12 21 16 M17 8 A1 1 0 1 1 15 8 A1 1 0 1 1 17 8"
+        case "video-x-generic": return "M2 7 Q2 5 4 5 H14 Q16 5 16 7 V17 Q16 19 14 19 H4 Q2 19 2 17 Z M16 10 L22 6 V18 L16 14"
         case "go-home": return "M2 11 L12 2.5 22 11 M5 9 V21 H10 V14 H14 V21 H19 V9"
         case "mail-attachment": return "M20.5 11 L12 19.5 C6 25.5 -2 17.5 4 11.5 L12.5 3 C16.5 -1 22.5 5 18.5 9 L10 17.5 C8 19.5 5 16.5 7 14.5 L15 6.5"
         case "input-keyboard": return "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.1 M10 9 h.1 M14 9 h.1 M18 9 h.1 M6 12 h.1 M10 12 h.1 M14 12 h.1 M18 12 h.1 M8 15.5 H16"

@@ -65,6 +65,7 @@ def run(*_):
             key(Qt.Key_Down)
             focused("choice_theme")
             before = client.settings["theme"]
+            original_bg = window.property("bg")
             key(Qt.Key_Right)
             assert client.settings["theme"] == before
             key(Qt.Key_Left)
@@ -75,8 +76,17 @@ def run(*_):
             key(Qt.Key_Right)
             focused("choice_theme")
             assert client.settings["theme"] == before
+            preview = window.property("theme")
+            assert preview != before and window.property("bg") != original_bg
+            key(Qt.Key_Back)
+            focused("choice_theme")
+            assert window.property("theme") == client.settings["theme"] == before
+            assert window.property("bg") == original_bg
             key(Qt.Key_Select)
-            assert client.settings["theme"] != before
+            key(Qt.Key_Right)
+            assert window.property("theme") == preview and client.settings["theme"] == before
+            key(Qt.Key_Select)
+            assert window.property("theme") == client.settings["theme"] == preview
             key(Qt.Key_Select)
             key(Qt.Key_Left)
             key(Qt.Key_Select)

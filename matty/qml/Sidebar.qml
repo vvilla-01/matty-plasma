@@ -68,8 +68,22 @@ Rectangle {
     function shortcuts() {
         return [workspace,search,mentions,threads,saved,voiceButton,panel].filter(item=>item.visible)
     }
+    // Keep the highlighted row rather than the open chat when crossing
+    // columns. Channel delegates can be replaced while the rail has focus.
+    property Item previousAction: null
+    function focusActions() {
+        channelList.pendingRow=""
+        focusItem(previousAction?.visible && previousAction.enabled ? previousAction : search)
+    }
+    function focusChannels() {
+        const index=nav.conversations.findIndex(c=>channelList.rowKey(c)===channelList.focusedRow)
+        if (index>=0) moveFocus(index)
+        else focusActive()
+    }
     function moveFocus(index) {
         channelList.pendingRow=""
+        // In the TV guide each column has its own vertical navigation.
+        if (browser.guide && channelList.count && (index<0 || index>=channelList.count)) return
         if (index<0) {
             const list=shortcuts()
             focusItem(tv ? list[list.length-1] : search)
@@ -128,23 +142,32 @@ Rectangle {
         const key=event.key
         const rail=railItems()
         const i=rail.indexOf(item)
-        if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) item.click()
-        else if (key===Qt.Key_Left) {
-            if (i<0) focusRail()
+        if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) {
+            if (!event.isAutoRepeat) item.click()
+        } else if (key===Qt.Key_Left) {
+            if (i<0) {
+                previousAction=item
+                focusRail()
+            }
         } else if (key===Qt.Key_Right) {
-            if (i>=0) focusActive()
-            else item.click()
+            if (i>=0) focusActions()
+            else {
+                previousAction=item
+                focusChannels()
+            }
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
             const step=key===Qt.Key_Up ? -1 : 1
             if (i===0 && step<0 && ui.hasActivity) ui.focusActivity()
             else if (i>=0) focusRail(rail[(i+step+rail.length)%rail.length])
             else if (item===newMessage) {
-                if (step<0) moveFocus(channelList.count-1)
+                if (step<0 && browser.guide) focusItem(shortcuts().pop())
+                else if (step<0) moveFocus(channelList.count-1)
                 else focusItem(workspace)
             } else {
                 const list=shortcuts()
                 const j=list.indexOf(item)+step
                 if (j<0) focusItem(newMessage)
+                else if (j===list.length && browser.guide) focusItem(newMessage)
                 else if (j===list.length) moveFocus(0)
                 else focusItem(list[j])
             }
@@ -242,13 +265,14 @@ Rectangle {
                     onClicked: nav.switchServer()
                 }
                 Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
-                RailButton {
+                SideAction {
                     id: directMessages
                     objectName: "directMessages"
-                    Accessible.name: qsTr("Direct messages")
+                    tip: qsTr("Direct messages")
                     Layout.alignment: Qt.AlignHCenter
-                    icon.name: "mail-message"
-                    icon.color: ui.fg
+                    glyph: "mail-message"
+                    mediaAction: true
+                    ink: nav.tv ? (ui.dark ? "#b3a5ff" : "#6b4bb6") : ui.fg
                     implicitWidth: 45*nav.u; implicitHeight: implicitWidth
                     onClicked: ui.search("direct")
                     Counter { count: client.directCount }
@@ -360,9 +384,9 @@ Rectangle {
                     spacing: browser.guide ? 5*nav.u : 0
                     NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
                     NavItem { id: mentions; objectName: "sidebarMentions"; visible: !nav.tv; text: qsTr("Mentions"); glyph: "notifications"; onClicked: ui.search("mentions") }
-                    NavItem { id: threads; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
-                    NavItem { id: saved; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
-                    NavItem { id: voiceButton; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
+                    NavItem { id: threads; objectName: "sidebarThreads"; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
+                    NavItem { id: saved; objectName: "sidebarSaved"; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
+                    NavItem { id: voiceButton; objectName: "sidebarMumble"; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
                     NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
                 }
                 Rectangle { visible: !browser.guide; x: 12; y: links.height+2*browser.gap; height: 1; width: Math.max(0,parent.width-24); color: ui.line }
@@ -389,7 +413,10 @@ Rectangle {
                     }
                     onWidthChanged: if (pendingRow) Qt.callLater(focusWhenReady)
                     onHeightChanged: if (pendingRow) Qt.callLater(focusWhenReady)
-                    onVisibleChanged: if (!visible) pendingRow=""
+                    onVisibleChanged: if (!visible) {
+                        pendingRow=""
+                        nav.previousAction=null
+                    }
                     function rowKey(item) {
                         if (item.type==="H") return "category-"+item.category
                         if (item.type==="V") return "room-"+item.room.number
@@ -397,9 +424,7 @@ Rectangle {
                     }
                     function restoreRow() {
                         if (!visible || !activeFocus || !focusedRow) return
-                        const index=nav.conversations.findIndex(c=>rowKey(c)===focusedRow)
-                        if (index>=0) nav.moveFocus(index)
-                        else nav.focusActive()
+                        nav.focusChannels()
                     }
                     onModelChanged: if (nav.tv && activeFocus) Qt.callLater(restoreRow)
                     spacing: 2
@@ -464,8 +489,8 @@ Rectangle {
                             }
                             Keys.onUpPressed: nav.moveFocus(entry.index-1)
                             Keys.onDownPressed: nav.moveFocus(entry.index+1)
-                            Keys.onRightPressed: { if (client.bigscreen) click() }
-                            Keys.onLeftPressed: nav.tv ? nav.focusRail() : search.forceActiveFocus(Qt.TabFocusReason)
+                            Keys.onRightPressed: event=>{ if (nav.tv && !event.isAutoRepeat) click() }
+                            Keys.onLeftPressed: nav.tv ? nav.focusActions() : search.forceActiveFocus(Qt.TabFocusReason)
                             onActiveFocusChanged: if (activeFocus) {
                                 channelList.focusedRow=objectName
                                 channelList.positionViewAtIndex(entry.index,ListView.Contain)

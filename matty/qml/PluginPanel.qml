@@ -508,7 +508,9 @@ FocusScope {
                 radius: (root.tv ? 14 : 10) * root.u
                 Accessible.role: Accessible.Button
                 Accessible.name: replay ? qsTr("Replay %1").arg(title.text) : title.text
-                Accessible.description: tile.downloadStatus
+                Accessible.description: !tile.stream ? tile.downloadStatus :
+                    tile.here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) :
+                    tile.watching ? qsTr("Open Twitch") : qsTr("Open live stream")
                 Accessible.onPressAction: activate()
                 QQC.ProgressBar {
                     objectName: "clipProgress" + tile.index
@@ -698,10 +700,12 @@ FocusScope {
                             }
                             Tool {
                                 id: outside
+                                objectName: "twitchExternal" + tile.index
                                 visible: tile.embedded
                                 icon.name: "internet-web-browser"
-                                text: root.narrow ? "" : qsTr("Open on Twitch")
-                                hint: qsTr("Open in browser")
+                                text: root.tv || root.narrow ? "" : qsTr("Open on Twitch")
+                                hint: root.tv ? "" : qsTr("Open in browser")
+                                Accessible.name: qsTr("Open Twitch in browser")
                                 onClicked: {
                                     if (tile.here) client.twitch.stop()
                                     client.openLink("https://www.twitch.tv/" + modelData.twitchLogin)
@@ -754,9 +758,9 @@ FocusScope {
                         }
                     }
                     Caption {
-                        visible: tile.stream && tile.poster && tile.watching && (tile.here || !tile.embedded) &&
+                        visible: tile.stream && tile.poster && tile.here &&
                                  !root.compact && !root.narrow && tile.focused && tile.activeFocus
-                        text: tile.here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")) : qsTr("Open Twitch")
+                        text: client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")
                         color: ui.accent
                         font.weight: Font.DemiBold
                         Layout.rightMargin: 12*root.u

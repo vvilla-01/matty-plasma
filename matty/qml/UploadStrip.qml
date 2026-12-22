@@ -61,7 +61,7 @@ ListView {
         readonly property string label: (entry.name || "").replace(/</g, "‹").replace(/>/g, "›")
         readonly property bool pending: !entry.id
         readonly property string status: entry.preparing && entry.progress >= 0 ?
-            (entry.attempt === 2 ? qsTr("Resizing %1%") : qsTr("Compressing %1%")).arg(entry.progress) :
+            (entry.attempt === 0 ? qsTr("GPU %1%") : entry.attempt === 2 ? qsTr("Resizing %1%") : qsTr("Compressing %1%")).arg(entry.progress) :
             entry.preparing ? qsTr("Preparing…") :
             !pending ? (entry.saved ? qsTr("%1% smaller").arg(entry.saved) : qsTr("Ready")) :
             entry.progress >= 0 ? qsTr("%1%").arg(entry.progress) : qsTr("Uploading…")

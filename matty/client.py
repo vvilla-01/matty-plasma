@@ -22,6 +22,7 @@ from .config import Wallet, atomic, normalize, read, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import BROADCASTS, decorate, display
+from .media_picker import MediaPicker
 from .media_privacy import recording_type
 from .network import valid_token
 from .outbox import Outbox
@@ -168,11 +169,13 @@ class Client(QObject):
     channel = prop("channel", MAP, navigation)
     members = prop("members", LIST, roster)
     posts = prop("posts", LIST, timeline)
+    historyStart = prop("reached_start", bool, changed)
     timelineModel = Property(QObject, lambda self: self._timelineModel, constant=True)
     typing = prop("typing", str, changed)
     rootId = prop("rootId", str, navigation)
     following = prop("following", bool, navigation)
     attachments = prop("attachments", LIST, changed)
+    mediaPicker = Property(QObject, lambda s: s._media_picker, constant=True)
     results = prop("results", LIST, resultsChanged)
     searching = prop("searching", bool, resultsChanged)
     searchError = prop("searchError", str, resultsChanged)
@@ -340,6 +343,7 @@ class Client(QObject):
         self._closing = set()
         self._ahead = LoadAhead(self)
         self._upload_previews = UploadPreviews(self)
+        self._media_picker = MediaPicker(self)
         self._names_timer = QTimer(self, singleShot=True, interval=1500)
         self._names_timer.timeout.connect(self._save_names)
         self.sessionEnded.connect(self._names_timer.stop)
@@ -1463,6 +1467,7 @@ class Client(QObject):
         self.blockSignals(True)
         self._ahead.reset()
         self._upload_previews.shutdown()
+        self._media_picker.shutdown()
         self._names_timer.stop()
         self._catchup.stop()
         self.disconnectServer()
@@ -2294,6 +2299,7 @@ class Client(QObject):
                 posts = postlist(data)
             if before and not any(p["id"] not in self.raw for p in posts):
                 self._reached_start = True
+                self.changed.emit()
                 if not ahead:
                     self.feedback.emit("Beginning of conversation")
                 return
@@ -2310,7 +2316,9 @@ class Client(QObject):
             else:
                 changed = {pid for pid, row in fresh.items() if self.raw.get(pid) != row}
                 changed.update(self.raw.keys() - fresh.keys())
-                self._reached_start = False
+                if self._reached_start:
+                    self._reached_start = False
+                    self.changed.emit()
                 self._has_previous = bool(data.get("prev_post_id")) or len(posts) >= PAGE
                 self.raw = fresh
                 if not root:

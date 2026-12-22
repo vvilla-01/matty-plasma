@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
 import QtMultimedia
+import org.kde.kirigami as K
 
 C.Popup {
     id: gallery
@@ -32,7 +33,7 @@ C.Popup {
     function protectOutput() {
         if (!movie || problem || sound.muted) return false
         sound.muted=true
-        chrome=true
+        reveal()
         return true
     }
     function minimize() {
@@ -66,6 +67,25 @@ C.Popup {
     readonly property bool movie: !!current.video
     property string problem: ""
     property bool chrome: true
+    // Reveal immediately for remote focus navigation. Fade the bars and
+    // side arrows together only while a movie is playing.
+    property real overlayOpacity: 1
+    NumberAnimation {
+        id: fade
+        target: gallery
+        property: "overlayOpacity"
+        to: 0
+        duration: Math.min(200,K.Units.longDuration)
+        easing.type: Easing.OutQuad
+    }
+    onChromeChanged: {
+        // A pause or key press during the fade must immediately restore
+        // visible, focusable controls and cancel the outstanding animation.
+        fade.stop()
+        if (chrome) overlayOpacity=1
+        else if (visible && movie && player.playbackState===MediaPlayer.PlayingState) fade.start()
+        else overlayOpacity=0
+    }
     property int priorVisibility: Window.Windowed
     property real zoom: 1
     property real offsetX: 0
@@ -73,7 +93,7 @@ C.Popup {
     property real progress: -1
     readonly property bool loaded: movie ? !!player.source.toString() : photo.status===Image.Ready
     readonly property real u: ui.scale
-    readonly property bool canHide: visible && movie && chrome && !problem && surface.activeFocus
+    readonly property bool canHide: visible && movie && chrome && !problem && activeFocus
                                     && !drag.active && !seek.pressed
                                     && player.playbackState===MediaPlayer.PlayingState
     Timer {
@@ -81,7 +101,12 @@ C.Popup {
         objectName: "galleryVideoIdle"
         interval: 4000
         running: gallery.canHide
-        onTriggered: if (gallery.canHide) gallery.chrome=false
+        onTriggered: if (gallery.canHide) {
+            // A slider keeps focus after a seek. Never leave subsequent
+            // remote keys going to an invisible control.
+            surface.forceActiveFocus(Qt.OtherFocusReason)
+            gallery.chrome=false
+        }
     }
     onProblemChanged: if (problem) chrome=true
 
@@ -121,6 +146,8 @@ C.Popup {
         else photo.path=current.inlineKey || "files/"+current.id
     }
     function release() {
+        fade.stop()
+        overlayOpacity=chrome ? 1 : 0
         position=-1
         player.stop()
         player.source=""
@@ -176,7 +203,7 @@ C.Popup {
         else player.play()
     }
     function controls(forward) {
-        chrome=true
+        reveal()
         const buttons=[surface, save, minimizeButton, expand, closeButton, previous, next, pager, minus, fit, plus, pause, seek, mute]
             .filter(item=>item.visible && item.enabled)
         const index=buttons.findIndex(item=>item.activeFocus)
@@ -234,6 +261,8 @@ C.Popup {
     component Control : ActionIcon {
         readonly property bool nativeKeys: true
         mediaAction: true
+        onActiveFocusChanged: if (activeFocus && gallery.movie) gallery.reveal()
+        onPressedChanged: if (gallery.movie && gallery.chrome) gallery.reveal()
         implicitWidth: (mediaFace ? 52 : 40)*gallery.u
         implicitHeight: implicitWidth
         opacity: enabled ? 1 : .35
@@ -405,7 +434,8 @@ C.Popup {
             }
         }
         Rectangle {
-            visible: gallery.chrome || !!gallery.problem
+            opacity: gallery.overlayOpacity
+            visible: opacity>0
             width: parent.width
             height: titleBar.implicitHeight+20*gallery.u
             color: "#c0080a0e"
@@ -451,7 +481,8 @@ C.Popup {
         Control {
             id: previous
             anchors { left: parent.left; leftMargin: 12*gallery.u; verticalCenter: parent.verticalCenter }
-            visible: gallery.chrome && gallery.files.length>1
+            opacity: gallery.overlayOpacity * (enabled ? 1 : .35)
+            visible: opacity>0 && gallery.files.length>1
             enabled: gallery.position>0
             glyph: "go-previous"
             tip: qsTr("Previous")
@@ -460,7 +491,8 @@ C.Popup {
         Control {
             id: next
             anchors { right: parent.right; rightMargin: 12*gallery.u; verticalCenter: parent.verticalCenter }
-            visible: gallery.chrome && gallery.files.length>1
+            opacity: gallery.overlayOpacity * (enabled ? 1 : .35)
+            visible: opacity>0 && gallery.files.length>1
             enabled: gallery.position<gallery.files.length-1
             glyph: "go-next"
             tip: qsTr("Next")
@@ -546,7 +578,9 @@ C.Popup {
         }
         Rectangle {
             id: actionStrip
-            visible: gallery.chrome && gallery.loaded && !gallery.problem
+            objectName: "galleryActionStrip"
+            opacity: gallery.overlayOpacity
+            visible: opacity>0 && gallery.loaded && !gallery.problem
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16*gallery.u }
             height: (client.bigscreen ? 68 : 52)*gallery.u
             width: gallery.movie ? Math.min(parent.width-24,650*gallery.u) : (client.bigscreen ? 188 : 164)*gallery.u
@@ -578,7 +612,8 @@ C.Popup {
                     to: Math.max(1,player.duration)
                     value: player.position
                     stepSize: 1000
-                    onMoved: player.position=value
+                    onActiveFocusChanged: if (activeFocus) gallery.reveal()
+                    onMoved: { player.position=value; gallery.reveal() }
                     Keys.onPressed: event=>{
                         if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
                             gallery.controls(event.key===Qt.Key_Down)

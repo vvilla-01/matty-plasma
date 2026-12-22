@@ -74,7 +74,7 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | Arrow keys on TV home | Move between the top controls, current conversation, shortcuts and other channels |
 | Up and Down | Browse messages, rooms, menus and settings |
 | DVD Menu | Focus channel tools in chat, organize a conversation in the guide, or show and hide gallery controls |
-| Left from messages | Focus the channel list. Left again reaches the team rail |
+| Left from messages | Focus channels. Press Left again for Search, Threads, Saved and Mumble, then Left for teams and settings. Right retraces these columns |
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
 | DVD Menu or hold Right on a post | Focus **Jump to recent** or the new-message count when present. Otherwise start at **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
@@ -89,6 +89,8 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | DVD Menu in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
 ### Activity and TV navigation
+
+Press **Down** from **Earlier messages** to resume reading the oldest loaded post. In **Settings → Appearance**, press **OK** on Theme and move through the choices to preview them. **OK** saves the preview. **Back** restores your previous theme.
 
 Open **Home → Messages** for direct and group messages. The channel list omits the automatic Direct Messages dropdown. Favorites and conversations you place in a custom category stay there.
 
@@ -160,9 +162,12 @@ Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a pl
 
 ### Media uploads
 
+On Bigscreen, press **Left** at the start of the composer and **OK** on the paperclip. **Recent** combines Pictures and Videos, including the first level of albums, newest first. Move Left for individual folders, Downloads or the regular file dialog under **Other files**. Press OK on files to select or deselect them across folders. Press **Up** from the top row and **OK** on **Attach** to upload to the draft. Back moves up a folder or cancels the picker. Browsing alone never uploads files. Desktop uses the regular file dialog.
+
 Matty prepares chat attachments locally in the background. Your original stays unchanged. The attachment tile shows compression progress and then upload progress. On TV press **Up** from the composer, select the tile and press **OK** to cancel. Cancelling during preparation sends no file.
 
-- Matty compresses large or high-bitrate recordings to WebM with VP9 and Opus at up to 1080p and 30 fps. It budgets space for audio and tries a smaller encode at up to 720p and 24 fps if the first result exceeds the limit. Supported lossless audio such as WAV and FLAC converts to Ogg Opus.
+- For videos that need compression and are at least 720p or 8 MiB, Matty tries a supported VA-API H.264 encoder first. The tile shows **GPU** during that attempt. The result is MP4 with AAC audio when present. The confined RPM can use Intel i965 and AMD radeonsi when the installed driver and FFmpeg support the encoder.
+- Qubes, software-only sessions and unsupported devices use VP9 and Opus in WebM. Matty also falls back to software if hardware encoding fails or the result fails validation. Both paths target up to 1080p and 30 fps. A smaller software retry targets 720p and 24 fps if needed. Supported lossless audio such as WAV and FLAC converts to Ogg Opus.
 - For images of 128 KiB or more, Matty tries a high-quality JPEG with a 2560-pixel long edge or a lossless PNG. It keeps screenshot pixels intact and leaves animated images animated.
 - Small files and efficient recordings usually skip lossy conversion. Matty still removes identifying metadata. Documents keep their names and contents.
 
@@ -220,7 +225,7 @@ From Dolphin choose **Share with Matty…** for up to ten local files. Select a 
 
 [Watch Twitch in Matty](docs/twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority.
 
-Photos and videos from one post open in a shared gallery. The compact Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+Photos and videos from one post open in a shared gallery. During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The compact Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
@@ -256,7 +261,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.28.1-1.fc45.noarch.rpm ./matty-plasma-selinux-0.28.1-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.29.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.29.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

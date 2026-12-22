@@ -84,7 +84,7 @@ def run(*_):
 
     def switcher():
         if tv:
-            keys(Qt.Key_Left, Qt.Key_Left, Qt.Key_Up, Qt.Key_Up, "OK")
+            keys(Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Up, Qt.Key_Up, "OK")
         else:
             QTest.keyClick(window, Qt.Key_S, Qt.ControlModifier | Qt.ShiftModifier)
         wait(lambda: item("serverSwitcher").property("opened"))

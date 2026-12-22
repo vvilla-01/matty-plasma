@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QSignalSpy, QTest
@@ -217,6 +217,103 @@ class Workspace(unittest.TestCase):
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
+    def test_sidebar_columns_restore_highlight_without_activating(self):
+        def probe(win, client):
+            self.tv(win, client)
+            self.press("Down", "OK", "Down")
+            self.focus("channel-announcements")
+            self.press("Left")
+            self.focus("sidebarSearch")
+            for name in ("sidebarThreads", "sidebarSaved", "sidebarMumble"):
+                self.press("Down")
+                self.focus(name)
+            self.press("Left")
+            self.focus("team-north")
+            self.press("Up")
+            self.focus("directMessages")
+            self.assertTrue(self.qml("activeFocusItem.contentItem.drawing.length>0"))
+            self.press("Right")
+            self.focus("sidebarMumble")
+            client.navigation.emit()  # Rebuild delegates while the middle column has focus.
+            QTest.qWait(120)
+            self.press("Right")
+            self.focus("channel-announcements")
+            self.app.sendEvent(win, QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier, "", True))
+            self.focus("channel-announcements")
+            self.assertEqual(client.channelId, "lounge")
+            self.assertFalse(self.qml("ui.popupFocused || finder.visible"))
+            client.setting("controller", "Keyboard")
+            self.press("Left", "Left", "Right")
+            self.focus("sidebarMumble")
+            self.press("Right", "Return")
+            self.assertEqual(client.channelId, "announcements")
+            self.assertTrue(self.qml("chat.onTimeline"))
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_earlier_button_releases_focus_on_down_back_ok_and_prepend(self):
+        def probe(win, client):
+            self.tv(win, client)
+            client.raw = {
+                f"p{i}": dict(
+                    id=f"p{i}",
+                    channel_id="lounge",
+                    user_id="finn" if i % 2 else "mara",
+                    create_at=1700000000000 + 60000 * i,
+                    message=f"Post {i}",
+                )
+                for i in range(10)
+            }
+            client._render()
+            self.press("Return")
+            QTest.qWait(250)
+            timeline = win.findChild(QObject, "timeline")
+
+            def expect_post(index, key):
+                self.assertTrue(self.qml("chat.onTimeline"))
+                self.assertEqual(timeline.property("currentIndex"), index)
+                self.assertEqual(timeline.property("okTarget"), key)
+
+            # Show the real history header while keeping the demo transport
+            # offline. Only the test controls when an earlier page arrives.
+            with patch.object(client, "_demo", False), patch.object(client, "load") as load:
+                client.changed.emit()
+                self.press(*(["Up"] * 9))
+                expect_post(0, "p0")
+                self.press("Up")
+                self.focus("earlierMessages")
+                self.assertFalse(self.qml("chat.onTimeline"))
+                self.press("Down")
+                expect_post(0, "p0")
+                self.press("Down")
+                expect_post(1, "p1")
+                self.press("Up", "Up", "Back")
+                expect_post(0, "p0")
+                load.assert_not_called()
+                self.press("Up", "OK")
+                load.assert_called_once_with("p0")
+                expect_post(0, "p0")
+                self.press("Up")
+                self.focus("earlierMessages")
+                client.raw["prior"] = dict(client.raw["p0"], id="prior", create_at=1699999940000)
+                client._render()
+                QTest.qWait(180)
+                expect_post(1, "p0")
+                self.press("Up", "Up", "Up")
+                self.focus("jumpToPresent")
+                self.press("Down")
+                expect_post(0, "prior")
+                self.press("Up")
+                self.focus("earlierMessages")
+                client._reached_start = True
+                client.changed.emit()
+                QTest.qWait(120)
+                self.assertFalse(win.findChild(QObject, "earlierMessages").isVisible())
+                self.press("Down")
+                expect_post(1, "p0")
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
     def test_settings_z_order_reload_and_back(self):
         def probe(win, client):
             self.tv(win, client)
@@ -234,12 +331,14 @@ class Workspace(unittest.TestCase):
             self.focus("chooseQuickReactions")
             self.press("Close")
             self.focus("homeSettings")
-            self.press("Down", "OK", "Left", "Left", "Down", "Down", "Down", "OK")
+            self.press("Down", "OK", "Left", "Left", "Left", "Down", "Down", "Down", "OK")
             self.assertTrue(self.qml("preferences.visible"))
             client.setting("collapsed", True)
             QTest.qWait(170)
             self.press("Back")
             self.focus("workspaceSettings")
+            self.press("Right")
+            self.focus("sidebarSearch")
             self.press("Right")
             self.focus("channel-lounge")
             self.press("OK")

@@ -130,7 +130,7 @@ C.ApplicationWindow {
     function playCue(sound) { feedback.play(sound) }
     readonly property real scale: tv ? Math.max(.85, Math.min(4.5, width / 1024, height / 570)) : 1
     readonly property real tvSafe: tv ? Math.round(32*scale) : 0
-    readonly property string theme: client.settings.theme
+    readonly property string theme: preferences.themePreview || client.settings.theme
     readonly property bool night: tv && theme!=="Light"
     readonly property bool dark: night || theme === "OLED" || theme === "Dim" || (theme === "System" && K.Theme.backgroundColor.hslLightness < .5)
     readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : night ? "#0c1527" : K.Theme.backgroundColor

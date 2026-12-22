@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine
-from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -48,6 +48,23 @@ def run(*_):
         QTest.keyClick(window, Qt.Key_J, Qt.ControlModifier)
         QTest.qWait(70)
         check("playbackResize")
+
+    def twitch_card():
+        plugin = QQmlEngine.contextForObject(window).contextProperty("plugin")
+        original = plugin._snapshot
+        streams = list(plugin.streams)
+        streams[0] = dict(streams[0], source="twitch", twitchLogin="fixture")
+        plugin._update(dict(original, twitchEmbed=False, streams=streams))
+        QTest.qWait(100)
+        press(Qt.Key_Down, "pluginCard0")
+        tile = window.activeFocusItem()
+        assert tile.property("watching")
+        for item in tile.findChildren(QQuickItem):
+            if item.isVisible():
+                assert item.property("text") not in ("Open Twitch", "Open on Twitch", "Watch stream")
+        press(Qt.Key_Up, "pluginTab0")
+        plugin._update(original)
+        QTest.qWait(100)
 
     def live_navigation():
         context = QQmlEngine.contextForObject(window)
@@ -103,6 +120,7 @@ def run(*_):
             QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
             QTest.qWait(150)
             check("pluginTab0")
+            twitch_card()
             press(Qt.Key_Down, "pluginCard0")
             press(Qt.Key_Down, "pluginCard1")
             press(Qt.Key_Right, "pluginCard1")

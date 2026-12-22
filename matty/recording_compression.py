@@ -1,4 +1,4 @@
-"""Transcode local screen recordings with Fedora's software codecs, one file at a time."""
+"""Compress recordings on an available VA-API encoder or in software."""
 
 import json
 import math
@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from .outgoing import IMAGE_BRANDS
+from .upload_acceleration import driver_environment, render_nodes
 from .upload_limits import DEFAULT_TARGET, MAX_UPLOAD, MIB, size_text
 
 MIN_RECORDING = MIB
@@ -43,12 +44,15 @@ def memory_file():
     return os.fdopen(os.memfd_create("matty-media"), "w+b", buffering=0)
 
 
-def _run(command, src, dest, cancelled, timeout, limit, report=None):
+def _run(command, src, dest, cancelled, timeout, limit, report=None, driver=None):
     if cancelled.is_set():
         raise ValueError("Cancelled")
     start = time.monotonic()
     src.seek(0)
-    # No paths, shell, ambient credentials, FFREPORT, GPU or network protocols.
+    env = {"LC_ALL": "C"}
+    if driver:
+        env.update(driver_environment(driver))
+    # No source paths, shell, inherited credentials or network protocols.
     with (
         memory_file() as stats,
         subprocess.Popen(
@@ -56,11 +60,13 @@ def _run(command, src, dest, cancelled, timeout, limit, report=None):
             stdin=src,
             stdout=dest,
             stderr=stats if report else subprocess.DEVNULL,
-            env={"LC_ALL": "C"},
+            env=env,
             close_fds=True,
         ) as process,
     ):
         offset = 0
+        previous_size = 0
+        last_output = start
         try:
             while process.poll() is None:
                 if cancelled.wait(0.1) or time.monotonic() - start > timeout:
@@ -72,7 +78,12 @@ def _run(command, src, dest, cancelled, timeout, limit, report=None):
                         times = re.findall(rb"^out_time_us=(\d{1,15})$", block, re.MULTILINE)
                         if times:
                             report(int(times[-1]) / 1_000_000)
-                if os.fstat(dest.fileno()).st_size > limit:
+                size = os.fstat(dest.fileno()).st_size
+                if size != previous_size:
+                    previous_size, last_output = size, time.monotonic()
+                elif driver and time.monotonic() - last_output > 20:
+                    raise ValueError(ERROR)
+                if size > limit:
                     return False
             if process.returncode:
                 raise ValueError(ERROR)
@@ -113,13 +124,15 @@ def _probe(src, kind, cancelled):
         info.seek(0)
         metadata = json.loads(info.read())
     streams = metadata["streams"]
+    if not isinstance(streams, list) or not all(isinstance(s, dict) for s in streams):
+        raise ValueError(ERROR)
     duration = float(metadata["format"].get("duration", 0))
     if not math.isfinite(duration) or duration < 0:
         raise ValueError(ERROR)
     return streams, duration
 
 
-def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, retry, report):
+def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, retry, report, device=None):
     command = [
         "/usr/bin/ffmpeg",
         "-nostdin",
@@ -136,7 +149,10 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         "-threads",
         "2",
     ]
+    if device:
+        command += ["-vaapi_device", device[0]]
     if video:
+        # Keep decoding, rotation and scaling identical across both paths.
         command += ["-hwaccel", "none"]
     command += _input(kind)
     if video:
@@ -149,35 +165,58 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         num, den = map(int, video.get("avg_frame_rate", "0/0").split("/"))
         if den > 0 and num > fps * den:
             scale = f"fps={fps}," + scale
-        command += [
-            "-map",
-            "0:V:0",
-            "-vf",
-            scale,
-            "-fpsmax",
-            str(fps),
-            "-pix_fmt",
-            "yuv420p",
-            "-c:v",
-            "libvpx-vp9",
-            "-b:v",
-            str(bitrate),
-            "-deadline",
-            "realtime",
-            "-cpu-used",
-            "5",
-            "-tune-content",
-            "screen",
-            "-row-mt",
-            "1",
-            "-threads:v",
-            "3",
-        ]
-        if retry and bitrate:
-            # Switch from constrained quality to rate control after a real overshoot.
-            command += ["-minrate", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(2 * bitrate)]
+        command += ["-map", "0:V:0", "-fpsmax", str(fps)]
+        if device:
+            command += [
+                "-vf",
+                scale + ",format=nv12,hwupload",
+                "-c:v",
+                "h264_vaapi",
+                "-b:v",
+                str(bitrate),
+                "-maxrate",
+                str(bitrate * 6 // 5),
+                "-bufsize",
+                str(2 * bitrate),
+                "-g",
+                "60",
+                "-bf",
+                "0",
+                "-sei",
+                "0",
+            ]
         else:
-            command += ["-crf", "35" if retry else "30"]
+            command += [
+                "-vf",
+                scale,
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                "libvpx-vp9",
+                "-b:v",
+                str(bitrate),
+                "-deadline",
+                "realtime",
+                "-cpu-used",
+                "5",
+                "-tune-content",
+                "screen",
+                "-row-mt",
+                "1",
+                "-threads:v",
+                "3",
+            ]
+            if retry and bitrate:
+                command += [
+                    "-minrate",
+                    str(bitrate),
+                    "-maxrate",
+                    str(bitrate),
+                    "-bufsize",
+                    str(2 * bitrate),
+                ]
+            else:
+                command += ["-crf", "35" if retry else "30"]
     command += [
         "-map",
         "0:a?",
@@ -191,7 +230,7 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         "-map_chapters",
         "-1",
         "-c:a",
-        "libopus",
+        "aac" if device else "libopus",
         "-b:a",
         str(audio_rate),
         "-threads:a",
@@ -200,10 +239,10 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         "-fs",
         str(limit + MIB),
         "-f",
-        "webm" if video else "ogg",
+        "mp4" if device else "webm" if video else "ogg",
         "fd:",
     ]
-    return _run(command, src, dest, cancelled, 900, limit, report)
+    return _run(command, src, dest, cancelled, 900, limit, report, device[1] if device else None)
 
 
 def _rates(size, limit, duration, audio_count, retry):
@@ -243,6 +282,8 @@ def compress_recording(name, src, cancelled, limit=MAX_UPLOAD, progress=None):
             return None
         if videos:
             video = videos[0]
+            if any(not 0 < video[key] <= 8192 for key in ("width", "height")):
+                raise ValueError(ERROR)
             pixels = video["width"] * video["height"]
             if (
                 video["disposition"].get("attached_pic")
@@ -253,7 +294,7 @@ def compress_recording(name, src, cancelled, limit=MAX_UPLOAD, progress=None):
                 )
             ):
                 return None
-            if not 0 < pixels <= 35_000_000 or max(video["width"], video["height"]) > 8192:
+            if pixels > 35_000_000:
                 raise ValueError(ERROR)
             raw = video.get("codec_name") in RAW
             # Leave already efficient streams alone. Resolution matters more than file size alone.
@@ -268,11 +309,23 @@ def compress_recording(name, src, cancelled, limit=MAX_UPLOAD, progress=None):
             if not raw and size <= limit:
                 return None
 
-        for attempt in (1, 2):
+        # GPU initialization costs more than it saves on small clips. Try one
+        # available render node, then both existing software quality levels.
+        device = next(render_nodes(), None) if video and (pixels >= 1280 * 720 or size >= 8 * MIB) else None
+        for attempt in (0, 1, 2) if device else (1, 2):
             if cancelled.is_set():
                 raise ValueError("Cancelled")
+            gpu = attempt == 0
             retry = attempt == 2
             bitrate, audio_rate = _rates(size, limit, duration, len(audio), retry)
+            if gpu:
+                # Reserve headroom for rate-control variation and all audio tracks.
+                bitrate = max(600000, min(5000000, pixels * 2))
+                if duration:
+                    budget = int(8 * min(limit * 0.84, DEFAULT_TARGET * 0.84, size * 0.64) / duration)
+                    bitrate = min(bitrate, budget - audio_rate * len(audio))
+                    if bitrate < 400000:
+                        continue
             last = -2
 
             def report(seconds):
@@ -283,39 +336,56 @@ def compress_recording(name, src, cancelled, limit=MAX_UPLOAD, progress=None):
                     progress(attempt, percent)
 
             report(0)
-            with memory_file() as out:
-                fits = _encode(
-                    src,
-                    kind,
-                    video,
-                    bitrate,
-                    out,
-                    cancelled,
-                    limit=limit,
-                    audio_rate=audio_rate,
-                    retry=retry,
-                    report=report if progress else None,
-                )
-                output_size = os.fstat(out.fileno()).st_size
-                if not fits or output_size > limit:
-                    if not raw and size <= limit:
+            try:
+                # Each attempt has its own output. Never reuse data left by a failed driver.
+                with memory_file() as out:
+                    fits = _encode(
+                        src,
+                        kind,
+                        video,
+                        bitrate,
+                        out,
+                        cancelled,
+                        limit=limit,
+                        audio_rate=audio_rate,
+                        retry=retry,
+                        report=report if progress else None,
+                        device=device if gpu else None,
+                    )
+                    size_out = os.fstat(out.fileno()).st_size
+                    if not fits or not 0 < size_out <= limit or (size <= limit and size_out * 8 > size * 7):
+                        if gpu or raw or size > limit:
+                            continue
                         return None
-                    continue
-                if size <= limit and output_size * 8 > size * 7:
-                    if raw:
-                        continue
-                    return None
-                result, length = _probe(out, "matroska" if videos else "ogg", cancelled)
-                codecs = [s.get("codec_name") for s in result]
-                if (
-                    length <= 0
-                    or (duration and abs(duration - length) > 0.25)
-                    or codecs != ["vp9"] * len(videos) + ["opus"] * len(audio)
-                ):
-                    raise ValueError(ERROR)
-                out.seek(0)
-                suffix, mime = (".webm", "video/webm") if videos else (".ogg", "audio/ogg")
-                return Path(name).stem + suffix, mime, out.read()
+                    if gpu:
+                        demux, codecs, suffix, mime = (
+                            "mov",
+                            ["h264"] + ["aac"] * len(audio),
+                            ".mp4",
+                            "video/mp4",
+                        )
+                    elif video:
+                        demux, codecs, suffix, mime = (
+                            "matroska",
+                            ["vp9"] + ["opus"] * len(audio),
+                            ".webm",
+                            "video/webm",
+                        )
+                    else:
+                        demux, codecs, suffix, mime = "ogg", ["opus"], ".ogg", "audio/ogg"
+                    result, length = _probe(out, demux, cancelled)
+                    if (
+                        cancelled.is_set()
+                        or length <= 0
+                        or (duration and abs(duration - length) > 0.25)
+                        or [s.get("codec_name") for s in result] != codecs
+                    ):
+                        raise ValueError(ERROR)
+                    out.seek(0)
+                    return Path(name).stem + suffix, mime, out.read()
+            except (OSError, ValueError, TypeError, KeyError):
+                if not gpu or cancelled.is_set():
+                    raise
         raise RecordingTooLarge(limit)
     except RecordingTooLarge:
         raise

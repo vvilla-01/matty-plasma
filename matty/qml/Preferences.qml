@@ -12,6 +12,10 @@ C.Dialog {
     // A choice has a private preview until the second OK. In particular,
     // browsing past Desktop must not switch modes under the remote user.
     property Item editor: null
+    // Let the window paint the selected theme without saving it. Losing
+    // focus, Back and closing Settings all discard the same private draft.
+    readonly property string themePreview: tv && visible && editor===theme
+                                           ? theme.model[theme.draft] : ""
     property Item enteringFromBelow: null
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
