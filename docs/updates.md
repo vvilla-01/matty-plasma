@@ -1,7 +1,11 @@
 # Signed updates for Fedora 45
 
 > [!NOTE]
-> The update repository is not open yet. Release 0.37.0 is [installed by hand](guide.md#install-on-fedora-45). This page will carry the repository address and the full fingerprint of the package key once the first signed release is out. Do not trust a key from anywhere else.
+> The update repository is not open yet. Release 0.37.0 is [installed by hand](guide.md#install-on-fedora-45). The commands below work once the first signed release is out.
+>
+> - **Address**: `https://vvilla-01.github.io/matty-plasma/fedora/45/`
+> - **Package key fingerprint**: `7F96 C49C 626B 6FCC 1234 F701 B655 C338 EB18 A410`
+> - The same public key is in the source tree as [signing/RPM-GPG-KEY-matty-plasma](../signing/RPM-GPG-KEY-matty-plasma).
 
 Matty Plasma updates through DNF, like the rest of Fedora. Discover, `dnf upgrade` and Qubes Update all pick up new releases from the same repository. The app itself never downloads or installs anything.
 
@@ -17,9 +21,10 @@ The package key is an OpenPGP key used only for this. It is not one of the two M
 
 ## Set up a Fedora desktop once
 
-Set `BASE` to the announced address, including the final slash. Compare the fingerprint that `gpg` prints with the announced one before you continue. Compare it with a second source as well if you can, because a key and a fingerprint from one website only prove that they belong together.
+Compare the fingerprint that `gpg` prints with the one above before you continue. Compare it with a second source as well if you can, because a key and a fingerprint from one website only prove that they belong together.
 
 ```sh
+BASE=https://vvilla-01.github.io/matty-plasma/fedora/45/
 key=RPM-GPG-KEY-matty-plasma
 sudo curl --proto '=https' --fail --silent --show-error --output "/etc/pki/rpm-gpg/$key" "$BASE$key"
 gpg --show-keys --with-fingerprint "/etc/pki/rpm-gpg/$key"
@@ -82,7 +87,7 @@ If an update fails, check the template's updates proxy, the release URL, key val
 
 ## Make the package key
 
-This happens once, on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.
+This was done on 2026-12-22 and is only repeated to replace a lost or exposed key. It runs on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.
 
 ```bash
 tools/package_signing.sh image
