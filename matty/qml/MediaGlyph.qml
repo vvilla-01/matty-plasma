@@ -26,7 +26,7 @@ Loader {
         case "document-edit": return "M3 21 L4 16 16.5 3.5 Q18 2 19.5 3.5 L20.5 4.5 Q22 6 20.5 7.5 L8 20 Z M14 6 L18 10"
         case "transform-crop": return "M6 2 V16 Q6 18 8 18 H22 M18 22 V8 Q18 6 16 6 H2"
         case "plugins": return "M3 5 H8 A3 3 0 1 1 14 5 H19 V10 A3 3 0 1 1 19 16 V21 H14 A3 3 0 1 0 8 21 H3 V16 A3 3 0 1 0 3 10 Z"
-        case "mail-attachment": return "M20.5 11 L12 19.5 C6 25.5 -2 17.5 4 11.5 L12.5 3 C16.5 -1 22.5 5 18.5 9 L10 17.5 C8 19.5 5 16.5 7 14.5 L15 6.5"
+        case "mail-attachment": return "M21.5 10.75 L12.5 19.75 A5.834 5.834 0 0 1 4.25 11.5 L12.5 3.25 A3.89 3.89 0 0 1 18 8.75 L9.75 17 A1.945 1.945 0 0 1 7 14.25 L14.5 6.75"
         case "input-keyboard": return "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.1 M10 9 h.1 M14 9 h.1 M18 9 h.1 M6 12 h.1 M10 12 h.1 M14 12 h.1 M18 12 h.1 M8 15.5 H16"
         case "smiley-add": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M8.7 9 v1 M15.3 9 v1 M8 14 Q12 19 16 14"
         case "mail-send": return "M2 10 L21.5 2.5 14 22 10 14 Z M10 14 L21 3"
@@ -34,7 +34,7 @@ Loader {
         case "audio-input-microphone": return "M9 5 A3 3 0 0 1 15 5 V11 A3 3 0 0 1 9 11 Z M5 10 V11 A7 7 0 0 0 19 11 V10 M12 18 V22 M9 22 H15"
         case "microphone-sensitivity-muted": return "M9 5 A3 3 0 0 1 15 5 V10 M9 9 V11 A3 3 0 0 0 14 13.5 M5 10 V11 A7 7 0 0 0 16.5 16.5 M19 13 V10 M12 18 V22 M9 22 H15 M3 3 L21 21"
         case "document-save": return "M12 2.5 V15 M6.5 10 L12 15.5 17.5 10 M3 15 V19 Q3 21 5 21 H19 Q21 21 21 19 V15"
-        case "document-share": return "M8 11 L16 6 M8 13 L16 18 M8.7 12 A3.1 3.1 0 1 1 2.5 12 A3.1 3.1 0 1 1 8.7 12 M21.5 5 A3 3 0 1 1 15.5 5 A3 3 0 1 1 21.5 5 M21.5 19 A3 3 0 1 1 15.5 19 A3 3 0 1 1 21.5 19"
+        case "document-share": return "M8.32 10.51 L15.68 6.49 M8.32 13.49 L15.68 17.51 M8.7 12 A3.1 3.1 0 1 1 2.5 12 A3.1 3.1 0 1 1 8.7 12 M21.5 5 A3 3 0 1 1 15.5 5 A3 3 0 1 1 21.5 5 M21.5 19 A3 3 0 1 1 15.5 19 A3 3 0 1 1 21.5 19"
         case "view-calendar":
         case "view-calendar-day": return "M5 5 H19 Q21 5 21 7 V19 Q21 21 19 21 H5 Q3 21 3 19 V7 Q3 5 5 5 Z M3 10 H21 M8 2 V7 M16 2 V7 M7 14 h1 M12 14 h1 M17 14 h.1 M7 17.5 h1 M12 17.5 h1"
         case "video-display": return "M5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H5 Q3 17 3 15 V6 Q3 4 5 4 Z M12 17 V21 M8 21 H16"
@@ -90,6 +90,10 @@ Loader {
         id: vector
         Item {
             Shape {
+                // Keep curves antialiased as TV controls scale, without MSAA
+                // on the whole window. Qt's raster backend still uses QPainter.
+                preferredRendererType: Shape.CurveRenderer
+                antialiasing: true
                 anchors.centerIn: parent
                 width: 24
                 height: 24
