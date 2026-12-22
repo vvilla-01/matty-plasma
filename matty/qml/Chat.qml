@@ -23,7 +23,7 @@ FocusScope {
     // Keep its reading position while covered, and only acknowledge the latest
     // post when the conversation is back in view and still following the end.
     readonly property bool readingChat: chatReady && !covered && ui.visible && ui.visibility !== Window.Minimized &&
-        !ui.launching && !ui.launchTransition && !ui.quitting && !ui.tvLanding && !ui.showingPlugin &&
+        !ui.resting && !ui.launching && !ui.launchTransition && !ui.quitting && !ui.tvLanding && !ui.showingPlugin &&
         !ui.focusInActivity && !restore.visible && !quitTv.visible && !reactionDefaults.visible &&
         !details.visible && !directPane.visible && !voiceLogin.visible && !openLink.visible &&
         !upload.visible && !download.visible

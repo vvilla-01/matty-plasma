@@ -20,7 +20,7 @@ C.Dialog {
     readonly property real edge: prefs.tv ? Math.min(ui.tvSafe, ui.height * .056) : 18
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
-        {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,members,colorNames]},
+        {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,burnInProtection,members,colorNames]},
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
@@ -101,7 +101,7 @@ C.Dialog {
                 view.contentY=Math.min(bound,Math.max(0,y-margin))
                 return
             }
-            const last = item===microphone ? microphoneHint : item===useVacuumTube ? tubeHint :
+            const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===useVacuumTube ? tubeHint :
                 item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
@@ -505,6 +505,19 @@ C.Dialog {
                         Choice { id: theme; key: "theme"; model: ["System","Light","Dim","OLED"] }
                         C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Accent") }
                         Choice { id: accent; key: "accent"; model: ["System","Blue","Red"] }
+                    }
+                    Option {
+                        id: burnInProtection
+                        visible: (!prefs.tv || prefs.section===0) && client.settings.theme==="OLED"
+                        key: "burnInProtection"
+                        text: qsTr("OLED burn-in protection")
+                        Accessible.description: burnInHint.text
+                    }
+                    Hint {
+                        id: burnInHint
+                        visible: burnInProtection.visible
+                        text: prefs.tv ? qsTr("Softens bright areas and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10.") :
+                              qsTr("Softens bright areas and moves the picture slightly every minute. Matty dims after 5 minutes without input.")
                     }
                     Option { id: members; visible: !prefs.tv || prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
                     Option { id: colorNames; visible: !prefs.tv || prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }

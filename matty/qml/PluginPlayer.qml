@@ -24,6 +24,9 @@ Item {
     readonly property real u: ui.scale
     readonly property bool expanded: screen.visible
     readonly property bool clipReady: !player.live && player.ready
+    // A moving picture fills the window. A paused or finished one is as still as any page.
+    readonly property bool watching: expanded && player.active && player.ready &&
+        !player.error && !player.paused && !player.ended
     readonly property var info: player.clipInfo
     readonly property bool present: clipReady && !awayFromOwner && !!info.id && plugin.enabled && !plugin.demoMode
     readonly property bool canAct: present && plugin.access==="linked"

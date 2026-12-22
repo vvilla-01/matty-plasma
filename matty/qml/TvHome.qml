@@ -83,6 +83,8 @@ FocusScope {
         anchors { right: parent.right; top: parent.top }
         width: Math.min(parent.width, height*2.15)
         height: parent.height*.72
+        // The bright moon never leaves this corner.
+        opacity: ui.sparePanel ? .4 : 1
         sourceComponent: Landscape {}
     }
     Rectangle {

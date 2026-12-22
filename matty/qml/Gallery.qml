@@ -93,6 +93,7 @@ C.Popup {
     property real progress: -1
     readonly property bool loaded: movie ? !!player.source.toString() : photo.status===Image.Ready
     readonly property real u: ui.scale
+    readonly property bool watching: visible && movie && !problem && player.playbackState===MediaPlayer.PlayingState
     readonly property bool canHide: visible && movie && chrome && !problem && activeFocus
                                     && !drag.active && !seek.pressed
                                     && player.playbackState===MediaPlayer.PlayingState

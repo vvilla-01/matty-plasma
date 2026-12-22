@@ -182,7 +182,7 @@ Rectangle {
             }
         }
     }
-    Landscape { anchors.fill: parent; visible: setup.tv }
+    Landscape { anchors.fill: parent; visible: setup.tv; opacity: ui.sparePanel ? .4 : 1 }
     Rectangle {
         visible: setup.tv
         anchors.fill: parent

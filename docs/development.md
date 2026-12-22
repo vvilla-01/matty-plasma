@@ -57,6 +57,8 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 ## Companion check and tests
 
+`matty/burn_in.py` times the OLED protection and `BurnInGuard.qml` draws it. The offset is a transform on the page and on the popup overlay together, so nothing is laid out again and menus stay beside their buttons. Its window filter runs ahead of the remote's, because a key that only wakes the rest screen must not reach a control. Test a held key, a first click and touch, F8 during a hold-to-talk call, pointer jitter and an on-screen keyboard with `tests/test_burn_in.py`.
+
 The TV-only window filter in `matty/tv_pointer.py` clears Qt Quick hover on remote input, idle and mode changes. It never warps the pointer. Test the first pointer entry, movement, stationary events, delayed tooltips, real clicks and desktop mode with `tests/test_tv_pointer.py`. The Activity tests use temporary settings, simulated posts and a loopback server. They cover keyboard and mouse navigation and late responses after the account changes.
 
 The compatibility baselines are Android commit `b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79` and plugin commit `ff118eddd08b92ed3af8d2b3f0a17d75e0286957`, plus the `app-attest-desktop-*` and `access-app-desktop` fixtures of Matty Plugin 4.9. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
