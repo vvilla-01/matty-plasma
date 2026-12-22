@@ -304,7 +304,7 @@ Matty ships as a pair of unsigned development RPMs. One contains the app and the
 Read the [security and trust guide](security.md). If you received a local build with its checksums, run `bash tools/install_confined.sh --check-only` from the source directory to check the pair. Then run the following commands from the directory containing the RPMs.
 
 ```sh
-sudo dnf install ./matty-plasma-0.36.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.36.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.37.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.37.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

@@ -151,7 +151,12 @@ Rectangle {
                     onClicked: { roster.currentIndex = entry.index; entry.openProfile() }
                     contentItem: RowLayout {
                         spacing: 10*people.u
-                        Avatar { id: face; user: entry.modelData; status: entry.group; size: 33*people.u }
+                        Avatar {
+                            id: face
+                            user: entry.modelData; status: entry.group; size: 33*people.u
+                            // Initials are tinted for the plain panel. Keep that behind them on a look.
+                            Rectangle { z: -1; anchors.fill: parent; radius: width/2; color: ui.panel; visible: entry.dressed }
+                        }
                         ColumnLayout {
                             spacing: 2
                             Layout.fillWidth: true

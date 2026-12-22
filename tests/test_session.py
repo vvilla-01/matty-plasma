@@ -253,7 +253,7 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(client.posts and client.online)
         client.api.token = "another-session"
         client.api.appRefused.emit("app_outdated")
-        self.assertIn("Android", panel.error)
+        self.assertIn("verified copy", panel.error)
         client.api.token = self.server.token
 
     def test_recent_page_precedes_full_refresh_and_clears_on_denial(self):

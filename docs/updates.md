@@ -53,15 +53,15 @@ If an update fails, check the template's updates proxy, the release URL, key val
 
 ## Stage a release
 
-Use a trusted Fedora 45 signing environment with `rpm-sign`, `createrepo_c`, `gnupg2` and `gnupg2-verify`. Build and review the [matching RPM pair](development.md#build-the-local-rpm). Use a dedicated release certificate with a protected signing key. Keep secret material outside the checkout and publication directory. Set `GNUPGHOME` if using a separate signing keyring. Set `BASE` and `FPR` as above. From the source tree, with the two unsigned RPMs in the parent directory, run the following for release 0.36.0-1.
+Use a trusted Fedora 45 signing environment with `rpm-sign`, `createrepo_c`, `gnupg2` and `gnupg2-verify`. Build and review the [matching RPM pair](development.md#build-the-local-rpm). Use a dedicated release certificate with a protected signing key. Keep secret material outside the checkout and publication directory. Set `GNUPGHOME` if using a separate signing keyring. Set `BASE` and `FPR` as above. From the source tree, with the two unsigned RPMs in the parent directory, run the following for release 0.37.0-1.
 
 ```bash
 python3 -IB tools/build_rpm_repo.py --base-url "$BASE" --fingerprint "$FPR" \
-    --output ../repo-0.36.0-1 \
-    ../matty-plasma-0.36.0-1.fc45.noarch.rpm \
-    ../matty-plasma-selinux-0.36.0-1.fc45.noarch.rpm
+    --output ../repo-0.37.0-1 \
+    ../matty-plasma-0.37.0-1.fc45.noarch.rpm \
+    ../matty-plasma-selinux-0.37.0-1.fc45.noarch.rpm
 ```
 
 The builder requires a new output directory under an existing trusted parent. It checks the RPM headers, versions and digests, signs copies, verifies both against the exported certificate in a temporary RPM database, then generates and signs the metadata and the repository configuration. The result includes a public key, `matty-plasma.repo` and its detached signature, two signed RPMs, and `repodata/` with `repomd.xml.asc`. No upload takes place.
 
-When public distribution is ready and authorized, serve only the staged contents at the exact HTTPS base. For GitHub Pages use a **separate public repository** containing just the release files. Keep the private source repository private. Verify that HTTPS serves the files unchanged and test the install and upgrade in a disposable template before announcing the channel. Distribute the primary fingerprint independently. For subsequent releases increase the RPM version or release, keep the same URL and key, and publish the complete new set together.
+When public distribution is ready and authorized, serve only the staged contents at the exact HTTPS base. Keep signing keys and unsigned builds out of it. Verify that HTTPS serves the files unchanged and test the install and upgrade in a disposable template before announcing the channel. Distribute the primary fingerprint independently. For subsequent releases increase the RPM version or release, keep the same URL and key, and publish the complete new set together.

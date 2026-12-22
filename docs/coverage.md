@@ -1,6 +1,15 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.36.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.37.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.37.0
+
+- A signed copy can prove itself to Matty Plugin 4.9 where an administrator accepts computers. [Verification](verification.md#proving-this-computer-to-a-server) shows this computer's fingerprint and the server's reason.
+- Members let in without a stream account can vote on clips and join plans where the server allows it.
+- With Matty Plugin 4.8, names show levels, profiles show a rank card and **Boards** lists chat levels.
+- Profile looks set your name color, the background or picture behind your name, and a profile accent. Open **Your profile → Your look**. Colorful names follow the existing **Color names in chat** setting. GIFs behind names show their first frame.
+- **Plugin access** shows the server's WHIP address for OBS and similar apps.
+- Plugin voice can use TCP on servers that offer it. Leaving a call tells the server at once.
 
 ## Changes in 0.36.0
 
@@ -12,7 +21,7 @@ Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130
 
 - Matty opens with a spinning logo while it restores the initial workspace. Bigscreen goes directly to Home without displaying the server picker or a partially loaded channel list first.
 
-- [Verification](verification.md) shows app file integrity, the plugin manifest and the server session separately. Signed builds require both Matty release signatures. This development build is unsigned.
+- [Verification](verification.md) shows app file integrity, the plugin manifest and the server session separately. Signed builds require both Matty release signatures. Unsigned builds say so.
 - Plugin requests identify Plasma for app checks and minimum versions. Server refusals revoke protected actions for the affected account. Plugin 4.7.0 only accepts Android hardware attestation.
 
 ## Changes in 0.34.0

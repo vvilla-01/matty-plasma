@@ -520,7 +520,7 @@ Item {
                         width: parent.width
                         color: ui.muted
                         text: [qsTr("%1 of %2 XP to level %3").arg(hub.rank.xp || 0).arg(hub.rank.needed || 0).arg((hub.rank.level || 0) + 1),
-                               qsTr("%n message(s) counted", "", hub.rank.messages || 0)].join("  ·  ")
+                               hub.rank.messages === 1 ? qsTr("1 message counted") : qsTr("%1 messages counted").arg(hub.rank.messages || 0)].join("  ·  ")
                     }
                 }
             }

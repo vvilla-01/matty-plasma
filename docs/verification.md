@@ -14,13 +14,22 @@ The file check works offline, including inside a Qubes TemplateVM. Demo mode nev
 
 Plasma uses the plugin's `Matty/<version>` client identifier with an explicit Linux and KDE Plasma platform. A minimum version applies even with the app check off. In **Report only**, the plugin can report an unverified session and still grant access. In **Required**, the session needs a current `app.state = verified` response from the plugin. A refusal clears protected plugin data, pending updates and active plugin playback or voice. Ordinary Mattermost chat remains available. A failed plugin signature is an integrity warning, independent of the administrator's access policy.
 
-### Server integration boundary
+### Proving this computer to a server
 
-[Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/blob/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6/contract/README.md#the-app-check) accepts an Android hardware attestation chain tied to a single-use challenge, the server origin, the user and the session. [Matty Android](https://github.com/vvilla-01/matty/blob/130fa5081dcbb2047b52de190a2e76e640cb715f/docs/PLUGINS.md#checking-each-other) also checks its signing history locally. Those are different checks.
+Matty Plugin 4.9 can accept computers. An administrator turns this on under **System Console → Plugins → Matty → App check** and chooses between approved computers and any signed release. Older plugins only accept an Android hardware attestation, so a server that requires the check stays closed to Plasma there.
 
-**Signing the Plasma release alone cannot satisfy Android hardware attestation.** Plasma reads the server's verdict from `GET /access` on the signed-in connection and handles `app_unverified` and `app_outdated` refusals. It never submits a fabricated Android chain, a local success flag or a copyable public release manifest as proof of the running client.
+When `/access` reports `app.desktop` and there is no current verdict for this version, Matty does the following without a prompt.
 
-For future desktop acceptance, the plugin and Plasma need to agree on a desktop proof the server explicitly supports. Bind it to the current session, server, user, build and fresh challenge. Keep the existing Android policy separate. In Plasma the integration points are `Plugin._check` and `Plugin._refused` in [plugin.py](../matty/plugin.py), the shared [policy](../matty/policy.py) and the [verification report](../matty/verification.py). Re-read the server verdict after any proof exchange. A local file check alone must never grant access.
+1. It checks its own installed files against both release signatures. An unsigned or changed copy stops here and sends nothing.
+2. It opens this computer's P-256 key for that server and account in the desktop wallet, or makes one on first use. With **Remember sessions** off, the key lasts until you sign out.
+3. It requests a single-use challenge, signs the server origin, your user ID, the challenge and the manifest digest, and sends the proof.
+4. It reads `/access` again. Only the server's answer opens anything.
+
+If the server accepts approved computers only, **Settings → Verification** shows this computer's fingerprint. Give it to an administrator, then choose **Prove this computer again**. The fingerprint is worked out on your computer. The sentence after **The server says** comes from the server. Signing out keeps the key, so an approval survives. Deleting the wallet entry makes this a new computer that needs approval again.
+
+This proves less than Android does. The manifest and its signatures are in every copy of a release, so they show which release a computer has and not what it runs. The approved key tells one computer from another. Anyone with access to your unlocked wallet can use that key. See the [plugin's app check](https://github.com/vvilla-01/matty-plugin/blob/main/contract/README.md#the-app-check).
+
+The code is in [attest.py](../matty/attest.py), the proof steps of [plugin.py](../matty/plugin.py), the shared [policy](../matty/policy.py) and the [verification report](../matty/verification.py).
 
 ## Release signing handoff
 
@@ -50,15 +59,15 @@ Coverage includes every regular file in `/usr/share/matty-plasma` except the res
 
 ### 2. Sign the identical manifest bytes twice
 
-Use the existing Matty release signers. Sign the exact bytes from step 1 with no newline conversion or extra wrapping. Place these three files in the RPM source directory beside the source archive.
+On the computer that holds the Matty release keys, run `build/sign-plasma.sh <key folder> matty-plasma-<version>.manifest.txt` from Matty Plugin 4.9 or later. Only the manifest goes there and only the two signature files come back. Sign the exact bytes from step 1 with no newline conversion or extra wrapping. Place these three files in the RPM source directory beside the source archive.
 
-| File for 0.36.0 | Contents |
+| File for 0.37.0 | Contents |
 | --- | --- |
-| `matty-plasma-0.36.0.manifest.txt` | Unchanged manifest |
-| `matty-plasma-0.36.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
-| `matty-plasma-0.36.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
+| `matty-plasma-0.37.0.manifest.txt` | Unchanged manifest |
+| `matty-plasma-0.37.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
+| `matty-plasma-0.37.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
 
-Use raw binary signatures. Base64 is only used for the plugin's HTTP release response. The two algorithms match the [plugin release verifier](https://github.com/vvilla-01/matty-plugin/blob/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6/server/release/release.go). See [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) for the verifier interface.
+Use raw binary signatures. Base64 is only used for the plugin's HTTP release response. The two algorithms match the [plugin release verifier](https://github.com/vvilla-01/matty-plugin/blob/ff118eddd08b92ed3af8d2b3f0a17d75e0286957/server/release/release.go). See [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) for the verifier interface.
 
 ### 3. Rebuild and verify the actual package
 

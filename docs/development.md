@@ -49,6 +49,8 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 - `outbox.py` tracks pending text and file IDs per account and conversation. Only confirmed server posts reach history. `outgoing.py` prepares sanitized media before attachment and avatar uploads. `clip_cards.py` manages scoped lookups for shared clips.
 
+- `attest.py` answers the plugin's app check for computers. `looks.py` validates levels, looks and the WHIP address before QML sees them.
+
 - `push.py`, `push_bus.py` and `webpush.py` implement the optional Linux connector. The RPM supplies its activation service. `share.py` receives local files and text for review, using a [KDE service menu](https://develop.kde.org/docs/apps/dolphin/service-menus/) for files. This descriptor uses KDE's Service type. Run the freedesktop validator on the application launcher.
 - `twitch.py` verifies plugin tickets. `twitch_view.py` runs in the isolated browser helper. `preload.py` schedules foreground reads. See [storage and outbox](cache.md).
 
@@ -56,7 +58,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 The TV-only window filter in `matty/tv_pointer.py` clears Qt Quick hover on remote input, idle and mode changes. It never warps the pointer. Test the first pointer entry, movement, stationary events, delayed tooltips, real clicks and desktop mode with `tests/test_tv_pointer.py`. The Activity tests use temporary settings, simulated posts and a loopback server. They cover keyboard and mouse navigation and late responses after the account changes.
 
-The compatibility baselines are Android commit `130fa5081dcbb2047b52de190a2e76e640cb715f` and plugin commit `dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
+The compatibility baselines are Android commit `b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79` and plugin commit `ff118eddd08b92ed3af8d2b3f0a17d75e0286957`, plus the `app-attest-desktop-*` and `access-app-desktop` fixtures of Matty Plugin 4.9. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
 
 ```sh
 python3 tools/check_companions.py ../matty ../matty-plugin
