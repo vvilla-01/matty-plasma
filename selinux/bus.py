@@ -22,7 +22,8 @@ DESKTOP = "/org/freedesktop/portal/desktop"
 def rules(pid):
     """Command options for a Matty process with this ID."""
     own = [
-        "ceo.villa.MattyPlasma",  # Share menu, second start.
+        # Claimed at every start, for a second start and the share menu.
+        "ceo.villa.MattyPlasma.Share",
         "ceo.villa.MattyPlasma.Push",  # UnifiedPush deliveries.
         "org.mpris.MediaPlayer2.MattyCall.*",  # Call controls on the lock screen.
         *(f"org.kde.StatusNotifierItem-{pid}-{i}" for i in range(1, 5)),

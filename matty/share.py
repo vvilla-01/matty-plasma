@@ -143,18 +143,33 @@ class Share(QObject):
             if not bus.registerObject(OBJECT, SERVICE, self._receiver, QDBusConnection.ExportAllSlots):
                 print("Could not register the Matty window.", file=sys.stderr)
                 return 1
-            if not bus.registerService(SERVICE):
+            if bus.registerService(SERVICE):
+                self._bus = bus
+            else:
                 bus.unregisterObject(OBJECT)
-                # A different profile or an unrelated owner on the bus.
-                # Never send it paths or private text from this profile.
-                print("Another application owns the Matty launch service.", file=sys.stderr)
-                return 1
-            self._bus = bus
+                if self._owned(bus):
+                    # A different profile or an unrelated owner on the bus.
+                    # Never send it paths or private text from this profile.
+                    print("Another application owns the Matty launch service.", file=sys.stderr)
+                    return 1
+                # Nobody has the name, so the bus itself refused it. This
+                # process holds the profile's lock. Open without the service.
+                print("Matty continues without its launch service. Check matty-plasma-bus.", file=sys.stderr)
         if background and not self._bus:
             return 0
         if payload and not self.offer(payload):
             return 1
         return None
+
+    @staticmethod
+    def _owned(bus):
+        call = QDBusMessage.createMethodCall(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner"
+        )
+        call.setArguments([SERVICE])
+        # Without an answer, assume that someone else has it.
+        reply = bus.call(call, QDBus.Block, 1000)
+        return reply.type() != QDBusMessage.ReplyMessage or reply.arguments() != [False]
 
     @staticmethod
     def _forward(bus, payload, background):
