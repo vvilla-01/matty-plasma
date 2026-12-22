@@ -1,8 +1,37 @@
 # Signed updates for Fedora 45
 
-Matty Plasma has no DNF repository or OpenPGP package key yet. The app files in a [release](https://github.com/vvilla-01/matty-plasma/releases) are [signed with the Matty release keys](verification.md), but the RPMs around them are not. To update, download the new pair and install it over the old one. Use [the local installation procedure](selinux.md) until a release maintainer announces both a repository and its independently verifiable key fingerprint. DNF handles updates outside the desktop client.
+> [!NOTE]
+> The update repository is not open yet. Release 0.37.0 is [installed by hand](guide.md#install-on-fedora-45). This page will carry the repository address and the full fingerprint of the package key once the first signed release is out. Do not trust a key from anywhere else.
 
-## Set up a Fedora template once
+Matty Plasma updates through DNF, like the rest of Fedora. Discover, `dnf upgrade` and Qubes Update all pick up new releases from the same repository. The app itself never downloads or installs anything.
+
+Three signatures are involved. DNF checks the first two on every update.
+
+| Signed | Key | Checked by |
+| --- | --- | --- |
+| Repository metadata, which lists each package with its SHA-256 | Package key | DNF, Discover, Qubes Update |
+| Each RPM | Package key | DNF and RPM |
+| The list of app files inside the RPM | [Both Matty release keys](verification.md) | Matty and the plugin |
+
+The package key is an OpenPGP key used only for this. It is not one of the two Matty release keys. Someone who took over the website or the release downloads could not make DNF accept a package without it.
+
+## Set up a Fedora desktop once
+
+Set `BASE` to the announced address, including the final slash. Compare the fingerprint that `gpg` prints with the announced one before you continue. Compare it with a second source as well if you can, because a key and a fingerprint from one website only prove that they belong together.
+
+```sh
+key=RPM-GPG-KEY-matty-plasma
+sudo curl --proto '=https' --fail --silent --show-error --output "/etc/pki/rpm-gpg/$key" "$BASE$key"
+gpg --show-keys --with-fingerprint "/etc/pki/rpm-gpg/$key"
+sudo dnf config-manager addrepo --from-repofile="${BASE}matty-plasma.repo"
+sudo dnf install matty-plasma matty-plasma-selinux
+```
+
+DNF shows the fingerprint again and asks before it trusts the key, once for the metadata and once for the packages. If the fingerprint is wrong, answer no and delete both files. After that, updates arrive with the ordinary Fedora ones. If you installed Matty by hand before, the same commands move you to the repository. Quit Matty, including the tray, after an update and start it again.
+
+The key is read from `/etc/pki/rpm-gpg` on your computer and never from the website. If the website ever offers another key, updates from it are refused, including in Discover and with `dnf -y`. If the website cannot be reached, DNF prints a warning and your other updates continue.
+
+## Set up a Qubes template once
 
 Use a dedicated Fedora 45 template for software from a third party. Run these steps in the template. Keep its networking setting at None. DNF uses the Qubes updates proxy automatically. The three bootstrap downloads below explicitly use the same proxy at `127.0.0.1:8082`. See [Qubes software installation and UpdatesProxy](https://doc.qubes-os.org/en/latest/user/how-to-guides/how-to-install-software.html#updates-proxy).
 
@@ -41,7 +70,7 @@ sudo dnf5 install matty-plasma matty-plasma-selinux
 )
 ```
 
-Check the full fingerprint again at the DNF prompt. Accept only the verified key. DNF keeps a separate keyring for each repository's metadata, so a second import after `rpmkeys` is expected. If a cache reset causes another prompt, repeat the fingerprint check. Leave `pkg_gpgcheck=1` and `repo_gpgcheck=1` enabled. The installed configuration reads its key from the local file and accepts only `matty-plasma` and `matty-plasma-selinux`. See the [DNF5 configuration reference](https://dnf5.readthedocs.io/en/latest/dnf5.conf.5.html#repo-gpgcheck).
+Check the full fingerprint again at the DNF prompt. Accept only the verified key. DNF keeps a separate keyring for each repository's metadata, so a second import after `rpmkeys` is expected. If a cache reset causes another prompt, repeat the fingerprint check. Leave `gpgcheck=1` and `repo_gpgcheck=1` enabled. The installed configuration reads its key from the local file and accepts only `matty-plasma` and `matty-plasma-selinux`. See the [DNF5 configuration reference](https://dnf5.readthedocs.io/en/latest/dnf5.conf.5.html#repo-gpgcheck).
 
 Shut down the template, then restart its running app qubes. Launch Matty and sign in inside the intended app qube. See [Qubes defaults and isolation](qubes.md) and [SELinux verification](selinux.md).
 
@@ -49,19 +78,36 @@ Shut down the template, then restart its running app qubes. Launch Matty and sig
 
 In **Qubes Tools → Qubes Update**, select the template and apply available updates. A template with no online child qubes may need a manual check. Save your work, shut down the updated template and restart its running app qubes if the updater has not already done so. Use the Qubes updater for upgrades. The DNF commands above are for first installation. See [the Qubes update guide](https://doc.qubes-os.org/en/latest/user/how-to-guides/how-to-update.html).
 
-If an update fails, check the template's updates proxy, the release URL, key validity and package versions. Stop on any unexpected key change or signature error. Confirm a replacement fingerprint independently before replacing a key. On an ordinary Fedora 45 desktop, omit the proxy options from the bootstrap downloads and use the normal Fedora updater.
+If an update fails, check the template's updates proxy, the release URL, key validity and package versions. Stop on any unexpected key change or signature error. Confirm a replacement fingerprint independently before replacing a key.
 
-## Stage a release
+## Make the package key
 
-Use a trusted Fedora 45 signing environment with `rpm-sign`, `createrepo_c`, `gnupg2` and `gnupg2-verify`. Build and review the [matching RPM pair](development.md#build-the-local-rpm). Use a dedicated release certificate with a protected signing key. Keep secret material outside the checkout and publication directory. Set `GNUPGHOME` if using a separate signing keyring. Set `BASE` and `FPR` as above. From the source tree, with the two unsigned RPMs in the parent directory, run the following for release 0.37.0-1.
+This happens once, on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.
 
 ```bash
-python3 -IB tools/build_rpm_repo.py --base-url "$BASE" --fingerprint "$FPR" \
-    --output ../repo-0.37.0-1 \
-    ../matty-plasma-0.37.0-1.fc45.noarch.rpm \
-    ../matty-plasma-selinux-0.37.0-1.fc45.noarch.rpm
+tools/package_signing.sh image
+tools/package_signing.sh create-key ~/.local/share/matty-package-signing
 ```
 
-The builder requires a new output directory under an existing trusted parent. It checks the RPM headers, versions and digests, signs copies, verifies both against the exported certificate in a temporary RPM database, then generates and signs the metadata and the repository configuration. The result includes a public key, `matty-plasma.repo` and its detached signature, two signed RPMs, and `repodata/` with `repomd.xml.asc`. No upload takes place.
+The new directory holds `secret.asc`, `revocation.asc` and the public `RPM-GPG-KEY-matty-plasma`. The key is RSA 4096, does not expire and has no passphrase, so only the directory permissions and any disk encryption protect it. Keep an offline backup. Without the key, every user has to repeat the setup with a new one. Never copy the directory into a checkout, a chat or a build machine.
 
-When public distribution is ready and authorized, serve only the staged contents at the exact HTTPS base. Keep signing keys and unsigned builds out of it. Verify that HTTPS serves the files unchanged and test the install and upgrade in a disposable template before announcing the channel. Distribute the primary fingerprint independently. For subsequent releases increase the RPM version or release, keep the same URL and key, and publish the complete new set together.
+## Sign and publish a release
+
+Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.38.0 run the following from the source tree.
+
+```bash
+base=https://vvilla-01.github.io/matty-plasma/fedora/45/
+tools/package_signing.sh sign ~/.local/share/matty-package-signing "$base" \
+    https://github.com/vvilla-01/matty-plasma/releases/download/v0.38.0/ ../signed-0.38.0 \
+    ../matty-plasma-0.38.0-1.fc45.noarch.rpm \
+    ../matty-plasma-selinux-0.38.0-1.fc45.noarch.rpm
+```
+
+It checks the RPM headers, versions and digests, signs copies, verifies them against the exported key in a temporary RPM database, then writes and signs the metadata. The result has two parts and nothing is uploaded.
+
+1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.38.0` and publish it **first**.
+2. `repo/` holds the metadata, the public key and `matty-plasma.repo`. It replaces `fedora/45/` on the `gh-pages` branch. It points at the release from step 1, so the branch never carries the RPMs.
+
+Upload the files unchanged. Afterwards check the new release from a disposable Fedora 45 system, both as an update and as a first installation. Never replace the RPMs of a published release, because the metadata carries their checksums. Raise the version or the RPM release instead, and keep the same address and key.
+
+`python3 -m unittest tests.test_rpm_repo` builds a small repository with a throwaway key. It needs `rpm-build`, `rpm-sign`, `createrepo_c`, `gnupg2`, `gnupg2-verify` and `zstd`, and skips the signing tests without them.

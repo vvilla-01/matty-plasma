@@ -137,7 +137,7 @@ rpmbuild -bb --define "_sourcedir $(realpath ..)" matty-plasma.spec
 
 The build produces matching `matty-plasma` and `matty-plasma-selinux` RPMs. The default build creates unsigned packages. For the two-pass release build, use the [Plasma signing handoff](verification.md#release-signing-handoff).
 
-For release staging and Qubes template setup, see [signed RPM repositories](updates.md). Keep all signing material outside the checkout.
+For the package key, the update repository and Qubes template setup, see [signed updates](updates.md). Keep all signing material outside the checkout.
 
 
 ## Concurrent sessions

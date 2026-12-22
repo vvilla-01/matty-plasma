@@ -301,7 +301,7 @@ The workspace menu contains server plugins, account controls and server switchin
 
 Matty comes as two RPMs. One contains the app and the other provides its SELinux policy. Download both and `SHA256SUMS` from the [latest release](https://github.com/vvilla-01/matty-plasma/releases/latest) into one directory, or [build them yourself](development.md#build-the-local-rpm).
 
-The app inside a release carries a list of its files signed with both Matty release keys. **Settings → Verification** checks it, and Matty Plugin 4.9 uses it to recognize the release. The RPM files themselves have no OpenPGP signature yet, so DNF cannot check who built them. Compare the checksums and read the [security and trust guide](security.md) first.
+The app inside a release carries a list of its files signed with both Matty release keys. **Settings → Verification** checks it, and Matty Plugin 4.9 uses it to recognize the release. The 0.37.0 RPM files themselves have no OpenPGP signature, so DNF cannot check who built them. Later releases come with [signed packages and automatic updates](updates.md). Compare the checksums and read the [security and trust guide](security.md) first.
 
 Run the following commands from the directory containing the RPMs.
 
@@ -318,7 +318,7 @@ The dedicated domains apply to the RPM launchers. With SELinux enabled, Matty re
 ## More guides
 
 - [Build and test Matty](development.md) · [Feature coverage](coverage.md)
-- [Qubes OS and offline defaults](qubes.md) · [SELinux confinement](selinux.md) · [Signed updates for future releases](updates.md)
+- [Qubes OS and offline defaults](qubes.md) · [SELinux confinement](selinux.md) · [Signed automatic updates](updates.md)
 - [Direct Mumble and plugin voice](voice.md) · [Notifications while Matty is closed](push.md) · [Encrypted history](cache.md)
 
 ## License
