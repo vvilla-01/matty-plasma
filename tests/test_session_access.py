@@ -137,6 +137,8 @@ from matty import lock_controls, push_bus, share
 app = QCoreApplication([])
 def owned(name):
     return call(real, D, "/", D, "NameHasOwner", "(s)", name) == (True,)
+from matty.selinux_smoke import _names
+_names(os.environ["DBUS_SESSION_BUS_ADDRESS"])
 service = share.Share()
 assert service.start() is None and service._bus and owned(share.SERVICE)
 push = push_bus.Connector(Mock())
@@ -177,6 +179,22 @@ for number in range(1, 5):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("window opened, second start 0", result.stdout)
                 self.assertNotIn("launch service", result.stderr)
+
+    def test_the_installed_self_test_notices_a_refused_name(self):
+        self.run_client(
+            """
+import os
+from unittest.mock import patch
+from matty import selinux_smoke, share
+with patch.object(share, "SERVICE", "ceo.villa.MattyPlasma.Other"):
+    try:
+        selinux_smoke._names(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+    except RuntimeError as exc:
+        assert "filter refuses" in str(exc)
+    else:
+        raise AssertionError
+"""
+        )
 
     def test_a_refused_name_does_not_keep_the_window_closed(self):
         # As in 0.38.0, whose filter had the wrong name.

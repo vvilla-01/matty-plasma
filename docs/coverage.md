@@ -1,9 +1,10 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.38.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.39.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.38.0
+## Changes in 0.39.0
 
+- Matty starts again. The session bus filter of 0.38.0 refused the name that every normal start needs, so 0.38.0 quit before it opened a window.
 - **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. See [the guide](guide.md#oled-burn-in-protection).
 
 ## Changes in 0.38.0
