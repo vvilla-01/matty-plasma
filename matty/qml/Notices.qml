@@ -32,6 +32,7 @@ Item {
             autoDelete: false
             function act(kind,value="") {
                 if (kind==="open") {
+                    burnIn.wake()
                     ui.show()
                     ui.raise()
                     ui.requestActivate()

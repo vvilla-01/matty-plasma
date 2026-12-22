@@ -20,6 +20,8 @@ DEFAULTS = {
     "tvKeypad": "Predictive",
     "theme": "System",
     "accent": "System",
+    # Applies while the OLED theme is on. Other themes leave the picture alone.
+    "burnInProtection": True,
     "notifications": True,
     "notifyAllDms": True,
     "activityBanners": True,

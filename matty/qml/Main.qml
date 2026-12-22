@@ -140,6 +140,7 @@ C.ApplicationWindow {
                                         controller==="Keyboard" ? "F6" : qsTr("Menu")
     readonly property string toolsKey: controller==="TV remote" ? qsTr("Hold →") : menuKey
     readonly property bool mediaSurface: chat.galleryOpen || playback.expanded
+    readonly property bool watching: playback.watching || chat.viewer.watching
     NavigationFeedback {
         id: feedback
         enabled: ui.tv && ui.active && client.settings.navigationSounds &&
@@ -160,7 +161,10 @@ C.ApplicationWindow {
     readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : night ? "#0c1527" : K.Theme.backgroundColor
     readonly property color panel: night && theme==="System" ? "#15233a" : dark ? Qt.lighter(bg,1.12) : Qt.darker(bg,1.028)
     readonly property color subtle: night && theme==="System" ? "#203450" : dark ? (theme === "OLED" ? "#15161b" : Qt.lighter(bg,1.26)) : Qt.darker(bg,1.065)
-    readonly property color fg: night ? "#f4f8ff" : theme === "System" ? K.Theme.textColor : dark ? "#f1f3f8" : "#1d2735"
+    // An OLED panel wears where a picture stays bright. Lower everything that never moves.
+    readonly property bool sparePanel: theme==="OLED" && !!client.settings.burnInProtection
+    readonly property bool resting: guard.resting
+    readonly property color fg: sparePanel ? "#ccd2db" : night ? "#f4f8ff" : theme === "System" ? K.Theme.textColor : dark ? "#f1f3f8" : "#1d2735"
     readonly property color muted: night ? "#adbed4" : dark ? "#a4afbd" : "#5c6978"
     readonly property color accent: client.settings.accent === "Red" ? (dark ? "#ff8588" : "#bf3541") :
                                 client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : night ? "#72def5" : tv ? "#00647e" : K.Theme.highlightColor
@@ -441,6 +445,7 @@ C.ApplicationWindow {
     TvKeypad { id: remoteTyping }
     Notices {}
     UnreadNotice {}
+    BurnInGuard { id: guard; microphone: callBar.micStatus }
     LaunchSplash {
         id: splash
         anchors.fill: parent
@@ -465,6 +470,8 @@ C.ApplicationWindow {
             spacing: 6*ui.scale
             readonly property bool compact: ui.width<790*ui.scale
             readonly property bool micOn: ui.inCall && !ui.call.muted
+            readonly property string micStatus: !ui.inCall ? "" : micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
+                mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off")
             function controls() {
                 return [callOwner,channels,microphone,leave].filter(item=>item.visible && item.enabled)
             }
@@ -494,11 +501,7 @@ C.ApplicationWindow {
                     font.weight: Font.DemiBold
                     color: ui.fg; textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    text: !ui.inCall ? "" : [
-                        callBar.micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
-                            mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off"),
-                        ui.callName, ui.call.label
-                    ].filter(Boolean).join("  ·  ")
+                    text: !ui.inCall ? "" : [callBar.micStatus, ui.callName, ui.call.label].filter(Boolean).join("  ·  ")
                 }
                 C.Label {
                     Layout.fillWidth: true

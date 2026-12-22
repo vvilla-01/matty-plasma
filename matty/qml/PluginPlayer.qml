@@ -24,6 +24,9 @@ Item {
     readonly property real u: ui.scale
     readonly property bool expanded: screen.visible
     readonly property bool clipReady: !player.live && player.ready
+    // A moving picture fills the window. A paused or finished one is as still as any page.
+    readonly property bool watching: expanded && player.active && player.ready &&
+        !player.error && !player.paused && !player.ended && !player.held
     readonly property var info: player.clipInfo
     readonly property bool present: clipReady && !awayFromOwner && !!info.id && plugin.enabled && !plugin.demoMode
     readonly property bool canAct: present && plugin.access==="linked"
@@ -361,7 +364,14 @@ Item {
                 hoverEnabled: true
                 cursorShape: root.expanded && root.player.live && !root.chrome ?
                              Qt.BlankCursor : Qt.PointingHandCursor
-                onPositionChanged: if (!root.player.live) root.reveal()
+                property point previous: Qt.point(-1,-1)
+                onPositionChanged: mouse => {
+                    // Burn-in protection moves the picture under a parked pointer.
+                    const p=mapToItem(null,mouse.x,mouse.y)
+                    const moved=p.x!==previous.x || p.y!==previous.y
+                    previous=p
+                    if (moved && !root.player.live) root.reveal()
+                }
                 onClicked: {
                     if (root.player.live && !root.expanded) root.expand()
                     else {

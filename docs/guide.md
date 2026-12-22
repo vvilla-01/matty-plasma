@@ -115,6 +115,17 @@ On Bigscreen Home, move Up from the current conversation and then Right three ti
 
 Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
 
+### OLED burn-in protection
+
+Choose **OLED** under **Settings → Appearance → Theme**. **OLED burn-in protection** appears below it and starts on. Turn it off if your screen already does this itself. Other themes hide the setting and leave the picture alone.
+
+- Text is slightly less bright and the landscape artwork is darker.
+- Every minute the picture moves by about one pixel, never more than four from its usual place. On a TV the distance grows with the size of the layout.
+- After five minutes without input Matty dims to half brightness. Messages stay readable, and the next key works as usual.
+- On Bigscreen, a small clock on a black screen follows five minutes later and moves every 20 seconds. It shows whether your microphone is on during a call and how many chats are unread, without any names. The first key, click or touch only brings Matty back. Media keys and push to talk work right away. Messages that arrive behind the clock stay unread.
+
+A clip, live stream or video playing full screen keeps its brightness. Dimming starts to count again when it ends or when you or the streamer pause it. Protection covers Matty's own window, so also let Plasma turn the screen off when idle, and leave your TV's or monitor's own panel care on.
+
 ### Voice to text
 
 Open a channel, message or thread. Hold **● Record** on the HP MCE or TV remote in Bigscreen, or **F9** on a keyboard in either layout. Use the small recording button beside DVD Menu on the HP MCE. **Recorded TV** still opens search and the red color key still goes Home.

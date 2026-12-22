@@ -274,6 +274,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
 
     from .audio_routes import AudioRoutes
     from .background import Background
+    from .burn_in import BurnIn
     from .client import Client
     from .composer import EmojiEditor
     from .connectivity import Connectivity
@@ -346,6 +347,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     keep_interface_offline()
     engine = QQmlApplicationEngine()
     cues = UiSounds(engine)
+    # The push-to-talk key has to reach a call from behind the rest screen.
+    burn_in = BurnIn(engine, passes=lambda key: key == Qt.Key_F8 and mumble.holdMode)
     engine.addImageProvider("matty-preview", media.previewProvider())
     plugin.show_pictures(media.previews)
     for name, obj in dict(
@@ -366,6 +369,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         dictation=dictation,
         microphones=microphones,
         navigationCues=cues,
+        burnIn=burn_in,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
 
@@ -407,6 +411,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     def activate():
         nonlocal pending_token
         token, pending_token = pending_token, ""
+        burn_in.wake()
         _show_window(win, client.bigscreen, app.platformName().startswith("wayland"), token)
 
     def first_frame():
@@ -648,6 +653,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     remote = Remote()
     win.installEventFilter(remote)
     pointer = TvPointer(win)
+    burn_in.watch(win)
     if demo or (not cfg.template and probe is None):
         start = QTimer(win, singleShot=True)
         start.timeout.connect(client.demo if demo else client.restore)
@@ -679,6 +685,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         for signal in (client.changed, client.prefs, client.accountChanged, client.unreadChanged):
             signal.disconnect(sync)
         client.panelChanged.disconnect(bind_panel)
+        burn_in.close()
         win.removeEventFilter(pointer)
         win.removeEventFilter(remote)
         client.twitch.returnRequested.disconnect(show)

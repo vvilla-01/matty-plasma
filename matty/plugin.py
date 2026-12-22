@@ -1123,9 +1123,12 @@ class Plugin(QObject):
             return
         if _map(self._snapshot.get("clips")) != _map(snapshot.get("clips")):
             self._shared.changed()
+        held = self._player.held
         self._snapshot = snapshot
         if self._player.handle and not any(s.get("handle") == self._player.handle for s in self.streams):
             self._player.stop()
+        elif held != self._player.held:
+            self._player.changed.emit()
         if self._visible and self._section == CLIPS:
             if self._clips_version != _map(snapshot.get("clips")).get("version"):
                 self._read("clips")

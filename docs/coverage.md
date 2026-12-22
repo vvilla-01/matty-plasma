@@ -2,6 +2,10 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.38.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.38.0
+
+- **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. See [the guide](guide.md#oled-burn-in-protection).
+
 ## Changes in 0.38.0
 
 - Pictures, video thumbnails and live streams are decoded in separate programs with their own SELinux domains. See [security](security.md).
@@ -149,4 +153,4 @@ Bigscreen now clears idle mouse hover and uses its own quit prompt. [Offline T9]
 | Direct voice | Integrated Mumble via TLS and Opus, per-site default in the plugin panel, server pin, channel tree, initial mute, push to talk, server mute, deafen, per-call output device, sound cues, muted reconnect, headset loss protection and lock screen call controls | See [Voice](voice.md) for identity and transport limits. |
 | Notifications | Simultaneous KDE alerts, per-server counters, scoped read and inline reply, open on the originating server, mute and DM controls, hidden previews, optional tray and per-server [UnifiedPush](push.md) | Closed-app alerts need an available distributor and wallet. Open Matty for reply and read actions. Missed alerts are not guaranteed to be backfilled. Action support depends on the desktop notification service. |
 | Storage | Optional encrypted posts, names and viewed private chat images, GIFs and video previews, incremental updates, board and banner listings, foreground preloading, encrypted outbox, per-user wallet | Up to 400 posts each in 200 chats, 400 pictures and 64 pending posts per account with [storage limits](cache.md). A fresh launch requires authentication to open the workspace. Recovered posts need review. Settings and saved downloads are ordinary files. |
-| Plasma | Plasma launcher and taskbar identity, tray call and playback controls, KDE controls, automatic desktop or TV session layout, full-screen TV home, channel guide, TV settings, D-pad focus, TV keyboard, media keys, lock screen voice controls, system theme, light, dim and OLED chat palettes | Qt key injection covered common couch workflows. Bigscreen uses media shortcuts while locked. Physical remotes, CEC mappings, external file and wallet dialogs, web sign-in and a live Bigscreen login still need hands-on testing. |
+| Plasma | Plasma launcher and taskbar identity, tray call and playback controls, KDE controls, automatic desktop or TV session layout, full-screen TV home, channel guide, TV settings, D-pad focus, TV keyboard, media keys, lock screen voice controls, system theme, light, dim and OLED chat palettes, OLED burn-in protection | Qt key injection covered common couch workflows. Bigscreen uses media shortcuts while locked. Physical remotes, CEC mappings, external file and wallet dialogs, web sign-in and a live Bigscreen login still need hands-on testing. |

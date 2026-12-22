@@ -50,4 +50,6 @@ Item {
             }
         }
     }
+    // The bright moon never leaves its corner.
+    Rectangle { anchors.fill: parent; color: "black"; opacity: .6; visible: ui.sparePanel }
 }
