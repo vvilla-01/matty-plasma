@@ -168,4 +168,6 @@ class InstanceTests(unittest.TestCase):
         bus.registerService.return_value = False
         self.assertEqual(Share().start(text="private text"), 1)
         bus.unregisterObject.assert_called_once()
-        bus.call.assert_not_called()
+        # Only the bus itself is asked, about the name.
+        (((message, *_), _),) = bus.call.call_args_list
+        self.assertEqual((message.service(), message.member()), ("org.freedesktop.DBus", "NameHasOwner"))

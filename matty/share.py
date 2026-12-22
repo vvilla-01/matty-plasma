@@ -154,7 +154,9 @@ class Share(QObject):
                     return 1
                 # Nobody has the name, so the bus itself refused it. This
                 # process holds the profile's lock. Open without the service.
-                print("Matty continues without its launch service. Check matty-plasma-bus.", file=sys.stderr)
+                print(
+                    "Matty continues without its launch service. Check matty-plasma-bus.", file=sys.stderr
+                )
         if background and not self._bus:
             return 0
         if payload and not self.offer(payload):

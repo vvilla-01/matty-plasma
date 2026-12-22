@@ -200,8 +200,8 @@ with patch.object(share, "SERVICE", "ceo.villa.MattyPlasma.Other"):
         # As in 0.38.0, whose filter had the wrong name.
         self.helper.write_text(
             f"#!/bin/sh\nexec {sys.executable} -B -c '"
-            f"import sys; sys.path.insert(0, \"{ROOT}/selinux\"); import bus; "
-            "full = bus.rules; bus.rules = lambda pid: [r for r in full(pid) if not r.endswith(\".Share\")]; "
+            f'import sys; sys.path.insert(0, "{ROOT}/selinux"); import bus; '
+            'full = bus.rules; bus.rules = lambda pid: [r for r in full(pid) if not r.endswith(".Share")]; '
             "sys.exit(bus.main())'\n"
         )
         result = self.start("--desktop")
