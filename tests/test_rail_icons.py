@@ -95,6 +95,35 @@ class RailIcons(unittest.TestCase):
             verify("team-north", "NO", team, True)
             verify("myProfile", "LP", avatar, True)
 
+            button = find(window.contentItem(), "item.objectName === 'team-north'")
+            rim = find(button, "item.objectName === 'teamFrame'")
+            focus = find(button, "item.objectName === 'teamFocus'")
+            self.assertTrue(button.property("chosen"))
+
+            def pixel(x, y):
+                frame = window.grabWindow()
+                pos = button.mapToScene(QPointF(x, y))
+                return frame.pixelColor((pos * frame.devicePixelRatio()).toPoint()).name()
+
+            # An opaque selection fill would show through transparent logos.
+            self.assertEqual(
+                pixel(button.width() * 0.25, button.height() / 2), window.property("rail").name()
+            )
+            self.assertEqual(pixel(button.width() / 2, 1), window.property("accent").name())
+            button.forceActiveFocus(Qt.TabFocusReason)
+            QTest.qWait(75)
+            self.assertTrue(focus.isVisible())
+            self.assertEqual(rim.property("color").alpha(), 0)
+            self.assertEqual(pixel(button.width() / 2, 1), window.property("accent").name())
+            self.assertEqual(
+                pixel(button.width() * 0.25, button.height() / 2), window.property("rail").name()
+            )
+            other = find(window.contentItem(), "item.objectName === 'team-lab'")
+            other.forceActiveFocus(Qt.TabFocusReason)
+            QTest.qWait(50)
+            self.assertFalse(focus.isVisible())
+            self.assertTrue(button.property("chosen"))
+
             client._teams[0]["last_team_icon_update"] = 43
             client.navigation.emit()
             QTest.qWait(70)

@@ -8,7 +8,7 @@ from unittest.mock import Mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QEvent, QObject, Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlApplicationEngine
@@ -103,7 +103,7 @@ class PlayerTests(unittest.TestCase):
         self.assertFalse(self.player.error or self.player.title)
         self.api.request.assert_not_called()
 
-    def test_clips_stop_on_back_but_live_can_dock(self):
+    def player_engine(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("plugin", self.plugin)
         engine.loadData(
@@ -123,6 +123,8 @@ class PlayerTests(unittest.TestCase):
                 property color accent: "blue"
                 property color tint: "navy"
                 property color line: "gray"
+                property color subtle: "black"
+                property bool quitting: false
                 property bool showingPlugin: true
                 property alias expanded: playback.expanded
                 QtObject { id: client; property bool bigscreen: true }
@@ -138,6 +140,85 @@ class PlayerTests(unittest.TestCase):
             QUrl.fromLocalFile(str(QML / "PlayerTest.qml")),
         )
         self.assertTrue(engine.rootObjects())
+        return engine
+
+    def test_live_overlay_releases_picture_and_focus_then_wakes_without_muting(self):
+        engine = self.player_engine()
+        window = engine.rootObjects()[0]
+        controls = window.findChild(QObject, "playbackControls")
+        idle = window.findChild(QObject, "playbackIdle")
+        video = window.findChild(QObject, "playbackVideo")
+
+        def wait_hidden():
+            for _ in range(120):
+                if not controls.property("visible"):
+                    break
+                QTest.qWait(15)
+            self.assertFalse(controls.property("visible"))
+            self.assertFalse(controls.property("enabled"))
+            self.assertEqual(window.activeFocusItem().objectName(), "playbackSurface")
+            self.assertTrue(window.property("expanded"))
+
+        def check_shown():
+            self.assertTrue(controls.property("visible") and controls.property("enabled"))
+            self.assertEqual(controls.property("opacity"), 1.0)
+            self.assertTrue(window.property("expanded"))
+
+        try:
+            window.requestActivate()
+            self.player._open("Live", handle="channel")
+            QTest.qWait(90)
+            check_shown()
+            self.assertFalse(idle.property("running"), "Loading must keep controls visible")
+            idle.setProperty("interval", 250)
+            sink = self.player.sink
+            image = QImage(window.width(), window.height(), QImage.Format_ARGB32)
+            image.fill(Qt.red)
+            sink.setVideoFrame(QVideoFrame(image))
+            self.player._ready = True
+            self.player.changed.emit()
+            self.assertTrue(idle.property("running"))
+            wait_hidden()
+            self.assertEqual(video.property("height"), window.height())
+            self.assertEqual(video.property("width"), window.width())
+            if window.rendererInterface().graphicsApi() == QSGRendererInterface.Software:
+                pixels = window.grabWindow()
+                self.assertEqual(
+                    pixels.pixelColor(pixels.width() // 2, pixels.height() - 3).name(), "#ff0000"
+                )
+            QTest.keyClick(window, Qt.Key_Down)
+            check_shown()
+            self.assertEqual(window.activeFocusItem().objectName(), "playbackMute")
+            QTest.keyClick(window, Qt.Key_Right)
+            self.assertEqual(window.activeFocusItem().objectName(), "playbackResize")
+            wait_hidden()
+            QTest.keyClick(window, Qt.Key_Select)
+            check_shown()
+            self.assertFalse(self.player.muted)
+            wait_hidden()
+            for x in (100, 140, 180):
+                QTest.mouseMove(window, QPoint(x, 100))
+                QTest.qWait(20)
+            check_shown()
+            wait_hidden()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(180, 100))
+            check_shown()
+            self.assertFalse(self.player.muted)
+            wait_hidden()
+            QTest.keyClick(window, Qt.Key_Back)
+            QTest.qWait(320)
+            self.assertFalse(window.property("expanded"))
+            self.assertTrue(controls.property("visible") and controls.property("enabled"))
+            self.assertFalse(idle.property("running"))
+            self.assertTrue(self.player.active and sink.videoFrame().isValid())
+        finally:
+            self.plugin.reset()
+            window.close()
+            engine.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_clips_stop_on_back_but_live_can_dock(self):
+        engine = self.player_engine()
         window = engine.rootObjects()[0]
         self.assertIsInstance(window, QQuickWindow)
         try:

@@ -176,13 +176,14 @@ Rectangle {
     }
     component RailButton: C.ToolButton {
         id: railControl
+        property bool standardFocusRing: true
         readonly property bool nativeKeys: nav.tv
         Keys.onPressed: event=>nav.navigate(railControl,event)
         C.ToolTip.visible: hovered || (nav.tv && activeFocus)
         C.ToolTip.text: Accessible.name
         Rectangle {
             anchors.fill: parent
-            visible: nav.tv && parent.activeFocus
+            visible: railControl.standardFocusRing && nav.tv && railControl.activeFocus
             color: "transparent"
             radius: 11*nav.u
             border.width: Math.round(3*nav.u)
@@ -295,14 +296,30 @@ Rectangle {
                                 width: 46*nav.u; height: width
                                 Accessible.name: modelData.display_name
                                 onClicked: client.selectTeam(modelData.id)
+                                // Selection stays visible while the remote moves
+                                // between teams. Never tint transparent logo pixels.
+                                standardFocusRing: false
+                                readonly property bool pointing: visualFocus || (nav.tv && activeFocus)
                                 background: Rectangle {
-                                    radius: teamItem.chosen ? 13*nav.u : width/2
-                                    color: teamItem.chosen ? "#356acc" : Qt.alpha(ui.fg,teamItem.hovered ? .19 : .09)
-                                    border.color: ui.accent; border.width: teamItem.visualFocus ? 3 : 0
+                                    objectName: "teamFrame"
+                                    radius: 12*nav.u
+                                    color: "transparent"
+                                    border.color: teamItem.chosen ? ui.accent : Qt.alpha(ui.fg, .42)
+                                    border.width: teamItem.chosen ? Math.ceil(3*nav.u) : teamItem.hovered ? 1 : 0
+                                    Rectangle {
+                                        objectName: "teamFocus"
+                                        visible: teamItem.pointing
+                                        anchors.fill: parent
+                                        anchors.margins: teamItem.chosen ? parent.border.width : 0
+                                        radius: Math.max(0, parent.radius - x)
+                                        color: "transparent"
+                                        border.color: ui.fg
+                                        border.width: Math.ceil(2*nav.u)
+                                    }
                                 }
                                 contentItem: C.Label {
                                     visible: teamImage.status!==Image.Ready
-                                    color: teamItem.chosen ? "white" : ui.fg; font.bold: true; font.pixelSize: 18*nav.u
+                                    color: ui.fg; font.bold: true; font.pixelSize: 18*nav.u
                                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: teamItem.modelData.display_name.slice(0,2).toUpperCase()
@@ -310,7 +327,7 @@ Rectangle {
                                 Picture {
                                     id: teamImage
                                     anchors.fill: parent
-                                    anchors.margins: 5*nav.u
+                                    anchors.margins: Math.ceil(3*nav.u) + Math.ceil(2*nav.u) + 1
                                     path: teamItem.modelData.last_team_icon_update ?
                                           "teams/"+teamItem.modelData.id+"/image?_="+teamItem.modelData.last_team_icon_update : ""
                                 }
@@ -318,7 +335,7 @@ Rectangle {
                                     visible: teamItem.chosen ? client.unreadChannels : !!teamItem.modelData.unread
                                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                                     width: 4*nav.u; height: 15*nav.u; radius: width/2
-                                    color: teamItem.chosen ? "white" : ui.accent
+                                    color: teamItem.chosen ? ui.fg : ui.accent
                                 }
                                 Counter {
                                     count: teamItem.chosen ? client.channelMentions : teamItem.modelData.mentions||0

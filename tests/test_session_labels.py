@@ -1,0 +1,41 @@
+"""Device labels as shown by Matty Android for the same Mattermost sessions."""
+
+import unittest
+
+from matty.extra_admin import session_row, short_date
+
+
+class SessionLabels(unittest.TestCase):
+    def test_device_names(self):
+        for props, expected in (
+            (dict(platform="Android", os="Android", browser="Desktop App/0.0"), "Matty on Android"),
+            (dict(os=" Android ", browser=" Desktop App /0.0"), "Matty on Android"),
+            (dict(os="Android", browser="Chrome/131.0"), "Android · Chrome"),
+            (dict(os="Linux", browser="Desktop App/0.0"), "Linux · Desktop App"),
+            (dict(os="Linux", browser="Chrome/131.0"), "Linux · Chrome"),
+            (dict(os="Windows", browser=" Unknown "), "Windows"),
+            (dict(platform="Android", os="Unknown", browser="Desktop App/0.0"), "Desktop App"),
+            (dict(os="Unknown", browser="Unknown"), "Unknown device"),
+            (dict(os=None, browser={"token": "secret"}), "Unknown device"),
+            ({}, "Unknown device"),
+            (None, "Unknown device"),
+            (["Android"], "Unknown device"),
+        ):
+            with self.subTest(props=props):
+                row = session_row({"id": "s1", "props": props})
+                self.assertEqual(row["device"], expected)
+                self.assertFalse(row["pat"])
+
+    def test_token_priority_and_private_fields(self):
+        session = dict(
+            id="s1",
+            token="private",
+            device_id="also private",
+            create_at=100000,
+            last_activity_at=200000,
+            props=dict(type="UserAccessToken", os="Android", browser="Desktop App/0.0", csrf="secret"),
+        )
+        self.assertEqual(
+            session_row(session),
+            dict(id="s1", device="Personal access token", pat=True, used=short_date(200000)),
+        )

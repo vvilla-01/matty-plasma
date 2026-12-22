@@ -16,6 +16,7 @@ Dialog {
     property string error: ""
     // A sheet with its own remote navigation can include the footer in
     // that navigation. Other forms keep their default close/cancel button.
+    property Item initialFocus: null
     property Component tvClose: null
     readonly property Item tvCloseButton: customClose.item
     signal submitted()
@@ -31,7 +32,8 @@ Dialog {
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: {
         view.contentItem.contentY = 0
-        if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
+        if (initialFocus?.visible && initialFocus.enabled) initialFocus.forceActiveFocus(Qt.TabFocusReason)
+        else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
         else dismiss.takeFocus()
     }
     function reveal(item) {

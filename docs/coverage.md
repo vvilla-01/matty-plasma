@@ -1,6 +1,12 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.31.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130fa5081dcbb2047b52de190a2e76e640cb715f) and [Matty Plugin 4.7.0](https://github.com/vvilla-01/matty-plugin/tree/dd46a5fc0695f3b61db9ac2a2fca014e9e8acfa6). The desktop app is a separate 0.32.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.32
+
+- Full-screen Matty Plugin live playback fades its controls after 3.5 idle seconds. OK reveals the controls and Back still docks the player.
+- The profile header places the avatar, name and presence on the selected banner. Other people's profiles open on Message. Android sessions use the same device naming rule as Matty Android.
+- The workspace rail uses a transparent background and a thick outline for the selected team. Remote focus has its own outline.
 
 ## Changes in 0.31
 

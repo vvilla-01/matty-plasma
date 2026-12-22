@@ -73,6 +73,52 @@ def run(*_):
             QApplication.sendEvent(win, QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, 360, 0x10081160, 0))
         QTest.qWait(300)
 
+    def header(with_banner):
+        card = win.findChild(QObject, "profileHeader")
+        banner = win.findChild(QObject, "profileBanner")
+        fade = win.findChild(QObject, "profileFade")
+        assert card.property("hasBanner") == with_banner
+        assert banner.isVisible() == fade.isVisible() == with_banner
+        if with_banner:
+            assert banner.property("ready")
+            assert banner.size() == fade.size() == card.size()
+        for name in ("profileAvatar", "profileName", "profileHandle", "profileClock"):
+            item = win.findChild(QObject, name)
+            if name == "profileClock" and not item.isVisible():
+                continue
+            assert item.isVisible(), name
+            point = item.mapToItem(card, QPointF())
+            assert 0 <= point.x() <= card.width() - item.width() + 1, name
+            assert 0 <= point.y() <= card.height() - item.height() + 1, name
+        ink = win.findChild(QObject, "profileName").property("color")
+        assert ink == (Qt.white if with_banner else win.property("fg"))
+
+    def opening_focus():
+        # New details can arrive well after the initial selection. Keep the
+        # user's current action and switch cleanly to the no-banner layout.
+        uid = "mara"
+        qml("ui.profile({id:'mara',username:'mara',first_name:'Mara',status:'online'})")
+        QTest.qWait(350)
+        assert win.activeFocusItem().objectName() == "profileMessage"
+        header(False)
+        if c.bigscreen:
+            focused("profileMention", Qt.Key_Right)
+        plugin._banners = {"people": {uid: {"v": VERSION, "type": "image/gif", "crop": [0, 0.2, 1, 0.34]}}}
+        plugin._cache[_query("/banner", user=uid, v=VERSION)] = (
+            "data:image/gif;base64," + base64.b64encode(GIF).decode()
+        )
+        plugin._notify()
+        QTest.qWait(200)
+        header(True)
+        assert win.activeFocusItem().objectName() == ("profileMention" if c.bigscreen else "profileMessage")
+        plugin._banners = {}
+        plugin._notify()
+        QTest.qWait(100)
+        header(False)
+        QTest.keyClick(win, Qt.Key_Escape)
+        QTest.qWait(360)
+        print("PASS — Message initially focused, late banner, overlaid identity and no-banner fallback")
+
     def own_actions():
         focused("profileClose")
         focused("changeProfilePicture", Qt.Key_Down)
@@ -109,8 +155,8 @@ def run(*_):
         plugin.cardsChanged.emit()
         qml("ui.profile({id:'mara',username:'mara',first_name:'Mara',status:'online'})")
         QTest.qWait(350)
-        focused("profileClose")
-        focused("watchProfile", Qt.Key_Down)
+        focused("profileMessage")
+        focused("watchProfile", Qt.Key_Up)
         focused("profileSteam", Qt.Key_Right)
         focused("profileMention", Qt.Key_Down)
         focused("profileMention", Qt.Key_Right)
@@ -196,13 +242,14 @@ def run(*_):
                     assert sheet.property("visible")
                     assert sheet.property("height") <= win.height()
                     assert win.findChild(QObject, "profileRanks").property("text").count("Top player") == 4
-                    assert win.findChild(QObject, "profileBanner").property("ready")
+                    header(True)
                     if c.bigscreen and w == 1310:
                         own_actions()
 
                     QTest.keyClick(win, Qt.Key_Escape)
                     QTest.qWait(360)
                     assert not sheet.property("visible"), (qml("ui.popupFocused"), win.activeFocusItem())
+                opening_focus()
                 if c.bigscreen:
                     guest_actions()
                     print(

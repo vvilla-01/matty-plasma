@@ -142,6 +142,8 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and disposable-qube settings.
 
+Full-screen Matty Plugin streams fade the controls after 3.5 seconds of inactivity. Press **OK** or move the mouse to reveal them. **Back** docks the stream and keeps it playing.
+
 Matty Plugin streams use a 300 ms network jitter buffer. Matty smooths corrections from the relay across frames and times the music by audio sample count. Opus can conceal packet loss and use recovery data when the sender supplies it. Playback is independent of the upload encoder.
 
 For a local playback check, quit Matty and start `matty-plasma --bigscreen --live-timing` from a terminal. While watching a Matty Plugin stream, the terminal shows counters every ten seconds. `samples_add` and `samples_drop` count audio samples inserted or removed to repair a timing gap. `opusdec_plc-num-samples` counts decoder concealment, and `rtpjitterbuffer_num-lost` and `rtpjitterbuffer_num-late` cover both tracks. Look for increases while you hear a skip. The counters restart with each stream. They exclude media, user identifiers and URLs. The check is off on normal launches.
@@ -223,7 +225,9 @@ On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
-For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. On Bigscreen profiles, use Left and Right within an action row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. Opening another person's profile focuses **Message**. If they have a banner, their avatar, name and presence appear over it. In the admin session list, **Matty on Android** uses the same device label as the Android app.
+
+On Bigscreen profiles, use Left and Right within an action row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
@@ -267,7 +271,7 @@ For a future release, follow [the signed repository guide](docs/updates.md) once
 The application and its matching SELinux policy are unsigned development RPMs. A source checkout can build it with the [Fedora build instructions](docs/development.md#build-the-local-rpm). Inspect the source and verify the included checksums before installing. Use your own RPM signing process if required by local policy.
 
 ```sh
-sudo dnf install ./matty-plasma-0.31.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.31.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.32.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.32.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

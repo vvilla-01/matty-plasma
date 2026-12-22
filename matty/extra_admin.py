@@ -52,14 +52,24 @@ def short_date(ms):
 
 def session_row(s):
     """Never pass tokens, device IDs or unrelated session metadata to the view."""
-    props = s.get("props") or {}
-    device = " · ".join(
-        v for v in (props.get("os"), (props.get("browser") or "").split("/")[0]) if v and v != "Unknown"
-    )
+    props = s.get("props")
+    if not isinstance(props, dict):
+        props = {}
+    os = props.get("os")
+    browser = props.get("browser")
+    os = os.strip() if isinstance(os, str) else ""
+    browser = browser.partition("/")[0].strip() if isinstance(browser, str) else ""
     pat = props.get("type") == "UserAccessToken"
+    if pat:
+        device = "Personal access token"
+    elif os == "Android" and browser == "Desktop App":
+        # Match Matty Android's sessionDeviceWords. Mattermost classifies its agent as a desktop app.
+        device = "Matty on Android"
+    else:
+        device = " · ".join(v for v in (os, browser) if v and v != "Unknown") or "Unknown device"
     return {
         "id": s.get("id"),
-        "device": "Personal access token" if pat else device or "Unknown device",
+        "device": device,
         "pat": pat,
         "used": short_date(s.get("last_activity_at") or s.get("create_at")),
     }

@@ -166,6 +166,7 @@ Item {
     ExtraSheet {
         id: profileSheet
         objectName: "profileSheet"
+        initialFocus: hub.mine ? null : messageButton
         title: hub.mine ? qsTr("Your profile") : qsTr("Profile")
         tvClose: PanelButton {
             id: closeProfile
@@ -270,24 +271,58 @@ Item {
                 else profileSheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
             }
             onPositioningComplete: if (client.bigscreen && profileSheet.opened) Qt.callLater(reveal)
-            BannerPicture {
-                objectName: "profileBanner"
-                width: profileBody.width
-                height: Math.round(profileSheet.bodyWidth / 3)
-                visible: !!picture && !failed
-                playing: profileSheet.visible && client.settings.autoplayGifs
-                covered: !ui.visible || ui.visibility === Window.Minimized || !profileSheet.activeFocus
-                         || imageFile.visible || bannerEditor.visible
-                         || (profileSheet.contentItem?.contentItem?.contentY || 0) >= height
-                picture: profileSheet.visible ? (hub.activity.banner || "") : ""
-                crop: hub.activity.bannerCrop || []
-            }
             Item {
+                id: header
+                objectName: "profileHeader"
                 width: profileBody.width
-                height: Math.max(avatar.height, names.implicitHeight)
+                readonly property bool hasBanner: !!banner.picture && !banner.failed
+                readonly property int inset: Math.round((hasBanner ? 14 : 2) * ui.scale)
+                readonly property real infoHeight: Math.max(avatar.height, names.implicitHeight)
+                readonly property real infoTop: height - inset - infoHeight
+                height: Math.max(hasBanner ? Math.round(width / 3) : 0, infoHeight + 2 * inset)
+
+                BannerPicture {
+                    id: banner
+                    objectName: "profileBanner"
+                    anchors.fill: parent
+                    visible: header.hasBanner
+                    playing: profileSheet.visible && client.settings.autoplayGifs
+                    covered: !ui.visible || ui.visibility === Window.Minimized || !profileSheet.activeFocus
+                             || imageFile.visible || bannerEditor.visible
+                             || (profileSheet.contentItem?.contentItem?.contentY || 0) >= height
+                    picture: profileSheet.visible ? (hub.activity.banner || "") : ""
+                    crop: hub.activity.bannerCrop || []
+                }
+                // Follow the text block when names wrap. Keep the top of
+                // the chosen crop clear and use the same fade for each GIF frame.
+                Rectangle {
+                    objectName: "profileFade"
+                    visible: header.hasBanner
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#00060b14" }
+                        GradientStop {
+                            position: Math.max(0, header.infoTop - 52 * ui.scale) / header.height
+                            color: "#00060b14"
+                        }
+                        GradientStop { position: header.infoTop / header.height; color: "#9e060b14" }
+                        GradientStop { position: 1; color: "#d4060b14" }
+                    }
+                }
+                Rectangle {
+                    visible: header.hasBanner
+                    anchors.fill: avatar
+                    anchors.margins: -2
+                    radius: width / 2
+                    color: ui.panel
+                    border.color: "#baffffff"
+                    border.width: 2
+                }
                 Avatar {
                     id: avatar
-                    anchors.verticalCenter: parent.verticalCenter
+                    objectName: "profileAvatar"
+                    x: header.inset
+                    y: header.infoTop + (header.infoHeight - height) / 2
                     size: Math.round(64 * ui.scale)
                     user: hub.person
                     status: hub.state.presence || ""
@@ -322,19 +357,22 @@ Item {
                 }
                 Column {
                     id: names
-                    x: avatar.width + Math.round(14 * ui.scale)
-                    width: Math.max(0, parent.width - x)
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: avatar.x + avatar.width + Math.round(14 * ui.scale)
+                    width: Math.max(0, parent.width - x - header.inset)
+                    y: header.infoTop + (header.infoHeight - height) / 2
                     spacing: 2
                     ExtraText {
                         width: parent.width
+                        objectName: "profileName"
+                        color: header.hasBanner ? "white" : ui.fg
                         text: hub.name
                         font.pixelSize: Math.round(21 * ui.scale)
                         font.weight: Font.DemiBold
                     }
                     ExtraText {
                         width: parent.width
-                        color: ui.muted
+                        color: header.hasBanner ? "#edf2fa" : ui.muted
+                        objectName: "profileHandle"
                         text: ["@" + (hub.person.username || ""), hub.words[hub.presence.indexOf(hub.state.presence)],
                                hub.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
                     }
@@ -343,7 +381,7 @@ Item {
                         visible: !!text
                         objectName: "profileClock"
                         text: hub.mine ? "" : hub.state.localTime || ""
-                        color: ui.muted
+                        color: header.hasBanner ? "#edf2fa" : ui.muted
                     }
                 }
             }
@@ -445,6 +483,7 @@ Item {
                 width: profileBody.width
                 spacing: profileBody.gap
                 ProfileAction {
+                    id: messageButton
                     objectName: "profileMessage"
                     text: qsTr("Message")
                     icon.name: client.bigscreen ? "mail-message" : "mail-message-new"

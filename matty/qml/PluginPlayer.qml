@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import QtMultimedia
+import org.kde.kirigami as K
 
 Item {
     id: root
@@ -28,6 +29,11 @@ Item {
                                   plugin.access==="linked" && !plugin.demoMode
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
+    property real overlayOpacity: 1
+    readonly property bool canHide: expanded && chrome && player.active && player.ready &&
+        !player.error && !player.paused && !player.ended &&
+        (player.live ? !mute.pressed && !resizeButton.pressed && !done.pressed
+                     : surface.activeFocus && !seek.pressed)
 
     visible: player.active && (expanded || player.live)
     implicitHeight: expanded ? 0 : Math.round(78 * u)
@@ -52,18 +58,39 @@ Item {
         chrome=true
         if (idle.running) idle.restart()
     }
+    function hideControls() {
+        // Never send the next OK to a hidden mute, dock, or stop button.
+        // Setting focus inside our scope leaves unrelated popups alone.
+        surface.focus=true
+        chrome=false
+    }
+    NumberAnimation {
+        id: fade
+        target: root
+        property: "overlayOpacity"
+        to: 0
+        duration: Math.min(180,K.Units.longDuration)
+        easing.type: Easing.OutQuad
+    }
+    onChromeChanged: {
+        fade.stop()
+        if (chrome) overlayOpacity=1
+        else if (expanded && player.live) fade.start()
+        else overlayOpacity=0
+    }
     Timer {
         id: idle
+        objectName: "playbackIdle"
         interval: 3500
-        running: root.expanded && root.chrome && root.clipReady && !root.player.paused &&
-                 !root.player.ended && surface.activeFocus && !seek.pressed
-        onTriggered: root.chrome=false
+        running: root.canHide
+        onTriggered: if (root.canHide) root.hideControls()
     }
     function elapsed(ms) {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
     }
     function focusControls() {
+        if (expanded) reveal()
         if (expanded && !player.live) { surface.forceActiveFocus(Qt.OtherFocusReason); return }
         resizeButton.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -204,6 +231,7 @@ Item {
         mediaAction: true
         focusPolicy: Qt.StrongFocus
         selected: client.bigscreen && activeFocus
+        onActiveFocusChanged: if (activeFocus && root.expanded && root.player.live) root.reveal()
         implicitWidth: Math.round((mediaFace ? 52 : 38) * root.u)
         Keys.onReturnPressed: click()
         Keys.onEnterPressed: click()
@@ -221,6 +249,19 @@ Item {
         id: stage
         parent: root.expanded ? screen.contentItem : root
         anchors.fill: parent
+        HoverHandler {
+            enabled: root.expanded && root.player.live
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            property point previous: Qt.point(-1,-1)
+            onPointChanged: {
+                if (!hovered) return
+                // Hiding the bar can replay hover under a stationary cursor.
+                const p=point.scenePosition
+                const moved=previous.x>=0 && Math.abs(p.x-previous.x)+Math.abs(p.y-previous.y)>=3
+                if (previous.x<0 || moved) previous=p
+                if (moved) root.reveal()
+            }
+        }
         Keys.onShortcutOverride: event => {
             if (event.key === Qt.Key_Escape) event.accepted = true
         }
@@ -249,14 +290,18 @@ Item {
             Keys.onPressed: event => {
                 if (!root.expanded) return
                 const k=event.key
-                if (k===Qt.Key_Info && root.clipReady) {
-                    if (!event.isAutoRepeat) root.chrome=!root.chrome
+                if (k===Qt.Key_Info && root.player.ready && !root.player.error) {
+                    if (!event.isAutoRepeat) {
+                        if (root.chrome) root.hideControls()
+                        else root.reveal()
+                    }
                     event.accepted=true
                     return
                 }
+                const wakeOnly=root.player.live && !root.chrome
                 root.reveal()
                 if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(k)) {
-                    if (!event.isAutoRepeat) root.playPause()
+                    if (!event.isAutoRepeat && !wakeOnly) root.playPause()
                 } else if (root.clipReady && [Qt.Key_Left,Qt.Key_Right,Qt.Key_MediaRewind,Qt.Key_MediaFastForward].includes(k)) {
                     const back=k===Qt.Key_Left || k===Qt.Key_MediaRewind
                     root.player.seek(root.player.position+(back ? -10000 : 10000))
@@ -269,11 +314,12 @@ Item {
         Rectangle {
             id: bar
             z: root.expanded ? 1 : 0
-            visible: !root.expanded || root.chrome
+            opacity: root.expanded ? root.overlayOpacity : 1
+            visible: opacity>0
             anchors.bottom: parent.bottom
             width: parent.width
             height: root.expanded ? Math.round((client.bigscreen ? 76 : 66) * root.u) : parent.height
-            color: ui.panel
+            color: root.expanded && root.player.live ? Qt.alpha(ui.panel,.9) : ui.panel
             Rectangle {
                 anchors.bottom: parent.bottom
                 width: parent.width
@@ -290,6 +336,7 @@ Item {
             color: "#07090c"
             VideoOutput {
                 id: video
+                objectName: "playbackVideo"
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
             }
@@ -312,15 +359,20 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onPositionChanged: root.reveal()
+                cursorShape: root.expanded && root.player.live && !root.chrome ?
+                             Qt.BlankCursor : Qt.PointingHandCursor
+                onPositionChanged: if (!root.player.live) root.reveal()
                 onClicked: {
-                    if (root.player.live) root.toggleSize()
+                    if (root.player.live && !root.expanded) root.expand()
                     else {
                         root.reveal()
                         surface.forceActiveFocus(Qt.OtherFocusReason)
-                        root.playPause()
+                        if (!root.player.live) root.playPause()
                     }
+                }
+                onDoubleClicked: mouse => {
+                    if (root.expanded && root.player.live) root.minimize()
+                    else mouse.accepted=false
                 }
             }
             QQC.Label {
@@ -338,6 +390,8 @@ Item {
         RowLayout {
             z: 2
             visible: bar.visible
+            opacity: bar.opacity
+            enabled: !root.expanded || root.chrome
             objectName: "playbackControls"
             anchors.fill: bar
             anchors.leftMargin: (root.expanded ? 0 : picture.x + picture.width) + Math.round(12 * root.u)
@@ -417,7 +471,10 @@ Item {
                 objectName: "playbackMute"
                 glyph: root.player.muted ? "audio-volume-muted" : "audio-volume-high"
                 tip: root.player.muted ? qsTr("Unmute") : qsTr("Mute")
-                onClicked: root.player.toggleMute()
+                onClicked: {
+                    if (root.expanded && root.player.live) root.reveal()
+                    root.player.toggleMute()
+                }
             }
             Control {
                 id: vote
