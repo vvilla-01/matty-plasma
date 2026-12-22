@@ -75,13 +75,13 @@ Compared with [Matty Android 0.1.39](https://github.com/vvilla-01/matty/tree/130
 ## Changes in 0.22
 
 - Mixed photo and video previews use each file's proportions. The timeline reuses text documents, prepares nearby posts ahead of the remote and pauses offscreen GIFs. Home, chat, the guide, search, settings and the plugin panel animate without delaying remote input.
-- Supported YouTube links prefer VacuumTube on Fedora. The browser remains available and disposable qubes retain priority. See [chat and media](../README.md#chat-and-media).
+- Supported YouTube links prefer VacuumTube on Fedora. The browser remains available and disposable qubes retain priority. See [chat and media](guide.md#chat-and-media).
 - [Offline T9](prediction.md#improvements-in-022) recognizes additional chat shorthand and improves next-word and two-digit predictions.
 - Cold-start portal registration, quitting while the tray is enabled and a KDE dictionary lookup under SELinux have targeted fixes. See [confinement](selinux.md).
 
 ## Changes in 0.21
 
-- [Categories and channel administration](../README.md#organize-conversations) work on desktop and Bigscreen. Category changes apply to your sidebar in one team. Channel changes affect other members. The [Mattermost channel API](https://github.com/mattermost/mattermost/blob/master/api/v4/source/channels.yaml) and your current roles determine which changes are available.
+- [Categories and channel administration](guide.md#organize-conversations) work on desktop and Bigscreen. Category changes apply to your sidebar in one team. Channel changes affect other members. The [Mattermost channel API](https://github.com/mattermost/mattermost/blob/master/api/v4/source/channels.yaml) and your current roles determine which changes are available.
 - The TV home starts on **Open conversation**. **Messages** opens the inbox without focusing a text field. Closing Settings restores remote focus. The reaction editor and its picker appear above Settings. Voice login, session recovery and confirmation dialogs use TV controls. Scrolling no longer shows direction notices.
 - Live post and reaction updates reuse formatted text, media and cards for unaffected messages. Repeated presence reports with the same status skip the roster rebuild. [Offline T9](prediction.md#improvements-in-021) uses sentence openings, related words and two-digit prefixes to rank suggestions.
 - The RPM can start minimized and restore saved sessions at graphical login. This user preference is off by default and stays out of [Qubes templates](qubes.md). With SELinux enabled, the [RPM launcher](selinux.md) requires enforcing mode. It clears inherited Qt and GStreamer plugin paths and debug settings. The transport limits incoming buffers and filters additional secrets from server errors.
