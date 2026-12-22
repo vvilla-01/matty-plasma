@@ -17,7 +17,7 @@ except ImportError:
 APP = "ceo.villa.MattyPlasma"
 AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
 NAME = "matty-plasma"
-SSO = Path("/usr/libexec/matty-plasma-sso")
+HELPERS = {name: Path("/usr/libexec/matty-plasma-" + name) for name in ("sso", "media", "live", "bus")}
 VIDEO_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".VacuumTube.service")
 VIDEO_HELPER = Path("/usr/libexec/matty-plasma-vacuumtube")
 QUBES_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".Qubes.service")
@@ -82,7 +82,7 @@ class Check:
                     self.fail(path, "private file has multiple hard links")
             if mode & forbidden:
                 self.fail(path, f"unsafe mode {stat.S_IMODE(mode):04o}")
-            if kind in {"launcher", "sso"} and not mode & stat.S_IXUSR:
+            if (kind == "launcher" or kind in HELPERS) and not mode & stat.S_IXUSR:
                 self.fail(path, "launcher is not executable by owner")
         # Use the policy's rules for this lexical path and object class. Comparing
         # only the type permits the SELinux user field to vary by login.
@@ -95,8 +95,8 @@ class Check:
             required = None
             if kind == "launcher":
                 required = "matty_plasma_exec_t"
-            elif kind == "sso":
-                required = "matty_plasma_sso_exec_t"
+            elif kind in HELPERS:
+                required = f"matty_plasma_{kind}_exec_t"
             elif path == self.tree or self.tree in path.parents:
                 required = "matty_plasma_ro_t"
             elif kind in {"config", "cache", "history", "qt"} and owner != 0:
@@ -146,7 +146,8 @@ class Check:
         share = self.prefix / "share"
         self.path(self.prefix / "bin" / NAME, owner, "launcher")
         if self.prefix == Path("/usr"):
-            self.path(SSO, owner, "sso")
+            for kind, helper in HELPERS.items():
+                self.path(helper, owner, kind)
             self.path(VIDEO_SERVICE, owner)
             self.path(VIDEO_HELPER, owner)
             self.path(QUBES_SERVICE, owner)
@@ -183,7 +184,7 @@ class Check:
     def manifest(self):
         """Look up deployed paths without accessing the installed files or staging directory."""
         self.required.add(Path("/usr/bin") / NAME)
-        self.required.add(SSO)
+        self.required.update(HELPERS.values())
         self.required.update((VIDEO_SERVICE, VIDEO_HELPER, QUBES_SERVICE, QUBES_HELPER))
         self.required.add(AUTOSTART)
         for line in sys.stdin:

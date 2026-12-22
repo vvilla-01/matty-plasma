@@ -7,6 +7,7 @@ from gi.repository import Gio, GLib
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from .desktop import APP_ID
+from .session_access import program
 
 SAVER = "org.freedesktop.ScreenSaver"
 ROOT = "org.mpris.MediaPlayer2"
@@ -88,7 +89,7 @@ def plasma_controller(bus, sender):
             credentials.get("UnixUserID") == os.geteuid()
             and type(pid) is int
             and pid > 0
-            and os.readlink(f"/proc/{pid}/exe") in CONTROLLERS
+            and program(pid) in CONTROLLERS
         )
     except (GLib.Error, OSError):
         return False

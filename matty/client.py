@@ -40,6 +40,7 @@ from .qubes import QubeOpener
 from .reading import ReadingPosition, counts_for, system_notice
 from .recent import RecentPages
 from .sample import sample
+from .session_access import portal_links
 from .storage import PAGE, History
 from .timeline import TimelineModel
 from .upload_limits import LARGE_FILE, MAX_UPLOAD, effective_limit, over_limit, server_limit
@@ -3982,8 +3983,11 @@ class Client(QObject):
         elif (player := self._link_player(text)) and self._player_status[player] == "installed":
             if not player.launch(url, lambda ok: self._player_result(player, ok)):
                 self._player_result(player, False)
-        elif not QDesktopServices.openUrl(url):
-            self.feedback.emit("No web browser found.")
+        else:
+            with portal_links():
+                opened = QDesktopServices.openUrl(url)
+            if not opened:
+                self.feedback.emit("No web browser found.")
 
     def _paste_context(self):
         return self.api.epoch, self._gen, self._site, self._myId, self._channelId, self._rootId

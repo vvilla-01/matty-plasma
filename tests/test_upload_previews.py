@@ -122,7 +122,7 @@ class UploadTiles(unittest.TestCase):
     def test_document_and_playlist_never_enter_a_decoder(self):
         c = self.client
         self.assertFalse(picture(b"<svg></svg>"))
-        with patch("matty.upload_previews.QMediaPlayer") as decoder:
+        with patch("matty.upload_previews.decoder.video_frame") as decoder:
             with self.assertRaisesRegex(ValueError, "metadata"):
                 c._upload_bytes("video.webm", b"#EXTM3U\nhttps://example.invalid/stream")
             c._upload_bytes("notes.txt", b"local")
@@ -191,10 +191,10 @@ class UploadTiles(unittest.TestCase):
         self.assertTrue(c._upload_previews.worker.waitForDone(10000))
         self.app.processEvents()
         c._upload_previews._next_frame()
-        self.assertIsNotNone(c._upload_previews.player)
+        self.assertIsNotNone(c._upload_previews.decoding)
         c.removeUpload(0)
         self.assertTrue(self.replies[-1].aborted)
-        self.assertIsNone(c._upload_previews.player)
+        self.assertIsNone(c._upload_previews.decoding)
         self.assertFalse(c._upload_previews.jobs)
 
     def test_tv_strip_navigation_progress_and_last_removal_restore_composer_focus(self):

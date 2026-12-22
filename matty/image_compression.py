@@ -3,11 +3,13 @@
 import struct
 import zlib
 
-from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt
-from PySide6.QtGui import QImage, QImageReader, QImageWriter
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QImageWriter
 
+from . import decoder
 from .outgoing import PNG, sanitize
 from .paste import MAX_BYTES, WORKER_THRESHOLD
+from .picture_info import probe
 
 _SIGNATURES = {"image/jpeg": b"\xff\xd8", "image/png": PNG}
 _LONG_EDGE = 2560
@@ -23,26 +25,14 @@ def compression_candidate(mime, data):
 
 
 def _jpeg(data):
-    source = QBuffer()
-    source.setData(data)
-    if not source.open(QIODevice.ReadOnly):
+    found = probe(data)
+    if not found or found[0] != "jpeg" or max(found[1:]) > 32768:
         return
-    reader = QImageReader(source, b"jpeg")
-    reader.setAutoTransform(True)
-    size = reader.size()
-    if (
-        size.isEmpty()
-        or max(size.width(), size.height()) > 32768
-        or size.width() * size.height() > 64_000_000
-        or reader.imageFormat() == QImage.Format_CMYK8888
-    ):
-        return
-    # Ask the JPEG decoder to scale before applying the EXIF transformation.
+    # The JPEG decoder scales before applying the EXIF transformation.
     # The result is upright even for clients that ignore orientation tags.
-    if max(size.width(), size.height()) > _LONG_EDGE:
-        reader.setScaledSize(size.scaled(QSize(_LONG_EDGE, _LONG_EDGE), Qt.KeepAspectRatio))
-    image = reader.read()
-    if image.isNull() or max(image.width(), image.height()) > _LONG_EDGE:
+    details = {}
+    image = decoder.uploads.picture(data, (_LONG_EDGE, _LONG_EDGE), 64_000_000, details)
+    if image.isNull() or details["cmyk"] or max(image.width(), image.height()) > _LONG_EDGE:
         return
     output = QBuffer()
     if not output.open(QIODevice.WriteOnly):

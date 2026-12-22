@@ -14,8 +14,8 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.banner import GifPreview
 from matty.network import Transport
+from matty.pictures import PreviewProvider
 from matty.plugin import Plugin
 from matty.profile_awards import COINS, MAX_ROWS, profile_awards
 
@@ -111,7 +111,7 @@ class AwardSheet(unittest.TestCase):
         self.assertFalse(self.p.profileAwards)
 
     def window(self):
-        engine = QQmlApplicationEngine()
+        engine = self.engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("plugin", self.p)
         engine.loadData(
             b"""
@@ -129,9 +129,9 @@ class AwardSheet(unittest.TestCase):
                 QtObject { id: client; property bool bigscreen: true }
                 BannerPicture {
                     objectName: "picture"; width: 360; height: 120
-                    // Keep the private AnimatedImage in QML. A recycled
+                    // Keep the private picture item in QML. A recycled
                     // PySide wrapper can expose QMetaObject.property instead.
-                    readonly property int shownFrame: children[0]?.currentFrame ?? -1
+                    readonly property int shownFrame: children[0]?.reelFrame ?? -1
                 }
                 ProfileAwards {
                     objectName: "awards"
@@ -184,13 +184,16 @@ class AwardSheet(unittest.TestCase):
     def test_banner_lingers_holds_and_resumes_without_replacing_source(self):
         from test_banner import GIF
 
-        preview = GifPreview()
-        self.addCleanup(preview.clear)
-        source = preview.show("data:image/gif;base64," + base64.b64encode(GIF).decode())
         window = self.window()
+        provider = PreviewProvider()
+        self.engine.addImageProvider("matty-preview", provider)
+        source = provider.register("banner", "data:image/gif;base64," + base64.b64encode(GIF).decode())
         picture = window.findChild(QQuickItem, "picture")
         picture.setProperty("picture", source)
-        QTest.qWait(125)
+        for _ in range(100):
+            if picture.property("ready"):
+                break
+            QTest.qWait(20)
         self.assertTrue(picture.property("ready"))
         picture.setProperty("covered", True)
         QTest.qWait(180)

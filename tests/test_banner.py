@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from matty.banner import clean_gif, crop_rect, gif_crop, prepare, still_banner
 from matty.network import Transport
+from matty.pictures import PreviewProvider, content
 from matty.plugin import BASE, Plugin
 
 QML = Path(__file__).resolve().parents[1] / "matty" / "qml"
@@ -43,6 +44,8 @@ class Banners(unittest.TestCase):
         self.api.my_id = "me"
         self.api.request = Mock()
         self.p = Plugin(self.api)
+        self.provider = PreviewProvider()
+        self.p.show_pictures(self.provider)
         self.p._access = {"contract": 4, "access": "locked"}
         self.editor = self.p.bannerEditor
         self.p.profile("me")
@@ -180,15 +183,16 @@ class Banners(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare("https://example.org/a.jpg")
         self.current_gif([])
-        path = Path(QUrl(self.editor.draft["source"]).toLocalFile())
-        self.assertEqual(path.read_bytes(), GIF)
+        token = self.editor.draft["source"].removeprefix("movie:")
+        self.assertEqual(content(self.provider.reels[token]), GIF)
         self.p.reset()
-        self.assertFalse(self.editor.draft or path.exists())
+        self.assertFalse(self.editor.draft or self.provider.reels)
         self.editor.save([], True)
         self.api.request.assert_not_called()
 
     def test_qml_remote_crop_animation_and_cancel(self):
         engine = QQmlApplicationEngine()
+        engine.addImageProvider("matty-preview", self.provider)
         engine.rootContext().setContextProperty("plugin", self.p)
         engine.loadData(
             b"""

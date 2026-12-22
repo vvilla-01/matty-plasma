@@ -120,6 +120,9 @@ os.environ["MESA_SHADER_CACHE_DIR"] = str(cache / "matty-plasma")
 os.environ["GST_REGISTRY"] = str(cache / "matty-plasma" / "registry.bin")
 os.environ["GST_REGISTRY_1_0"] = os.environ["GST_REGISTRY"]
 sys.path.insert(0, "/usr/share/matty-plasma")
+from matty.session_access import restrict  # noqa: E402
+
+restrict()
 from matty.__main__ import main  # noqa: E402
 
 # Preserve personal Matty settings at the same path while giving KConfig

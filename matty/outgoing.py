@@ -11,9 +11,10 @@ import struct
 import zlib
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt
-from PySide6.QtGui import QImage, QImageReader, QPainter
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPainter
 
+from . import decoder
 from .banner import clean_gif
 from .paste import encode_png
 
@@ -291,18 +292,8 @@ def _movie(raw):
 
 
 def _redraw(raw):
-    """Use Qt's raster decoders for other recognized photos. Copy upright pixels only."""
-    src = QBuffer()
-    src.setData(raw)
-    src.open(QIODevice.ReadOnly)
-    reader = QImageReader(src)
-    reader.setAutoTransform(True)
-    w, h = reader.size().toTuple()
-    _require(min(w, h) > 0)
-    scale = min(1, (24_000_000 / (w * h)) ** 0.5, 16384 / max(w, h))
-    if scale < 1:
-        reader.setScaledSize(QSize(max(1, int(w * scale)), max(1, int(h * scale))))
-    image = reader.read()
+    """Decode other recognized photos in the picture helper. Copy upright pixels only."""
+    image = decoder.uploads.convert(raw, 24_000_000)
     _require(not image.isNull() and image.width() * image.height() <= 24_000_000)
     pixels = QImage(image.size(), QImage.Format_ARGB32 if image.hasAlphaChannel() else QImage.Format_RGB32)
     _require(not pixels.isNull())

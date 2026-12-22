@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from decoding import settle
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QImage, QTextCursor, QTextDocument
 from PySide6.QtQml import QQmlApplicationEngine
@@ -73,6 +74,7 @@ class ComposerTests(unittest.TestCase):
         self.assertEqual(request.args[:2], ("GET", "/emoji/blob01/image"))
         self.assertTrue(request.kwargs["media"] and request.kwargs["raw"])
         request.args[2](png(color), "", 200, {})
+        settle(self.media)
         self.app.processEvents()
 
     def test_adjacent_objects_preserve_aliases_and_skin_tone(self):
@@ -189,7 +191,7 @@ class ComposerTests(unittest.TestCase):
         self.compose(token * 3, token * 3)
         gif = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
         self.client.req.call_args.args[2](gif, "", 200, {})
-        self.app.processEvents()
+        settle(self.media)
         self.assertEqual(self.doc.toPlainText(), OBJECT * 3)
         self.assertEqual(self.editor.message(), token * 3)
         self.assertEqual(len({self.image_at(i).name() for i in range(3)}), 1)

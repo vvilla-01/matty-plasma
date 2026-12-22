@@ -16,6 +16,9 @@ _APP = "usr/share/matty-plasma"
 _PROGRAMS = (
     "usr/bin/matty-plasma",
     "usr/libexec/matty-plasma-sso",
+    "usr/libexec/matty-plasma-bus",
+    "usr/libexec/matty-plasma-live",
+    "usr/libexec/matty-plasma-media",
     "usr/libexec/matty-plasma-qubes",
     "usr/libexec/matty-plasma-vacuumtube",
 )

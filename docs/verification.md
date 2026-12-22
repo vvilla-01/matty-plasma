@@ -55,7 +55,7 @@ python3 -IB tools/plasma_manifest.py generate "$first" > "$sources/$name.manifes
 
 The canonical ASCII manifest starts with `matty-release-manifest 1`, product `ceo.villa.matty`, kind `plasma`, the exact application version, platform `linux-noarch` and file count. Each remaining line is lowercase SHA-256, decimal byte length and path relative to the filesystem root, separated by single spaces. Paths sort bytewise. Every line ends with LF, including the last.
 
-Coverage includes every regular file in `/usr/share/matty-plasma` except the reserved `release/` directory, `/usr/bin/matty-plasma`, and the SSO, Qubes and VacuumTube helpers in `/usr/libexec`. The app reconstructs the file list from disk, rejecting links and unexpected files. RPM metadata, desktop integration, speech model, SELinux package and system libraries fall outside this check. A self-check can detect drift but cannot establish trust in a replaced verifier.
+Coverage includes every regular file in `/usr/share/matty-plasma` except the reserved `release/` directory, `/usr/bin/matty-plasma`, and the SSO, decoder, live stream, session bus, Qubes and VacuumTube helpers in `/usr/libexec`. The app reconstructs the file list from disk, rejecting links and unexpected files. RPM metadata, desktop integration, speech model, SELinux package and system libraries fall outside this check. A self-check can detect drift but cannot establish trust in a replaced verifier.
 
 ### 2. Sign the identical manifest bytes twice
 

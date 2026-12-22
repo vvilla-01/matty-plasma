@@ -28,13 +28,10 @@ Item {
             radius: 8*ui.scale
             color: still.status === Image.Ready || thumbnail.status === Image.Ready ? "transparent" : ui.subtle
         }
-        Image {
+        Picture {
             id: thumbnail
             anchors.fill: parent
-            source: still.opacity<1 ? tile.file.miniature : ""
-            fillMode: Image.PreserveAspectFit
-            autoTransform: true
-            cache: false
+            path: still.opacity<1 ? tile.file.miniature : ""
         }
         K.Icon {
             visible: !tile.file.video && thumbnail.status!==Image.Ready && still.status!==Image.Ready

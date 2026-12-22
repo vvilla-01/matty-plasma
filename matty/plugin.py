@@ -13,7 +13,6 @@ from urllib.parse import urlencode
 
 from PySide6.QtCore import (
     Property,
-    QBuffer,
     QFileDevice,
     QIODevice,
     QObject,
@@ -25,15 +24,15 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QImageReader
 from PySide6.QtNetwork import QNetworkRequest
 from shiboken6 import isValid
 
 from . import __version__, attest, looks, policy, verification
-from .banner import ROW, BannerEditor, GifPreview, crop_rect
+from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .config import Config, Wallet, check_export, read_regular
 from .network import BOOTSTRAP
+from .picture_info import probe
 from .profile_awards import profile_awards
 from .release import check_release
 from .selfcheck import installed_release
@@ -59,6 +58,9 @@ def _map(value):
     return value if isinstance(value, dict) else {}
 
 
+PANEL_BOX = (720, 720)
+
+
 def _rows(value):
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
@@ -67,24 +69,17 @@ def _query(endpoint, **params):
     return endpoint + "?" + urlencode(params)
 
 
-def _image(raw, kinds=(b"png", b"gif", b"jpeg", b"webp"), side=0):
+def _image(raw, kinds=("png", "gif", "jpeg", "webp"), side=0):
     """Accept only bounded, recognizable picture formats. Never hand a server URL to QML."""
     if not isinstance(raw, bytes) or len(raw) > 8 * 1024**2:
         return ""
-    buf = QBuffer()
-    buf.setData(raw)
-    buf.open(QIODevice.ReadOnly)
-    reader = QImageReader(buf)
-    size = reader.size()
-    fmt = bytes(reader.format())
-    if (
-        fmt not in kinds
-        or (side and max(size.width(), size.height()) > side)
-        or size.isEmpty()
-        or size.width() * size.height() > 16777216
-    ):
+    found = probe(raw)
+    if not found:
         return ""
-    return f"data:image/{fmt.decode()};base64," + base64.b64encode(raw).decode()
+    fmt, width, height = found
+    if fmt not in kinds or (side and max(width, height) > side) or width * height > 16777216:
+        return ""
+    return f"data:image/{fmt};base64," + base64.b64encode(raw).decode()
 
 
 def _download_folder():
@@ -294,7 +289,8 @@ class Plugin(QObject):
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
         self._row_editor = BannerEditor(self, ROW)
-        self._profile_movie = GifPreview()
+        self._cache = collections.OrderedDict()
+        self._gallery = None
         self._profile_awards = []
         self._people = {}
         self._people_revision = 0
@@ -365,7 +361,6 @@ class Plugin(QObject):
         self._invalidate("disconnected")
         self._pending = set()
         self._tags = {}
-        self._cache = collections.OrderedDict()
         self._drop()
         self._notify()
         self.sectionChanged.emit()
@@ -385,7 +380,6 @@ class Plugin(QObject):
         self._player.clear_session()
         self._banner_editor.cancel()
         self._row_editor.cancel()
-        self._profile_movie.clear()
         self._banners_dirty = False
         self._people_timer.stop()
         self._people, self._people_failed = {}, {}
@@ -396,6 +390,8 @@ class Plugin(QObject):
         self._people_updated()
         self._pending.clear()
         self._tags.clear()
+        for path in self._cache:
+            self._forget_picture(path)
         self._cache.clear()
         self._shared.clear()
         self._snapshot = self._accounts = self._boards = self._banners = {}
@@ -1195,16 +1191,22 @@ class Plugin(QObject):
 
     @Slot(str, result=str)
     def lookPicture(self, uid):
+        path = self._look_path(uid)
+        return self._shown(path, profile=True, look=True) if path else ""
+
+    def _look_path(self, uid):
         picture = self._look(uid).get("picture")
-        if not picture or not self.lookPictures:
-            return ""
-        return self._picture(_query("/look/picture", user=uid, v=picture["v"]), profile=True, look=True)
+        if picture and self.lookPictures:
+            return _query("/look/picture", user=uid, v=picture["v"])
+        return ""
 
     def editable_picture(self, banner):
         if banner:
             return self._banner_row(), self._banner()
         uid = self.api.my_id
-        return self._look(uid).get("picture", {}), self.lookPicture(uid)
+        return self._look(uid).get("picture", {}), self._picture(
+            self._look_path(uid), profile=True, look=True
+        )
 
     def look_changed(self):
         if "looks" in self._pending:
@@ -1349,7 +1351,7 @@ class Plugin(QObject):
         if ident not in self._shared.visible:
             return ""
         thumb = self.sharedClip(ident).get("thumb")
-        return self._picture(_query("/clips/thumb", id=ident, v=thumb)) if thumb else ""
+        return self._shown(_query("/clips/thumb", id=ident, v=thumb)) if thumb else ""
 
     @Slot(str)
     def retryClip(self, ident):
@@ -1595,10 +1597,11 @@ class Plugin(QObject):
 
             def loaded(data, error, *_):
                 self._pending.discard(key)
-                limits = ((b"gif", b"jpeg"), 640) if look else ()
+                limits = (("gif", "jpeg"), 640) if look else ()
                 self._cache[key] = "" if error else _image(data, *limits)
                 while len(self._cache) > 60 or sum(len(s) for s in self._cache.values()) > 32 * 1024**2:
-                    self._cache.popitem(last=False)
+                    old = self._cache.popitem(last=False)[0]
+                    self._forget_picture(old)
                 if profile:
                     self._notify()
                 else:
@@ -1607,12 +1610,32 @@ class Plugin(QObject):
             self._request("GET", path, loaded, raw=True, media=True)
         return ""
 
+    def show_pictures(self, provider):
+        """Interface pictures come from here once another process has decoded them."""
+        self._gallery = provider
+        provider.ready.connect(self._decoded)
+
+    def _forget_picture(self, path):
+        if self._gallery:
+            self._gallery.drop("panel:" + path)
+
+    def _decoded(self, key, _):
+        if key.startswith("panel:"):
+            self._notify()
+            self.imagesChanged.emit()
+
+    def _shown(self, path, **kind):
+        src = self._picture(path, **kind)
+        if not src or not self._gallery:
+            return ""
+        return self._gallery.register("panel:" + path, src, PANEL_BOX, "panel")
+
     @Slot(str, str, result=str)
     def preview(self, kind, key):
         if kind == "clip":
             row = next((c for c in self._clips if c.get("id") == key), {})
             if row.get("thumb"):
-                return self._picture(_query("/clips/thumb", id=key, v=row["thumb"]))
+                return self._shown(_query("/clips/thumb", id=key, v=row["thumb"]))
         elif kind == "stream":
             row = next((s for s in self.streams if s.get("handle") == key), {})
             for prop, route in (
@@ -1622,18 +1645,19 @@ class Plugin(QObject):
                 ("pictureVersion", "/channel/picture"),
             ):
                 if row.get(prop):
-                    return self._picture(_query(route, handle=key, v=row[prop]))
+                    return self._shown(_query(route, handle=key, v=row[prop]))
         return ""
 
     def _banner_row(self):
         row = _map(_map(self._banners.get("people")).get(self._profile))
         return row if re.fullmatch("[0-9a-f]{16}", str(row.get("v", ""))) else {}
 
-    def _banner(self):
+    def _banner_path(self):
         row = self._banner_row()
-        if row:
-            return self._picture(_query("/banner", user=self._profile, v=row["v"]), profile=True)
-        return ""
+        return _query("/banner", user=self._profile, v=row["v"]) if row else ""
+
+    def _banner(self):
+        return self._picture(self._banner_path(), profile=True)
 
     @Slot(str)
     def profile(self, uid):
@@ -1642,7 +1666,6 @@ class Plugin(QObject):
         if uid != self._profile:
             self._banner_editor.cancel()
             self._row_editor.cancel()
-            self._profile_movie.clear()
             self._rank = {}
             self._look_error = ""
             self.lookChanged.emit()
@@ -1663,7 +1686,6 @@ class Plugin(QObject):
         self._profile = ""
         self._seen = {}
         self._rank = {}
-        self._profile_movie.clear()
         self._refresh_profile_awards()
 
     def _profile_fan(self, uid):
@@ -1743,7 +1765,7 @@ class Plugin(QObject):
             "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),
             "fan": str(fan.get("fan") or ""),
             "fanHours": fan.get("hours", 0),
-            "banner": self._profile_movie.show(self._banner()) if banner else "",
+            "banner": self._shown(self._banner_path(), profile=True) if banner else "",
             "bannerType": str(banner.get("type") or ""),
             "bannerCrop": crop_rect(banner.get("crop")),
             "hasBanner": bool(banner),
@@ -1756,8 +1778,9 @@ class Plugin(QObject):
             history.keep("banners", None)
         row = self._banner_row()
         if row and row["v"] != _map(data).get("v"):
-            self._profile_movie.clear()
-            self._cache.pop(_query("/banner", user=self._profile, v=row["v"]), None)
+            path = _query("/banner", user=self._profile, v=row["v"])
+            self._cache.pop(path, None)
+            self._forget_picture(path)
         self._banners_dirty = "banners" in self._pending
         self._tags.pop("banners", None)
         self._banners = {}

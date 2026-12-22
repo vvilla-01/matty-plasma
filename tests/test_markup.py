@@ -134,7 +134,7 @@ class Markup(unittest.TestCase):
             QImage(width, height, QImage.Format.Format_RGB32).save(buffer, kind)
             return bytes(buffer.data())
 
-        limits = (b"gif", b"jpeg"), 640
+        limits = ("gif", "jpeg"), 640
         self.assertTrue(_image(picture("JPEG", 640, 100), *limits))
         self.assertFalse(_image(picture("JPEG", 641, 100), *limits))
         self.assertFalse(_image(picture("PNG", 600, 100), *limits))

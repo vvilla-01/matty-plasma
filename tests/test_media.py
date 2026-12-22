@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from decoding import settle
 from PySide6.QtCore import Property, QBuffer, QEvent, QIODevice, QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtNetwork import QHostAddress, QTcpServer
@@ -106,8 +107,12 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(rows[0]["hasDimensions"])
         self.assertFalse(rows[1]["hasDimensions"])
         self.assertEqual(rows[1]["aspect"], 16 / 9)
-        self.assertEqual(rows[0]["miniature"], image_source(sample))
-        self.assertTrue(rows[0]["miniature"].startswith("data:image/png;base64,"))
+        self.assertEqual(rows[0]["miniature"], "mini/a")
+        self.assertEqual(self.media.miniatures["mini/a"], image_source(sample))
+        self.assertFalse(rows[1]["miniature"] or self.media.image("mini/b"))
+        self.assertFalse(self.media.image("mini/a"))
+        settle(self.media)
+        self.assertTrue(self.media.image("mini/a").startswith("image://matty-preview/"))
         self.assertFalse(image_source(sample, pixels=10))
         self.assertFalse(image_source(b"<svg/>"))
         self.assertEqual(rows[1]["name"], "_bad_name.mp4")
@@ -135,6 +140,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(m.still_key, "files/v/still")
         self.assertIsNone(m.fd)
         self.client.pending[3][1](png(), "", 200, {})
+        settle(m)
         self.assertTrue(m.image("files/x"))
         self.client.sessionEnded.emit()
         self.assertFalse(m.cache)
@@ -187,11 +193,11 @@ class MediaTests(unittest.TestCase):
             self.until(lambda: root.aspect() == 0.5 and self.media.decodedPreview(preview(name)))
 
         try:
-            with patch("matty.media.PREVIEW_BUDGET", 3 * 1024**2):
+            with patch.dict("matty.pictures.BUDGETS", chat=3 * 1024**2):
                 load("one")
                 token = provider.tokens[preview("one")]
-                self.assertEqual(provider.pixels[token].size().toTuple(), (540, 1080))
-                self.assertGreater(provider.used, 0)
+                self.assertEqual(provider.pixels["chat"][token].size().toTuple(), (540, 1080))
+                self.assertGreater(provider.used["chat"], 0)
                 root.save()
                 display("one")
                 self.assertTrue(root.reused())
@@ -202,15 +208,16 @@ class MediaTests(unittest.TestCase):
                     self.assertEqual(root.aspect(), 0.5)
                 self.assertEqual(len(self.client.pending), 1)
                 load("two")
-                self.assertNotIn(token, provider.pixels)
-                self.assertLessEqual(provider.used, 3 * 1024**2)
+                self.assertNotIn(token, provider.pixels["chat"])
+                self.assertLessEqual(provider.used["chat"], 3 * 1024**2)
                 display("one")
                 # Correct shape is available before the background decode.
                 self.assertEqual(root.aspect(), 0.5)
                 self.until(lambda: self.media.decodedPreview(preview("one")))
                 self.assertEqual(len(self.client.pending), 2)
                 self.client.sessionEnded.emit()
-                self.assertFalse(provider.sources or provider.pixels or provider.aspects or provider.used)
+                self.assertFalse(provider.sources or any(provider.pixels.values()) or provider.aspects)
+                self.assertFalse(any(provider.used.values()))
                 self.assertTrue(provider.requestImage(token, None, None).isNull())
                 root.setProperty("files", [])
                 load("one")
@@ -229,11 +236,13 @@ class MediaTests(unittest.TestCase):
                 self.media.image(key)
                 self.client.pending[-1][1](sample, "", 200, {})
             self.assertNotIn("files/large", self.media.cache)
-            self.assertEqual(self.media.image("users/user/image?_=1"), source)
+            self.assertEqual(self.media.cache["users/user/image?_=1"], source)
+            settle(self.media)
+            self.assertTrue(self.media.image("users/user/image?_=1"))
             self.media.image("emoji/custom/image")
             self.client.pending[-1][1](sample, "", 200, {})
             self.assertNotIn("files/pic/preview", self.media.cache)
-            self.assertEqual(self.media.image("users/user/image?_=1"), source)
+            self.assertTrue(self.media.image("users/user/image?_=1"))
             self.assertEqual(len(self.client.pending), 5)
         self.client.sessionEnded.emit()
         self.assertFalse(self.media.cache)
@@ -278,6 +287,7 @@ class MediaTests(unittest.TestCase):
     def test_video_tile_recovers_missing_server_preview(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("client", self.client)
+        engine.addImageProvider("matty-preview", self.media.previewProvider())
         engine.rootContext().setContextProperty("media", self.media)
         qml = Path(__file__).resolve().parents[1] / "matty/qml/TileHarness.qml"
         engine.loadData(
@@ -343,7 +353,7 @@ class MediaTests(unittest.TestCase):
                 206,
                 {"content-range": f"bytes {offset if stale else 0}-{size - 1}/{size}"},
             )
-            self.assertIsNone(self.media.decoder)
+            self.assertIsNone(self.media._decoding)
             self.assertEqual(bool(self.media.still_key), stale)
             self.assertFalse(self.media.cache)
 
@@ -387,7 +397,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(options["headers"]["Range"], f"bytes={offset}-{size - 1}")
         respond(tail, "", 206, {"content-range": f"bytes {offset}-{size - 1}/{size}"})
         self.until(lambda: not self.media.still_key)
-        self.assertTrue(self.media.image(key).startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.media.cache[key].startswith("data:image/jpeg;base64,"))
         self.assertEqual(len(self.client.pending), 2)
 
     def test_loopback_incremental_and_oversize(self):
@@ -463,13 +473,14 @@ class MediaTests(unittest.TestCase):
         self.media.image(key)
         self.client.pending[0][1](data, "", 206, {})
         self.until(lambda: not self.media.still_key)
-        self.assertTrue(self.media.image(key).startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.media.cache[key].startswith("data:image/jpeg;base64,"))
         self.assertEqual(len(self.client.pending), 1)
-        self.assertIsNone(self.media.decoder)
+        self.assertIsNone(self.media._decoding)
 
     def test_gallery_remote_keyboard_and_cleanup(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("client", self.client)
+        engine.addImageProvider("matty-preview", self.media.previewProvider())
         engine.rootContext().setContextProperty("media", self.media)
         qml = Path(__file__).resolve().parents[1] / "matty/qml/MediaHarness.qml"
         engine.loadData(

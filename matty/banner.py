@@ -2,7 +2,6 @@
 
 import base64
 import math
-import os
 import re
 import struct
 from dataclasses import dataclass
@@ -14,16 +13,17 @@ from PySide6.QtCore import (
     QIODevice,
     QObject,
     QRect,
-    QSize,
     Qt,
     QThreadPool,
     QUrl,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QImage, QImageReader, QPainter
+from PySide6.QtGui import QImage, QPainter
 
+from . import decoder
 from .config import read_regular
+from .picture_info import probe
 
 MIB = 1024**2
 BAD_IMAGE = "Choose a readable JPEG, PNG or GIF."
@@ -215,36 +215,6 @@ def still_banner(image, rect, shape=BANNER):
     return data, "image/jpeg"
 
 
-class GifPreview:
-    """Give Qt a seekable source for looping without caching every decoded frame."""
-
-    def __init__(self):
-        self._file = None
-        self._source = ""
-
-    def clear(self):
-        if self._file:
-            self._file.close()
-        self._file = None
-        self._source = ""
-
-    def show(self, source):
-        if not source.startswith("data:image/gif;base64,"):
-            self.clear()
-            return source
-        if self._source != source:
-            self.clear()
-            try:
-                self._file = os.fdopen(os.memfd_create("matty-banner"), "w+b")
-                self._file.write(base64.b64decode(source.split(",", 1)[1]))
-                self._file.seek(0)
-            except OSError:
-                self.clear()
-                return ""
-            self._source = source
-        return f"file:///proc/self/fd/{self._file.fileno()}"
-
-
 @dataclass
 class Draft:
     preview: str
@@ -272,24 +242,14 @@ def prepare(local_url, shape=BANNER):
         raw = clean_gif(raw, shape=shape)
     elif not raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8")):
         raise ValueError(BAD_IMAGE)
-    buf = QBuffer()
-    buf.setData(raw)
-    buf.open(QIODevice.ReadOnly)
-    reader = QImageReader(buf)
-    reader.setAutoTransform(True)
-    size = reader.size()
-    w, h = size.width(), size.height()
-    if min(w, h) < 1:
-        raise ValueError(BAD_IMAGE)
-    scale = min(1, math.sqrt(16_000_000 / (w * h)), 16384 / max(w, h))
-    if scale < 1:
-        reader.setScaledSize(QSize(max(1, int(w * scale)), max(1, int(h * scale))))
-    image = reader.read()
-    if image.isNull():
+    image = decoder.uploads.convert(raw, 16_000_000)
+    found = probe(raw)
+    if image.isNull() or not found:
         raise ValueError(BAD_IMAGE)
     if gif:
-        return Draft("data:image/gif;base64," + base64.b64encode(raw).decode(), w, h, gif=raw)
-    # QImageReader applied EXIF orientation. Both views now use the same normalized coordinates.
+        data = "data:image/gif;base64," + base64.b64encode(raw).decode()
+        return Draft(data, *found[1:], gif=raw)
+    # The decoder applied EXIF orientation. Both views now use the same normalized coordinates.
     preview = image
     if max(image.width(), image.height()) > 2400:
         preview = image.scaled(2400, 2400, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -315,7 +275,7 @@ class BannerEditor(QObject):
     def __init__(self, plugin, shape=BANNER):
         super().__init__(plugin)
         self.shape = shape
-        self._movie = GifPreview()
+        self._shown = None
         self._session = 0
         self._draft = None
         self._busy = False
@@ -331,13 +291,24 @@ class BannerEditor(QObject):
         if not item:
             return {}
         return dict(
-            source=self._movie.show(item.preview),
+            source=self._show(item.preview),
             width=item.width,
             height=item.height,
             gif=item.image is None,
             adjusting=bool(item.version),
             crop=item.crop or [],
         )
+
+    def _show(self, preview):
+        """A still was encoded here from decoded pixels. A GIF needs the picture helper."""
+        gallery = self.parent()._gallery
+        if not preview.startswith("data:image/gif;") or not gallery:
+            return preview if preview.startswith(("data:image/png;", "data:image/jpeg;")) else ""
+        key = "draft:" + self.shape.route
+        if self._shown != preview:
+            gallery.drop(key)
+            self._shown = preview
+        return gallery.register(key, preview)
 
     def _allowed(self):
         plugin = self.parent()
@@ -347,7 +318,9 @@ class BannerEditor(QObject):
     @Slot()
     def cancel(self):
         self._session += 1
-        self._movie.clear()
+        if self._shown:
+            self.parent()._gallery.drop("draft:" + self.shape.route)
+        self._shown = None
         self._draft = None
         self._error = ""
         self._busy = False

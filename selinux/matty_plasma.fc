@@ -5,3 +5,7 @@ HOME_DIR/\.config/matty-plasma(/.*)?       gen_context(system_u:object_r:matty_p
 HOME_DIR/\.cache/matty-plasma(/.*)?        gen_context(system_u:object_r:matty_plasma_data_t,s0)
 HOME_DIR/\.cache/ceo\.villa\.MattyPlasma(/.*)? gen_context(system_u:object_r:matty_plasma_data_t,s0)
 /usr/libexec/matty-plasma-sso          --  gen_context(system_u:object_r:matty_plasma_sso_exec_t,s0)
+/usr/libexec/matty-plasma-media   --  gen_context(system_u:object_r:matty_plasma_media_exec_t,s0)
+/usr/libexec/matty-plasma-live    --  gen_context(system_u:object_r:matty_plasma_live_exec_t,s0)
+/usr/libexec/matty-plasma-bus     --  gen_context(system_u:object_r:matty_plasma_bus_exec_t,s0)
+/run/user/%{USERID}/matty-plasma-bus(/.*)? gen_context(system_u:object_r:matty_plasma_bus_tmp_t,s0)

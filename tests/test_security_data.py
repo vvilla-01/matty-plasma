@@ -210,14 +210,14 @@ class RemoteGifPrivacy(unittest.TestCase):
         for key in ("files/abc", remote):
             media.image(key)
             client.req.call_args.args[2](GIF, "", 200, {})
-        handle = Path(QUrl(media.image(remote)).toLocalFile())
-        self.assertTrue(handle.exists())
+        token = media.image(remote).removeprefix("movie:")
+        self.assertIn(token, media.previews.reels)
         pending = media.gifKey("https://images.example.invalid/b.gif")
         media.image(pending)
         late = client.req.call_args.args[2]
         client.settings["remoteGifs"] = False
         media._preferences_changed()
-        self.assertFalse(handle.exists())
+        self.assertNotIn(token, media.previews.reels)
         self.assertNotIn(remote, media.cache)
         self.assertIn("files/abc", media.cache)
         client.settings["remoteGifs"] = True

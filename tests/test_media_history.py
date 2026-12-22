@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
+from decoding import settle
 from PySide6.QtCore import QBuffer, QIODevice, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
@@ -125,12 +126,14 @@ class EncryptedMedia(unittest.TestCase):
         self.assertFalse(reopened.get_media(CID, PHOTO))  # Verify the snapshot first.
         self.assertEqual(reopened.get(CID)["posts"], [post()])
         self.c.req.reset_mock()
-        self.assertEqual(self.media.image(PHOTO), image_source(sample))
-        handle = Path(QUrl(self.media.image(gif)).toLocalFile())
-        self.assertEqual(handle.read_bytes(), GIF)
+        self.media.image(PHOTO)
+        self.assertEqual(self.media.cache[PHOTO], image_source(sample))
+        movie = self.media.image(gif).removeprefix("movie:")
+        reels = self.media.previews.reels
+        self.assertEqual(reels[movie], image_source(GIF))
         self.c.req.assert_not_called()
         self.media.clear()
-        self.assertFalse(handle.exists())
+        self.assertFalse(reels)
         for path in files:
             path.write_bytes(path.read_bytes()[:-1])
         self.assertFalse(reopened.get_media(CID, PHOTO))
@@ -174,6 +177,7 @@ class EncryptedMedia(unittest.TestCase):
         h.put_media(CID, "files/../sensitivephoto", GIF)
         self.drain()
         self.assertFalse(list(h.directory.glob("*.media")))
+        settle(self.media)
         self.assertTrue(self.media.image(PHOTO))  # A no-store image can still be displayed.
 
     def test_recent_window_channel_eviction_and_byte_and_file_caps(self):
@@ -351,7 +355,9 @@ class EncryptedMedia(unittest.TestCase):
         with patch("matty.storage.atomic", side_effect=OSError):
             self.request(PHOTO)(sample, "", 200, {})
             self.drain()
-            self.assertEqual(self.media.image(PHOTO), image_source(sample))
+            settle(self.media)
+            self.assertTrue(self.media.image(PHOTO))
+            self.assertEqual(self.media.cache[PHOTO], image_source(sample))
             self.assertFalse(list(h.directory.glob("*.media")))
             self.c.updatePost(post(delete_at=33))
         self.assertFalse(h.path(CID).exists())
@@ -394,5 +400,6 @@ class EncryptedMedia(unittest.TestCase):
         self.assertFalse(h.get_media(CID, "files/privatevideo"))
         self.media.clear()
         self.c.req.reset_mock()
-        self.assertEqual(self.media.image(MOVIE), image_source(frame))
+        self.media.image(MOVIE)
+        self.assertEqual(self.media.cache[MOVIE], image_source(frame))
         self.c.req.assert_not_called()

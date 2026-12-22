@@ -191,7 +191,7 @@ class PickerTest(unittest.TestCase):
         (self.downloads / "bad.mp4").write_bytes(b"#EXTM3U\nfile:///never-open\n")
         m.choose(3)
         self.wait()
-        with patch("matty.media_picker._run") as run:
+        with patch("matty.media_picker.video_frame") as run:
             m.data(m.index(0), m.THUMB)
             self.wait()
             run.assert_not_called()
