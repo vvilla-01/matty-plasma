@@ -131,7 +131,7 @@ class AwardSheet(unittest.TestCase):
                     objectName: "picture"; width: 360; height: 120
                     // Keep the private picture item in QML. A recycled
                     // PySide wrapper can expose QMetaObject.property instead.
-                    readonly property int shownFrame: children[0]?.currentFrame ?? -1
+                    readonly property int shownFrame: children[0]?.reelFrame ?? -1
                 }
                 ProfileAwards {
                     objectName: "awards"

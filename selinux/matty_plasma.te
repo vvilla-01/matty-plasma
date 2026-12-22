@@ -14,6 +14,34 @@ domain_type(matty_plasma_sso_t)
 domain_entry_file(matty_plasma_sso_t, matty_plasma_sso_exec_t)
 ubac_constrained(matty_plasma_sso_t)
 attribute matty_plasma_gui;
+
+# Pictures, video frames and live streams from other people are decoded in
+# two domains that hold no login, open no home file and reach no session socket.
+type matty_plasma_media_t;
+type matty_plasma_media_exec_t;
+domain_type(matty_plasma_media_t)
+domain_entry_file(matty_plasma_media_t, matty_plasma_media_exec_t)
+ubac_constrained(matty_plasma_media_t)
+type matty_plasma_live_t;
+type matty_plasma_live_exec_t;
+domain_type(matty_plasma_live_t)
+domain_entry_file(matty_plasma_live_t, matty_plasma_live_exec_t)
+ubac_constrained(matty_plasma_live_t)
+attribute matty_plasma_decoder;
+typeattribute matty_plasma_media_t matty_plasma_decoder;
+typeattribute matty_plasma_live_t matty_plasma_decoder;
+
+# The session bus can start programs outside every sandbox. Only a filter
+# with fixed rules connects to it, never the application itself.
+type matty_plasma_bus_t;
+type matty_plasma_bus_exec_t;
+domain_type(matty_plasma_bus_t)
+domain_entry_file(matty_plasma_bus_t, matty_plasma_bus_exec_t)
+ubac_constrained(matty_plasma_bus_t)
+attribute matty_plasma_helper;
+typeattribute matty_plasma_media_t matty_plasma_helper;
+typeattribute matty_plasma_live_t matty_plasma_helper;
+typeattribute matty_plasma_bus_t matty_plasma_helper;
 typeattribute matty_plasma_t matty_plasma_gui;
 typeattribute matty_plasma_sso_t matty_plasma_gui;
 
@@ -36,14 +64,22 @@ gen_require(`
     type cgroup_t, sysctl_net_t;
     class cap_userns { sys_admin sys_chroot sys_ptrace };
     class dbus send_msg;
+    class process2 nnp_transition;
     class user_namespace create;
 ')
 
 # Transition at the root-owned, executable RPM launcher, never at the
 # system Python interpreter or a user-editable installation.
-role unconfined_r types { matty_plasma_t matty_plasma_sso_t };
+role unconfined_r types { matty_plasma_t matty_plasma_sso_t matty_plasma_media_t matty_plasma_live_t matty_plasma_bus_t };
 domtrans_pattern(matty_plasma_t, matty_plasma_sso_exec_t, matty_plasma_sso_t)
 allow matty_plasma_t matty_plasma_sso_t:process { signal sigkill signull };
+domtrans_pattern(matty_plasma_t, matty_plasma_media_exec_t, matty_plasma_media_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_live_exec_t, matty_plasma_live_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_bus_exec_t, matty_plasma_bus_t)
+allow matty_plasma_t matty_plasma_helper:process { signal sigkill signull };
+# The launcher gives up new privileges for good. Every step below is one to
+# a domain that can do less with the login session than the application.
+allow matty_plasma_t { matty_plasma_sso_t matty_plasma_helper }:process2 nnp_transition;
 # Chromium creates, configures and then drops its namespace capabilities.
 # cap_userns is scoped to a noninitial user namespace, never the host.
 allow matty_plasma_sso_t self:user_namespace create;
@@ -164,15 +200,9 @@ manage_sock_files_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plas
 allow matty_plasma_sso_t matty_plasma_sso_tmp_t:file { map watch };
 allow matty_plasma_sso_t matty_plasma_sso_tmp_t:dir watch;
 
-# KWin, PipeWire, the desktop wallet and notifications run in the user's
-# session. Access their sockets and exchanged descriptors, not their processes.
-dbus_session_bus_client(matty_plasma_t)
-# Own the sharing and UnifiedPush names on the login session bus only.
-dbus_connect_session_bus(matty_plasma_t)
+# KWin and PipeWire run in the user's session. Access their sockets and
+# exchanged descriptors, not their processes.
 dbus_system_bus_client(matty_plasma_gui)
-allow matty_plasma_t session_dbusd_tmp_t:sock_file { getattr write };
-allow matty_plasma_t unconfined_t:dbus send_msg;
-allow unconfined_t matty_plasma_t:dbus send_msg;
 allow matty_plasma_gui unconfined_t:unix_stream_socket connectto;
 allow matty_plasma_gui user_tmp_t:sock_file { getattr write };
 # KWin keymaps and PipeWire rings arrive as open read/write descriptors.
@@ -221,3 +251,73 @@ corenet_tcp_sendrecv_all_ports(matty_plasma_gui)
 corenet_udp_sendrecv_generic_if(matty_plasma_t)
 corenet_udp_sendrecv_generic_node(matty_plasma_t)
 corenet_udp_sendrecv_all_ports(matty_plasma_t)
+
+# Shared by the helpers: Python, libraries and descriptors opened by Matty.
+corecmd_exec_bin_noattr(matty_plasma_helper)
+libs_exec_ld_so(matty_plasma_helper)
+libs_exec_lib_files(matty_plasma_helper)
+libs_read_lib_files(matty_plasma_helper)
+files_read_usr_files(matty_plasma_helper)
+files_mmap_usr_files(matty_plasma_helper)
+files_read_etc_files(matty_plasma_helper)
+files_map_etc_files(matty_plasma_helper)
+miscfiles_read_localization(matty_plasma_helper)
+dev_read_urand(matty_plasma_helper)
+dev_rw_null(matty_plasma_helper)
+kernel_read_system_state(matty_plasma_helper)
+kernel_read_kernel_sysctls(matty_plasma_helper)
+selinux_get_enforce_mode(matty_plasma_helper)
+allow matty_plasma_helper cgroup_t:dir search;
+allow matty_plasma_helper matty_plasma_ro_t:dir list_dir_perms;
+allow matty_plasma_helper matty_plasma_ro_t:file { read_file_perms map };
+allow matty_plasma_helper self:process { fork sigchld signal signull getsched setsched setrlimit };
+allow matty_plasma_helper self:fifo_file rw_fifo_file_perms;
+allow matty_plasma_helper self:unix_stream_socket create_stream_socket_perms;
+allow matty_plasma_helper matty_plasma_t:fd use;
+allow matty_plasma_helper matty_plasma_t:fifo_file { read write getattr ioctl };
+allow matty_plasma_helper matty_plasma_t:unix_stream_socket { read write getattr getopt setopt shutdown ioctl };
+
+# Bytes and pixels pass through anonymous memory in both directions. The
+# decoders get descriptors only, and can neither open nor name any of these.
+dev_read_sysfs(matty_plasma_decoder)
+type matty_plasma_pixels_t;
+userdom_user_tmp_file(matty_plasma_pixels_t)
+allow matty_plasma_pixels_t tmpfs_t:filesystem associate;
+type_transition matty_plasma_decoder tmpfs_t:file matty_plasma_pixels_t;
+allow matty_plasma_decoder tmpfs_t:filesystem getattr;
+allow matty_plasma_decoder matty_plasma_pixels_t:file { manage_file_perms map };
+allow matty_plasma_t matty_plasma_pixels_t:file { getattr read write map };
+allow matty_plasma_t matty_plasma_decoder:fd use;
+allow matty_plasma_media_t matty_plasma_shm_t:file { getattr read write };
+# The media picker hands over a video that the person is looking at.
+allow matty_plasma_media_t { user_home_t matty_plasma_data_t matty_plasma_export_t matty_plasma_tmp_t }:file { getattr read };
+
+# WebRTC media over UDP. No TCP, no host names.
+miscfiles_read_generic_certs(matty_plasma_live_t)
+allow matty_plasma_live_t self:netlink_route_socket { create_socket_perms nlmsg_read };
+allow matty_plasma_live_t self:udp_socket create_socket_perms;
+kernel_read_network_state(matty_plasma_live_t)
+corenet_udp_bind_generic_node(matty_plasma_live_t)
+corenet_udp_bind_all_unreserved_ports(matty_plasma_live_t)
+corenet_udp_sendrecv_generic_if(matty_plasma_live_t)
+corenet_udp_sendrecv_generic_node(matty_plasma_live_t)
+corenet_udp_sendrecv_all_ports(matty_plasma_live_t)
+
+# The filter talks to the session on Matty's behalf and owns its names there:
+# sharing, UnifiedPush and the call controls of the lock screen.
+dbus_session_bus_client(matty_plasma_bus_t)
+dbus_connect_session_bus(matty_plasma_bus_t)
+allow matty_plasma_bus_t session_dbusd_tmp_t:sock_file { getattr write };
+allow matty_plasma_bus_t unconfined_t:dbus send_msg;
+allow unconfined_t matty_plasma_bus_t:dbus send_msg;
+allow matty_plasma_bus_t unconfined_t:unix_stream_socket connectto;
+allow matty_plasma_bus_t user_tmp_t:sock_file { getattr write };
+fs_getattr_tmpfs(matty_plasma_bus_t)
+# Attachments for another qube pass through as sealed memory.
+allow matty_plasma_bus_t matty_plasma_shm_t:file { getattr read write };
+type matty_plasma_bus_tmp_t;
+userdom_user_tmp_file(matty_plasma_bus_tmp_t)
+userdom_user_tmp_filetrans(matty_plasma_bus_t, matty_plasma_bus_tmp_t, { dir sock_file })
+manage_dirs_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
+manage_sock_files_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
+stream_connect_pattern(matty_plasma_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t, matty_plasma_bus_t)

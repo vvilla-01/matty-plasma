@@ -31,7 +31,7 @@ DEMUXERS = dict(mp4="mov", mkv="matroska", ogv="ogg", wmv="asf")
 def helper(name, module):
     """The packaged helper enters its own SELinux domain. A checkout runs the same code without one."""
     here = Path(__file__).resolve().parent
-    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen"}
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/", "LC_ALL": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen"}
     if here == PACKAGED:
         return [str(HELPERS / name)], env
     for key in ("LD_LIBRARY_PATH", "PYTHONPATH"):

@@ -11,8 +11,8 @@ Image {
     readonly property bool moving: picture.startsWith("movie:")
     readonly property bool loaded: status === Image.Ready
     readonly property bool failed: moving ? feed.status === Image.Error : status === Image.Error
-    readonly property int frameCount: feed.frameCount
-    readonly property int currentFrame: feed.currentFrame
+    readonly property int reelLength: feed.frameCount
+    readonly property int reelFrame: feed.currentFrame
     source: moving ? feed.url : picture
     cache: false
 

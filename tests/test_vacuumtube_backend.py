@@ -75,7 +75,7 @@ class VacuumTube(unittest.TestCase):
         bus.call_sync.return_value.unpack.return_value = (fields,)
         with patch.object(broker.selinux, "is_selinux_enabled", return_value=1) as enabled:
             self.assertFalse(broker.allowed(bus, ":1.2"))
-            fields["LinuxSecurityLabel"] = b"user_u:user_r:matty_plasma_t:s0"
+            fields["LinuxSecurityLabel"] = b"user_u:user_r:matty_plasma_bus_t:s0"
             self.assertTrue(broker.allowed(bus, ":1.2"))
             fields["LinuxSecurityLabel"] = b"user_u:user_r:other_t:s0"
             self.assertFalse(broker.allowed(bus, ":1.2"))

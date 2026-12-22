@@ -21,12 +21,17 @@ SSO_ENTRY = "matty_plasma_sso_exec_t"
 DATA = "matty_plasma_data_t"
 SHM = "matty_plasma_shm_t"
 LOGIN = "unconfined_t"
+MEDIA, LIVE, BUS = (f"matty_plasma_{name}_t" for name in ("media", "live", "bus"))
+HELPERS = {domain: domain.removesuffix("_t") + "_exec_t" for domain in (MEDIA, LIVE, BUS)}
+DECODERS = {MEDIA, LIVE}
+PIXELS = "matty_plasma_pixels_t"
+BUS_TMP = "matty_plasma_bus_tmp_t"
 
 
 def effective_rules(policy):
     """Scan once. Include allows inherited through both source and target attributes."""
     sources = defaultdict(set)
-    for domain in (APP, SSO, LOGIN):
+    for domain in (APP, SSO, *HELPERS, LOGIN):
         symbol = policy.lookup_type(domain)
         for term in (symbol, *symbol.attributes()):
             sources[term].add(domain)
@@ -70,7 +75,8 @@ def verify(policy):
             failures.append(f"{source} -> {target} {cls} missing {' '.join(sorted(missing))}")
 
     role = policy.lookup_role("unconfined_r")
-    for parent, entry, child in ((LOGIN, ENTRY, APP), (APP, SSO_ENTRY, SSO)):
+    children = [(LOGIN, ENTRY, APP), (APP, SSO_ENTRY, SSO)]
+    for parent, entry, child in children + [(APP, entry, child) for child, entry in HELPERS.items()]:
         domain = policy.lookup_type(child)
         if domain.ispermissive or any("unconfined" in str(a) for a in domain.attributes()):
             failures.append(f"{child} is permissive or has an unconfined attribute")
@@ -82,10 +88,23 @@ def verify(policy):
         require(parent, child, "process", "transition")
         require(child, entry, "file", "entrypoint")
         require(child, "matty_plasma_ro_t", "file", "open read map")
+        if parent == APP:
+            # The launcher gives up new privileges before the first helper starts.
+            require(parent, child, "process2", "nnp_transition")
+        if child in HELPERS:
+            continue
         require(child, child, "tcp_socket", "create connect read write")
         require(child, "http_port_t", "tcp_socket", "name_connect")
         require(child, "unreserved_port_t", "tcp_socket", "name_connect")
-    require(APP, "unconfined_dbusd_t", "dbus", "acquire_svc")
+    require(BUS, "unconfined_dbusd_t", "dbus", "acquire_svc send_msg")
+    require(BUS, "session_dbusd_tmp_t", "sock_file", "write")
+    require(BUS, BUS_TMP, "sock_file", "create write unlink")
+    require(APP, BUS_TMP, "sock_file", "write")
+    require(APP, BUS, "unix_stream_socket", "connectto")
+    require(LIVE, LIVE, "udp_socket", "create bind read write")
+    for domain in DECODERS:
+        require(domain, PIXELS, "file", "create read write map")
+        require(APP, PIXELS, "file", "read map")
     require(APP, DATA, "file", "create open read write rename unlink")
     require(APP, DATA, "dir", "create search add_name remove_name")
     require(APP, APP, "udp_socket", "create bind read write")
@@ -103,7 +122,7 @@ def verify(policy):
 
     unconfined = members("unconfined_domain_type") | {LOGIN}
     for source, entry, dest in transitions:
-        if source in (APP, SSO) and (dest in unconfined or (source, dest) == (SSO, APP)):
+        if source != LOGIN and (dest in unconfined or (source != APP and dest in (APP, SSO, *HELPERS))):
             failures.append(f"unexpected automatic transition from {source} to {dest} through {entry}")
 
     home_and_tmp = members("user_home_type", "tmpfile", "tmpfsfile", "user_tmp_type") | {"admin_home_t"}
@@ -116,6 +135,7 @@ def verify(policy):
         | {
             ENTRY,
             SSO_ENTRY,
+            *HELPERS.values(),
             "matty_plasma_ro_t",
             "rpm_var_lib_t",
             "semanage_store_t",
@@ -126,7 +146,11 @@ def verify(policy):
     secrets = {"ssh_home_t", "gpg_secret_t", "shadow_t"}
     shared = {"user_home_t", "config_home_t", "cache_home_t", "data_home_t"}
     private = {DATA, "matty_plasma_export_t"} | shared
-    cross_tmp = {APP: {"matty_plasma_sso_tmp_t"}, SSO: {"matty_plasma_tmp_t", SHM}}
+    cross_tmp = {
+        APP: {"matty_plasma_sso_tmp_t", PIXELS, BUS_TMP},
+        SSO: {"matty_plasma_tmp_t", SHM, PIXELS, BUS_TMP},
+        **{domain: {"matty_plasma_sso_tmp_t", "matty_plasma_tmp_t", SHM} for domain in HELPERS},
+    }
     for name in secrets | shared:
         policy.lookup_type(name)
     mutate = set("append create link relabelfrom relabelto rename setattr unlink write".split())
@@ -150,8 +174,23 @@ def verify(policy):
                 forbidden.update({"sys_admin", "sys_chroot", "sys_ptrace"})
         if cls == "user_namespace" and source != SSO:
             forbidden.add("create")
-        if cls == "dbus" and (source != APP or target == "system_dbusd_t"):
+        if cls == "dbus" and (source != BUS or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
+        if source != BUS:
+            # The session bus can start programs outside any sandbox.
+            if cls == "sock_file" and target == "session_dbusd_tmp_t":
+                forbidden.update({"open", "read", "write"})
+        if source in DECODERS:
+            # Descriptors from Matty only. No session socket, home file or desktop service.
+            # Fedora lets every domain ask the resolver. The system call filter does not.
+            if cls == "sock_file" and target in home_and_tmp:
+                forbidden.update({"open", "write"})
+            if cls == "unix_stream_socket" and target in unconfined | {APP, SSO, BUS, "xserver_t"}:
+                forbidden.add("connectto")
+            if cls in {"file", "dir", "lnk_file"} and target in private | {"matty_plasma_tmp_t"}:
+                forbidden.update(mutate - {"append"} | {"open", "search", "add_name", "remove_name"})
+        if source in HELPERS and (cls == "tcp_socket" or (cls == "udp_socket" and source != LIVE)):
+            forbidden.update({"create", "bind", "connect", "name_connect", "name_bind", "node_bind"})
         if source == SSO and cls == "sock_file" and target in {"syslogd_var_run_t", "pcscd_var_run_t"}:
             forbidden.update({"open", "read", "write"})
             if target == "pcscd_var_run_t":
@@ -229,7 +268,7 @@ def main():
         print("FAIL", failure)
     if not failures:
         print(
-            "PASS  Matty and SSO transitions, confinement, data isolation and network rules in the linked policy."
+            "PASS  Matty, SSO, decoder and bus filter transitions, confinement, data isolation and network rules in the linked policy."
         )
     return int(bool(failures))
 

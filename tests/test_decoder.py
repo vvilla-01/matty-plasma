@@ -203,7 +203,7 @@ class Confinement(unittest.TestCase):
         with patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/x", XDG_RUNTIME_DIR="/run/user/1"):
             _, env = decoder.helper("matty-plasma-media", "decode_worker")
         self.assertFalse(
-            env.keys() - {"PATH", "LC_ALL", "QT_QPA_PLATFORM", "LD_LIBRARY_PATH", "PYTHONPATH"}
+            env.keys() - {"PATH", "HOME", "LC_ALL", "QT_QPA_PLATFORM", "LD_LIBRARY_PATH", "PYTHONPATH"}
         )
 
     def test_live_messages_are_checked(self):

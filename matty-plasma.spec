@@ -39,6 +39,8 @@ Requires:       kf6-knotifications
 Requires:       kf6-qqc2-desktop-style
 Requires:       breeze-icon-theme
 Requires:       libsecret
+Requires:       libseccomp
+Requires:       xdg-dbus-proxy
 Requires:       openssl >= 3.5
 Requires:       opus
 Requires:       vosk-api-devel
@@ -90,6 +92,9 @@ install -Dm0644 data/qubes.py %{buildroot}%{_libexecdir}/matty-plasma-qubes
 install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
 install -Dm0644 selinux/sso.py %{buildroot}%{_datadir}/matty-plasma/tools/sso.py
 install -Dm0755 selinux/browser_entry.py %{buildroot}%{_libexecdir}/matty-plasma-sso
+for name in bus live media; do
+    install -Dm0755 "selinux/$name.py" "%{buildroot}%{_libexecdir}/matty-plasma-$name"
+done
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
 install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
 install -Dm0644 tools/check_selinux.py %{buildroot}%{_datadir}/matty-plasma/tools/check_selinux.py
@@ -127,7 +132,7 @@ python3 -IB tools/plasma_manifest.py generate "%{buildroot}" > /dev/null
 %posttrans selinux
 %selinux_relabel_post
 if selinuxenabled && test -e %{_bindir}/matty-plasma; then
-    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-sso
+    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-{sso,bus,live,media}
 fi
 
 %files selinux
@@ -140,6 +145,9 @@ fi
 %{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
+%{_libexecdir}/matty-plasma-bus
+%{_libexecdir}/matty-plasma-live
+%{_libexecdir}/matty-plasma-media
 %{_libexecdir}/matty-plasma-vacuumtube
 %{_libexecdir}/matty-plasma-qubes
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Qubes.service

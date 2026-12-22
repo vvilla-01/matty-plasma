@@ -23,7 +23,7 @@ class QubesBroker(unittest.TestCase):
         self.bus = Mock()
         self.credentials = {
             "UnixUserID": os.getuid(),
-            "LinuxSecurityLabel": b"user_u:user_r:matty_plasma_t:s0\0",
+            "LinuxSecurityLabel": b"user_u:user_r:matty_plasma_bus_t:s0\0",
         }
         self.bus.call_sync.return_value.unpack.return_value = (self.credentials,)
         self.enabled = self.enterContext(patch.object(qubes.selinux, "is_selinux_enabled", return_value=1))

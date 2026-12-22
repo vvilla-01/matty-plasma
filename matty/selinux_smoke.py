@@ -223,6 +223,40 @@ def _video():
     _require(image.size() == size and 90 < image.pixelColor(4, 4).green() < 165, "Video conversion failed.")
 
 
+def _helpers():
+    """Pictures and live streams must work through their own domains, and the session bus must not."""
+    import socket
+    from threading import Event
+
+    from . import decoder
+    from .live import LivePeer
+
+    icon = Path("/usr/share/icons/hicolor/64x64/apps/ceo.villa.MattyPlasma.png").read_bytes()
+    image = decoder.pictures.picture(icon, (32, 32))
+    _require((image.width(), image.height()) == (32, 32), "The picture helper did not answer.")
+    answered = Event()
+    heard = []
+
+    def event(*message):
+        heard.append(message)
+        answered.set()
+
+    peer = LivePeer(event, lambda _: None)
+    try:
+        answered.wait(30)
+    finally:
+        peer.close()
+    _require(heard and heard[0][0] == "offer", "The live video helper did not prepare an offer.")
+    with socket.socket(socket.AF_UNIX) as bus:
+        try:
+            bus.connect(f"/run/user/{os.getuid()}/bus")
+        except OSError:
+            pass
+        else:
+            raise RuntimeError("Matty can still reach the whole session bus.")
+    print("PASS picture and live video helpers, session bus refused", flush=True)
+
+
 def _probe(win, client):
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtTest import QTest
@@ -265,6 +299,7 @@ def _probe(win, client):
             _require(result and result[2].startswith(b"OggS"), "Local upload compression failed.")
         print("PASS local recording compression", flush=True)
         load_gst()
+        _helpers()
         print("PASS software video conversion and GStreamer discovery", flush=True)
     if client.bigscreen:
         _remote(win)

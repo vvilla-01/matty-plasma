@@ -16,6 +16,7 @@ from .process_security import disable_dumping
 _libc = C.CDLL(None, use_errno=True)
 # Landlock has the same system call numbers on every architecture.
 _CREATE_RULESET, _ADD_RULE, _RESTRICT_SELF = 444, 445, 446
+_SOCKETS = 1 << 16  # Connect to a socket that has a path.
 _READ_ONLY = 1 << 0 | 1 << 2 | 1 << 3  # Execute, read file, read directory.
 _ALLOW = 0x7FFF0000
 _REFUSE = 0x00050000 | errno.EPERM
@@ -60,20 +61,24 @@ def _landlock(paths):
     if version >= 5:
         files |= 1 << 15
     if version >= 9:
-        files |= 1 << 16  # Sockets with a path, except below the paths given.
-    rules = struct.pack("QQQ", files, 3 if version >= 4 else 0, 3 if version >= 6 else 0)
+        files |= _SOCKETS
+    allowed = {path: _READ_ONLY if os.path.isdir(path) else 1 << 2 for path in paths}
+    _restrict(files, 3 if version >= 4 else 0, 3 if version >= 6 else 0, allowed)
+
+
+def _restrict(files, network, scopes, allowed):
+    rules = struct.pack("QQQ", files, network, scopes)
     ruleset = _libc.syscall(_CREATE_RULESET, rules, C.c_size_t(len(rules)), C.c_uint32(0))
     if ruleset < 0:
         raise OSError(C.get_errno(), "Cannot restrict file access")
     try:
-        for path in paths:
+        for path, rights in allowed.items():
             try:
                 fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
             except OSError:
                 continue
             try:
-                allowed = _READ_ONLY if os.path.isdir(path) else 1 << 2
-                rule = struct.pack("=Qi", allowed, fd)
+                rule = struct.pack("=Qi", rights, fd)
                 if _libc.syscall(_ADD_RULE, ruleset, 1, rule, C.c_uint32(0)):
                     raise OSError(C.get_errno(), "Cannot restrict file access")
             finally:
@@ -82,6 +87,23 @@ def _landlock(paths):
             raise OSError(C.get_errno(), "Cannot restrict file access")
     finally:
         os.close(ruleset)
+
+
+def _no_new_privileges():
+    if _libc.prctl(38, C.c_ulong(1), C.c_ulong(0), C.c_ulong(0), C.c_ulong(0)):  # PR_SET_NO_NEW_PRIVS
+        raise OSError(C.get_errno(), "Cannot drop privileges")
+
+
+def limit_sockets(paths):
+    """Connect only to these sockets, to sockets below these directories and to Matty's own.
+
+    Also holds for every program started later. False if this kernel cannot do it.
+    """
+    if _libc.syscall(_CREATE_RULESET, None, C.c_size_t(0), C.c_uint32(1)) < 9:
+        return False
+    _no_new_privileges()
+    _restrict(_SOCKETS, 0, 0, {path: _SOCKETS for path in paths})
+    return True
 
 
 def _seccomp(network, execute):
@@ -139,8 +161,7 @@ def confine(*, read=(), memory=0, output=0, cpu=0, network=False, execute=False)
     if len(os.listdir("/proc/self/task")) != 1:
         raise RuntimeError("These limits would miss threads that already run")
     disable_dumping()
-    if _libc.prctl(38, C.c_ulong(1), C.c_ulong(0), C.c_ulong(0), C.c_ulong(0)):  # PR_SET_NO_NEW_PRIVS
-        raise OSError(C.get_errno(), "Cannot drop privileges")
+    _no_new_privileges()
     for limit, value in (
         (resource.RLIMIT_CORE, 0),
         (resource.RLIMIT_AS, memory),

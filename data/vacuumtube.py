@@ -37,7 +37,7 @@ def allowed(bus, sender):
         return False
     enabled = selinux.is_selinux_enabled()
     label = bytes(credentials.get("LinuxSecurityLabel", [])).split(b":")
-    return enabled == 0 or (enabled == 1 and label[2:3] == [b"matty_plasma_t"])
+    return enabled == 0 or (enabled == 1 and label[2:3] == [b"matty_plasma_bus_t"])
 
 
 def installed(app=APP):

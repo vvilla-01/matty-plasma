@@ -18,8 +18,8 @@ Item {
     readonly property size sourceSize: frame?.sourceSize ?? Qt.size(0,0)
     readonly property real paintedWidth: frame?.paintedWidth ?? 0
     readonly property real paintedHeight: frame?.paintedHeight ?? 0
-    readonly property int frameCount: animation.item?.frameCount ?? 0
-    readonly property int currentFrame: animation.item?.currentFrame ?? 0
+    readonly property int frameCount: animation.item?.reelLength ?? 0
+    readonly property int currentFrame: animation.item?.reelFrame ?? 0
 
     function show(src) {
         // The provider publishes only decoded images. Fetch those synchronously
