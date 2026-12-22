@@ -2,6 +2,7 @@
 
 import os
 import select
+import socket
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -18,6 +19,8 @@ SYSTEM = """
 """.split()
 # Open for as long as this process runs. The proxy ends when it closes.
 _running = None
+# Asks the small process below. None if this process can look for itself.
+_namer = None
 
 
 def filtered_bus(timeout=5):
@@ -84,6 +87,49 @@ def session_sockets(env):
     ]
 
 
+def program(pid):
+    """The executable of a process. OSError if that is not known."""
+    if _namer is None:
+        return os.readlink(f"/proc/{pid}/exe")
+    _namer.send(b"%d" % pid)
+    answer = path = b""
+    # An answer that came too late for an earlier question names another process.
+    while answer != b"%d" % pid:
+        answer, _, path = _namer.recv(8192).partition(b" ")
+        if not answer:
+            raise ProcessLookupError("Cannot identify other processes")
+    if not path:
+        raise PermissionError(f"Cannot identify process {pid}")
+    return os.fsdecode(path)
+
+
+def _name_programs():
+    """Answer program() from a process outside the socket limit.
+
+    Landlock hides every process outside its own domain, for whatever reason
+    it is used. This one can only say which file a process runs. It starts
+    before any login is read and ends with the application.
+    """
+    global _namer
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    if os.fork():
+        theirs.close()
+        ours.settimeout(0.5)
+        _namer = ours
+        return
+    try:
+        number = os.dup2(theirs.fileno(), 0)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        while pid := os.read(number, 32):
+            try:
+                path = os.fsencode(os.readlink(f"/proc/{int(pid)}/exe"))
+            except (OSError, ValueError):
+                path = b""
+            os.write(number, pid + b" " + path)
+    finally:
+        os._exit(0)
+
+
 def restrict():
     os.environ.pop("AT_SPI_BUS_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_ADDRESS", None)
@@ -92,4 +138,5 @@ def restrict():
         print("Matty continues without the session bus. Check xdg-dbus-proxy.", file=sys.stderr)
         # Not unset, or libraries would look for the real one.
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/matty-plasma-no-bus"
+    _name_programs()
     limit_sockets([*SYSTEM, *session_sockets(os.environ)])

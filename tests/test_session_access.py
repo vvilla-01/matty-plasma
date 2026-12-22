@@ -131,7 +131,10 @@ class Restrict(unittest.TestCase):
         with (
             patch.dict(os.environ, env),
             patch.object(session_access, "HELPER", "/nonexistent"),
-            patch.object(session_access, "limit_sockets") as limit,
+            patch.object(session_access, "_name_programs") as namer,
+            patch.object(
+                session_access, "limit_sockets", side_effect=lambda _: namer.assert_called_once()
+            ) as limit,
             patch("builtins.print"),
         ):
             session_access.restrict()
@@ -146,6 +149,25 @@ class Restrict(unittest.TestCase):
             with session_access.portal_links():
                 self.assertIn("SNAP", os.environ)
             self.assertNotIn("SNAP", os.environ)
+
+    def test_a_separate_process_names_programs(self):
+        code = f"""
+import os, sys
+sys.path.insert(0, {str(ROOT)!r})
+from matty import session_access
+session_access._name_programs()
+me = os.readlink("/proc/self/exe")
+assert session_access.program(os.getpid()) == me
+try:
+    session_access.program(2**30)
+except PermissionError:
+    pass
+else:
+    sys.exit("named a missing process")
+session_access._namer.send(b"1")  # An answer nobody waited for.
+assert session_access.program(os.getpid()) == me
+"""
+        subprocess.run([sys.executable, "-B", "-c", code], check=True, timeout=20)
 
     def test_other_session_sockets_are_out_of_reach(self):
         with tempfile.TemporaryDirectory() as temp:

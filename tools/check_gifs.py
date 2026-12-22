@@ -126,7 +126,7 @@ def run(*_):
                     out.append(v.toVariant() if hasattr(v, "toVariant") else v)
                 return out
 
-            assert len(state()) >= 2 and all(state())
+            assert settled(lambda: len(state()) >= 2 and all(state()))
 
             def gifs(item):
                 if item.property("gifReady") and item.property("playing") is not None:
@@ -134,6 +134,7 @@ def run(*_):
                 for c in item.childItems():
                     yield from gifs(c)
 
+            settled(lambda: len(list(gifs(win.contentItem()))) == 3)
             active = list(gifs(win.contentItem()))
             assert len(active) == 3 and all(i.property("playing") for i in active)
             assert len([x for x in calls if "url=" in x]) == 1

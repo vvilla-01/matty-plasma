@@ -323,3 +323,5 @@ userdom_user_tmp_filetrans(matty_plasma_bus_t, matty_plasma_bus_tmp_t, { dir soc
 manage_dirs_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
 manage_sock_files_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
 stream_connect_pattern(matty_plasma_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t, matty_plasma_bus_t)
+# Tell sockets of a running filter from those left by a crash.
+allow matty_plasma_bus_t self:unix_stream_socket connectto;
