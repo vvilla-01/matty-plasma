@@ -6,7 +6,7 @@ import weakref
 from PySide6.QtCore import Property, QObject, QThreadPool, Signal, Slot
 from shiboken6 import isValid
 
-from . import policy
+from . import attest, policy
 
 
 def background_check(owner, signal, ticket, check):
@@ -68,11 +68,17 @@ def session_result(app, refusal):
         return "verified", "The server accepted this sign-in session."
     if app.get("state") == "unverified":
         return "failed", "The server did not verify this session."
-    return "pending", "The plugin currently supports Android attestation only."
+    if app.get("desktop") not in attest.MODES:
+        return "pending", "This server does not verify computers. An administrator can turn that on."
+    return "pending", "This computer has not proved itself to the server yet."
 
 
-def report(access, status, release, refusal):
-    """Never use server text for a badge, a status label or instructions."""
+def report(access, status, release, refusal, proof=None):
+    """Never use server text for a badge, a status label or instructions.
+
+    `serverReason` is the server's own sentence. The panel shows it as a quotation.
+    """
+    proof = proof or {}
     version = access.get("version")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9}){2}", version):
         version = ""
@@ -95,10 +101,18 @@ def report(access, status, release, refusal):
             releaseState=state,
             releaseDetail="No current plugin manifest.",
             version="",
+            serverReason="",
+            fingerprint="",
+            canProve=False,
         )
     app = access.get("app")
     app = app if isinstance(app, dict) else {}
     state, detail = session_result(app, refusal)
+    if state != "verified":
+        if proof.get("busy"):
+            state, detail = "checking", "Proving this computer to the server…"
+        elif proof.get("problem") and app.get("check") != "off":
+            detail += " " + proof["problem"]
     mode = app.get("check")
     labels = {"off": "Off", "report": "Report only", "require": "Required"}
     label = labels.get(mode, "") if isinstance(mode, str) else ""
@@ -112,4 +126,7 @@ def report(access, status, release, refusal):
         releaseState=release[0],
         releaseDetail=release[1],
         version=version,
+        serverReason=attest.reason(app) if state not in ("verified", "off") else "",
+        fingerprint=proof.get("fingerprint", ""),
+        canProve=bool(proof.get("ready")) and state in ("blocked", "failed", "pending"),
     )

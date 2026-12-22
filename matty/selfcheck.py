@@ -122,20 +122,21 @@ def generate_manifest(root: Path) -> bytes:
 
 
 def _check(root):
+    """The verdict, its explanation and, only for a verified payload, the signed release."""
     with _directory(root, _APP) as app:
         try:
             os.stat("release", dir_fd=app, follow_symlinks=False)
         except FileNotFoundError:
-            return "unsigned", "This build has no Plasma release signatures."
+            return "unsigned", "This build has no Plasma release signatures.", None
         with _directory(app, "release", listing=True) as release:
             expected = {"manifest.txt", "manifest.rsa.sig", "manifest.mldsa87.sig"}
             with os.scandir(release) as listing:
                 for entry in listing:
                     if entry.name not in expected:
-                        return "failed", "Unexpected files in the release directory."
+                        return "failed", "Unexpected files in the release directory.", None
                     expected.remove(entry.name)
             if expected:
-                return "failed", "The release manifest or a signature is missing."
+                return "failed", "The release manifest or a signature is missing.", None
             manifest = _read(release, "manifest.txt", _MANIFEST_LIMIT)
             doc = {
                 alg: base64.b64encode(_read(release, f"manifest.{alg}.sig", size))
@@ -144,13 +145,14 @@ def _check(root):
     # Check every local path, including the pins, before opening the certificates.
     # The supplied manifest remains opaque. It never controls the filesystem walk.
     if manifest != _manifest(root):
-        return "failed", "Installed Plasma files differ from the signed release."
+        return "failed", "Installed Plasma files differ from the signed release.", None
     if not _verify(doc, manifest, PINS, DIGESTS):
-        return "failed", "Plasma release signatures could not be verified."
-    return "verified", "App files, launcher and helpers match the signed release."
+        return "failed", "Plasma release signatures could not be verified.", None
+    release = {"manifest": manifest, **{alg: base64.b64decode(text) for alg, text in doc.items()}}
+    return "verified", "App files, launcher and helpers match the signed release.", release
 
 
-def check_payload(root: Path) -> tuple[str, str]:
+def _payload(root):
     try:
         fd = os.open(root, _DIR_FLAGS | os.O_PATH)
         try:
@@ -158,13 +160,22 @@ def check_payload(root: Path) -> tuple[str, str]:
         finally:
             os.close(fd)
     except (ValueError, FileNotFoundError, NotADirectoryError):
-        return "failed", "Missing or unexpected Plasma release files."
+        return "failed", "Missing or unexpected Plasma release files.", None
     except (OSError, subprocess.SubprocessError):
-        return "unavailable", "Could not read the app files or run the signature check."
+        return "unavailable", "Could not read the app files or run the signature check.", None
+
+
+def check_payload(root: Path) -> tuple[str, str]:
+    return _payload(root)[:2]
+
+
+def installed_release():
+    """This copy's verdict and, when it is a verified system install, its release for a server."""
+    # A checkout or user install must never borrow a system copy's verification.
+    if Path(__file__) != Path("/") / _APP / "matty/selfcheck.py":
+        return "unsigned", "This copy is running outside the system RPM location.", None
+    return _payload(Path("/"))
 
 
 def check_local() -> tuple[str, str]:
-    # A checkout or user install must never borrow a system copy's verification.
-    if Path(__file__) != Path("/") / _APP / "matty/selfcheck.py":
-        return "unsigned", "This copy is running outside the system RPM location."
-    return check_payload(Path("/"))
+    return installed_release()[:2]

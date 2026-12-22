@@ -42,29 +42,76 @@ def crop_rect(rect):
     return [x, y, min(w, 1 - x), min(h, 1 - y)]
 
 
-def gif_crop(rect, width, height):
+@dataclass(frozen=True)
+class Shape:
+    """What Matty Plugin accepts for one kind of profile picture."""
+
+    route: str
+    noun: str
+    aspect: int
+    crop: tuple  # Narrowest and widest shape of a GIF's selection, each as a fraction.
+    side: tuple  # Shortest and longest side of a GIF's logical screen.
+    frames: int
+    pixels: int
+    gif_bytes: int
+    still_height: tuple
+    still_bytes: int
+    alpha: bool
+
+
+BANNER = Shape(
+    "/me/banner",
+    "banner",
+    3,
+    ((5, 2), (7, 2)),
+    (64, 2400),
+    300,
+    419_430_400,
+    8 * MIB,
+    (64, 500),
+    2 * MIB,
+    True,
+)
+# The picture behind a name in the member list. The server takes no PNG here.
+ROW = Shape(
+    "/me/look/picture",
+    "picture",
+    6,
+    ((5, 1), (15, 2)),
+    (16, 640),
+    150,
+    61_440_000,
+    MIB,
+    (16, 100),
+    256 * 1024,
+    False,
+)
+
+
+def gif_crop(rect, width, height, shape=BANNER):
     """Send only plain decimal numbers accepted by the plugin, in fractions of the GIF."""
     if not rect:
         return None
     if not crop_rect(rect):
         raise ValueError(BAD_CROP)
     x, y, w, h = (int(v * 10000 + 0.5) for v in rect)
-    if not 5 * h * height <= 2 * w * width <= 7 * h * height:
+    (low, low_of), (high, high_of) = shape.crop
+    if not (low * h * height <= low_of * w * width and high_of * w * width <= high * h * height):
         raise ValueError(BAD_CROP)
     return [v / 10000 if v % 10000 else v // 10000 for v in (min(x, 10000 - w), min(y, 10000 - h), w, h)]
 
 
-def clean_gif(raw, *, banner=True):
+def clean_gif(raw, *, banner=True, shape=BANNER):
     """Check frame bounds and budgets. Preserve timing, looping and frames without private metadata."""
-    if banner and len(raw) > 8 * MIB:
-        raise ValueError("Choose a GIF no larger than 8 MiB.")
+    if banner and len(raw) > shape.gif_bytes:
+        raise ValueError(f"Choose a GIF no larger than {shape.gif_bytes // MIB} MiB.")
     if len(raw) < 13 or raw[:6] not in (b"GIF87a", b"GIF89a"):
         raise ValueError(BAD_IMAGE)
     width, height = struct.unpack_from("<HH", raw, 6)
     if not min(width, height):
         raise ValueError(BAD_IMAGE)
-    if banner and (min(width, height) < 64 or max(width, height) > 2400):
-        raise ValueError("Each side of a GIF must be between 64 and 2400 pixels.")
+    if banner and (min(width, height) < shape.side[0] or max(width, height) > shape.side[1]):
+        raise ValueError(f"Each side of a GIF must be between {shape.side[0]} and {shape.side[1]} pixels.")
 
     def palette(flags):
         return 6 << (flags & 7) if flags & 128 else 0
@@ -85,7 +132,7 @@ def clean_gif(raw, *, banner=True):
                 raise ValueError(BAD_IMAGE)
             frames += 1
             pixels += w * h
-            if banner and (frames > 300 or pixels > 419_430_400):
+            if banner and (frames > shape.frames or pixels > shape.pixels):
                 raise ValueError("Choose a shorter GIF or one with smaller frames.")
             if frames > 100_000:
                 raise ValueError(BAD_IMAGE)
@@ -136,34 +183,35 @@ def _encode(image, fmt, quality=-1):
     return bytes(output.data())
 
 
-def still_banner(image, rect):
-    """Crop upright pixels to 3:1. Rendering to a fresh image drops EXIF and text fields."""
+def still_banner(image, rect, shape=BANNER):
+    """Crop upright pixels to the shape. Rendering to a fresh image drops EXIF and text fields."""
     width, height = image.width(), image.height()
     x, y, w, h = rect or [0, 0, 1, 1]
     if not all(type(v) in (float, int) and 0 <= v <= 1 for v in (x, y, w, h)) or min(w, h) <= 0:
         raise ValueError(BAD_CROP)
-    cut_width = max(1, min(round(width * w), 3 * height))
-    cut_height = max(1, cut_width // 3)
+    cut_width = max(1, min(round(width * w), shape.aspect * height))
+    cut_height = max(1, cut_width // shape.aspect)
     left = min(width - cut_width, max(0, math.floor((x + w / 2) * width - cut_width / 2 + 1e-6)))
     top = min(height - cut_height, max(0, math.floor((y + h / 2) * height - cut_height / 2 + 1e-6)))
-    out_height = max(64, min(500, cut_height))
-    target = QImage(out_height * 3, out_height, QImage.Format_RGBA8888)
+    out_height = max(shape.still_height[0], min(shape.still_height[1], cut_height))
+    target = QImage(out_height * shape.aspect, out_height, QImage.Format_RGBA8888)
     target.fill(Qt.transparent)
     with QPainter(target) as painter:
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         painter.drawImage(target.rect(), image, QRect(left, top, cut_width, cut_height))
     if image.hasAlphaChannel() and bytes(target.constBits())[3::4].count(255) < target.width() * out_height:
-        data = _encode(target, "PNG")
-        if len(data) <= 2 * MIB:
-            return data, "image/png"
+        if shape.alpha:
+            data = _encode(target, "PNG")
+            if len(data) <= shape.still_bytes:
+                return data, "image/png"
         flat = QImage(target.size(), QImage.Format_RGB32)
         flat.fill(0xFF2E2E2E)
         with QPainter(flat) as painter:
             painter.drawImage(0, 0, target)
         target = flat
     data = _encode(target, "JPEG", 88)
-    if len(data) > 2 * MIB:
-        raise ValueError("The banner exceeds 2 MiB. Choose a smaller picture.")
+    if len(data) > shape.still_bytes:
+        raise ValueError(f"This {shape.noun} is too large. Choose a simpler picture.")
     return data, "image/jpeg"
 
 
@@ -208,7 +256,7 @@ class Draft:
     crop: list | None = None
 
 
-def prepare(local_url):
+def prepare(local_url, shape=BANNER):
     """Read the selected file once, so a later change cannot change the image sent."""
     url = QUrl(local_url)
     if not url.isLocalFile() or url.host():
@@ -216,10 +264,12 @@ def prepare(local_url):
     path = Path(url.toLocalFile())
     raw = read_regular(path, 32 * MIB)
     gif = raw.startswith((b"GIF87a", b"GIF89a"))
-    if gif and len(raw) > 8 * MIB:
-        raise ValueError("Choose a GIF up to 8 MiB or a still picture up to 32 MiB.")
+    if gif and len(raw) > shape.gif_bytes:
+        raise ValueError(
+            f"Choose a GIF up to {shape.gif_bytes // MIB} MiB or a still picture up to 32 MiB."
+        )
     if gif:
-        raw = clean_gif(raw)
+        raw = clean_gif(raw, shape=shape)
     elif not raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8")):
         raise ValueError(BAD_IMAGE)
     buf = QBuffer()
@@ -262,8 +312,9 @@ class BannerEditor(QObject):
     draftChanged = Signal()
     _result = Signal(int, object, str)
 
-    def __init__(self, plugin):
+    def __init__(self, plugin, shape=BANNER):
         super().__init__(plugin)
+        self.shape = shape
         self._movie = GifPreview()
         self._session = 0
         self._draft = None
@@ -290,7 +341,8 @@ class BannerEditor(QObject):
 
     def _allowed(self):
         plugin = self.parent()
-        return plugin.bannersAvailable and plugin._profile == plugin.api.my_id
+        available = plugin.bannersAvailable if self.shape is BANNER else plugin.lookPictures
+        return available and plugin._profile == plugin.api.my_id
 
     @Slot()
     def cancel(self):
@@ -324,18 +376,17 @@ class BannerEditor(QObject):
         self._busy = True
         self.changed.emit()
         self.started.emit()
-        self._work(lambda: prepare(local_url))
+        self._work(lambda: prepare(local_url, self.shape))
 
     @Slot()
     def adjust(self):
         if not self._allowed() or self._busy or self._draft:
             return
         plugin = self.parent()
-        row = plugin._banner_row()
+        row, source = plugin.editable_picture(self.shape is BANNER)
         version = str(row.get("v", ""))
-        source = plugin._banner()
         if (
-            row.get("type") != "image/gif"
+            row.get("type") not in ("image/gif", "gif")
             or not re.fullmatch("[0-9a-f]{16}", version)
             or not source.startswith("data:image/gif;base64,")
         ):
@@ -377,10 +428,10 @@ class BannerEditor(QObject):
         self._busy = True
         self.changed.emit()
         if item.image is not None:
-            self._work(lambda: still_banner(item.image, rect))
+            self._work(lambda: still_banner(item.image, rect, self.shape))
             return
         try:
-            crop = gif_crop(rect, item.width, item.height)
+            crop = gif_crop(rect, item.width, item.height, self.shape)
         except ValueError as exc:
             self._busy = False
             self._error = str(exc)
@@ -411,12 +462,17 @@ class BannerEditor(QObject):
                 self.changed.emit()
                 return
             self.cancel()
-            plugin._banner_changed(data)
+            if self.shape is BANNER:
+                plugin._banner_changed(data)
+            else:
+                plugin.look_changed()
             if error:
                 plugin.notice.emit(error)
 
         if adjusting:
-            plugin._request("PUT", "/me/banner/crop", saved, payload)
+            plugin._request("PUT", self.shape.route + "/crop", saved, payload)
         else:
             suffix = "?crop=" + ",".join(map(str, crop)) if crop else ""
-            plugin._request("POST", "/me/banner" + suffix, saved, payload, headers={"Content-Type": mime})
+            plugin._request(
+                "POST", self.shape.route + suffix, saved, payload, headers={"Content-Type": mime}
+            )

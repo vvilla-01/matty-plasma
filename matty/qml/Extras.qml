@@ -11,6 +11,12 @@ Item {
     readonly property var person: state.user
     readonly property bool mine: !!person.id && client.myId === person.id
     readonly property bool isAdmin: (client.me?.roles || "").split(" ").includes("system_admin")
+    readonly property var look: ui.lookOf(person.id)
+    readonly property color accent: {
+        const chosen = ui.onDark(ui.bg) ? look.accentOnDark : look.accentOnLight
+        return chosen || ui.accent
+    }
+    readonly property var rank: { const revision = plugin.peopleRevision; return person.id ? plugin.rankCard(person.id) : ({}) }
     readonly property bool canSetBanner: mine && plugin.bannersAvailable && !client.me?.is_bot
                                            && !(client.me?.roles || "").split(" ").includes("system_guest")
     readonly property var activity: {
@@ -77,8 +83,9 @@ Item {
             imageFile.close()
             for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
+            plugin.rowEditor.cancel()
             for (const popup of [integration, commandLink, extensions, presenceMenu, profileSheet, editSheet, statusSheet, removeBanner,
-                                  memberPane, statusEmoji])
+                                  memberPane, statusEmoji, lookEditor, removeLook])
                 ui.dismissForSwitch(popup)
         }
         function onAdminReady(uid) {
@@ -288,7 +295,7 @@ Item {
                     visible: header.hasBanner
                     playing: profileSheet.visible && client.settings.autoplayGifs
                     covered: !ui.visible || ui.visibility === Window.Minimized || !profileSheet.activeFocus
-                             || imageFile.visible || bannerEditor.visible
+                             || imageFile.visible || bannerEditor.visible || lookEditor.visible
                              || (profileSheet.contentItem?.contentItem?.contentY || 0) >= height
                     picture: profileSheet.visible ? (hub.activity.banner || "") : ""
                     crop: hub.activity.bannerCrop || []
@@ -353,7 +360,7 @@ Item {
                         color: camera.tvFocus ? ui.accent : ui.panel
                         border.color: camera.hovered || camera.activeFocus ? ui.accent : ui.line
                     }
-                    onClicked: { imageFile.banner = false; imageFile.open() }
+                    onClicked: { imageFile.target = ""; imageFile.open() }
                 }
                 Column {
                     id: names
@@ -364,7 +371,7 @@ Item {
                     ExtraText {
                         width: parent.width
                         objectName: "profileName"
-                        color: header.hasBanner ? "white" : ui.fg
+                        color: header.hasBanner ? "white" : ui.nameColor(hub.person.id, ui.bg, ui.fg)
                         text: hub.name
                         font.pixelSize: Math.round(21 * ui.scale)
                         font.weight: Font.DemiBold
@@ -475,6 +482,48 @@ Item {
                     onClicked: client.openLink(hub.activity.steamUrl)
                 }
             }
+            Rectangle {
+                id: rankCard
+                objectName: "profileRankCard"
+                visible: hub.rank.level !== undefined
+                width: profileBody.width
+                height: rankWords.height + Math.round(20 * ui.scale)
+                radius: Math.round(9 * ui.scale)
+                color: Qt.alpha(hub.accent, .1)
+                border.color: Qt.alpha(hub.accent, .35)
+                Column {
+                    id: rankWords
+                    x: Math.round(12 * ui.scale)
+                    y: Math.round(10 * ui.scale)
+                    width: parent.width - 2 * x
+                    spacing: Math.round(6 * ui.scale)
+                    ExtraText {
+                        width: parent.width
+                        objectName: "profileLevel"
+                        text: [qsTr("Level %1").arg(hub.rank.level || 0),
+                               hub.rank.place ? qsTr("Rank %1").arg(hub.rank.place) : qsTr("Not ranked yet")].join("  ·  ")
+                        font.weight: Font.DemiBold
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: Math.round(7 * ui.scale)
+                        radius: height / 2
+                        color: Qt.alpha(ui.fg, .14)
+                        Rectangle {
+                            height: parent.height
+                            width: hub.rank.progress ? Math.max(height, parent.width * hub.rank.progress) : 0
+                            radius: height / 2
+                            color: hub.accent
+                        }
+                    }
+                    ExtraText {
+                        width: parent.width
+                        color: ui.muted
+                        text: [qsTr("%1 of %2 XP to level %3").arg(hub.rank.xp || 0).arg(hub.rank.needed || 0).arg((hub.rank.level || 0) + 1),
+                               qsTr("%n message(s) counted", "", hub.rank.messages || 0)].join("  ·  ")
+                    }
+                }
+            }
             Kirigami.Separator { width: profileBody.width; visible: !client.bigscreen }
             Rectangle { width: profileBody.width; height: 1; color: ui.line; visible: client.bigscreen }
             Flow {
@@ -509,6 +558,13 @@ Item {
                     text: qsTr("Remove banner")
                     icon.name: client.bigscreen ? "window-close" : ""
                     onClicked: removeBanner.open()
+                }
+                ProfileAction {
+                    objectName: "profileRemoveGuestLook"
+                    visible: hub.isAdmin && Object.keys(hub.look).length > 0 && !client.isDemo
+                    text: qsTr("Remove look")
+                    icon.name: client.bigscreen ? "window-close" : ""
+                    onClicked: removeLook.open()
                 }
             }
             Flow {
@@ -561,7 +617,7 @@ Item {
                     visible: hub.canSetBanner
                     text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
                     icon.name: "image-x-generic"
-                    onClicked: { imageFile.banner = true; imageFile.open() }
+                    onClicked: { imageFile.target = "banner"; imageFile.open() }
                 }
                 ProfileAction {
                     objectName: "profileAdjustBanner"
@@ -577,6 +633,13 @@ Item {
                     icon.name: client.bigscreen ? "window-close" : ""
                     text: qsTr("Remove banner")
                     onClicked: removeBanner.open()
+                }
+                ProfileAction {
+                    objectName: "profileLook"
+                    visible: hub.canSetBanner && plugin.looksOn
+                    text: qsTr("Your look")
+                    icon.name: "preferences-desktop-theme"
+                    onClicked: lookEditor.edit()
                 }
                 ProfileAction { objectName: "profilePlugins"; text: qsTr("Plugins"); icon.name: "plugins"; onClicked: hub.plugins() }
                 ProfileAction { objectName: "profileAdmin"; visible: hub.isAdmin; text: qsTr("Server admin"); icon.name: "configure"; onClicked: hub.admin() }
@@ -626,14 +689,39 @@ Item {
     }
 
     BannerEditor { id: bannerEditor }
+    BannerEditor {
+        id: rowEditor
+        objectName: "rowEditor"
+        editor: plugin.rowEditor
+        aspect: 6
+        subject: qsTr("picture")
+        z: lookEditor.z + 1
+    }
+    LookEditor {
+        id: lookEditor
+        onPictureRequested: { imageFile.target = "row"; imageFile.open() }
+    }
+    ExtraSheet {
+        id: removeLook
+        property string userId
+        title: qsTr("Remove %1’s look?").arg(hub.name)
+        primary: qsTr("Remove")
+        onAboutToShow: userId = hub.person.id
+        onSubmitted: { close(); plugin.removeLook(userId) }
+        ExtraText { text: qsTr("This removes their colors and the picture behind their name for everyone.") }
+    }
     Native.FileDialog {
         id: imageFile
-        property bool banner
-        title: banner ? qsTr("Choose a profile banner") : qsTr("Upload profile picture")
+        // "" for the profile picture, "banner", or "row" for the picture behind a name.
+        property string target
+        readonly property bool previewed: target !== ""
+        title: target === "row" ? qsTr("Choose a picture behind your name") :
+               target === "banner" ? qsTr("Choose a profile banner") : qsTr("Upload profile picture")
         nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.gif)")]
-        acceptLabel: banner ? qsTr("Preview") : qsTr("Upload")
+        acceptLabel: previewed ? qsTr("Preview") : qsTr("Upload")
         onAccepted: {
-            if (banner) plugin.bannerEditor.choose(selectedFile.toString())
+            if (target === "row") plugin.rowEditor.choose(selectedFile.toString())
+            else if (target === "banner") plugin.bannerEditor.choose(selectedFile.toString())
             else extras.avatar(selectedFile.toString())
         }
     }

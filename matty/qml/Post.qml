@@ -134,8 +134,17 @@ Item {
                         Layout.maximumWidth: Math.max(70,row.width*.45)
                         text: ui.fullname(row.post.author); font.pixelSize: (row.tv ? 17 : 14.5)*row.u; font.weight: Font.DemiBold
                         elide: Text.ElideRight; textFormat: Text.PlainText
-                        color: client.settings.colorNames ? ui.personColor(row.post.user_id) : ui.fg
+                        color: ui.nameColor(row.post.user_id, ui.bg, client.settings.colorNames ? ui.personColor(row.post.user_id) : ui.fg)
                         TapHandler { onTapped: ui.profile(row.post.author) }
+                    }
+                    C.Label {
+                        readonly property int level: ui.levelOf(row.post.author)
+                        objectName: "postLevel"
+                        visible: level >= 0
+                        text: qsTr("Lv %1").arg(level)
+                        color: ui.muted
+                        font.pixelSize: (row.tv ? 14 : 11.5)*row.u
+                        font.weight: Font.DemiBold
                     }
                     C.Label { text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
                     K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }

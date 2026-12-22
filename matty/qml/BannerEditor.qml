@@ -6,11 +6,14 @@ import QtQuick.Layouts
 ExtraSheet {
     id: sheet
     objectName: "bannerEditor"
-    readonly property var editor: plugin.bannerEditor
+    property var editor: plugin.bannerEditor
+    // How wide the shown part is for its height, and what it is called.
+    property real aspect: 3
+    property string subject: qsTr("banner")
     readonly property var draft: editor.draft
     readonly property real ratio: (draft.width || 1) / (draft.height || 1)
-    readonly property real baseWidth: Math.min(1, 3 / ratio)
-    readonly property real baseHeight: Math.min(1, ratio / 3)
+    readonly property real baseWidth: Math.min(1, aspect / ratio)
+    readonly property real baseHeight: Math.min(1, ratio / aspect)
     readonly property bool adjustable: !draft.gif || Math.min(baseWidth, baseHeight) >= 0.05
     readonly property real maxZoom: Math.max(1, Math.min(8, Math.max(3, baseWidth * (draft.width || 1) / 560),
         draft.gif ? Math.min(baseWidth, baseHeight) / 0.0502 : 8))
@@ -22,9 +25,9 @@ ExtraSheet {
     readonly property real partHeight: baseHeight / zoom
     readonly property bool centered: zoom === 1 && centerX === 0.5 && centerY === 0.5
 
-    title: draft.adjusting ? qsTr("Adjust banner") : qsTr("Profile banner")
+    title: draft.adjusting ? qsTr("Adjust %1").arg(subject) : aspect === 3 ? qsTr("Profile banner") : qsTr("Picture behind your name")
     preferred: 640
-    primary: draft.source ? qsTr("Save banner") : ""
+    primary: draft.source ? qsTr("Save %1").arg(subject) : ""
     busy: editor.busy
     canSubmit: frame.ready && (adjustable || !draft.adjusting)
     error: editor.error || (frame.failed || (draft.gif && !draft.source) ? qsTr("Could not display this picture.") : "")
@@ -69,10 +72,10 @@ ExtraSheet {
     }
     BannerPicture {
         id: frame
-        objectName: "bannerFrame"
+        objectName: sheet.objectName === "bannerEditor" ? "bannerFrame" : "rowFrame"
         readonly property bool handlesDpad: true
         Layout.fillWidth: true
-        Layout.preferredHeight: width / 3
+        Layout.preferredHeight: width / sheet.aspect
         visible: !!sheet.draft.source
         enabled: visible && !sheet.busy && sheet.adjustable
         activeFocusOnTab: true

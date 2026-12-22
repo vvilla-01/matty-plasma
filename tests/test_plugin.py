@@ -61,6 +61,7 @@ class ContractTests(unittest.TestCase):
         self.p.start()
         self.api.resolve("/access", dict(fixture("access"), access="linked", name="Game nights"))
         self.api.resolve("/streams", fixture("snapshot"), etag='"s"')
+        self.api.resolve("/looks", fixture("looks"), etag='"l"')
         self.api.resolve("/accounts", fixture("accounts"), etag='"a"')
         self.api.resolve("/release", None, "Not present", 404)
 
@@ -110,7 +111,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.p.person("acboss00000000000000000000")["activity"], "")
         self.assertFalse(self.p.player.active)
 
-    def test_contract_older_or_android_attestation_required(self):
+    def test_contract_older_or_app_check_required(self):
         self.p.start()
         self.api.resolve("/access", dict(fixture("access"), contract=3))
         self.assertFalse(self.p.enabled)
@@ -119,7 +120,7 @@ class ContractTests(unittest.TestCase):
         self.p.refresh()
         self.api.resolve("/access", dict(fixture("access"), app={"check": "require", "state": "none"}))
         self.assertFalse(self.p.enabled)
-        self.assertIn("Android", self.p.error)
+        self.assertIn("verified copy", self.p.error)
         self.assertNotIn("/streams", [x[1] for x in self.api.calls])
 
     def test_unknown_does_not_clear_a_valid_session(self):

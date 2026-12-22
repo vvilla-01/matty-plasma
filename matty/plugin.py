@@ -3,6 +3,7 @@
 import base64
 import collections
 import json
+import random
 import re
 import secrets
 import time
@@ -18,6 +19,7 @@ from PySide6.QtCore import (
     QObject,
     QSaveFile,
     QStandardPaths,
+    QThreadPool,
     QTimer,
     QUrl,
     Signal,
@@ -25,19 +27,23 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QImageReader
 from PySide6.QtNetwork import QNetworkRequest
+from shiboken6 import isValid
 
-from . import policy, verification
-from .banner import BannerEditor, GifPreview, crop_rect
+from . import __version__, attest, looks, policy, verification
+from .banner import ROW, BannerEditor, GifPreview, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
-from .config import Config, check_export, read_regular
+from .config import Config, Wallet, check_export, read_regular
+from .network import BOOTSTRAP
 from .profile_awards import profile_awards
 from .release import check_release
+from .selfcheck import installed_release
 from .whep import Player
 
 BASE = "/plugins/ceo.villa.matty/api/v1"
 PREFIX = "custom_ceo.villa.matty_"
 LIVE, CLIPS, PLANS, VOICE, BOARDS, ACCOUNT = range(6)
-REFRESH = {"streams", "accounts", "boards", "banners"}
+REFRESH = {"streams", "accounts", "boards", "banners", "levels", "looks"}
+PEOPLE = ("levels", "looks")  # Lists the snapshot names a version for, from Matty Plugin 4.8.
 CLIP_LIMIT = 1 << 30  # Matty Plugin's maxClipBytes.
 
 
@@ -271,8 +277,11 @@ class Plugin(QObject):
     shareChanged = Signal()
     downloadsChanged = Signal()
     sectionChanged = Signal()
+    peopleChanged = Signal()
+    lookChanged = Signal()
     notice = Signal(str)
     releaseResult = Signal(int, str, str)
+    releaseRead = Signal(int, str, object)
 
     def __init__(self, api, *, account=None):
         super().__init__()
@@ -283,8 +292,16 @@ class Plugin(QObject):
         self._share_owner = secrets.token_hex(16)
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
+        self._row_editor = BannerEditor(self, ROW)
         self._profile_movie = GifPreview()
         self._profile_awards = []
+        self._people = {}
+        self._people_revision = 0
+        self._look_busy = False
+        self._look_error = ""
+        # Everybody's app sees a new version at the same moment. Spread the reads.
+        self._people_timer = QTimer(self, singleShot=True)
+        self._people_timer.timeout.connect(self._read_people)
         self._downloads = {}
         self._download_results = {}
         self._parked_results = {}
@@ -295,6 +312,9 @@ class Plugin(QObject):
         self._retry.timeout.connect(self.refreshAccess)
         self._release_ticket = self._access_ticket = 0
         self.releaseResult.connect(self._verified)
+        self._proof_ticket = 0
+        self._session_key = None
+        self.releaseRead.connect(self._release_read)
         if account is not None and hasattr(api, "appRefused"):
             api.appRefused.connect(self._refused)
         self.reset()
@@ -337,6 +357,9 @@ class Plugin(QObject):
         self._last_check = 0
         self._problem = self._target = self._refusal = ""
         self._access_ticket += 1
+        self._proof_ticket += 1
+        self._proving, self._proof_problem, self._fingerprint = False, "", ""
+        self._proof_after, self._proof_gap = 0, 60
         self._invalidate("disconnected")
         self._pending = set()
         self._tags = {}
@@ -359,8 +382,16 @@ class Plugin(QObject):
             self._trim_downloads()
         self._player.clear_session()
         self._banner_editor.cancel()
+        self._row_editor.cancel()
         self._profile_movie.clear()
         self._banners_dirty = False
+        self._people_timer.stop()
+        self._people, self._people_failed = {}, {}
+        self._people_dirty = set()
+        self._rank = {}
+        self._look_busy, self._look_error = False, ""
+        self.lookChanged.emit()
+        self._people_updated()
         self._pending.clear()
         self._tags.clear()
         self._cache.clear()
@@ -380,6 +411,7 @@ class Plugin(QObject):
         # Forms, profile media and editor state belong to the visible panel.
         self.panelVisible(False)
         self._banner_editor.cancel()
+        self._row_editor.cancel()
         self.closeProfile()
         self._target = ""
 
@@ -394,7 +426,7 @@ class Plugin(QObject):
             name="Matty",
             contract=4,
             access="linked",
-            version="4.7.0",
+            version="4.8.0",
             configured=True,
             voice={"talk": "off", "reason": "Sign in to join a voice channel."},
         )
@@ -451,6 +483,23 @@ class Plugin(QObject):
                 ],
             },
             "clips": {"enabled": True, "keepTop": True},
+            "levels": {"version": "demo"},
+            "looks": {"version": "demo"},
+        }
+        self._people = {
+            "levels": {"version": "demo", "people": {"mara": 12, "finn": 7, "sofia": 9, "zara": 3}},
+            "looks": {
+                "version": "demo",
+                "people": {
+                    "mara": {
+                        "name": "#f2c14e",
+                        "nameOnDark": "#f2c14e",
+                        "nameOnLight": "#866500",
+                        "background": "#1d2b4f",
+                        "text": "#ffffff",
+                    }
+                },
+            },
         }
         self._clips = [
             dict(
@@ -523,6 +572,14 @@ class Plugin(QObject):
                 [("Mara Chen", 528650), ("Sofia Vale", 250212), ("Finn Ross", 106540)]
             )
         ]
+        self._boards["chat"] = [
+            dict(rank=i + 1, title=n, level=level, xp=xp)
+            for i, (n, level, xp) in enumerate(
+                [("Mara Chen", 12, 7270), ("Sofia Vale", 9, 3980), ("Finn Ross", 7, 2310)]
+            )
+        ]
+        self._boards["chatTotal"] = 3
+        self._people_updated()
         self._roster()
         self.cardsChanged.emit()
         self._notify()
@@ -541,7 +598,19 @@ class Plugin(QObject):
 
     @Property("QVariantMap", notify=changed)
     def verificationReport(self):
-        return verification.report(self._access, self._policy_status, self._release_result, self._refusal)
+        return verification.report(
+            self._access,
+            self._policy_status,
+            self._release_result,
+            self._refusal,
+            dict(
+                busy=self._proving,
+                problem=self._proof_problem,
+                fingerprint=self._fingerprint,
+                ready=self._access.get("app")
+                and attest.wanted(self._access["app"], __version__, again=True),
+            ),
+        )
 
     contract = Property(int, lambda self: self._access.get("contract", 0), notify=changed)
     liveCount = Property(
@@ -579,6 +648,41 @@ class Plugin(QObject):
         ),
         notify=changed,
     )
+
+    member = Property(
+        bool,
+        lambda self: self.access == "letIn" and self._access.get("everybody") is True,
+        notify=changed,
+    )
+    canVote = Property(bool, lambda self: self._may("vote"), notify=changed)
+    canJoin = Property(bool, lambda self: self._may("join"), notify=changed)
+    streamAddress = Property(
+        str,
+        lambda self: looks.stream_address(self._access.get("whip")) if self.enabled else "",
+        notify=changed,
+    )
+    peopleRevision = Property(int, lambda self: self._people_revision, notify=peopleChanged)
+    levelsOn = Property(bool, lambda self: bool(self._word("levels")), notify=peopleChanged)
+    looksOn = Property(bool, lambda self: bool(self._word("looks")), notify=peopleChanged)
+    lookPictures = Property(
+        bool,
+        lambda self: (
+            self.bannersAvailable
+            and self.looksOn
+            and _map(self._snapshot.get("looks")).get("pictures") is True
+        ),
+        notify=peopleChanged,
+    )
+    rowEditor = Property(QObject, lambda self: self._row_editor, constant=True)
+    lookBusy = Property(bool, lambda self: self._look_busy, notify=lookChanged)
+    lookError = Property(str, lambda self: self._look_error, notify=lookChanged)
+
+    def _may(self, action):
+        """Linked readers may do everything. A member let in may do only what the server lists."""
+        if not self.enabled:
+            return False
+        allowed = self._access.get("can")
+        return self.access == "linked" or (isinstance(allowed, list) and action in allowed)
 
     @Property("QVariantList", notify=cardsChanged)
     def plans(self):
@@ -641,7 +745,7 @@ class Plugin(QObject):
                 self._read("boards")
 
     def _request(self, method, path, callback, body=None, **options):
-        bootstrap = path in ("/access", "/release")
+        bootstrap = path[1:] in BOOTSTRAP
         if self._preview or (not bootstrap and self._blocked()):
             return
         epoch, generation = self._epoch, self._generation
@@ -755,6 +859,7 @@ class Plugin(QObject):
                 if self.contract >= 4:
                     self._policy_status = "current"
                     self._release(force)
+                    self._prove()
                 self._roster()
             self._notify()
 
@@ -794,6 +899,93 @@ class Plugin(QObject):
             )
 
         self._request("GET", "/release", loaded)
+
+    def _prove(self, again=False):
+        """Answer the server's app check from an installed, signed release. Unsigned copies stay silent."""
+        now = time.monotonic()
+        if (
+            self._proving
+            or self._preview
+            or not self.api.my_id
+            or not attest.wanted(self._access.get("app"), __version__, again=again)
+            or (now < self._proof_after and not again)
+        ):
+            return
+        # A server that keeps answering "none" must not turn every refresh into a proof.
+        self._proof_after = now + self._proof_gap
+        self._proof_gap = min(2 * self._proof_gap, 1800)
+        self._proving, self._proof_problem = True, ""
+        self._proof_ticket += 1
+        target, ticket = weakref.ref(self), self._proof_ticket
+
+        def read():
+            state, _, release = installed_release()
+            receiver = target()
+            if receiver is not None and isValid(receiver):
+                receiver.releaseRead.emit(ticket, state, release)
+
+        QThreadPool.globalInstance().start(read)
+
+    @Slot(int, str, object)
+    def _release_read(self, ticket, state, release):
+        if ticket != self._proof_ticket or not self._proving:
+            return
+        if release is None:
+            return self._proved(
+                "This copy has no signed release to show."
+                if state == "unsigned"
+                else "The installed files did not pass their own release check."
+            )
+        site, uid = self.api.base, self.api.my_id
+        try:
+            key = self._computer_key(site, uid)
+        except Exception:
+            return self._proved("Could not open this computer's key. Unlock your wallet, then try again.")
+        self._fingerprint = attest.fingerprint(key)
+        self._send_proof(ticket, key, site, uid, release)
+
+    def _computer_key(self, site, uid):
+        owner = self._account() if self._account else None
+        if owner is not None and owner.client.settings["remember"]:
+            return attest.computer_key(Wallet(), site, uid)
+        # Nothing is kept for this session, so neither is its key.
+        if self._session_key is None or self._session_key[0] != (site, uid):
+            self._session_key = (site, uid), attest.new_key()
+        return self._session_key[1]
+
+    def _send_proof(self, ticket, key, site, uid, release, retry=True):
+        def answered(data, error, status, _):
+            if ticket != self._proof_ticket:
+                return
+            if status == 409 and retry:
+                return self._send_proof(ticket, key, site, uid, release, retry=False)
+            if error:
+                return self._proved("The server did not take this computer's proof. " + error)
+            if _map(data).get("state") in ("verified", "unverified"):
+                # An administrator's change makes a verdict "none" again. Answer that soon.
+                self._proof_after, self._proof_gap = time.monotonic() + 10, 60
+            self._proved("")
+            self._check(False)
+
+        def challenged(data, error, *_):
+            if ticket != self._proof_ticket:
+                return
+            word = attest.challenge(data)
+            if error or not word:
+                return self._proved("The server did not offer a challenge. " + (error or ""))
+            self._request("POST", "/app/attest", answered, attest.body(key, site, uid, word, release))
+
+        self._request("POST", "/app/challenge", challenged)
+
+    def _proved(self, problem):
+        self._proving, self._proof_problem = False, problem.strip()
+        self._notify()
+
+    @Slot()
+    def proveAgain(self):
+        """The person asked, for example after an administrator approved this computer."""
+        self._prove(again=True)
+        self._notify()
 
     @Slot(int, str, str)
     def _verified(self, ticket, state, detail):
@@ -848,6 +1040,14 @@ class Plugin(QObject):
             if key == "banners" and self._banners_dirty:
                 self._banners_dirty = False
                 return self._read("banners")  # A save completed during this read.
+            if key in PEOPLE:
+                if key in self._people_dirty:
+                    self._people_dirty.discard(key)
+                    return self._read(key)
+                if not self._word(key):
+                    return  # Turned off while this read was out.
+                if error:
+                    self._people_failed[key] = time.monotonic()
             if history:
                 # Private, no-cache permits storage but requires revalidation.
                 # Never expose a disk copy until the current server confirms it.
@@ -887,6 +1087,17 @@ class Plugin(QObject):
             elif key == "banners":
                 self._banners = data
                 self._banner()
+            elif key in PEOPLE:
+                self._people_failed.pop(key, None)
+                rows = _map(data.get("people"))
+                self._people[key] = {
+                    "version": data.get("version"),
+                    "people": looks.levels(rows)
+                    if key == "levels"
+                    else {uid: row for uid, entry in rows.items() if (row := looks.look(entry))},
+                }
+                self._people_updated()
+                self._read_rank()
             elif key == "clips":
                 self._clips = _rows(data.get("clips"))
                 owner = self._account() if self._account else None
@@ -917,10 +1128,142 @@ class Plugin(QObject):
         if self._visible and self._section == CLIPS:
             if self._clips_version != _map(snapshot.get("clips")).get("version"):
                 self._read("clips")
+        self._follow_people()
         if self._boards and self._boards.get("version") != _map(snapshot.get("boards")).get("version"):
             self._read("boards")
         self._roster()
         self.cardsChanged.emit()
+
+    def _word(self, key):
+        """The snapshot's version of a list, or nothing while its feature is off."""
+        word = _map(self._snapshot.get(key)).get("version")
+        return word if isinstance(word, str) else ""
+
+    def _people_updated(self):
+        self._people_revision += 1
+        self.peopleChanged.emit()
+
+    def _follow_people(self):
+        for key in PEOPLE:
+            word = self._word(key)
+            if not word:
+                self._tags.pop(key, None)
+                self._people_failed.pop(key, None)
+                if key == "levels":
+                    self._rank = {}
+                if key == "looks" and self._row_editor.draft:
+                    self._row_editor.cancel()
+                self._people.pop(key, None)
+            elif key not in self._people:
+                if time.monotonic() - self._people_failed.get(key, -60) >= 30:
+                    self._read(key)
+            elif self._people[key]["version"] != word and not self._people_timer.isActive():
+                self._people_timer.start(random.randrange(3000))
+        self._people_updated()
+
+    def _read_people(self):
+        for key in PEOPLE:
+            if self._word(key) and _map(self._people.get(key)).get("version") != self._word(key):
+                self._read(key)
+
+    @Slot(str, bool, result=int)
+    def level(self, uid, unlisted):
+        """A level to show beside a name, or -1. Unlisted people have level 0, bots and guests none."""
+        if not uid or not self.levelsOn or "levels" not in self._people:
+            return -1
+        return self._people["levels"]["people"].get(uid, 0 if unlisted else -1)
+
+    def _look(self, uid):
+        return _map(_map(self._people.get("looks")).get("people")).get(uid, {}) if self.looksOn else {}
+
+    @Slot(str, result="QVariantMap")
+    def look(self, uid):
+        row = self._look(uid)
+        if "picture" not in row:
+            return row
+        crop = crop_rect(row["picture"].get("crop"))
+        animated = row["picture"]["type"] == "gif"
+        row = {key: value for key, value in row.items() if key != "picture"}
+        if self.lookPictures:
+            row.update(picture=True, animated=animated, crop=crop)
+        return row
+
+    @Slot(str, result=str)
+    def lookPicture(self, uid):
+        picture = self._look(uid).get("picture")
+        if not picture or not self.lookPictures:
+            return ""
+        return self._picture(_query("/look/picture", user=uid, v=picture["v"]), profile=True)
+
+    def editable_picture(self, banner):
+        if banner:
+            return self._banner_row(), self._banner()
+        uid = self.api.my_id
+        return self._look(uid).get("picture", {}), self.lookPicture(uid)
+
+    def look_changed(self):
+        if "looks" in self._pending:
+            self._people_dirty.add("looks")
+        else:
+            self._read("looks")
+
+    def _change_look(self, method, path, body=None):
+        if self._look_busy or self._preview or not self.bannersAvailable:
+            return
+        self._look_busy, self._look_error = True, ""
+        self.lookChanged.emit()
+
+        def changed(data, error, *_):
+            self._look_busy, self._look_error = False, error or ""
+            self.lookChanged.emit()
+            if not error:
+                self.look_changed()
+
+        self._request(method, path, changed, body)
+
+    @Slot("QVariantMap")
+    def saveLook(self, colors):
+        if not self.looksOn:
+            return
+        body = {}
+        for part in looks.PARTS:
+            value = str(colors.get(part) or "").strip().lower()
+            if value and not looks.COLOR.fullmatch(value):
+                self._look_error = "Write a color as #rrggbb."
+                self.lookChanged.emit()
+                return
+            body[part] = value or None
+        self._change_look("PUT", "/me/look", body)
+
+    @Slot()
+    def clearLookPicture(self):
+        self._change_look("DELETE", "/me/look/picture")
+
+    @Slot(str)
+    def removeLook(self, uid):
+        """A system administrator's action. The server checks the permission."""
+        if uid and uid == self._profile and uid != self.api.my_id:
+            self._change_look("DELETE", _query("/admin/look", user=uid))
+
+    def _read_rank(self):
+        uid = self._profile
+        if not uid or not self.levelsOn or not self.bannersAvailable or "rank" in self._pending:
+            return
+        self._pending.add("rank")
+
+        def loaded(data, error, *_):
+            self._pending.discard("rank")
+            if uid != self._profile:
+                return self._read_rank()
+            if not error and self.levelsOn:
+                self._rank = {uid: looks.rank(data)}
+                self._people_updated()
+
+        self._request("GET", _query("/levels/person", id=uid), loaded)
+
+    @Slot(str, result="QVariantMap")
+    def rankCard(self, uid):
+        return self._rank.get(uid, {})
 
     def event(self, name, data=None):
         if data is None:
@@ -1032,7 +1375,7 @@ class Plugin(QObject):
         if clip["state"] in ("loading", "invalid", "retry"):
             clip = next((c for c in self._clips if c.get("id") == ident), {})
         key = "vote:" + ident
-        if not clip.get("canVote") or self.access != "linked" or key in self._pending:
+        if not clip.get("canVote") or not self.canVote or key in self._pending:
             return
 
         def voted(data):
@@ -1061,7 +1404,7 @@ class Plugin(QObject):
 
     @Slot(str, bool)
     def join(self, ident, joining):
-        if joining and self.access != "linked":
+        if joining and not self.canJoin:
             return
         if self._preview:
             for plan in self.plans:
@@ -1292,9 +1635,14 @@ class Plugin(QObject):
             return
         if uid != self._profile:
             self._banner_editor.cancel()
+            self._row_editor.cancel()
             self._profile_movie.clear()
+            self._rank = {}
+            self._look_error = ""
+            self.lookChanged.emit()
         self._profile = uid
         self._seen = {}
+        self._read_rank()
         self._read("boards")
         if not self._banners or self._banners.get("version") != _map(self._snapshot.get("banners")).get(
             "version"
@@ -1308,6 +1656,7 @@ class Plugin(QObject):
     def closeProfile(self):
         self._profile = ""
         self._seen = {}
+        self._rank = {}
         self._profile_movie.clear()
         self._refresh_profile_awards()
 

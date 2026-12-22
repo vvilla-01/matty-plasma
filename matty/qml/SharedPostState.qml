@@ -26,8 +26,8 @@ QtObject {
     readonly property bool retry: !!clip && details.state === "retry"
     readonly property bool ready: !gone && !locked && (clip ? details.state === "ready" : !!details.id)
     readonly property bool canOpen: (!!clip || !!plan) && !gone && (locked || retry || ready || !!plan)
-    readonly property bool canChange: ready && (clip ? !!details.canVote && plugin.access === "linked" :
-        details.userId !== client.myId && (!!details.attending || (plugin.access === "linked" && !details.full)))
+    readonly property bool canChange: ready && (clip ? !!details.canVote && plugin.canVote :
+        details.userId !== client.myId && (!!details.attending || (plugin.canJoin && !details.full)))
     readonly property bool replay: !!clip && ready && plugin.player.replayId===clip
     readonly property string primary: locked ? qsTr("Open %1").arg(plugin.name) :
         retry ? qsTr("Retry clip") : replay ? qsTr("Replay clip") : clip ? qsTr("Watch clip") : qsTr("Open plan")

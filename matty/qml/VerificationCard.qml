@@ -160,6 +160,20 @@ Rectangle {
                 maximumLineCount: 2
                 elide: Text.ElideRight
             }
+            Line {
+                objectName: "serverReason"
+                visible: !!card.report.serverReason
+                text: qsTr("The server says: %1").arg(card.report.serverReason)
+                color: ui.muted
+                font.pixelSize: Math.round((card.tv ? 16 : 13)*card.u)
+            }
+            Line {
+                objectName: "computerFingerprint"
+                visible: !!card.report.fingerprint
+                text: qsTr("This computer: %1").arg(card.report.fingerprint)
+                wrapMode: Text.WrapAnywhere
+                font.pixelSize: Math.round((card.tv ? 15 : 12)*card.u)
+            }
         }
     }
 }

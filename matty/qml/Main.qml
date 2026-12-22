@@ -240,6 +240,26 @@ C.ApplicationWindow {
         for (const c of String(key)) v = (v * 31 + c.charCodeAt(0)) % 997
         return swatches[v % swatches.length]
     }
+    // Relative luminance (WCAG 2.1). The server gives a colour for each side of 0.18.
+    function onDark(surface) {
+        const part = v => v <= .04045 ? v/12.92 : Math.pow((v + .055)/1.055, 2.4)
+        return .2126*part(surface.r) + .7152*part(surface.g) + .0722*part(surface.b) < .18
+    }
+    function lookOf(uid) {
+        const revision = plugin.peopleRevision
+        return uid ? plugin.look(uid) : ({})
+    }
+    function nameColor(uid, surface, plain) {
+        if (!client.settings.colorNames) return plain
+        const look = lookOf(uid)
+        return (onDark(surface) ? look.nameOnDark : look.nameOnLight) || plain
+    }
+    function levelOf(user) {
+        const revision = plugin.peopleRevision
+        if (!user?.id) return -1
+        const guest = (user.roles || "").split(" ").includes("system_guest")
+        return plugin.level(user.id, !user.is_bot && !guest && !user.delete_at)
+    }
     function fullname(u) { return u?.nickname || [u?.first_name,u?.last_name].filter(Boolean).join(" ") || u?.username || "…" }
     function toast(s) { if (s) { alertLabel.text = s; alert.open(); hideToast.restart() } }
     property int voiceSelection: -1

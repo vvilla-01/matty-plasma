@@ -107,6 +107,10 @@ Rectangle {
                     return [custom.glyph, words].filter(Boolean).join(" ") || face.voiceLabel
                 }
                 readonly property bool selected: ListView.isCurrentItem && roster.activeFocus
+                readonly property var look: ui.lookOf(modelData.id)
+                readonly property bool dressed: !!look.text
+                readonly property color surface: dressed ? look.background || "#000000" : ui.panel
+                readonly property int level: ui.levelOf(modelData)
                 function openProfile() { ui.profile(modelData) }
                 width: ListView.view.width
                 C.Label {
@@ -124,12 +128,24 @@ Rectangle {
                     background: Rectangle {
                         radius: 8*people.u
                         color: member.activeFocus || entry.selected ? ui.tint : member.hovered ? Qt.alpha(ui.fg,.065) : "transparent"
-                        border.color: ui.accent
-                        border.width: member.activeFocus || entry.selected ? Math.ceil(2*people.u) : 0
+                        LookBackdrop {
+                            anchors.fill: parent
+                            visible: entry.dressed
+                            uid: entry.modelData.id
+                            look: entry.look
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: "transparent"
+                            border.color: ui.accent
+                            border.width: member.activeFocus || entry.selected ? Math.ceil(2*people.u) : 0
+                        }
                     }
                     width: parent.width
                     height: (client.bigscreen ? 58 : 51)*people.u
                     Accessible.name: [ui.fullname(entry.modelData), entry.modelData.is_bot ? qsTr("Bot") : "",
+                                      entry.level >= 0 ? qsTr("Level %1").arg(entry.level) : "",
                                       face.presenceLabel, entry.summary, entry.inGame ? entry.detail.activity : "",
                                       face.voiceLabel !== entry.summary ? face.voiceLabel : ""].filter(Boolean).join(", ")
                     onClicked: { roster.currentIndex = entry.index; entry.openProfile() }
@@ -143,12 +159,20 @@ Rectangle {
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 4
                                 C.Label {
-                                    Layout.fillWidth: true; elide: Text.ElideRight; color: ui.fg
+                                    objectName: "memberName"
+                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                    color: ui.nameColor(entry.modelData.id, entry.surface, entry.look.text || ui.fg)
                                     font.pixelSize: (client.bigscreen ? 16 : 14)*people.u
                                     text: ui.fullname(entry.modelData); textFormat: Text.PlainText
                                 }
                                 C.Label {
-                                    visible: !!entry.modelData.is_bot; color: ui.muted; text: qsTr("BOT")
+                                    objectName: "memberLevel"
+                                    visible: entry.level >= 0; color: entry.look.text || ui.muted
+                                    text: qsTr("Lv %1").arg(entry.level)
+                                    font.weight: Font.DemiBold; font.pixelSize: (client.bigscreen ? 13 : 11)*people.u
+                                }
+                                C.Label {
+                                    visible: !!entry.modelData.is_bot; color: entry.look.text || ui.muted; text: qsTr("BOT")
                                     font.bold: true; font.pixelSize: 10*people.u
                                 }
                                 C.Label {
@@ -161,7 +185,7 @@ Rectangle {
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 4; visible: !!entry.summary
                                 C.Label {
-                                    Layout.fillWidth: true; elide: Text.ElideRight; color: ui.muted
+                                    Layout.fillWidth: true; elide: Text.ElideRight; color: entry.look.text || ui.muted
                                     font.pixelSize: (client.bigscreen ? 14 : 12)*people.u; textFormat: Text.PlainText
                                     text: entry.summary
                                 }
@@ -169,7 +193,7 @@ Rectangle {
                                     visible: entry.inGame
                                     implicitWidth: 15*people.u; implicitHeight: implicitWidth
                                     source: entry.detail.kind === "streaming" ? "video-television" : "applications-games"
-                                    color: ui.muted; isMask: true
+                                    color: entry.look.text || ui.muted; isMask: true
                                 }
                             }
                         }

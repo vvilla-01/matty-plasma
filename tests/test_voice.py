@@ -9,7 +9,7 @@ from unittest.mock import Mock, call, patch
 from PySide6.QtWidgets import QApplication
 
 from matty import voice_peer
-from matty.voice import Voice, channels_for
+from matty.voice import Voice, channels_for, takes_bye
 from matty.voice_peer import check_answer, voice_offer
 
 
@@ -247,3 +247,71 @@ class VoiceTests(unittest.TestCase):
         for invalid in ("example.org", "169.254.169.254", "0.0.0.0", "224.1.1.1"):
             with self.assertRaises(ValueError):
                 check_answer(clean.replace("127.0.0.1", invalid))
+
+    def test_tcp_only_when_offered_and_only_outgoing(self):
+        audio = "m=audio 0 UDP/TLS/RTP/SAVPF 111\r\n"
+        tcp = "a=candidate:{0} 1 TCP 1 192.168.3.4 9 typ host tcptype active\r\n"
+        offer = (
+            audio + "a=sendonly\r\na=rtpmap:111 opus/48000/2\r\n"
+            "a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\n"
+            + "".join(f"a=candidate:{n} 1 UDP 1 192.168.3.4 {9000 + n} typ host\r\n" for n in range(20))
+            + "".join(tcp.format(n) for n in range(20))
+            + "a=candidate:99 1 TCP 1 192.168.3.4 9005 typ host tcptype passive\r\n"
+            + (audio + "a=recvonly\r\n") * 4
+            + "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        )
+        self.assertNotIn(" TCP ", voice_offer(offer))
+        clean = voice_offer(offer, tcp=True)
+        self.assertEqual((clean.count(" UDP 1 "), clean.count(" TCP 1 ")), (16, 16))
+        self.assertNotIn("passive", clean)
+        # The server listens, so its own TCP candidates are passive.
+        answer = "a=candidate:1 1 tcp 1 192.168.3.4 8445 typ host tcptype {}\r\n"
+        check_answer(answer.format("passive"), tcp=True)
+        for text, allowed in ((answer.format("passive"), False), (answer.format("active"), True)):
+            with self.assertRaises(ValueError):
+                check_answer(text, tcp=allowed)
+
+    def test_bye_only_to_a_plugin_that_takes_it(self):
+        for version, expected in (
+            ("4.8.0", True),
+            ("4.10.2", True),
+            ("5.0.0", True),
+            ("4.7.9", False),
+            ("VERSION", False),
+            (None, False),
+        ):
+            self.assertEqual(takes_bye({"version": version}), expected)
+        for version, said in (("4.8.0", True), ("4.7.0", False)):
+            self.voice.roster(dict(fixture("access-voice-tcp"), version=version), fixture("voice-shown"))
+            self.join()
+            worker = self.voice._worker = Mock()
+            self.voice.leave()
+            self.assertIsNone(self.voice._worker)
+            self.assertEqual(self.api.calls[-1][0], "leave")
+            if said:
+                line = worker.write.call_args.args[0]
+                self.assertEqual(json.loads(line), {"bye": True})
+                worker.kill.assert_not_called()
+            else:
+                worker.write.assert_not_called()
+                worker.kill.assert_called_once_with()
+
+    def test_worker_mutes_before_it_says_goodbye(self):
+        peer = voice_peer.Peer.__new__(voice_peer.Peer)
+        peer.pipeline, peer.selector, peer.mic = Mock(), Mock(), Mock()
+        peer.data, peer.loop = Mock(), Mock()
+        peer.pending, peer.answered, peer.recording = b"", True, True
+        order = Mock()
+        order.attach_mock(peer.mic, "mic")
+        order.attach_mock(peer.data, "data")
+        with (
+            patch.object(voice_peer, "Gst", create=True),
+            patch.object(voice_peer, "GLib", create=True) as glib,
+            patch.object(voice_peer.os, "read", return_value=b'{"bye":true}\n'),
+        ):
+            self.assertTrue(peer._command())
+        names = [entry[0] for entry in order.mock_calls]
+        self.assertEqual(names, ["mic.set_state", "data.emit"])
+        name, text = peer.data.emit.call_args.args
+        self.assertEqual((name, json.loads(text)), ("send-string", fixture("voice-phone-bye")))
+        glib.timeout_add.assert_called_once_with(250, peer.loop.quit)

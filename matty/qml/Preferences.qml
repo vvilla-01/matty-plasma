@@ -27,7 +27,7 @@ C.Dialog {
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]},
-        {title: qsTr("Verification"), icon: "security-medium", controls: [recheck]}
+        {title: qsTr("Verification"), icon: "security-medium", controls: [recheck,prove,copyComputer]}
     ]
     property bool jumpToVerification: false
     function openVerification() {
@@ -822,6 +822,20 @@ C.Dialog {
                             buildCheck.refresh()
                             if (client.signedIn && !plugin.demoMode && !client.template) plugin.refresh()
                         }
+                    }
+                    SettingAction {
+                        id: prove
+                        objectName: "proveComputer"
+                        visible: verification.visible && !!plugin.verificationReport.canProve
+                        text: qsTr("Prove this computer again")
+                        onClicked: plugin.proveAgain()
+                    }
+                    SettingAction {
+                        id: copyComputer
+                        objectName: "copyFingerprint"
+                        visible: verification.visible && !!plugin.verificationReport.fingerprint
+                        text: qsTr("Copy this computer’s fingerprint")
+                        onClicked: client.copyCode(plugin.verificationReport.fingerprint)
                     }
                     K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
                     C.Label { visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }

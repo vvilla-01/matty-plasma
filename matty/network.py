@@ -15,6 +15,10 @@ REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", 
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
 
 
+# Routes the plugin answers before it has verified this session.
+BOOTSTRAP = ("access", "release", "app/challenge", "app/attest")
+
+
 def valid_site(base):
     try:
         return isinstance(base, str) and normalize(base) == base
@@ -259,7 +263,7 @@ class Transport(QObject):
                     # The panel handles its bootstrap failures directly. Sending
                     # them back through appRefused would schedule another check.
                     route = path[len(_PLUGIN_API) :].partition("?")[0]
-                    if route not in ("access", "release") and code in ("app_unverified", "app_outdated"):
+                    if route not in BOOTSTRAP and code in ("app_unverified", "app_outdated"):
                         self.appRefused.emit(code)
             callback(data, error, status, meta)
             if (

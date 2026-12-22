@@ -254,7 +254,7 @@ Item {
                         if (voice.reason) return voice.reason
                         if (routing.direct) return qsTr("Join muted as %1 over TLS. Matty will ask if the server needs a password.").arg(client.me.username || "")
                         if (!client.settings.allowWebRTC) return qsTr("Save a Mumble address or enable WebRTC in Settings to use the bridge.")
-                        return qsTr("The bridge uses UDP. You’ll join muted.")
+                        return qsTr("You’ll join muted.")
                     }
                     wrapMode: Text.Wrap
                     color: root.listening && !root.call.muted ? root.live : ui.muted

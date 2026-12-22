@@ -1,15 +1,18 @@
 """Matty Plugin 4.3+ Mumble bridge, kept alive independently of the visible panel."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
+from shiboken6 import isValid
 
 from . import policy
 
 ROOT = "/plugins/ceo.villa.matty/api/v1/voice/"
 HERE = Path(__file__).parent
+BYE_SINCE = (4, 8, 0)
 
 
 def audio_environment():
@@ -46,6 +49,15 @@ def audio_environment():
 
 def as_map(value):
     return value if isinstance(value, dict) else {}
+
+
+def takes_bye(access):
+    """An older plugin allows no message from this end of the data channel."""
+    version = access.get("version")
+    match = re.match(
+        r"([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})(?![0-9.])", version if type(version) is str else ""
+    )
+    return bool(match) and tuple(map(int, match.groups())) >= BYE_SINCE
 
 
 def objects(value):
@@ -97,10 +109,9 @@ class Voice(QObject):
         self._session = None
         self._identity = None
         self._join_blocked = False
+        self._tcp = self._takes_bye = False
         self._wait = QTimer(self, singleShot=True)
-        self._wait.timeout.connect(
-            lambda: self._retry("The voice server did not answer. Check its UDP port.")
-        )
+        self._wait.timeout.connect(lambda: self._retry("The voice server did not answer. Check its port."))
         self._recover = QTimer(self, singleShot=True)
         self._recover.timeout.connect(self._start)
         self._pending = QTimer(self, singleShot=True)
@@ -225,6 +236,8 @@ class Voice(QObject):
             and access["contract"] >= 4
             and not denial
         )
+        self._tcp = talk.get("tcp") is True
+        self._takes_bye = takes_bye(access)
         self._allowed = bool(voice.get("connected") and talk.get("talk") == "on" and permitted)
         if denial:
             self._reason = policy.message(denial)
@@ -259,8 +272,9 @@ class Voice(QObject):
             self.leave()
         self.changed.emit()
 
-    def _stop(self):
+    def _stop(self, bye=False):
         self._serial += 1
+        bye = bye and self._connected and self._takes_bye
         self._waiting_network = False
         for timer in (self._wait, self._recover, self._pending):
             timer.stop()
@@ -272,10 +286,18 @@ class Voice(QObject):
         self._capture_epoch = 0
         self._talking = []
         worker, self._worker = self._worker, None
-        if worker:
+        if worker and bye:
+            self._dismiss(worker)
+        elif worker:
             worker.kill()
             worker.waitForFinished(250)
             worker.deleteLater()
+
+    def _dismiss(self, worker):
+        """Let a worker say goodbye on its own connection. It is muted and nothing reads it."""
+        worker.finished.connect(worker.deleteLater)
+        worker.write(b'{"bye":true}\n')
+        QTimer.singleShot(600, lambda: isValid(worker) and worker.kill())
 
     def _send_leave(self):
         if self._identity == self._account():
@@ -285,10 +307,10 @@ class Voice(QObject):
     def leave(self):
         if self.connected:
             self.play_cue("leave")
-        self._finish("")
+        self._finish("", bye=True)
 
-    def _finish(self, message, tell=True):
-        self._stop()
+    def _finish(self, message, tell=True, bye=False):
+        self._stop(bye)
         if tell and self._session is not None:
             self._send_leave()
         self._session = self._identity = None
@@ -356,7 +378,7 @@ class Voice(QObject):
         worker.readyReadStandardOutput.connect(lambda: self._read(worker))
         worker.errorOccurred.connect(lambda *_: self._worker_failed(worker))
         worker.finished.connect(lambda *_: self._worker_failed(worker))
-        worker.start(sys.executable, ["-I", str(HERE / "voice_peer.py")])
+        worker.start(sys.executable, ["-I", str(HERE / "voice_peer.py"), *(["--tcp"] if self._tcp else [])])
         self.changed.emit()
 
     def _restore_output(self, worker):

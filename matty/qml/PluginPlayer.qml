@@ -25,8 +25,8 @@ Item {
     readonly property bool expanded: screen.visible
     readonly property bool clipReady: !player.live && player.ready
     readonly property var info: player.clipInfo
-    readonly property bool canAct: clipReady && !awayFromOwner && !!info.id && plugin.enabled &&
-                                  plugin.access==="linked" && !plugin.demoMode
+    readonly property bool present: clipReady && !awayFromOwner && !!info.id && plugin.enabled && !plugin.demoMode
+    readonly property bool canAct: present && plugin.access==="linked"
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
     property real overlayOpacity: 1
@@ -479,7 +479,7 @@ Item {
             Control {
                 id: vote
                 objectName: "playbackVote"
-                visible: root.canAct && root.info.canVote===true
+                visible: root.present && plugin.canVote && root.info.canVote===true
                 glyph: root.info.voted ? "like-liked" : "like"
                 tip: (root.info.voted ? qsTr("Remove upvote") : qsTr("Upvote clip")) + " · " + (root.info.upvotes || 0)
                 onClicked: if (visible) plugin.vote(root.info.id, !root.info.voted)

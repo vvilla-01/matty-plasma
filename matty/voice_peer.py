@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 import threading
 
 # The command pipe is private to the application. Neither the plugin nor the
@@ -44,10 +45,14 @@ def load_gst():
         raise ImportError("Missing WebRTC or audio elements")
 
 
-def voice_offer(text):
-    """Match the plugin's non-trickled BUNDLE dialect. Keep UDP IPv4 hosts only."""
+def voice_offer(text, *, tcp=False):
+    """Match the plugin's non-trickled BUNDLE dialect. Keep IPv4 hosts only.
+
+    TCP is offered only to a server that said it takes it, and only as active
+    candidates: this computer connects out and never listens (RFC 6544).
+    """
     lines = []
-    total = 0
+    totals = {"UDP": 0, "TCP": 0}
     for line in text.splitlines():
         # libnice and Pion both support BUNDLE. The plugin explicitly rejects
         # port 0 on every section, even GStreamer's bundle-only sections.
@@ -55,7 +60,12 @@ def voice_offer(text):
             continue
         if line.startswith("a=candidate:"):
             fields = line.split()
-            if total >= 16 or len(fields) < 8 or fields[2].upper() != "UDP" or fields[7] != "host":
+            if len(fields) < 8 or fields[7] != "host":
+                continue
+            protocol = fields[2].upper()
+            if totals.get(protocol, 16) >= 16:
+                continue
+            if protocol == "TCP" and not (tcp and fields[8:10] == ["tcptype", "active"]):
                 continue
             try:
                 addr = ipaddress.IPv4Address(fields[4])
@@ -63,9 +73,9 @@ def voice_offer(text):
                 continue
             if addr.is_unspecified or addr.is_multicast or addr.is_link_local:
                 continue
-            total += 1
+            totals[protocol] += 1
         lines.append(re.sub(r"^m=(audio|application) 0 ", r"m=\1 9 ", line))
-    if not total:
+    if not any(totals.values()):
         raise ConnectionError("No IPv4 candidates")
     sdp = "\r\n".join(lines) + "\r\n"
     if (
@@ -79,8 +89,8 @@ def voice_offer(text):
     return sdp
 
 
-def check_answer(text, *, allow_loopback=False):
-    """The plugin advertises only literal IPv4 host candidates on its UDP port."""
+def check_answer(text, *, allow_loopback=False, tcp=False):
+    """The plugin advertises only literal IPv4 host candidates on its voice port."""
     if not isinstance(text, str) or len(text) > 65536 or "\x00" in text:
         raise ValueError("Invalid answer")
     candidates = 0
@@ -91,7 +101,10 @@ def check_answer(text, *, allow_loopback=False):
             fields = line.split()
             if (
                 len(fields) < 8
-                or fields[2].upper() != "UDP"
+                or not (
+                    fields[2].upper() == "UDP"
+                    or (tcp and fields[2].upper() == "TCP" and fields[8:10] == ["tcptype", "passive"])
+                )
                 or fields[6:8] != ["typ", "host"]
                 or not 1024 <= int(fields[5]) <= 65535
             ):
@@ -137,7 +150,8 @@ PIPELINE = """
 
 
 class Peer:
-    def __init__(self):
+    def __init__(self, tcp=False):
+        self.tcp = tcp
         self.loop = GLib.MainLoop()
         self.pending = b""
         self.offered = False
@@ -152,7 +166,7 @@ class Peer:
         self.selector.set_property("active-pad", self.selector.get_static_pad("sink_0"))
 
         self.ice = self.peer.get_property("ice-agent")
-        self.ice.set_property("ice-tcp", False)
+        self.ice.set_property("ice-tcp", tcp)
         self.ice.get_property("agent").set_property("upnp", False)
         ext = Gst.ElementFactory.make("rtphdrextclientaudiolevel")
         ext.set_id(1)
@@ -225,14 +239,14 @@ class Peer:
         self.offered = True
         description = peer.get_property("local-description")
         try:
-            send(offer=voice_offer(description.sdp.as_text()))
+            send(offer=voice_offer(description.sdp.as_text(), tcp=self.tcp))
         except ConnectionError:
             send(error="Voice needs an IPv4 network connection.")
         except ValueError:
             send(error="GStreamer could not offer four voice tracks with audio levels.")
 
     def _apply(self, text, allow_loopback):
-        check_answer(text, allow_loopback=allow_loopback)
+        check_answer(text, allow_loopback=allow_loopback, tcp=self.tcp)
         result, sdp = GstSdp.SDPMessage.new()
         if (
             result != GstSdp.SDPResult.OK
@@ -290,6 +304,14 @@ class Peer:
                 receiver.set_property("device", name)
         return False
 
+    def _bye(self):
+        """Tell the server this is a departure, not a lost network, then close."""
+        self._record(False)
+        self.pipeline.get_by_name("output").set_property("mute", True)
+        self.data.emit("send-string", '{"type":"bye"}')
+        # Leave the data channel a moment to send it.
+        GLib.timeout_add(250, self.loop.quit)
+
     def _command(self, *_):
         chunk = os.read(0, 65536)
         if not chunk:
@@ -302,6 +324,8 @@ class Peer:
                 msg = json.loads(line)
                 if "answer" in msg and not self.answered:
                     self._apply(msg["answer"], msg.get("local") is True)
+                elif msg.get("bye") is True:
+                    self._bye()
                 elif "output" in msg:
                     name = msg["output"]
                     if not isinstance(name, str) or not name or len(name) > 512 or "\x00" in name:
@@ -339,7 +363,7 @@ class Peer:
 if __name__ == "__main__":
     try:
         load_gst()
-        Peer().run()
+        Peer(tcp="--tcp" in sys.argv[1:]).run()
     except (ImportError, ValueError):
         send(error="Install PyGObject, GStreamer WebRTC, Opus and libnice-gstreamer1 to use voice.")
     except Exception:

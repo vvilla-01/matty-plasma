@@ -6,7 +6,7 @@ from . import __version__
 
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 _MESSAGES = {
-    "app_unverified": "This server requires Android hardware attestation.",
+    "app_unverified": "This server only accepts a verified copy of Matty.",
     "app_outdated": "This server requires a newer version of Matty.",
     "app_policy_unknown": "Could not read the server’s app verification policy.",
 }

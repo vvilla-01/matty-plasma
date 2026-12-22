@@ -122,7 +122,7 @@ FocusScope {
                 } else if (event.key === Qt.Key_Down) root.firstFocus()
                 else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
             } else if (account.visible) {
-                const controls = [settings, unlock, link, unlinkButton, retry, verificationButton].filter(x => x.visible && x.enabled)
+                const controls = [settings, unlock, link, copyAddress, unlinkButton, retry, verificationButton].filter(x => x.visible && x.enabled)
                 const next = controls.indexOf(item) + (forward ? 1 : -1)
                 if (controls[next]) controls[next].forceActiveFocus(Qt.TabFocusReason)
             }
@@ -306,7 +306,8 @@ FocusScope {
             Layout.fillWidth: true
             Secondary {
                 Layout.fillWidth: true
-                text: root.section === 4 ? qsTr("Leaderboard") :
+                text: root.section === 4 ? (order.board === "chat" && plugin.boards.chatTotal > 10 ?
+                            qsTr("Top 10 of %1").arg(plugin.boards.chatTotal) : qsTr("Leaderboard")) :
                         plugin.keepTop ? qsTr("The three most upvoted clips are kept.") : qsTr("Clips")
                 wrapMode: Text.Wrap
             }
@@ -366,9 +367,14 @@ FocusScope {
                     }
                 }
                 Accessible.name: qsTr("View")
-                model: root.section === 1 ? [qsTr("Newest"),qsTr("Top")] :
-                    [qsTr("Airtime this month"), qsTr("Airtime all time")].concat(
-                        plugin.boards.watchBoards ? [qsTr("Watching this month"),qsTr("Watching all time")] : [])
+                readonly property var boardKeys: ["month","allTime"].concat(
+                    plugin.boards.watchBoards ? ["watchMonth","watchAllTime"] : [],
+                    plugin.levelsOn || plugin.boards.chat ? ["chat"] : [])
+                readonly property string board: boardKeys[currentIndex] || "month"
+                model: root.section === 1 ? [qsTr("Newest"),qsTr("Top")] : boardKeys.map(key => ({
+                    month: qsTr("Airtime this month"), allTime: qsTr("Airtime all time"),
+                    watchMonth: qsTr("Watching this month"), watchAllTime: qsTr("Watching all time"), chat: qsTr("Chat levels")
+                })[key])
                 Keys.onShortcutOverride: event => {
                     if (popup.visible && event.key === Qt.Key_Escape) event.accepted = true
                 }
@@ -402,7 +408,7 @@ FocusScope {
             keyNavigationEnabled: true
             highlightMoveDuration: 120
             QQC.ScrollBar.vertical: QQC.ScrollBar { policy: root.tv ? QQC.ScrollBar.AlwaysOff : QQC.ScrollBar.AsNeeded }
-            readonly property var board: plugin.boards[["month","allTime","watchMonth","watchAllTime"][order.currentIndex]] || []
+            readonly property var board: plugin.boards[order.board] || []
             model: {
                 if (root.section === 0) return plugin.streams
                 if (root.section === 1) return order.currentIndex === 1 ?
@@ -727,7 +733,7 @@ FocusScope {
                                 id: vote
                                 objectName: "clipVote" + tile.index
                                 visible: tile.clipItem
-                                enabled: root.linked && !!modelData.canVote
+                                enabled: plugin.canVote && !!modelData.canVote
                                 highlighted: !!modelData.voted
                                 icon.name: highlighted ? "like-liked" : "like"
                                 text: String(modelData.upvotes || 0)
@@ -761,7 +767,7 @@ FocusScope {
                                 id: join
                                 objectName: "planJoin" + tile.index
                                 visible: tile.plan && modelData.userId !== client.myId
-                                enabled: !!modelData.attending || (root.linked && !modelData.full)
+                                enabled: !!modelData.attending || (plugin.canJoin && !modelData.full)
                                 highlighted: !!modelData.attending
                                 text: modelData.attending ? qsTr("Leave") : modelData.full ? qsTr("Full") : qsTr("Join")
                                 icon.name: modelData.attending ? "checkmark" : "list-add"
@@ -779,7 +785,8 @@ FocusScope {
                     }
                     Secondary {
                         visible: tile.board
-                        text: tile.board ? qsTr("%1h %2m").arg(Math.floor(modelData.seconds / 3600))
+                        text: tile.board && modelData.xp !== undefined ? qsTr("Lv %1  ·  %2 XP").arg(modelData.level).arg(modelData.xp) :
+                              tile.board ? qsTr("%1h %2m").arg(Math.floor(modelData.seconds / 3600))
                                                        .arg(Math.floor(modelData.seconds / 60) % 60) : ""
                     }
                 }
@@ -816,7 +823,7 @@ FocusScope {
                 spacing: 12 * root.u
                 Caption {
                     text: plugin.appBlocked ? qsTr("Plugin access restricted") : root.linked ? qsTr("Stream account linked") :
-                          plugin.access === "letIn" ? qsTr("Watch access") : qsTr("Plugin access")
+                          plugin.member ? qsTr("Member access") : plugin.access === "letIn" ? qsTr("Watch access") : qsTr("Plugin access")
                     Layout.fillWidth: true
                     font.pixelSize: 18 * root.u
                     font.weight: Font.DemiBold
@@ -853,6 +860,30 @@ FocusScope {
                     onClicked: {
                         plugin.link(unlock.text)
                         unlock.clear()
+                    }
+                }
+                Secondary {
+                    visible: !!plugin.streamAddress
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Stream to this address from OBS or another WHIP app, with your stream token as the bearer token.")
+                }
+                RowLayout {
+                    visible: !!plugin.streamAddress
+                    Layout.fillWidth: true
+                    Caption {
+                        objectName: "streamAddress"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: plugin.streamAddress
+                        elide: Text.ElideMiddle
+                    }
+                    Press {
+                        id: copyAddress
+                        objectName: "copyStreamAddress"
+                        text: qsTr("Copy address")
+                        icon.name: "edit-copy"
+                        onClicked: client.copyCode(plugin.streamAddress)
                     }
                 }
                 Press {

@@ -1,0 +1,221 @@
+"""The desktop app check of Matty Plugin 4.9. Local keys only, no wallet, network or system release."""
+
+import base64
+import hashlib
+import unittest
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from PySide6.QtCore import QThreadPool
+from PySide6.QtWidgets import QApplication
+from test_plugin import Site, fixture
+
+from matty import __version__, attest, plugin
+from matty.plugin import Plugin
+
+RELEASE = {"manifest": b"matty-release-manifest 1\n", "rsa": b"r" * 512, "mldsa87": b"m" * 4627}
+WORD = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+
+class Vault(dict):
+    """The two Wallet calls a computer key uses."""
+
+    def get(self, name):
+        return super().get(name, {})
+
+    def save(self, name, value):
+        self[name] = value
+
+
+class ProofTests(unittest.TestCase):
+    def test_origin_has_one_spelling(self):
+        for site, expected in {
+            "https://Chat.Example.com": "https://chat.example.com",
+            "https://chat.example.com:443/team": "https://chat.example.com",
+            "https://chat.example.com:8443/team": "https://chat.example.com:8443",
+            "http://localhost:80": "http://localhost",
+            "http://127.0.0.1:8065": "http://127.0.0.1:8065",
+            "https://[2001:DB8:0:0:0:0:0:1]:444": "https://[2001:db8::1]:444",
+            "https://[::ffff:192.0.2.1]": "https://192.0.2.1",
+            "https://xn--bcher-kva.example": "https://xn--bcher-kva.example",
+            "https://b\u00fccher.example": "https://xn--bcher-kva.example",
+        }.items():
+            self.assertEqual(attest.origin(site), expected)
+        for site in ("", "ftp://example.com", "chat.example.com"):
+            with self.assertRaises(ValueError):
+                attest.origin(site)
+
+    def test_signed_text_matches_the_contract_vector(self):
+        # The contract gives the manifest's digest and the digest of the text to sign.
+        digest = "28b526084ee16e4b19948c7ca88add49ecc3d7e89194f668b612bc6d47cd4fcf"
+        real = hashlib.sha256
+        with patch.object(attest.hashlib, "sha256") as sha:
+            sha.return_value.hexdigest.return_value = digest
+            text = attest.message("https://chat.example.com", "uid-alice", WORD, b"")
+        self.assertEqual(
+            real(text).hexdigest(), "771be2dbe1fd642a5087f12eaf2b81ae0cfd12c1d741f2adc0cbe26c515522d0"
+        )
+
+    def test_body_verifies_with_the_key_it_carries(self):
+        key = attest.new_key()
+        body = attest.body(key, "https://chat.example.com/team", "u-bob", WORD, RELEASE)
+        self.assertEqual(set(body), {"challenge", "origin", "desktop"})
+        proof = body["desktop"]
+        der = base64.b64decode(proof["key"], validate=True)
+        public = serialization.load_der_public_key(der)
+        public.verify(
+            base64.b64decode(proof["signature"], validate=True),
+            attest.message("https://chat.example.com", "u-bob", WORD, RELEASE["manifest"]),
+            ec.ECDSA(hashes.SHA256()),
+        )
+        self.assertEqual(attest.fingerprint(key).replace(":", "").lower(), hashlib.sha256(der).hexdigest())
+        self.assertEqual(proof["manifest"].encode(), RELEASE["manifest"])
+        self.assertEqual(base64.b64decode(proof["mldsa87"]), RELEASE["mldsa87"])
+
+    def test_one_key_for_each_server_and_account(self):
+        vault = Vault()
+        first = attest.computer_key(vault, "https://a.example", "u1")
+        again = attest.computer_key(vault, "https://a.example", "u1")
+        self.assertEqual(attest.fingerprint(first), attest.fingerprint(again))
+        for site, uid in (("https://b.example", "u1"), ("https://a.example", "u2")):
+            other = attest.computer_key(vault, site, uid)
+            self.assertNotEqual(attest.fingerprint(first), attest.fingerprint(other))
+        # A damaged entry must not silently turn this into a computer nobody approved.
+        name = attest.wallet_name("https://a.example", "u1")
+        vault[name] = {"private": "damaged"}
+        with self.assertRaises(ValueError):
+            attest.computer_key(vault, "https://a.example", "u1")
+        self.assertEqual(vault[name], {"private": "damaged"})
+
+    def test_when_to_prove(self):
+        app = {"check": "require", "state": "none", "desktop": "approved"}
+        self.assertTrue(attest.wanted(app, "1.0.0"))
+        self.assertTrue(attest.wanted(dict(app, check="report", desktop="signed"), "1.0.0"))
+        for change in ({"desktop": ""}, {"desktop": "later"}, {"check": "off"}, {"minimum": "999.0.0"}):
+            self.assertFalse(attest.wanted(dict(app, **change), "1.0.0"))
+        passed = dict(app, state="verified", version="1.0.0")
+        self.assertFalse(attest.wanted(passed, "1.0.0", again=True))
+        self.assertTrue(attest.wanted(passed, "1.0.1"))
+        refused = dict(app, state="unverified")
+        self.assertFalse(attest.wanted(refused, "1.0.0"))
+        self.assertTrue(attest.wanted(refused, "1.0.0", again=True))
+
+    def test_server_words_are_plain_and_bounded(self):
+        self.assertEqual(attest.reason({"reason": "One\n\u202etwo\x00 three"}), "One two three")
+        self.assertLessEqual(len(attest.reason({"reason": "a" * 9000})), attest.REASON_LIMIT)
+        self.assertEqual(attest.reason({"reason": ["no"]}), "")
+
+
+class SessionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.api = Site()
+        self.api.base = "https://chat.example.com"
+        self.panel = Plugin(self.api)
+        self.addCleanup(self.panel.reset)
+        self.release = ("verified", "", RELEASE)
+        self.enterContext(patch.object(plugin, "installed_release", lambda: self.release))
+
+    def access(self, **app):
+        doc = fixture("access-app-desktop")
+        doc["app"] = {"check": "require", "desktop": "approved", "state": "none", **app}
+        return doc
+
+    def grant(self, **app):
+        self.panel.refresh()
+        self.api.resolve("/access", self.access(**app))
+        self.settle()
+
+    def settle(self):
+        self.assertTrue(QThreadPool.globalInstance().waitForDone(4000))
+        self.app.processEvents()
+
+    def paths(self):
+        return [call[1] for call in self.api.calls if call[1].startswith("/app/")]
+
+    def report(self):
+        return self.panel.verificationReport
+
+    def test_proves_while_blocked_then_opens(self):
+        self.grant()
+        self.assertFalse(self.panel.enabled)
+        self.assertEqual(self.report()["sessionState"], "checking")
+        call = self.api.resolve("/app/challenge", fixture("app-challenge"))
+        self.assertEqual((call[0], call[2]), ("POST", None))
+        call = self.api.resolve("/app/attest", fixture("app-attest-desktop-verified"))
+        self.assertEqual(call[2]["challenge"], fixture("app-challenge")["challenge"])
+        self.assertEqual(call[2]["origin"], "https://chat.example.com")
+        self.assertNotIn("chain", call[2])
+        self.api.resolve("/access", self.access(state="verified", version=__version__))
+        self.settle()
+        self.assertTrue(self.panel.enabled)
+        self.assertEqual(self.report()["sessionState"], "verified")
+        self.assertEqual(self.paths(), [])
+
+    def test_unapproved_computer_shows_its_fingerprint_and_waits(self):
+        self.grant()
+        self.api.resolve("/app/challenge", fixture("app-challenge"))
+        verdict = fixture("app-attest-desktop-unapproved")
+        self.api.resolve("/app/attest", verdict)
+        self.api.resolve("/access", self.access(state="unverified", reason=verdict["reason"]))
+        self.settle()
+        status = self.report()
+        self.assertEqual(status["sessionState"], "blocked")
+        self.assertEqual(status["serverReason"], verdict["reason"])
+        self.assertRegex(status["fingerprint"], r"\A(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\Z")
+        self.assertTrue(status["canProve"])
+        self.grant(state="unverified")
+        self.assertEqual(self.paths(), [])
+        self.panel.proveAgain()
+        self.settle()
+        self.assertEqual(self.paths(), ["/app/challenge"])
+
+    def test_spent_challenge_is_replaced_once(self):
+        self.grant()
+        for _ in range(2):
+            self.api.resolve("/app/challenge", fixture("app-challenge"))
+            self.api.resolve("/app/attest", {"code": "conflict"}, "Spent", 409)
+        self.assertEqual(self.paths(), [])
+        self.assertIn("Spent", self.report()["sessionDetail"])
+
+    def test_repeated_none_does_not_loop(self):
+        self.grant()
+        self.api.resolve("/app/challenge", None, "Busy", 503)
+        for _ in range(3):
+            self.grant()
+            self.assertEqual(self.paths(), [])
+
+    def test_only_a_verified_release_asks(self):
+        for state in ("unsigned", "failed", "unavailable"):
+            self.release = (state, "", None)
+            self.panel.reset()
+            self.api.calls.clear()
+            self.grant()
+            self.assertEqual(self.paths(), [])
+            self.assertEqual(self.report()["fingerprint"], "")
+            self.assertEqual(self.report()["sessionState"], "blocked")
+
+    def test_plugin_that_takes_no_computers_is_never_asked(self):
+        self.panel.refresh()
+        doc = self.access()
+        del doc["app"]["desktop"]
+        self.api.resolve("/access", doc)
+        self.settle()
+        self.assertEqual(self.paths(), [])
+
+    def test_late_answers_do_not_cross_sessions(self):
+        self.grant()
+        stale = next(call for call in self.api.calls if call[1] == "/app/challenge")
+        self.panel.reset()
+        self.api.calls.clear()
+        stale[4](fixture("app-challenge"), "", 200, {})
+        self.assertEqual(self.api.calls, [])
+        self.assertEqual(self.report()["fingerprint"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()
