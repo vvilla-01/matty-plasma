@@ -18,7 +18,8 @@ APP = "ceo.villa.MattyPlasma"
 AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
 NAME = "matty-plasma"
 HELPERS = {
-    name: Path("/usr/libexec/matty-plasma-" + name) for name in ("sso", "media", "live", "bus", "wallet")
+    name: Path("/usr/libexec/matty-plasma-" + name)
+    for name in ("sso", "media", "live", "voice", "encode", "bus", "wallet", "files", "sound")
 }
 VIDEO_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".VacuumTube.service")
 VIDEO_HELPER = Path("/usr/libexec/matty-plasma-vacuumtube")

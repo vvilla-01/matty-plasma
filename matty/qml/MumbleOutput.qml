@@ -81,8 +81,8 @@ C.Dialog {
                 readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : ui.fg
                 width: list.width
                 height: (client.bigscreen ? 56 : 44)*picker.unit
-                text: modelData.key ? modelData.name : modelData.name ?
-                    qsTr("System default · %1").arg(modelData.name) : qsTr("System default · No output")
+                text: modelData.key ? ui.plain(modelData.name) : modelData.name ?
+                    qsTr("System default · %1").arg(ui.plain(modelData.name)) : qsTr("System default · No output")
                 Accessible.name: text
                 Accessible.checked: chosen
                 onClicked: {

@@ -56,9 +56,9 @@ ExtraSheet {
                 id: toggle
                 visible: field.type === "bool"
                 checked: field.initial === "true"
-                text: field.name
+                text: ui.plain(field.name)
                 contentItem: ExtraText {
-                    text: toggle.text
+                    text: field.name
                     leftPadding: toggle.indicator.width + toggle.spacing
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -77,9 +77,9 @@ ExtraSheet {
                 delegate: RadioButton {
                     id: option
                     required property var modelData
-                    text: modelData.text
+                    text: ui.plain(modelData.text)
                     contentItem: ExtraText {
-                        text: option.text
+                        text: option.modelData.text
                         leftPadding: option.indicator.width + option.spacing
                         verticalAlignment: Text.AlignVCenter
                     }

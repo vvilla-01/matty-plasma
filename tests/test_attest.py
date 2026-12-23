@@ -11,7 +11,7 @@ from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication
 from test_plugin import Site, fixture
 
-from matty import __version__, attest, plugin
+from matty import __version__, attest, computer_key, plugin
 from matty.plugin import Plugin
 
 RELEASE = {"manifest": b"matty-release-manifest 1\n", "rsa": b"r" * 512, "mldsa87": b"m" * 4627}
@@ -19,10 +19,10 @@ WORD = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 
 class Vault(dict):
-    """The two Wallet calls a computer key uses."""
+    """The two calls a computer key uses."""
 
     def get(self, name):
-        return super().get(name, {})
+        return super().get(name, "")
 
     def save(self, name, value):
         self[name] = value
@@ -49,16 +49,30 @@ class ProofTests(unittest.TestCase):
     def test_signed_text_matches_the_contract_vector(self):
         # The contract gives the manifest's digest and the digest of the text to sign.
         digest = "28b526084ee16e4b19948c7ca88add49ecc3d7e89194f668b612bc6d47cd4fcf"
-        real = hashlib.sha256
-        with patch.object(attest.hashlib, "sha256") as sha:
-            sha.return_value.hexdigest.return_value = digest
-            text = attest.message("https://chat.example.com", "uid-alice", WORD, b"")
+        text = computer_key.message("https://chat.example.com", "uid-alice", WORD, digest)
         self.assertEqual(
-            real(text).hexdigest(), "771be2dbe1fd642a5087f12eaf2b81ae0cfd12c1d741f2adc0cbe26c515522d0"
+            hashlib.sha256(text).hexdigest(),
+            "771be2dbe1fd642a5087f12eaf2b81ae0cfd12c1d741f2adc0cbe26c515522d0",
         )
 
+    def test_a_key_signs_no_other_text(self):
+        good = ("https://chat.example.com", "u1", WORD, "0" * 64)
+        computer_key.message(*good)
+        for place, bad in (
+            (0, "https://chat.example.com/path"),
+            (0, "ftp://chat.example.com"),
+            (1, "u1\nmore"),
+            (1, ""),
+            (2, "short"),
+            (2, WORD + "\n"),
+            (3, "0" * 63),
+            (3, None),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                computer_key.message(*good[:place], bad, *good[place + 1 :])
+
     def test_body_verifies_with_the_key_it_carries(self):
-        key = attest.new_key()
+        key = computer_key.Key()
         body = attest.body(key, "https://chat.example.com/team", "u-bob", WORD, RELEASE)
         self.assertEqual(set(body), {"challenge", "origin", "desktop"})
         proof = body["desktop"]
@@ -66,27 +80,33 @@ class ProofTests(unittest.TestCase):
         public = serialization.load_der_public_key(der)
         public.verify(
             base64.b64decode(proof["signature"], validate=True),
-            attest.message("https://chat.example.com", "u-bob", WORD, RELEASE["manifest"]),
+            computer_key.message(
+                "https://chat.example.com", "u-bob", WORD, hashlib.sha256(RELEASE["manifest"]).hexdigest()
+            ),
             ec.ECDSA(hashes.SHA256()),
         )
-        self.assertEqual(attest.fingerprint(key).replace(":", "").lower(), hashlib.sha256(der).hexdigest())
+        self.assertEqual(
+            computer_key.fingerprint(der).replace(":", "").lower(), hashlib.sha256(der).hexdigest()
+        )
         self.assertEqual(proof["manifest"].encode(), RELEASE["manifest"])
         self.assertEqual(base64.b64decode(proof["mldsa87"]), RELEASE["mldsa87"])
 
     def test_one_key_for_each_server_and_account(self):
         vault = Vault()
-        first = attest.computer_key(vault, "https://a.example", "u1")
-        again = attest.computer_key(vault, "https://a.example", "u1")
-        self.assertEqual(attest.fingerprint(first), attest.fingerprint(again))
+
+        def public(site, uid):
+            return computer_key.saved(vault, computer_key.entry(site, uid)).public
+
+        first = public("https://a.example", "u1")
+        self.assertEqual(first, public("https://a.example", "u1"))
         for site, uid in (("https://b.example", "u1"), ("https://a.example", "u2")):
-            other = attest.computer_key(vault, site, uid)
-            self.assertNotEqual(attest.fingerprint(first), attest.fingerprint(other))
+            self.assertNotEqual(first, public(site, uid))
         # A damaged entry must not silently turn this into a computer nobody approved.
-        name = attest.wallet_name("https://a.example", "u1")
-        vault[name] = {"private": "damaged"}
+        name = computer_key.entry("https://a.example", "u1")
+        vault[name] = '{"private": "damaged"}'
         with self.assertRaises(ValueError):
-            attest.computer_key(vault, "https://a.example", "u1")
-        self.assertEqual(vault[name], {"private": "damaged"})
+            public("https://a.example", "u1")
+        self.assertEqual(vault[name], '{"private": "damaged"}')
 
     def test_when_to_prove(self):
         app = {"check": "require", "state": "none", "desktop": "approved"}
@@ -173,6 +193,15 @@ class SessionTests(unittest.TestCase):
         self.panel.proveAgain()
         self.settle()
         self.assertEqual(self.paths(), ["/app/challenge"])
+
+    def test_a_wallet_that_closes_meanwhile_ends_the_attempt(self):
+        self.grant()
+        with patch.object(computer_key.Key, "sign", side_effect=RuntimeError("The wallet refused")):
+            self.api.resolve("/app/challenge", fixture("app-challenge"))
+        self.assertEqual(self.paths(), [])
+        report = self.report()
+        self.assertIn("Unlock your wallet", report["sessionDetail"])
+        self.assertTrue(report["canProve"])
 
     def test_spent_challenge_is_replaced_once(self):
         self.grant()

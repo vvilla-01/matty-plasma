@@ -3,11 +3,14 @@
 import ast
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import wave
 from array import array
 from pathlib import Path
 from unittest.mock import patch
@@ -60,6 +63,13 @@ class Decoding(unittest.TestCase):
         self.assertFalse(self.decoder.picture(good).isNull())
         self.assertEqual(self.decoder.starts, 1)
 
+    def test_a_picture_made_to_look_endless_is_refused_at_once(self):
+        begun = time.monotonic()
+        self.assertIsNone(probe(b"\xff\xd8" + b"\xff" * (16 * 1024 * 1024)))
+        self.assertLess(time.monotonic() - begun, 0.5)
+        padded = encoded("JPEG")
+        self.assertEqual(probe(padded[:2] + b"\xff" * 9 + padded[2:]), ("jpeg", 60, 40))
+
     def test_a_crash_or_hang_fails_one_picture_and_starts_a_fresh_helper(self):
         good = encoded()
         self.assertFalse(self.decoder.picture(good).isNull())
@@ -81,9 +91,14 @@ class Decoding(unittest.TestCase):
         self.addCleanup(os.close, fixed)
         os.ftruncate(loose, size)
         reply = {"w": 4, "h": 4, "alpha": False}
-        self.assertEqual(decoder._pixels(reply, fixed).width(), 4)
+        for box in ((4, 4), (400, 4), 16):
+            self.assertEqual(decoder._pixels(reply, fixed, box).width(), 4)
+        # An answer may not be larger than what was asked for.
+        for box in ((4, 3), (3, 400), 15, 0):
+            with self.subTest(box=box), self.assertRaises(ValueError):
+                decoder._pixels(reply, fixed, box)
         with self.assertRaises(ValueError):
-            decoder._pixels(reply, loose)
+            decoder._pixels(reply, loose, 16)
         for change in (
             {"w": 5},
             {"h": -4},
@@ -93,7 +108,7 @@ class Decoding(unittest.TestCase):
             {"alpha": 1},
         ):
             with self.assertRaises(ValueError):
-                decoder._pixels(reply | change, fixed)
+                decoder._pixels(reply | change, fixed, 2**32)
 
     def test_video_frame_stops_on_request(self):
         stop = threading.Event()
@@ -148,7 +163,7 @@ class Confinement(unittest.TestCase):
         script = (
             "import os, socket, subprocess, sys, ctypes\n"
             "from matty.confine import confine\n"
-            f"confine(read=[p for p in sys.path if p.startswith('/')], **{limits!r})\n"
+            f"confine(read=[p for p in sys.path if p.startswith('/')], **{dict(memory=2**31, output=2**20) | limits!r})\n"
             "def refused(call, *args, **kw):\n"
             "    try: call(*args, **kw)\n"
             "    except OSError: return\n"
@@ -179,6 +194,127 @@ class Confinement(unittest.TestCase):
         kinds = "[(f, t) for f in (socket.AF_UNIX, socket.AF_INET, socket.AF_INET6) for t in (1, 2)]"
         self.confined(code + f"for kind in {kinds}: refused(socket.socket, *kind)\n")
 
+    def test_a_helper_stays_one_process_and_leaves_others_alone(self):
+        code = (
+            "import resource, signal, threading\n"
+            "refused(os.fork)\n"
+            "thread = threading.Thread(target=print)\n"
+            "thread.start()\n"
+            "thread.join()\n"
+            "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "refused(resource.prlimit, os.getppid(), resource.RLIMIT_CPU, (1, 1))\n"
+            "refused(os.setpriority, os.PRIO_PROCESS, os.getppid(), 19)\n"
+            "refused(os.sched_setscheduler, os.getppid(), os.SCHED_BATCH, os.sched_param(0))\n"
+            "refused(socket.socketpair, socket.AF_UNIX, socket.SOCK_DGRAM)\n"
+            # Anonymous memory needs no mapping, so no other limit would count it.
+            "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+            "refused(os.ftruncate, os.memfd_create('large'), 2**20 + 1)\n"
+            "kept = []\n"
+            "try:\n"
+            "    while len(kept) < 100: kept.append(os.memfd_create('many'))\n"
+            "except OSError: pass\n"
+            "assert len(kept) < 64\n"
+        )
+        for network in (False, True):
+            self.confined(code, network=network, files=64)
+
+    def test_helpers_end_with_the_application_but_not_with_a_thread_that_asked(self):
+        code = (
+            "import os, signal, threading, time\n"
+            "from matty import decoder\n"
+            "from test_decoder import encoded\n"
+            "good = encoded()\n"
+            "def ask(): assert not decoder.pictures.picture(good).isNull()\n"
+            "for _ in range(2):\n"
+            "    thread = threading.Thread(target=ask)\n"
+            "    thread.start()\n"
+            "    thread.join()\n"
+            "assert decoder.pictures.starts == 1\n"
+            # As a broken helper would, it ignores the closed connection.
+            "helper = decoder.pictures.process\n"
+            "helper.send_signal(signal.SIGSTOP)\n"
+            "print(helper.pid, flush=True)\n"
+            "os.kill(os.getpid(), signal.SIGKILL)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", code],
+            env=os.environ | {"PYTHONPATH": f"{MATTY.parent}:{MATTY.parent}/tests"},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, -signal.SIGKILL, result.stderr)
+        end = time.monotonic() + 5
+        while Path(f"/proc/{int(result.stdout)}/cmdline").exists() and time.monotonic() < end:
+            # Whoever adopted it may not collect it at once.
+            state = Path(f"/proc/{int(result.stdout)}/stat").read_text().rpartition(")")[2].split()[0]
+            if state == "Z":
+                break
+            time.sleep(0.02)
+        else:
+            self.assertLess(time.monotonic(), end, "The helper outlived the application.")
+
+    def test_an_attachment_reaches_ffmpeg_with_the_same_limits(self):
+        # Playlists name other files. FFmpeg must not be able to open them, whatever its options say.
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        secret = temp / "secret.wav"
+        with wave.open(str(secret), "wb") as track:
+            track.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            track.writeframes(bytes(16000))
+        command, env = decoder.helper("matty-plasma-media", "decode_worker")
+        options = ["-v", "error", "-nostdin", "-f", "wav", "-i"]
+        results = []
+        for source, target in (("fd:", "fd:"), (str(secret), "fd:"), ("fd:", str(temp / "new.wav"))):
+            with open(secret, "rb") as stdin, tempfile.TemporaryFile() as out:
+                result = subprocess.run(
+                    [*command, "attachment", "ffmpeg", *options, source, "-f", "wav", target],
+                    stdin=stdin,
+                    stdout=out,
+                    stderr=subprocess.PIPE,
+                    env=env,
+                    timeout=30,
+                )
+                results.append((result.returncode == 0, os.fstat(out.fileno()).st_size > 16000))
+        self.assertEqual(results, [(True, True), (False, False), (False, False)])
+        self.assertEqual([p.name for p in temp.iterdir()], ["secret.wav"])
+
+    def test_one_device_is_all_that_can_be_opened_for_writing(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("device", "other"):
+            (folder / name).write_text("")
+        self.confined(
+            f"open({str(folder / 'device')!r}, 'r+b').close()\n"
+            f"refused(open, {str(folder / 'other')!r}, 'r+b')\n"
+            f"refused(open, {str(folder / 'new')!r}, 'wb')\n"
+            f"refused(os.unlink, {str(folder / 'device')!r})\n"
+            "refused(socket.socket, socket.AF_INET, socket.SOCK_DGRAM)\n",
+            device=str(folder / "device"),
+        )
+
+    def test_a_voice_call_connects_to_the_sound_server_and_no_other_socket(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("sound", "other"):
+            listener = socket.socket(socket.AF_UNIX)
+            self.addCleanup(listener.close)
+            listener.bind(str(folder / name))
+            listener.listen()
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        self.confined(
+            "import ctypes\n"
+            f"socket.socket(socket.AF_UNIX).connect({str(folder / 'sound')!r})\n"
+            # Connecting out is allowed, waiting for others is not.
+            f"socket.create_connection(('127.0.0.1', {listener.getsockname()[1]})).close()\n"
+            "own = socket.socket()\n"
+            "refused(own.listen)\n"
+            # Landlock knows socket paths since version 9. Before that SELinux alone tells them apart.
+            "if ctypes.CDLL(None).syscall(444, None, 0, 1) >= 9:\n"
+            f"    refused(socket.socket(socket.AF_UNIX).connect, {str(folder / 'other')!r})\n",
+            network=True,
+            tcp=True,
+            sound=str(folder / "sound"),
+        )
+
     def test_a_live_stream_gets_datagrams_only(self):
         self.confined(
             "with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp: udp.bind(('127.0.0.1', 0))\n"
@@ -198,7 +334,7 @@ class Confinement(unittest.TestCase):
             from matty.confine import confine
 
             with self.assertRaises(RuntimeError):
-                confine()
+                confine(memory=1, output=1)
         finally:
             stop.set()
             thread.join()
@@ -214,6 +350,7 @@ class Confinement(unittest.TestCase):
         heard = []
         peer = live.LivePeer.__new__(live.LivePeer)
         peer.event = lambda *event: heard.append(event)
+        peer.once = set()
         peer._message({"op": "failed", "why": "<b>anything</b>"}, array("i"))
         self.assertEqual(heard, [("failed", live.STOPPED)])
         for text in ("GET / HTTP/1.1", "v=0\nz=\u00e9", "v=0\n" + "a" * 65536):

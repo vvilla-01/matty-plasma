@@ -211,11 +211,13 @@ Rectangle {
         readonly property bool focused: nav.tv && activeFocus
         readonly property color symbol: focused ? nav.onAccent : chosen ? ui.accent : ui.muted
         Keys.onPressed: event=>nav.navigate(link,event)
+        property string label
         property string glyph
         property bool chosen: false
         property int count: 0
         property bool bold: false
         property var person
+        text: ui.plain(label)
         width: parent ? parent.width : 0
         implicitHeight: Math.round((nav.tv ? nav.height<465*nav.u ? 38 : 48 : person ? 46 : 36)*nav.u)
         leftPadding: 10*nav.u
@@ -232,7 +234,7 @@ Rectangle {
             K.Icon { source: link.glyph || "user"; visible: !!link.glyph; implicitWidth: 17*nav.u; implicitHeight: implicitWidth; isMask: true; color: link.symbol }
             C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: 19*nav.u; color: link.symbol; Layout.preferredWidth: 17*nav.u; horizontalAlignment: Text.AlignHCenter }
             C.Label {
-                text: link.text; textFormat: Text.PlainText
+                text: link.label; textFormat: Text.PlainText
                 font.pixelSize: (nav.tv ? 18 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold ? Font.DemiBold : Font.Normal
                 color: link.focused ? nav.onAccent : nav.tv || link.chosen || link.bold || !!link.glyph ? ui.fg : ui.muted
                 Layout.fillWidth: true; elide: Text.ElideRight
@@ -399,16 +401,16 @@ Rectangle {
                     x: browser.gap; y: browser.gap
                     width: browser.guide ? Math.round(220*nav.u) : Math.max(0,browser.width-2*x)
                     spacing: browser.guide ? 5*nav.u : 0
-                    NavItem { id: search; objectName: "sidebarSearch"; text: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
-                    NavItem { id: mentions; objectName: "sidebarMentions"; visible: !nav.tv; text: qsTr("Mentions"); glyph: "notifications"; onClicked: ui.search("mentions") }
-                    NavItem { id: threads; objectName: "sidebarThreads"; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; text: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
-                    NavItem { id: saved; objectName: "sidebarSaved"; text: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
-                    NavItem { id: voiceButton; objectName: "sidebarMumble"; text: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
-                    NavItem { id: panel; objectName: "sidebarMatty"; text: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
+                    NavItem { id: search; objectName: "sidebarSearch"; label: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
+                    NavItem { id: mentions; objectName: "sidebarMentions"; visible: !nav.tv; label: qsTr("Mentions"); glyph: "notifications"; onClicked: ui.search("mentions") }
+                    NavItem { id: threads; objectName: "sidebarThreads"; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; label: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
+                    NavItem { id: saved; objectName: "sidebarSaved"; label: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
+                    NavItem { id: voiceButton; objectName: "sidebarMumble"; label: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
+                    NavItem { id: panel; objectName: "sidebarMatty"; label: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
                     NavItem {
                         id: unreads
                         objectName: "sidebarUnreads"
-                        text: qsTr("Unread")
+                        label: qsTr("Unread")
                         glyph: "mail-unread"
                         count: client.unreadMentions || client.unreadRows.length
                         Accessible.name: qsTr("%1 unread chats, %2 mentions").arg(client.unreadRows.length).arg(client.unreadMentions)
@@ -493,7 +495,7 @@ Rectangle {
                         NavItem {
                             id: row
                             objectName: channelList.rowKey(entry.modelData)
-                            text: entry.audio ? entry.room.name : entry.modelData.display_name || entry.modelData.name
+                            label: entry.audio ? entry.room.name : entry.modelData.display_name || entry.modelData.name
                             leftPadding: (10 + (entry.audio ? Math.min(entry.room.depth,3)*10 : 0))*nav.u
                             glyph: entry.heading ? (entry.modelData.folded ? "arrow-right" : "arrow-down")
                                 : entry.modelData.muted ? "notifications-disabled" : entry.audio ? "audio-volume-high" : entry.modelData.type==="P" ? "lock" : entry.modelData.type==="G" ? "group" : ""
@@ -554,7 +556,7 @@ Rectangle {
                         }
                     }
                 }
-                NavItem { id: newMessage; x: links.x; width: links.width; y: browser.height-height-browser.gap; text: qsTr("New message"); glyph: "document-edit"; onClicked: ui.search("people") }
+                NavItem { id: newMessage; x: links.x; width: links.width; y: browser.height-height-browser.gap; label: qsTr("New message"); glyph: "document-edit"; onClicked: ui.search("people") }
             }
         }
     }

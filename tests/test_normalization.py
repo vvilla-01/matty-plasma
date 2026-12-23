@@ -28,7 +28,7 @@ class PlaybackTests(unittest.TestCase):
             cfg = Config(path, True)
             self.assertIs(cfg.settings["normalizeMedia"], True)
             cfg.settings["normalizeMedia"] = False
-            cfg.save(path)
+            path.write_bytes(cfg.public())
             self.assertIs(Config(path, True).settings["normalizeMedia"], False)
 
     def test_attenuation_holds_through_silence_then_recovers_slowly(self):

@@ -101,7 +101,7 @@ class InputSelection(unittest.TestCase):
         saved.save()
         self.assertEqual(Config().settings["microphone"], key)
         public = Path(root) / "defaults.json"
-        saved.save(public)
+        public.write_bytes(saved.public())
         self.assertNotIn("microphone", json.loads(public.read_text())["settings"])
         with self.assertRaises(ValueError):
             validate({"settings": {"microphone": key}})

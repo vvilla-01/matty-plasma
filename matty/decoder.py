@@ -12,9 +12,11 @@ import socket
 import subprocess
 import sys
 from array import array
+from concurrent.futures import Future
 from fcntl import F_ADD_SEALS, F_GET_SEALS, F_SEAL_GROW, F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_WRITE, fcntl
 from pathlib import Path
-from threading import Lock
+from queue import SimpleQueue
+from threading import Lock, Thread
 
 from PySide6.QtGui import QImage
 
@@ -40,6 +42,38 @@ def helper(name, module):
     return [sys.executable, "-BsP", str(here / (module + ".py"))], env
 
 
+class _Starter:
+    """Start every helper from one thread that lasts as long as this process.
+
+    The kernel ends a helper together with the thread that started it.
+    """
+
+    def __init__(self):
+        self.lock = Lock()
+        self.jobs = None
+
+    def __call__(self, command, **options):
+        with self.lock:
+            if self.jobs is None:
+                self.jobs = SimpleQueue()
+                Thread(name="Matty helpers", target=self._run, daemon=True).start()
+        job = Future()
+        self.jobs.put((job, subprocess.Popen, command, options))
+        return job.result()
+
+    def _run(self):
+        while True:
+            job, launch, command, options = self.jobs.get()
+            try:
+                job.set_result(launch(command, **options))
+            except BaseException as exc:
+                job.set_exception(exc)
+            del job
+
+
+start = _Starter()
+
+
 def sealed(data):
     fd = os.memfd_create("matty-media", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
     try:
@@ -59,12 +93,19 @@ def _image(raw, width, height, stride, form):
     return QImage(raw, width, height, stride, form).copy()
 
 
-def _pixels(reply, fd):
+def _pixels(reply, fd, box):
+    """box is the largest picture that was asked for, either way up, or the number of pixels."""
     width, height, alpha = reply["w"], reply["h"], reply["alpha"]
     if type(width) is not int or type(height) is not int or type(alpha) is not bool:
         raise ValueError("Invalid picture")
     if not (0 < width <= 65535 and 0 < height <= 65535 and width * height <= PIXELS):
         raise ValueError("Invalid picture size")
+    if isinstance(box, int):
+        fits = width * height <= box
+    else:
+        fits = min(width, height) <= min(box) and max(width, height) <= max(box)
+    if not fits:
+        raise ValueError("Unexpected picture size")
     size = width * height * 4
     # Only memory whose size can no longer change, read rather than mapped.
     if fcntl(fd, F_GET_SEALS) & SEALS != SEALS or os.fstat(fd).st_size != size:
@@ -74,6 +115,13 @@ def _pixels(reply, fd):
         raise ValueError("Incomplete picture")
     form = QImage.Format.Format_ARGB32_Premultiplied if alpha else QImage.Format.Format_RGB32
     return _image(raw, width, height, width * 4, form)
+
+
+def _within(size, box):
+    """The largest answer an honest helper gives for a picture of this size."""
+    if not box:
+        return tuple(size)
+    return tuple(max(1, min(n, max(size))) for n in box)
 
 
 class Decoder:
@@ -90,7 +138,7 @@ class Decoder:
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with theirs:
             try:
-                self.process = subprocess.Popen(
+                self.process = start(
                     [*command, "pictures"],
                     stdin=theirs,
                     stdout=subprocess.DEVNULL,
@@ -127,8 +175,8 @@ class Decoder:
                 fds.frombytes(value[: len(value) - len(value) % fds.itemsize])
         return data, fds
 
-    def request(self, message, data=None):
-        """Return the reply and its picture. Safe to call from any thread."""
+    def request(self, message, data=None, box=0):
+        """Return the reply and its picture, no larger than the box. Safe to call from any thread."""
         with self.lock:
             fds = ()
             try:
@@ -149,7 +197,7 @@ class Decoder:
                 reply = json.loads(answer)
                 if not isinstance(reply, dict):
                     raise ValueError("Invalid reply")
-                image = _pixels(reply, fds[0]) if fds else QImage()
+                image = _pixels(reply, fds[0], box) if fds else QImage()
             except BaseException:
                 self._stop()  # Never let a late reply answer the next request.
                 raise
@@ -176,7 +224,7 @@ class Decoder:
             return QImage()
         message = dict(op="still", kind=found[0], box=box, pixels=pixels)
         try:
-            reply, image = self.request(message, data)
+            reply, image = self.request(message, data, _within(found[1:], box))
         except FAILURES:
             return QImage()
         if details is not None:
@@ -186,7 +234,7 @@ class Decoder:
     def convert(self, data, area, pixels=400_000_000):
         """Decode a local file in any format the desktop knows, scaled down to an area."""
         try:
-            return self.request(dict(op="still", kind=None, area=area, pixels=pixels), data)[1]
+            return self.request(dict(op="still", kind=None, area=area, pixels=pixels), data, area)[1]
         except FAILURES:
             return QImage()
 
@@ -209,7 +257,7 @@ def video_frame(source, kind, box=720, timeout=8, cancelled=None):
     with os.fdopen(os.memfd_create("matty-frame", os.MFD_CLOEXEC), "w+b", buffering=0) as out:
         try:
             os.lseek(source, 0, os.SEEK_SET)
-            with subprocess.Popen(
+            with start(
                 [*command, "frame", kind, str(box)],
                 stdin=source,
                 stdout=out,

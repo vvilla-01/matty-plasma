@@ -30,7 +30,8 @@ def rows(name, width, height):
     """Packed length and number of rows for each plane."""
     if type(width) is not int or type(height) is not int:
         raise ValueError("Invalid video frame size")
-    if not (0 < width <= 16384 and 0 < height <= 16384 and width * height <= PIXELS):
+    # Qt divides by the rows of color, of which a single row of pixels has none.
+    if not (2 <= width <= 16384 and 2 <= height <= 16384 and width * height <= PIXELS):
         raise ValueError("Invalid video frame size")
     return [(size * -(-width // across), -(-height // down)) for size, across, down in PLANES[name]]
 
@@ -50,12 +51,18 @@ def pack(target, position, source, pitch, row, count):
 
 def unpack(target, pitch, source, position, row, count):
     """Copy one packed plane to rows that may have padding. Returns the position behind it."""
-    if pitch < row or position + count * row > len(source) or (count - 1) * pitch + row > len(target):
+    end = position + count * row
+    if pitch < row or end > len(source):
         raise ValueError("Invalid video frame layout")
+    # Qt has no room for the last row of color of an odd height.
+    room = (len(target) + pitch - row) // pitch
+    if room < count - 1:
+        raise ValueError("Invalid video frame layout")
+    count = min(count, room)
     if pitch == row:
         target[: count * row] = source[position : position + count * row]
-        return position + count * row
+        return end
     for y in range(count):
         target[y * pitch : y * pitch + row] = source[position : position + row]
         position += row
-    return position
+    return end

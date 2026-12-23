@@ -1,15 +1,19 @@
 """Decode pictures and videos for Matty, away from its session and files.
 
 The application sends bytes in memory over a private socket and gets plain
-pixels back. Nothing here can open a connection, write a file or see an account.
+pixels back. FFmpeg also checks, cleans and shrinks attachments here, from one
+open file to another. Nothing here can open a connection or another file for
+writing, or see an account.
 """
 
 import json
 import os
+import re
 import socket
 import sys
 from array import array
 from fcntl import F_ADD_SEALS, F_SEAL_GROW, F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_WRITE, fcntl
+from pathlib import Path
 
 if __package__:
     from .confine import confine
@@ -20,9 +24,11 @@ else:
     from matty.confine import confine
 
 MIB = 1024 * 1024
+PIXELS = 40_000_000
 KINDS = ("png", "gif", "jpeg", "webp", "avif", "bmp")
 DEMUXERS = ("mov", "matroska", "avi", "ogg", "flv", "asf", "mpeg")
 MOVIES = 80
+DRIVERS = Path("/usr/lib64/dri")
 
 
 def receive(link):
@@ -162,10 +168,51 @@ def frame(kind, box):
     os.execve("/usr/bin/ffmpeg", " ".join(command).split(), {"LC_ALL": "C", "PATH": "/usr/bin"})
 
 
+def driver_environment(driver):
+    # No inherited plugin paths, HOME, tokens, FFREPORT or display connection.
+    return {
+        "LIBVA_DRIVERS_PATH": str(DRIVERS),
+        "LIBVA_DRIVER_NAME": driver,
+        "MESA_SHADER_CACHE_DISABLE": "true",
+        "LIBVA_MESSAGING_LEVEL": "0",
+    }
+
+
+def attachment(program, args, read=(), device="", driver=""):
+    """Replace this process with FFmpeg or ffprobe, for a file that is about to be sent.
+
+    It reads descriptor 0 and writes descriptor 1. The limits hold whatever its arguments say.
+    """
+    if program not in ("ffmpeg", "ffprobe"):
+        raise ValueError
+    environment = {"LC_ALL": "C", "PATH": "/usr/bin"}
+    if device:
+        if not re.fullmatch(r"/dev/dri/renderD1[0-9]{2}", device) or driver not in (
+            "i965",
+            "iHD",
+            "radeonsi",
+        ):
+            raise ValueError
+        environment |= driver_environment(driver)
+    # The application stops it after 15 minutes. Several threads share the processor time.
+    confine(read=read, memory=6144 * MIB, output=2048 * MIB, cpu=7200, execute=True, device=device)
+    path = "/usr/bin/" + program
+    os.execve(path, [path, *args], environment)
+
+
 def main(args, read=()):
     if args[:1] == ["frame"] and len(args) == 3:
         confine(read=read, memory=3072 * MIB, output=64 * MIB, cpu=10, execute=True)
         frame(args[1], max(16, min(2160, int(args[2]))))
+    if args[:1] == ["attachment"] and len(args) > 2:
+        attachment(args[1], args[2:], read)
+    if args[:1] == ["encode"] and len(args) > 3:
+        # Only the helper of that name may use a graphics device.
+        attachment("ffmpeg", args[3:], read, *args[1:3])
+    if args == ["voices"]:
+        from matty.opus import serve
+
+        return serve(read)
     if args == ["play"]:
         from matty.play_worker import play
 
@@ -174,7 +221,7 @@ def main(args, read=()):
         return 1
     with socket.socket(fileno=os.dup(0)) as link:
         pictures = Pictures(link)
-        confine(read=read, memory=2048 * MIB)
+        confine(read=read, memory=2048 * MIB, output=4 * PIXELS)
         try:
             pictures.run()
         except (BrokenPipeError, ConnectionResetError):

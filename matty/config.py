@@ -9,6 +9,7 @@ from secrets import token_hex
 from urllib.parse import urlsplit, urlunsplit
 
 from .emoji import EMOJI
+from .local_files import Opened
 from .reactions import valid_pins
 
 QUBES = Path("/var/run/qubes").exists() or Path("/usr/bin/qubesdb-read").exists()
@@ -251,49 +252,21 @@ def unlink_private(path, *, levels=1):
 
 
 def read(path, *, private=False):
-    raw = read_regular(path, 256000, private_levels=1 if private else 0)
+    """path is also a file that the person opened, which has no name to open again."""
+    if isinstance(path, Opened):
+        raw = path.read(256000)
+    else:
+        raw = read_regular(path, 256000, private_levels=1 if private else 0)
     try:
         return validate(json.loads(raw.decode("utf-8")), private=private)
     except RecursionError as exc:
         raise ValueError("Configuration is too deeply nested.") from exc
 
 
-def _label_type(context):
-    fields = context.split(b":", 3)
-    return fields[2] if len(fields) == 4 else b""
-
-
-def check_export(path):
-    """Avoid trying to unlink an unrelated or relabeled home file."""
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return
-    if not _owned_file(info):
-        raise FileExistsError("Choose a new filename. This file is linked or protected.")
-    try:
-        domain = _label_type(Path("/proc/self/attr/current").read_bytes())
-    except OSError:
-        # A system without SELinux still uses the normal save dialog.
-        return
-    if domain != b"matty_plasma_t":
-        return
-    try:
-        label = _label_type(os.getxattr(path, "security.selinux", follow_symlinks=False))
-    except OSError:
-        label = b""
-    if label != b"matty_plasma_export_t":
-        raise FileExistsError("Choose a new filename. Matty cannot replace this protected file.")
-
-
-def atomic(path, content, *, export=False):
-    if export:
-        check_export(path)
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    else:
-        private_directory(path.parent, create=True)
+def atomic(path, content):
+    private_directory(path.parent, create=True)
     # Keep creation, rename and cleanup relative to the same directory descriptor.
-    directory = os.open(path.parent, os.O_DIRECTORY | os.O_PATH | (0 if export else os.O_NOFOLLOW))
+    directory = os.open(path.parent, os.O_DIRECTORY | os.O_PATH | os.O_NOFOLLOW)
     try:
         try:
             target = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
@@ -334,7 +307,7 @@ class Config:
         self.default = ""
         paths = [Path("/etc/xdg/matty-plasma/defaults.json")]
         if path:
-            paths.append(Path(path))
+            paths.append(path)
         if not template:
             paths.append(self.path)
         for file in paths:
@@ -404,8 +377,7 @@ class Config:
         self.default = data["default"]
         self.servers = data["servers"]
 
-    def save(self, destination=None):
-        personal = destination is None and not self.template
+    def _data(self, personal):
         settings = self.settings.copy()
         for key, default in PERSONAL.items():
             if not personal or settings[key] == default:
@@ -416,9 +388,13 @@ class Config:
         if personal and self.account_favorites:
             data["accountFavorites"] = self.account_favorites
         data = validate(data, private=personal)
-        if destination or not self.template:
-            atomic(
-                destination or self.path,
-                (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
-                export=destination is not None,
-            )
+        return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+
+    def public(self):
+        """What an export holds: servers and settings, nothing about an account."""
+        return self._data(False)
+
+    def save(self):
+        data = self._data(not self.template)
+        if not self.template:
+            atomic(self.path, data)

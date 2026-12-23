@@ -1,50 +1,36 @@
 """Matty Plugin 4.3+ Mumble bridge, kept alive independently of the visible panel."""
 
 import json
+import os
 import re
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 from shiboken6 import isValid
 
 from . import policy
+from .decoder import helper
+from .server_json import loads
 
 ROOT = "/plugins/ceo.villa.matty/api/v1/voice/"
 HERE = Path(__file__).parent
 BYE_SINCE = (4, 8, 0)
 
 
-def audio_environment():
-    """Keep local routing and the packaged software codec settings for the audio helper."""
-    source = QProcessEnvironment.systemEnvironment()
-    env = QProcessEnvironment()
-    env.insert("PATH", "/usr/bin:/bin")
-    for key in (
-        "LANG",
-        "LC_ALL",
-        "HOME",
-        "XDG_RUNTIME_DIR",
-        "XDG_CACHE_HOME",
-        "XDG_CONFIG_HOME",
-        "PULSE_SERVER",
-        "PULSE_SOURCE",
-        "PULSE_SINK",
-        "PULSE_COOKIE",
-        "PIPEWIRE_REMOTE",
-        "GST_REGISTRY",
-        "GST_REGISTRY_1_0",
-        "ORC_CODE",
-        "GST_DISABLE_UDMABUF",
-        "LIBVA_DRIVERS_PATH",
-        "VK_LOADER_DRIVERS_DISABLE",
-        "LIBGL_ALWAYS_SOFTWARE",
-        "GALLIUM_DRIVER",
-        "MESA_SHADER_CACHE_DIR",
-    ):
-        if source.contains(key):
-            env.insert(key, source.value(key))
-    return env
+def voice_command(tcp=False):
+    """The voice helper and its environment, with the sound server as the only thing from this session."""
+    command, values = helper("matty-plasma-voice", "voice_peer")
+    values["USER"] = "matty"  # libpulse would otherwise look up the account.
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if runtime.startswith("/"):
+        values["PULSE_SERVER"] = f"unix:{runtime}/pulse/native"
+    for key in ("PULSE_SERVER", "PULSE_SOURCE", "PULSE_SINK"):
+        if key in os.environ:
+            values[key] = os.environ[key]
+    environment = QProcessEnvironment()
+    for key, value in values.items():
+        environment.insert(key, value)
+    return [*command, *(["--tcp"] if tcp else [])], environment
 
 
 def as_map(value):
@@ -372,13 +358,15 @@ class Voice(QObject):
         worker = self._worker = QProcess(self)
         flags = QProcess.UnixProcessFlag
         worker.setUnixProcessParameters(flags.CloseFileDescriptors | flags.DisableCoreDumps)
-        worker.setProcessEnvironment(audio_environment())
+        command, environment = voice_command(self._tcp)
+        worker.setProcessEnvironment(environment)
+        worker.setWorkingDirectory("/")
         worker.setStandardErrorFile(QProcess.nullDevice())
         worker.started.connect(lambda: self._restore_output(worker))
         worker.readyReadStandardOutput.connect(lambda: self._read(worker))
         worker.errorOccurred.connect(lambda *_: self._worker_failed(worker))
         worker.finished.connect(lambda *_: self._worker_failed(worker))
-        worker.start(sys.executable, ["-I", str(HERE / "voice_peer.py"), *(["--tcp"] if self._tcp else [])])
+        worker.start(command[0], command[1:])
         self.changed.emit()
 
     def _restore_output(self, worker):
@@ -460,8 +448,8 @@ class Voice(QObject):
 
     def _signal(self, text):
         try:
-            event = as_map(json.loads(text))
-        except (ValueError, RecursionError, TypeError):
+            event = as_map(loads(text))
+        except (ValueError, TypeError):
             return
         if event.get("end"):
             # Never request leave on a replaced session. The new device owns it.

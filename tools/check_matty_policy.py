@@ -21,11 +21,17 @@ SSO_ENTRY = "matty_plasma_sso_exec_t"
 DATA = "matty_plasma_data_t"
 SHM = "matty_plasma_shm_t"
 LOGIN = "unconfined_t"
-MEDIA, LIVE, BUS, WALLET = (f"matty_plasma_{name}_t" for name in ("media", "live", "bus", "wallet"))
-HELPERS = {domain: domain.removesuffix("_t") + "_exec_t" for domain in (MEDIA, LIVE, BUS, WALLET)}
-DECODERS = {MEDIA, LIVE}
+MEDIA, LIVE, VOICE, ENCODE, BUS, WALLET, FILES, SOUND = (
+    f"matty_plasma_{name}_t"
+    for name in ("media", "live", "voice", "encode", "bus", "wallet", "files", "sound")
+)
+DECODERS = {MEDIA, LIVE, VOICE, ENCODE}
+# These reach more of the login session than the application does.
+SESSION = {BUS, WALLET, FILES, SOUND}
+HELPERS = {domain: domain.removesuffix("_t") + "_exec_t" for domain in sorted(DECODERS | SESSION)}
 PIXELS = "matty_plasma_pixels_t"
-BUS_TMP = "matty_plasma_bus_tmp_t"
+BUS_TMP, SOUND_TMP = "matty_plasma_bus_tmp_t", "matty_plasma_sound_tmp_t"
+FILES_SHM = "matty_plasma_files_shm_t"
 
 
 def effective_rules(policy):
@@ -89,8 +95,8 @@ def verify(policy):
         require(child, entry, "file", "entrypoint")
         require(child, "matty_plasma_ro_t", "file", "open read map")
         if parent == APP:
-            # The launcher starts these two, then gives up new privileges, then starts the others.
-            if child not in (BUS, WALLET):
+            # The launcher starts these four, then gives up new privileges, then starts the others.
+            if child not in SESSION:
                 require(parent, child, "process2", "nnp_transition")
             elif "nnp_transition" in allows.get((parent, child, "process2"), set()):
                 failures.append(f"{child} must not start once {parent} has given up new privileges")
@@ -105,10 +111,37 @@ def verify(policy):
     require(WALLET, LOGIN, "dbus", "send_msg")
     require(WALLET, "session_dbusd_tmp_t", "sock_file", "write")
     require(WALLET, "user_tmp_t", "dir", "search")  # /run/user, on the way to that socket.
-    require(BUS, BUS_TMP, "sock_file", "create write unlink")
-    require(APP, BUS_TMP, "sock_file", "write")
-    require(APP, BUS, "unix_stream_socket", "connectto")
-    require(LIVE, LIVE, "udp_socket", "create bind read write")
+    require(FILES, "unconfined_dbusd_t", "dbus", "send_msg")
+    require(FILES, LOGIN, "dbus", "send_msg")
+    require(FILES, "session_dbusd_tmp_t", "sock_file", "write")
+    require(FILES, "user_tmp_t", "dir", "search")
+    for target in ("user_home_t", "user_tmp_t", "audio_home_t", "dosfs_t", "nfs_t", "cifs_t", "fusefs_t"):
+        require(FILES, target, "file", "create open read write rename unlink")
+        for domain in (APP, MEDIA, ENCODE):
+            require(domain, target, "file", "getattr read")
+    require(APP, FILES, "fd", "use")
+    require(APP, FILES, "fifo_file", "getattr write")
+    require(FILES, DATA, "dir", "create search")
+    require(FILES, "config_home_t", "file", "open read watch")
+    require(FILES, MEDIA, "process", "transition")
+    require(MEDIA, FILES_SHM, "file", "read write")
+    require(BUS, "system_dbusd_t", "dbus", "send_msg")
+    require(BUS, "NetworkManager_t", "dbus", "send_msg")
+    for server, folder, clients in ((BUS, BUS_TMP, (APP,)), (SOUND, SOUND_TMP, (APP, SSO, VOICE))):
+        require(server, "user_tmp_t", "dir", "search add_name write")
+        require(server, folder, "sock_file", "create write unlink")
+        for client in clients:
+            require(client, "user_tmp_t", "dir", "search")
+            require(client, folder, "dir", "search")
+            require(client, folder, "sock_file", "write")
+            require(client, server, "unix_stream_socket", "connectto")
+    require(SOUND, "user_tmp_t", "sock_file", "write")
+    require(SOUND, LOGIN, "unix_stream_socket", "connectto")
+    for domain in (LIVE, VOICE):
+        require(domain, domain, "udp_socket", "create bind read write")
+    require(VOICE, VOICE, "tcp_socket", "create connect read write")
+    require(VOICE, "unreserved_port_t", "tcp_socket", "name_connect")
+    require(ENCODE, "dri_device_t", "chr_file", "open read write ioctl map")
     for domain in DECODERS:
         require(domain, PIXELS, "file", "create read write map")
         require(APP, PIXELS, "file", "read map")
@@ -129,13 +162,17 @@ def verify(policy):
 
     unconfined = members("unconfined_domain_type") | {LOGIN}
     for source, entry, dest in transitions:
+        if (source, dest) == (FILES, MEDIA):
+            continue  # Previews in the picker for remote controls.
         if source != LOGIN and (dest in unconfined or (source != APP and dest in (APP, SSO, *HELPERS))):
             failures.append(f"unexpected automatic transition from {source} to {dest} through {entry}")
 
     home_and_tmp = members("user_home_type", "tmpfile", "tmpfsfile", "user_tmp_type") | {"admin_home_t"}
     # Fedora also assigns exec_type to some temporary build files. Check those
     # for execution separately from writes to installed system executables.
-    installed = members("exec_type") - home_and_tmp
+    # The files on a network file system are the person's, not installed.
+    network = {"nfs_t", "cifs_t"}
+    installed = members("exec_type") - home_and_tmp - network
     system = (
         installed
         | members("base_ro_file_type", "security_file_type")
@@ -153,11 +190,14 @@ def verify(policy):
     secrets = {"ssh_home_t", "gpg_secret_t", "gkeyringd_gnome_home_t", "mozilla_home_t", "shadow_t"}
     shared = {"user_home_t", "config_home_t", "cache_home_t", "data_home_t"}
     private = {DATA, "matty_plasma_export_t"} | shared
+    chosen = {"user_home_t", "audio_home_t", "matty_plasma_export_t", "dosfs_t", "fusefs_t"} | network
     cross_tmp = {
-        APP: {"matty_plasma_sso_tmp_t", PIXELS, BUS_TMP},
-        SSO: {"matty_plasma_tmp_t", SHM, PIXELS, BUS_TMP},
-        **{domain: {"matty_plasma_sso_tmp_t", "matty_plasma_tmp_t", SHM} for domain in HELPERS},
+        APP: {"matty_plasma_sso_tmp_t", PIXELS, BUS_TMP, SOUND_TMP, FILES_SHM},
+        SSO: {SHM, PIXELS, BUS_TMP, SOUND_TMP, FILES_SHM},
+        **{domain: {"matty_plasma_sso_tmp_t", SHM} for domain in HELPERS},
     }
+    for domain in DECODERS:
+        cross_tmp[domain].add(FILES_SHM)
     for name in secrets | shared:
         policy.lookup_type(name)
     mutate = set("append create link relabelfrom relabelto rename setattr unlink write".split())
@@ -183,22 +223,58 @@ def verify(policy):
             forbidden.add("create")
         if cls == "dbus" and (source != BUS or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
-        if source not in (BUS, WALLET):
+        if source not in (BUS, WALLET, FILES):
             # The session bus can start programs outside any sandbox, and has the wallet on it.
             if cls == "sock_file" and target == "session_dbusd_tmp_t":
                 forbidden.update({"open", "read", "write"})
-        if source in DECODERS | {WALLET}:
-            # The decoders get descriptors and the wallet helper gets text, from Matty only.
-            if cls in {"file", "dir", "lnk_file"} and target in private | {"matty_plasma_tmp_t"}:
+        if source != BUS:
+            if cls == "sock_file" and target == "system_dbusd_var_run_t":
+                forbidden.update({"open", "read", "write"})
+            if cls == "dbus" and target in {"system_dbusd_t", "NetworkManager_t"}:
+                forbidden.add("send_msg")
+            # Not the services that Fedora lets every domain talk to, once it has a bus.
+            if source not in (WALLET, FILES) and cls == "dbus" and target in {LOGIN, "unconfined_dbusd_t"}:
+                forbidden.add("send_msg")
+        if source in DECODERS | {WALLET, BUS, SOUND}:
+            # The decoders get descriptors and these helpers get text, from Matty only.
+            if cls in {"file", "dir", "lnk_file"} and target in private:
                 forbidden.update(mutate - {"append"} | {"open", "search", "add_name", "remove_name"})
+        if source in {APP, SSO, *DECODERS}:
+            # A new file in the home folder or the login session's own could run at the next login.
+            # What the person chose arrives open and for reading only.
+            if cls in {"file", "dir", "lnk_file", "sock_file", "fifo_file"} and (
+                target in shared | chosen | {"user_home_dir_t", "user_fonts_cache_t", "systemd_unit_file_t"}
+                or (target == "user_tmp_t" and cls != "sock_file")
+            ):
+                # Keyboard layouts and the like arrive open for both.
+                forbidden.update(
+                    mutate - ({"write", "append"} if (target, cls) == ("user_tmp_t", "file") else set())
+                )
+                forbidden.update({"create", "add_name", "remove_name", "rmdir", "reparent"})
+            if cls == "dir" and target in chosen:
+                forbidden.update({"open", "read", "search"})
+            if cls == "file" and target in shared | chosen:
+                forbidden.update({"open", "map"})
+            if cls == "sock_file":
+                forbidden.update({"create", "unlink", "rename"} if target == "user_tmp_t" else ())
+        if source == APP and cls == "dir" and target == "tmp_t":
+            forbidden.update({"add_name", "write"})
         if source in DECODERS:
-            # No session socket or desktop service either.
+            # No session socket or desktop service either, but for the sound filter.
             # Fedora lets every domain ask the resolver. The system call filter does not.
-            if cls == "sock_file" and target in home_and_tmp:
+            if cls == "sock_file" and target in home_and_tmp and (source, target) != (VOICE, SOUND_TMP):
                 forbidden.update({"open", "write"})
-            if cls == "unix_stream_socket" and target in unconfined | {APP, SSO, BUS, "xserver_t"}:
+            if cls == "unix_stream_socket" and target in unconfined | {
+                *(APP, SSO, BUS, WALLET, FILES, "xserver_t", "system_dbusd_t"),
+                *([] if source == VOICE else [SOUND]),
+            }:
                 forbidden.add("connectto")
-        if source in HELPERS and (cls == "tcp_socket" or (cls == "udp_socket" and source != LIVE)):
+            if cls == "chr_file" and target == "dri_device_t" and source != ENCODE:
+                forbidden.update({"open", "read", "write", "map"})
+        if source in HELPERS and (
+            (cls == "tcp_socket" and source != VOICE)
+            or (cls == "udp_socket" and source not in (LIVE, VOICE))
+        ):
             forbidden.update({"create", "bind", "connect", "name_connect", "name_bind", "node_bind"})
         if source == SSO and cls == "sock_file" and target in {"syslogd_var_run_t", "pcscd_var_run_t"}:
             forbidden.update({"open", "read", "write"})
@@ -248,13 +324,13 @@ def verify(policy):
         if cls == "file":
             if target == LOGIN or (source, target) == (SSO, APP):
                 forbidden.update({"open", "write", "append"})
-            if target == "user_tmp_t" or target in cross_tmp[source]:
+            if (target == "user_tmp_t" and source != FILES) or target in cross_tmp[source]:
                 forbidden.add("open")
             if target in home_and_tmp or target == SHM:
                 forbidden.update({"execute_no_trans", "entrypoint"})
-                if (source, target) != (APP, SHM):
+                if (source, target) not in ((APP, SHM), (FILES, FILES_SHM)):
                     forbidden.update({"execmod", "execute"})
-            if target in secrets | shared | {"etc_t"}:
+            if target in secrets | shared | {"etc_t"} and (source, target) != (FILES, "user_home_t"):
                 forbidden.update(mutate)
             # KWallet keeps its files under ~/.local/share, sometimes with an empty password.
             if target in secrets | {"data_home_t"}:
@@ -278,7 +354,7 @@ def main():
         print("FAIL", failure)
     if not failures:
         print(
-            "PASS  Matty, SSO, decoder, wallet and bus filter transitions, confinement, data isolation and network rules in the linked policy."
+            "PASS  Matty, SSO, decoder, wallet, files, sound and bus filter transitions, confinement, data isolation and network rules in the linked policy."
         )
     return int(bool(failures))
 

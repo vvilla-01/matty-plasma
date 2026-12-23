@@ -5,8 +5,7 @@ import stat
 from pathlib import Path
 
 from .config import QUBES
-
-DRIVER_DIR = Path("/usr/lib64/dri")
+from .decode_worker import DRIVERS
 
 
 def _driver(vendor, confined):
@@ -18,7 +17,7 @@ def _driver(vendor, confined):
         choices = ("radeonsi",)
     else:
         return None
-    return next((d for d in choices if (DRIVER_DIR / f"{d}_drv_video.so").is_file()), None)
+    return next((d for d in choices if (DRIVERS / f"{d}_drv_video.so").is_file()), None)
 
 
 def render_nodes():
@@ -44,13 +43,3 @@ def render_nodes():
                 yield node, driver
         except OSError:
             continue
-
-
-def driver_environment(driver):
-    # No inherited plugin paths, HOME, tokens, FFREPORT or display connection.
-    return {
-        "LIBVA_DRIVERS_PATH": str(DRIVER_DIR),
-        "LIBVA_DRIVER_NAME": driver,
-        "MESA_SHADER_CACHE_DISABLE": "true",
-        "LIBVA_MESSAGING_LEVEL": "0",
-    }

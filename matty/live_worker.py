@@ -5,6 +5,7 @@ pipe. This process sees UDP packets and an SDP answer, but no address, login,
 desktop bus, microphone or screen.
 """
 
+import importlib
 import json
 import mmap
 import os
@@ -17,12 +18,14 @@ from select import select
 from threading import Event, Lock, Thread
 
 if __package__:
-    from .confine import confine
+    from .confine import MIB, confine
+    from .raw_video import PIXELS
 else:
     here = os.path.dirname(os.path.abspath(__file__))
     # Not this directory. Its module names must not shadow others.
     sys.path[:] = [os.path.dirname(here), *(p for p in sys.path if p != here)]
-    from matty.confine import confine
+    from matty.confine import MIB, confine
+    from matty.raw_video import PIXELS
 
 AUDIO = (
     "application/x-rtp,media=audio,encoding-name=OPUS,payload=(int)111,"
@@ -53,8 +56,11 @@ SLOTS = 3
 _SOUND = f"{SAMPLES} ! valve name=heard drop=true drop-mode=forward-sticky-events ! fdsink name=output fd=1 sync=true async=false"
 
 
-def load(extra=()):
-    """Load GStreamer without its plugin cache, scanner process or environment."""
+def load(plugins=PLUGINS, needed=NEEDED, modules=("Gst", "GstWebRTC", "GstSdp", "GstVideo")):
+    """Load GStreamer without its plugin cache, scanner process or environment.
+
+    Returns the modules in the given order. The first one is always Gst.
+    """
     for name in [key for key in os.environ if key.startswith("GST_")]:
         del os.environ[name]
     os.environ.update(
@@ -68,23 +74,23 @@ def load(extra=()):
     os.environ["ORC_CODE"] = "backup"
     import gi
 
-    for module in ("Gst", "GstWebRTC", "GstSdp", "GstVideo"):
+    for module in modules:
         gi.require_version(module, "1.0")
-    from gi.repository import Gst, GstSdp, GstVideo, GstWebRTC
-
+    loaded = [importlib.import_module("gi.repository." + module) for module in modules]
+    Gst = loaded[0]
     Gst.init(None)
     for folder in (
         "/usr/lib64/gstreamer-1.0",
         *map(str, Path("/usr/lib").glob("*-linux-gnu/gstreamer-1.0")),
     ):
-        for name in (*PLUGINS, *extra):
+        for name in plugins:
             path = f"{folder}/libgst{name}.so"
             if os.path.exists(path):
                 plugin = Gst.Plugin.load_file(path)
                 Gst.Registry.get().add_plugin(plugin)
-    if not all(Gst.ElementFactory.find(name) for name in NEEDED):
+    if not all(Gst.ElementFactory.find(name) for name in needed):
         raise ImportError("Missing GStreamer WebRTC support")
-    return Gst, GstWebRTC, GstSdp, GstVideo
+    return loaded
 
 
 def smooth_reports(peer):
@@ -450,7 +456,7 @@ def main(read=()):
             link.send(b'{"op":"failed","why":"missing"}')
             return 1
         # A decoder for a very large picture needs room, but not all memory.
-        confine(read=read, memory=4096 * 1024 * 1024, network=True)
+        confine(read=read, memory=4096 * MIB, output=SLOTS * 2 * PIXELS, files=256, network=True)
         live = Live(link, loaded)
         try:
             live.start()

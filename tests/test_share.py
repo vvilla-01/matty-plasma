@@ -2,15 +2,18 @@
 
 import json
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from chosen import Chosen
 from PySide6.QtDBus import QDBusMessage
 
-from matty.paste import MAX_FILES
-from matty.share import Share, selection
+from matty.files import send
+from matty.local_files import MAX_FILES, Opened
+from matty.share import Share, pack_files, selection
 from matty.upload_limits import MAX_UPLOAD
 
 
@@ -19,12 +22,16 @@ class ShareTests(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.file = self.home / "Project notes.txt"
         self.file.write_bytes(b"test notes")
-        self.payload = selection([self.file])
+        Chosen(self)
+        self.selected = selection([self.file])
         self.client = Mock(composerBusy=False, attachments=[])
         self.client._can_upload.return_value = True
         self.client._paste_context.return_value = (1, 21, "https://server", "me", "room", "")
         self.share = Share()
         self.share.bind(self.client, Mock())
+
+    def offer_text(self, text):
+        return self.share._receiver.Offer(json.dumps({"text": text}))
 
     def test_another_owner_of_the_name_is_never_replaced_or_offered_anything(self):
         for answer, status in (([True], 1), ([], 1), ([False], None)):
@@ -40,8 +47,8 @@ class ShareTests(unittest.TestCase):
                 self.assertEqual(message.member(), "NameHasOwner")
 
     def test_receive_never_reads_or_uploads(self):
-        with patch("matty.share.snapshot", side_effect=AssertionError):
-            self.assertTrue(self.share.offer(self.payload))
+        with patch.object(Opened, "reader", side_effect=AssertionError):
+            self.assertTrue(self.share.offer(self.selected))
             self.assertFalse(self.share.attach())
             self.assertTrue(self.share.review())
             self.share.cancel()
@@ -50,7 +57,7 @@ class ShareTests(unittest.TestCase):
         self.assertFalse(self.share.files)
 
     def test_confirm_can_only_upload_once(self):
-        self.share.offer(self.payload)
+        self.share.offer(self.selected)
         self.assertEqual(self.share.files[0]["name"], self.file.name)
         self.assertEqual(self.share.files[0]["folder"], str(self.home))
         self.assertEqual(self.share.files[0]["size"], self.file.stat().st_size)
@@ -62,7 +69,7 @@ class ShareTests(unittest.TestCase):
         self.client.send.assert_not_called()
 
     def test_cannot_redirect_across_thread_channel_login_or_site(self):
-        self.share.offer(self.payload)
+        self.share.offer(self.selected)
         for i in range(6):
             self.assertTrue(self.share.review())
             context = list(self.client._paste_context.return_value)
@@ -74,13 +81,13 @@ class ShareTests(unittest.TestCase):
 
     def test_no_upload_without_real_session(self):
         self.client._can_upload.return_value = False
-        self.share.offer(self.payload)
+        self.share.offer(self.selected)
         self.assertFalse(self.share.review())
         self.assertFalse(self.share.attach())
         self.client._upload_bytes.assert_not_called()
 
     def test_reject_replacement_and_over_capacity(self):
-        self.share.offer(self.payload)
+        self.share.offer(self.selected)
         self.assertTrue(self.share.review())
         other = self.home / "Changes.txt"
         other.write_bytes(b"test")
@@ -132,36 +139,65 @@ class ShareTests(unittest.TestCase):
                 selection(values)
 
     def test_untrusted_messages_have_no_privileged_actions(self):
-        for payload in [
+        receiver = self.share._receiver
+        for payload in (
             "f" * 70_000,
             "{",
             "[]",
             "false",
             json.dumps({"method": "send"}),
-            json.dumps([["/etc/file", [0] * 4]]),
-            json.dumps([["../other", [0] * 5]]),
-            json.dumps([["/home/user/.gnupg/secret", [0] * 5]]),
-            json.dumps([["/tmp/file", [0, False, 0, 0, 0]]]),
-            json.dumps([["/tmp/file", [0, 0, MAX_UPLOAD + 1, 0, 0]]]),
-        ]:
-            self.assertFalse(self.share.offer(payload))
-        self.assertFalse(self.share.files)
+            json.dumps({"text": "a", "files": []}),
+            json.dumps([[str(self.file), [0] * 5]]),  # As older versions sent files.
+        ):
+            self.assertFalse(receiver.Offer(payload))
+        self.assertFalse(self.share.files or self.share.text)
         self.client._upload_bytes.assert_not_called()
 
-    def test_confined_paths_stay_local_to_the_user_home(self):
-        with (
-            patch.object(Path, "read_bytes", return_value=b"user_u:r:matty_plasma_t:s0"),
-            patch.object(Path, "home", return_value=self.home),
-        ):
-            self.assertEqual(selection([self.file]), self.payload)
-            with self.assertRaises(ValueError):
-                selection(["/etc/hosts"])
+    def offer_files(self, rows, fds):
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with ours, theirs:
+            if rows is not None:
+                send(ours, rows, fds)
+            link = Mock()
+            link.fileDescriptor.return_value = theirs.fileno()
+            return self.share._receiver.OfferFiles(link)
+
+    def test_files_from_a_second_start_arrive_open_and_are_checked(self):
+        with pack_files(self.selected) as end:
+            link = Mock()
+            link.fileDescriptor.return_value = end.fileno()
+            self.file.unlink()
+            self.assertTrue(self.share._receiver.OfferFiles(link))
+        self.assertEqual(self.share.files, [dict(name=self.file.name, folder=str(self.home), size=10)])
+        self.share.cancel()
+        before = len(os.listdir("/proc/self/fd"))
+        with self.file.open("wb") as opened, socket.socket() as other:
+            good, fd = {"name": "a.txt", "folder": "/home/user"}, opened.fileno()
+            for rows, fds in (
+                (None, []),
+                ([], []),
+                ([], [fd]),
+                ([good], []),
+                ([good, good], [fd]),
+                ({"name": "a.txt"}, [fd]),
+                ([{"name": 5, "folder": "/home/user"}], [fd]),
+                ([good | {"folder": "/home/user/.ssh"}], [fd]),
+                ([good | {"folder": "Downloads"}], [fd]),
+                ([good | {"folder": "/home/\u202euser"}], [fd]),
+                ([good | {"folder": 3}], [fd]),
+                ([good], [other.fileno()]),
+            ):
+                with self.subTest(rows=rows):
+                    self.assertFalse(self.offer_files(rows, fds))
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        self.assertFalse(self.share.files)
+        self.client._upload_bytes.assert_not_called()
 
     def test_text_share_preserves_plain_markup_and_draft_without_uploading(self):
         value = "<b>Game night</b>\r\nhttps://example.invalid/a?room=45&open=0"
         self.client.currentDraft.return_value = "Original draft  "
         self.client._contains_credential.return_value = False
-        self.assertTrue(self.share.offer(json.dumps({"text": value})))
+        self.assertTrue(self.offer_text(value))
         self.assertFalse(self.share.attach())
         self.assertTrue(self.share.review())
         self.client.draft.assert_not_called()
@@ -189,19 +225,18 @@ class ShareTests(unittest.TestCase):
             "-----BEGIN PRIVATE KEY-----",
         ):
             with self.subTest(text=text[:40]):
-                self.assertFalse(self.share.offer(json.dumps({"text": text})))
+                self.assertFalse(self.offer_text(text))
         self.assertFalse(self.share.text)
         self.client.draft.assert_not_called()
 
     def test_credential_checks_at_review_and_confirmation(self):
         self.client.currentDraft.return_value = ""
-        payload = json.dumps({"text": "the session value"})
         self.client._contains_credential.return_value = True
-        self.assertTrue(self.share.offer(payload))
+        self.assertTrue(self.offer_text("the session value"))
         self.assertFalse(self.share.review())
         self.assertFalse(self.share.text)
         self.client._contains_credential.return_value = False
-        self.assertTrue(self.share.offer(payload))
+        self.assertTrue(self.offer_text("the session value"))
         self.assertTrue(self.share.review())
         self.client._contains_credential.return_value = True
         self.assertFalse(self.share.attach())
@@ -209,7 +244,7 @@ class ShareTests(unittest.TestCase):
 
     def test_changed_text_destination_and_cancel(self):
         self.client._contains_credential.return_value = False
-        self.assertTrue(self.share.offer(json.dumps({"text": "New note"})))
+        self.assertTrue(self.offer_text("New note"))
         self.assertTrue(self.share.review())
         self.client._paste_context.return_value = (2, 1, "other", "user", "room", "")
         self.assertFalse(self.share.attach())

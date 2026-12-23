@@ -27,7 +27,7 @@ When `/access` reports `app.desktop` and there is no current verdict for this ve
 
 If the server accepts approved computers only, **Settings → Verification** shows this computer's fingerprint. Give it to an administrator, then choose **Prove this computer again**. The fingerprint is worked out on your computer. The sentence after **The server says** comes from the server. Signing out keeps the key, so an approval survives. Deleting the wallet entry makes this a new computer that needs approval again.
 
-This proves less than Android does. The manifest and its signatures are in every copy of a release, so they show which release a computer has and not what it runs. The approved key tells one computer from another. Anyone with access to your unlocked wallet can use that key. See the [plugin's app check](https://github.com/vvilla-01/matty-plugin/blob/main/contract/README.md#the-app-check).
+This proves less than Android does. The manifest and its signatures are in every copy of a release, so they show which release a computer has and not what it runs. The approved key tells one computer from another. In the RPM the key stays in the wallet helper, which signs only this proof. Other programs with access to your unlocked wallet can still read it. See the [plugin's app check](https://github.com/vvilla-01/matty-plugin/blob/main/contract/README.md#the-app-check).
 
 The code is in [attest.py](../matty/attest.py), the proof steps of [plugin.py](../matty/plugin.py), the shared [policy](../matty/policy.py) and the [verification report](../matty/verification.py).
 
@@ -55,7 +55,7 @@ python3 -IB tools/plasma_manifest.py generate "$first" > "$sources/$name.manifes
 
 The canonical ASCII manifest starts with `matty-release-manifest 1`, product `ceo.villa.matty`, kind `plasma`, the exact application version, platform `linux-noarch` and file count. Each remaining line is lowercase SHA-256, decimal byte length and path relative to the filesystem root, separated by single spaces. Paths sort bytewise. Every line ends with LF, including the last.
 
-Coverage includes every regular file in `/usr/share/matty-plasma` except the reserved `release/` directory, `/usr/bin/matty-plasma`, and the SSO, decoder, live stream, wallet, session bus, Qubes and VacuumTube helpers in `/usr/libexec`. The app reconstructs the file list from disk, rejecting links and unexpected files. RPM metadata, desktop integration, speech model, SELinux package and system libraries fall outside this check. A self-check can detect drift but cannot establish trust in a replaced verifier.
+Coverage includes every regular file in `/usr/share/matty-plasma` except the reserved `release/` directory, `/usr/bin/matty-plasma`, and the SSO, decoder, encoder, live stream, voice, files, sound, wallet, bus, Qubes and VacuumTube helpers in `/usr/libexec`. The app reconstructs the file list from disk, rejecting links and unexpected files. RPM metadata, desktop integration, speech model, SELinux package and system libraries fall outside this check. A self-check can detect drift but cannot establish trust in a replaced verifier.
 
 ### 2. Sign the identical manifest bytes twice
 

@@ -2,25 +2,18 @@
 
 import base64
 import collections
-import json
 import random
 import re
 import secrets
 import time
 import weakref
-from pathlib import Path
 from urllib.parse import urlencode
 
 from PySide6.QtCore import (
     Property,
-    QFileDevice,
-    QIODevice,
     QObject,
-    QSaveFile,
-    QStandardPaths,
     QThreadPool,
     QTimer,
-    QUrl,
     Signal,
     Slot,
 )
@@ -30,12 +23,14 @@ from shiboken6 import isValid
 from . import __version__, attest, looks, policy, verification
 from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
-from .config import Config, check_export, read_regular
+from .computer_key import Key, fingerprint
+from .files import desktop_files
 from .network import BOOTSTRAP
 from .picture_info import probe
 from .profile_awards import profile_awards
 from .release import check_release
 from .selfcheck import installed_release
+from .server_json import loads
 from .wallet import Wallet
 from .whep import Player
 
@@ -83,49 +78,14 @@ def _image(raw, kinds=("png", "gif", "jpeg", "webp"), side=0):
     return f"data:image/{fmt};base64," + base64.b64encode(raw).decode()
 
 
-def _download_folder():
-    if Config.settings_root:
-        # The confined launcher gives KConfig a separate writable root.
-        # Read the host's literal XDG value without sourcing a shell file.
-        try:
-            data = read_regular(Config.settings_root / "user-dirs.dirs", 65536).decode("utf-8")
-        except (OSError, ValueError):
-            data = ""
-        for line in data.splitlines():
-            match = re.fullmatch(r'\s*XDG_DOWNLOAD_DIR\s*=\s*"([^"\\]+)"\s*', line)
-            if match:
-                value = match[1]
-                home = Path.home()
-                path = Path(str(home) + value[5:] if value.startswith("$HOME/") else value)
-                if path.is_relative_to(home) and ".." not in path.parts and "\x00" not in str(path):
-                    return path
-                return None
-    return Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
-
-
-def _export_stamp(path):
-    """Recheck the chosen folder, destination and SELinux label before committing."""
-    check_export(path)
-    parent = path.parent.stat()
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return parent.st_dev, parent.st_ino, None
-    return parent.st_dev, parent.st_ino, info.st_dev, info.st_ino, info.st_ctime_ns
-
-
 class _ClipDownload:
     """One account's short-lived ticket, redirect and cancellable local export."""
 
-    def __init__(self, plugin, ident, target, automatic):
-        self.plugin, self.ident, self.target = plugin, ident, target
-        self.stamp = _export_stamp(target)
-        if automatic and self.stamp[-1] is not None:
-            raise FileExistsError("Choose a new filename.")
-        self.saved = "Clip saved to Downloads." if automatic else "Clip saved."
+    def __init__(self, plugin, ident, output, saved):
+        self.plugin, self.ident, self.output, self.saved = plugin, ident, output, saved
         self.stage = "queued"
         self.percent = -1
-        self.reply = self.output = None
+        self.reply = None
         self.header = b""
         self.size = 0
 
@@ -137,10 +97,9 @@ class _ClipDownload:
         reply, self.reply = self.reply, None
         if reply is not None and reply.isRunning():
             reply.abort()
-        if self.output is not None and self.output.isOpen():
-            self.output.cancelWriting()
-            self.output.commit()  # Discard the temporary file immediately.
-            self.output = None
+        output, self.output = self.output, None
+        if output is not None:
+            output.cancel()
 
     def finish(self, message):
         if self.current():
@@ -223,28 +182,12 @@ class _ClipDownload:
         self.header += chunk[: 12 - len(self.header)]
         if len(self.header) >= 8 and self.header[4:8] != b"ftyp":
             return self.finish("Invalid MP4 video.")
-        if self.output is None:
-            if not self.unchanged():
-                return
-            self.output = QSaveFile(str(self.target))
-            self.output.setDirectWriteFallback(False)
-            if not self.output.open(QIODevice.WriteOnly) or not self.output.setPermissions(
-                QFileDevice.ReadOwner | QFileDevice.WriteOwner
-            ):
-                return self.finish("Could not write here. Choose another filename or folder.")
-        if self.output.write(chunk) != len(chunk):
+        try:
+            self.output.write(chunk)
+        except OSError:
             return self.finish("Could not write this clip. Check available disk space.")
         self.size += len(chunk)
         return True
-
-    def unchanged(self):
-        try:
-            if _export_stamp(self.target) == self.stamp:
-                return True
-        except OSError:
-            pass
-        self.finish("The destination changed or is protected. Choose a new filename.")
-        return False
 
     def received(self, data, error, status, headers):
         if not self.current():
@@ -257,12 +200,11 @@ class _ClipDownload:
             return self.finish("Invalid MP4 video.")
         if "content-length" in headers and str(self.size) != headers["content-length"]:
             return self.finish("The clip download was incomplete. Try again.")
-        if not self.unchanged():
-            return
+        # The transport deletes the reply now, and the helper answers later.
+        self.reply = None
         output, self.output = self.output, None
-        self.finish(
-            self.saved if output.commit() else "Could not save this clip. Check available disk space."
-        )
+        self.stage = "saving"
+        output.commit(lambda error: self.finish(error or self.saved))
 
 
 class Plugin(QObject):
@@ -943,16 +885,16 @@ class Plugin(QObject):
             key = self._computer_key(site, uid)
         except Exception:
             return self._proved("Could not open this computer's key. Unlock your wallet, then try again.")
-        self._fingerprint = attest.fingerprint(key)
+        self._fingerprint = fingerprint(key.public)
         self._send_proof(ticket, key, site, uid, release)
 
     def _computer_key(self, site, uid):
         owner = self._account() if self._account else None
         if owner is not None and owner.client.settings["remember"]:
-            return attest.computer_key(Wallet(), site, uid)
+            return Wallet().computer(site, uid)
         # Nothing is kept for this session, so neither is its key.
         if self._session_key is None or self._session_key[0] != (site, uid):
-            self._session_key = (site, uid), attest.new_key()
+            self._session_key = (site, uid), Key()
         return self._session_key[1]
 
     def _send_proof(self, ticket, key, site, uid, release, retry=True):
@@ -975,7 +917,13 @@ class Plugin(QObject):
             word = attest.challenge(data)
             if error or not word:
                 return self._proved("The server did not offer a challenge.", error)
-            self._request("POST", "/app/attest", answered, attest.body(key, site, uid, word, release))
+            try:
+                proof = attest.body(key, site, uid, word, release)
+            except Exception:  # The wallet has closed since it gave out the public half.
+                return self._proved(
+                    "Could not open this computer's key. Unlock your wallet, then try again."
+                )
+            self._request("POST", "/app/attest", answered, proof)
 
         self._request("POST", "/app/challenge", challenged)
 
@@ -1289,8 +1237,8 @@ class Plugin(QObject):
             self._read("accounts")
         elif kind == "streams" and self.enabled:
             try:
-                payload = json.loads(data.get("payload", ""))
-            except (TypeError, ValueError, RecursionError):
+                payload = loads(data.get("payload", ""))
+            except (TypeError, ValueError):
                 return
             tag = data.get("tag", "")
             if not isinstance(payload, dict) or not isinstance(tag, str):
@@ -1519,31 +1467,12 @@ class Plugin(QObject):
 
     @Slot(str)
     def cancelDownload(self, ident):
-        if task := self._downloads.get(ident):
+        task = self._downloads.get(ident)
+        # A complete file is on its way to its place and says so in a moment.
+        if task and task.stage != "saving":
             task.finish("Download cancelled.")
 
-    @Slot(str, result=QUrl)
-    def clipTarget(self, ident):
-        if not SHARE_ID.fullmatch(ident):
-            return QUrl()
-        folder = _download_folder()
-        if not folder or not folder.is_absolute():
-            return QUrl()
-        target = folder / f"clip-{ident}.mp4"
-        if target.exists() or target.is_symlink():
-            target = folder / f"clip-{ident}-{secrets.token_hex(4)}.mp4"
-        return QUrl.fromLocalFile(str(target))
-
-    @Slot(str)
-    def saveClip(self, ident):
-        """One remote action on TV. Never overwrite another download."""
-        self._download(ident, None, automatic=True)
-
-    @Slot(str, str)
-    def download(self, ident, destination):
-        self._download(ident, QUrl(destination), automatic=False)
-
-    def _download(self, ident, file, automatic):
+    def _downloadable(self, ident):
         owner = self._account() if self._account else None
         if (
             self._preview
@@ -1553,37 +1482,41 @@ class Plugin(QObject):
             or ident in self._downloads
             or (self._account and (not owner or owner.closed or not owner.active))
         ):
-            return
+            return False
         row = next((c for c in self._clips if c.get("id") == ident), None)
         if self._player.active and self._player.clipInfo.get("id") == ident:
             row = self._player.clipInfo
-        if not row or row.get("canDownload") is not True:
+        return bool(row) and row.get("canDownload") is True
+
+    @Slot(str, bool)
+    def saveClip(self, ident, automatic):
+        """One remote action on TV, into Downloads. Otherwise the person chooses a place."""
+        if not self._downloadable(ident):
             return
+        name = f"clip-{ident}.mp4"
         if automatic:
-            file = self.clipTarget(ident)
-            if not file.isValid():
-                return self._download_result(ident, "Choose a Downloads folder inside your home directory.")
-        path = Path(file.toLocalFile())
-        if (
-            not file.isValid()
-            or not file.isLocalFile()
-            or file.authority()
-            or file.hasQuery()
-            or file.hasFragment()
-            or not path.is_absolute()
-            or ".." in path.parts
-            or path.suffix.lower() != ".mp4"
-            or "\x00" in str(path)
-        ):
-            return self._download_result(ident, "Choose a local MP4 filename.")
-        if any(task.target == path for task in self._downloads.values()):
-            return self._download_result(ident, "Another clip is using this filename.")
-        try:
-            self._downloads[ident] = _ClipDownload(self, ident, path, automatic)
-        except FileExistsError:
-            return self._download_result(ident, "This file is protected. Choose a new filename.")
-        except OSError:
-            return self._download_result(ident, "Check that the download folder exists and is writable.")
+            try:
+                return self._download(ident, desktop_files.keep(name), "Clip saved to Downloads.")
+            except ValueError:
+                pass  # Not a TV session, or no usable Downloads folder.
+
+        def chosen(saving, error):
+            if error:
+                self._download_result(ident, error)
+            if saving is None:
+                return
+            if not self._downloadable(ident):
+                saving.cancel()
+            elif not saving.name.lower().endswith(".mp4"):
+                saving.cancel()
+                self._download_result(ident, "Choose a filename that ends in .mp4.")
+            else:
+                self._download(ident, saving, "Clip saved.")
+
+        desktop_files.save("clip", name, chosen)
+
+    def _download(self, ident, saving, message):
+        self._downloads[ident] = _ClipDownload(self, ident, saving, message)
         self._download_results.pop(ident, None)
         self._parked_results.pop(ident, None)
         self.downloadsChanged.emit()

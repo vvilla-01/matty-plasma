@@ -38,7 +38,7 @@ class ReactionPins(unittest.TestCase):
             cfg = Config(template=True)
             cfg.load(validate({"settings": settings}))
             file = Path(temp) / "defaults.json"
-            cfg.save(file)
+            file.write_bytes(cfg.public())
             self.assertFalse(cfg.path.exists())
             self.assertEqual(Config(file, True).settings["quickReactions"], settings["quickReactions"])
         for bad in ([""] * 7, ["+1", "thumbsup"], ["@abc"], [False], [{}], "wave", [":heart:"]):
@@ -87,7 +87,7 @@ class AccountPins(unittest.TestCase):
         self.assertEqual(c.reactionDefaults(False)[0]["name"], "heart")
         self.assertEqual(c.recentEmoji(), [])
         exported = self.temp / "defaults.json"
-        saved.save(exported)
+        exported.write_bytes(saved.public())
         for marker in ("accountFavorites", "serverwilma", "custom1", key):
             self.assertNotIn(marker, exported.read_text())
         self.assertFalse(Config(exported, True).account_favorites)
@@ -134,7 +134,7 @@ class AccountPins(unittest.TestCase):
         self.assertEqual(loaded.account_reactions, {key: ["", "@custom1", "", "wave"]})
         self.assertNotEqual(key, account_key(c.site, "other"))
         path = self.temp / "defaults.json"
-        loaded.save(path)
+        path.write_bytes(loaded.public())
         for marker in ("accountReactions", "custom1", "teamotter", "wave"):
             self.assertNotIn(marker, path.read_text())
         self.assertEqual(Config(path, True).settings["quickReactions"], ["", "rocket"])

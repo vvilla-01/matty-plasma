@@ -10,51 +10,72 @@ from pathlib import Path
 
 from . import wallet
 from .confine import limit_sockets
+from .files import desktop_files
 
 HELPER = "/usr/libexec/matty-plasma-bus"
-FOLDER = "matty-plasma-bus"
-# Host names, users, the system bus and log. None of these belong to the login session.
+SOUND = "/usr/libexec/matty-plasma-sound"
+FOLDERS = "matty-plasma-bus", "matty-plasma-sound"
+# Host names, users and the system log. None of these belong to the login session.
 SYSTEM = """
-/run/dbus /run/systemd/resolve /run/systemd/userdb /run/systemd/journal /run/avahi-daemon
-/run/nscd /var/lib/sss/pipes /tmp/.X11-unix /tmp/.ICE-unix
+/run/systemd/resolve /run/systemd/userdb /run/systemd/journal /run/avahi-daemon /run/nscd /var/lib/sss/pipes
 """.split()
-# Open for as long as this process runs. The proxy ends when it closes.
-_running = None
+# Open for as long as this process runs. The filters end when they close.
+_running = []
+_portal = False
 # Asks the small process below. None if this process can look for itself.
 _namer = None
 
 
-def filtered_bus(timeout=20):
-    """Replace the session bus address by one that reaches only what Matty needs.
+def _started(command, timeout):
+    """Start a filter. The names of its sockets, and what stays open as long as it should run.
 
     A helper that ends early is noticed at once. The time is for a slow login,
-    where giving up would cost notifications and the tray until the next start.
+    where giving up would cost notifications, the tray or sound until the next start.
     """
-    global _running
     ours, theirs = os.pipe()
     try:
         subprocess.Popen(
-            [HELPER], stdin=subprocess.DEVNULL, stdout=theirs, stderr=subprocess.DEVNULL, cwd="/"
+            [command], stdin=subprocess.DEVNULL, stdout=theirs, stderr=subprocess.DEVNULL, cwd="/"
         )
     except OSError:
         os.close(ours)
-        return False
+        return None
     finally:
         os.close(theirs)
     data = b""
-    # One line with the socket names, then one byte when the proxy listens.
+    # One line with the socket names, then one byte when it listens.
     while b"\n" not in data or data.endswith(b"\n"):
         part = os.read(ours, 4096) if select.select([ours], [], [], timeout)[0] else b""
         data += part
         if not part or len(data) > 4096:
             os.close(ours)
-            return False
-    bus, *reader = data.partition(b"\n")[0].decode().split(" ")
-    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
-    if reader:
-        os.environ["AT_SPI_BUS_ADDRESS"] = "unix:path=" + reader[0]
-    _running = ours
+            return None
+    _running.append(ours)
+    return data.partition(b"\n")[0].decode().split(" ")
+
+
+def filtered_bus(timeout=20):
+    """Replace the bus addresses by some that reach only what Matty needs."""
+    global _portal
+    sockets = _started(HELPER, timeout)
+    if not sockets:
+        return False
+    names = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS")
+    for name, path in zip(names, sockets):
+        os.environ[name] = "unix:path=" + path
+    _portal = True
     return True
+
+
+def filtered_sound(timeout=20):
+    """Replace the address of the sound server on this computer in the same way."""
+    server = os.environ.get("PULSE_SERVER", "")
+    if server and not server.startswith(("unix:", "/")):
+        return True  # On another computer, over a connection like any other.
+    sockets = _started(SOUND, timeout)
+    if sockets:
+        os.environ["PULSE_SERVER"] = "unix:" + sockets[0]
+    return bool(sockets)
 
 
 @contextmanager
@@ -63,7 +84,7 @@ def portal_links():
 
     Qt asks the portal only in a Snap or Flatpak, and looks for this name each time.
     """
-    if _running is None or "SNAP" in os.environ:
+    if not _portal or "SNAP" in os.environ:
         yield
         return
     os.environ["SNAP"] = "matty-plasma"
@@ -74,22 +95,14 @@ def portal_links():
 
 
 def session_sockets(env):
-    """Display, sound and the filtered bus."""
+    """The display and the filters."""
+    # An X server shows and controls the windows of all its programs. Under Wayland Matty has no use for it.
+    display = ["/tmp/.X11-unix", "/tmp/.ICE-unix"] if env.get("DISPLAY") else []
     runtime = env.get("XDG_RUNTIME_DIR", "")
     if not os.path.isabs(runtime):
-        return []
-    runtime = Path(runtime)
-    sound = env.get("PULSE_SERVER", "")
-    return [
-        str(path)
-        for path in (
-            runtime / (env.get("WAYLAND_DISPLAY") or "wayland-0"),
-            runtime / "pipewire-0",
-            runtime / "pulse",
-            runtime / FOLDER,
-            *([sound.removeprefix("unix:")] if sound.startswith("unix:/") else []),
-        )
-    ]
+        return display
+    names = env.get("WAYLAND_DISPLAY") or "wayland-0", *FOLDERS
+    return [*display, *(str(Path(runtime) / name) for name in names)]
 
 
 def program(pid):
@@ -139,10 +152,20 @@ def restrict():
     os.environ.pop("AT_SPI_BUS_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_BUS_TYPE", None)
-    wallet.start_helper()  # With the address of the real bus, and before the limit below.
+    # With the address of the real bus, and before the limit below.
+    wallet.start_helper()
+    desktop_files.start()
     if os.environ.get("DBUS_SESSION_BUS_ADDRESS") and not filtered_bus():
         print("Matty continues without the session bus. Check xdg-dbus-proxy.", file=sys.stderr)
-        # Not unset, or libraries would look for the real one.
-        os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/matty-plasma-no-bus"
+        # Not unset, or libraries would look for the real ones.
+        for name in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS"):
+            os.environ[name] = "unix:path=/run/matty-plasma-no-bus"
+    if not filtered_sound():
+        print("Matty continues without sound. Check matty-plasma-sound.", file=sys.stderr)
+        os.environ["PULSE_SERVER"] = "unix:/run/matty-plasma-no-sound"
+    try:
+        desktop_files.prepare()
+    except ValueError:
+        print("Matty continues without file access. Check matty-plasma-files.", file=sys.stderr)
     _name_programs()
     limit_sockets([*SYSTEM, *session_sockets(os.environ)])

@@ -14,6 +14,7 @@ from PySide6.QtGui import QImage, QImageReader
 
 from matty.client import Client
 from matty.extras import Extras
+from matty.local_files import open_chosen
 from matty.outgoing import EXIF, PNG, sanitize
 
 
@@ -236,12 +237,12 @@ class OutgoingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "avatar.png"
             file.write_bytes(dirty)
-            Extras.avatar(extras, file.as_uri())
+            Extras.avatar(extras, open_chosen(file))
             self.assertEqual(file.read_bytes(), dirty)
             self.assertEqual(list(Path(folder).iterdir()), [file])
             self.assertIn(cleaned, extras._save.call_args.args[2])
             self.assertNotIn(PRIVATE, extras._save.call_args.args[2])
             file.write_bytes(PNG)
-            Extras.avatar(extras, file.as_uri())
+            Extras.avatar(extras, open_chosen(file))
             extras._set.assert_called_once()
             extras._save.assert_called_once()

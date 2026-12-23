@@ -665,9 +665,9 @@ C.Dialog {
                                 required property string modelData
                                 width: microphone.width
                                 highlighted: microphone.highlightedIndex===index
-                                text: modelData
+                                text: ui.plain(modelData)
                                 contentItem: C.Label {
-                                    text: inputChoice.text
+                                    text: inputChoice.modelData
                                     textFormat: Text.PlainText
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight

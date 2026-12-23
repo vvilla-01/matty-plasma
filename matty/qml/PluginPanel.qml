@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC
-import QtQuick.Dialogs as Dialogs
 
 FocusScope {
     id: root
@@ -47,13 +46,7 @@ FocusScope {
         share.open()
     }
     function saveVideo(key) {
-        if (tv) plugin.saveClip(key)
-        else {
-            file.key = key
-            file.owner = plugin.shareOwner
-            file.selectedFile = plugin.clipTarget(key)
-            file.open()
-        }
+        plugin.saveClip(key, tv)
     }
     function restoreActivityFocus(key=cards.selectedKey) {
         if (!visible) return
@@ -90,8 +83,7 @@ FocusScope {
             cards.selectedKey=""
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
-            file.close()
-            share.title = share.kind = share.key = share.channelId = file.key = file.owner = ""
+            share.title = share.kind = share.key = share.channelId = ""
             unlock.clear()
             order.popup.close()
         }
@@ -328,7 +320,7 @@ FocusScope {
                         width: ListView.view ? ListView.view.width : order.width
                         implicitHeight: Math.round(45*root.u)
                         highlighted: order.highlightedIndex===index
-                        text: order.textAt(index)
+                        text: ui.plain(order.textAt(index))
                         leftPadding: 14*root.u
                         contentItem: Caption {
                             color: option.highlighted ? root.onAccent : ui.fg
@@ -938,14 +930,5 @@ FocusScope {
             plugin.unlink()
             close()
         }
-    }
-    Dialogs.FileDialog {
-        id: file
-        property string key
-        property string owner
-        fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "mp4"
-        nameFilters: [qsTr("MP4 video (*.mp4)")]
-        onAccepted: if (key && owner === plugin.shareOwner) plugin.download(key, selectedFile.toString())
     }
 }

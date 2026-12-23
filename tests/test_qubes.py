@@ -29,7 +29,7 @@ class Routes(unittest.TestCase):
             path = Path(area) / "defaults.json"
             template = Config(template=True)
             template.load(validate({"settings": routes}))
-            template.save(path)
+            path.write_bytes(template.public())
             exported = json.loads(path.read_text())
             restored = Config(path, template=True)
             for key, route in routes.items():

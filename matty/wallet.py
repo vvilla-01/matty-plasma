@@ -3,8 +3,10 @@
 An open wallet gives every entry to any program that can reach it. The packaged
 application cannot. It asks a small helper in an SELinux domain of its own,
 which reads, saves and deletes nothing but the entries stored under Matty's name.
+It signs with the keys that prove this computer and never gives them out.
 """
 
+import base64
 import json
 import socket
 import subprocess
@@ -92,6 +94,17 @@ class Helper:
         self.ask("forget", name)
 
 
+class HelpersKey:
+    """A computer key that stays with the helper."""
+
+    def __init__(self, helper, name):
+        self.helper, self.name = helper, name
+        self.public = base64.b64decode(helper.ask("public", name))
+
+    def sign(self, *parts):
+        return base64.b64decode(self.helper.ask("sign", self.name, json.dumps(parts)))
+
+
 def start_helper():
     """Call this while the process can still reach the login session."""
     global _helper
@@ -117,3 +130,12 @@ class Wallet:
 
     def forget(self, site):
         self.entries.forget(site)
+
+    def computer(self, site, uid):
+        """The key that proves this computer to one server and account."""
+        from . import computer_key
+
+        name = computer_key.entry(site, uid)
+        if isinstance(self.entries, Helper):
+            return HelpersKey(self.entries, name)
+        return computer_key.saved(self.entries, name)

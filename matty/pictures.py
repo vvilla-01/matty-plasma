@@ -316,7 +316,7 @@ class MovieFeed(QObject):
             opened, _ = decoder.movies.request(
                 dict(op="open", movie=movie, kind=found[0], box=MOVIE_BOX), data
             )
-            reply, image = decoder.movies.request(dict(op="next", movie=movie))
+            reply, image = decoder.movies.request(dict(op="next", movie=movie), box=MOVIE_BOX)
             return reply | {"frames": opened.get("frames")}, image
 
         self._ask(job)
@@ -380,4 +380,4 @@ class MovieFeed(QObject):
             self.changed.emit()
         if self._frames != 1 and not self._asking and not self._ended:
             movie = self._movie
-            self._ask(lambda: decoder.movies.request(dict(op="next", movie=movie)))
+            self._ask(lambda: decoder.movies.request(dict(op="next", movie=movie), box=MOVIE_BOX))

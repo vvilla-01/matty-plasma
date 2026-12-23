@@ -7,7 +7,6 @@ import re
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from fcntl import F_ADD_SEALS, fcntl
-from pathlib import Path
 from threading import Event, Lock
 from urllib.parse import parse_qsl, urlencode
 from weakref import WeakMethod
@@ -16,7 +15,6 @@ from PySide6.QtCore import (
     QBuffer,
     QIODevice,
     QObject,
-    QStandardPaths,
     Qt,
     QThreadPool,
     QTimer,
@@ -284,11 +282,6 @@ class Media(QObject):
         if not keep_video:
             self.closeVideo()
         self.gifs.emit([])
-
-    @Slot(str, result=QUrl)
-    def saveTarget(self, name):
-        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
-        return QUrl.fromLocalFile(str(Path(folder) / filename(name)))
 
     @Slot("QVariantList", result="QVariantList")
     def galleryFiles(self, files):

@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from chosen import Chosen
 from PySide6.QtCore import QEvent, QMetaObject, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtQml import QQmlApplicationEngine
@@ -16,7 +17,7 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.banner import clean_gif, crop_rect, gif_crop, prepare, still_banner
+from matty.banner import clean_gif, crop_rect, gif_crop, still_banner
 from matty.network import Transport
 from matty.pictures import PreviewProvider, content
 from matty.plugin import BASE, Plugin
@@ -40,6 +41,7 @@ class Banners(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        self.chosen = Chosen(self)
         self.api = Transport(offline=True)
         self.api.my_id = "me"
         self.api.request = Mock()
@@ -107,7 +109,8 @@ class Banners(unittest.TestCase):
                 painter.fillRect(0, 0, 300, 100, Qt.red)
             picture.setText("Comment", "Private")
             self.assertTrue(picture.save(str(path)))
-            self.editor.choose(path.as_uri())
+            self.chosen.paths = [path]
+            self.editor.choose()
             self.wait(lambda: self.editor.draft)
         self.api.request.assert_not_called()
         self.editor.save([0, 0, 1, 1 / 3], True)
@@ -132,7 +135,8 @@ class Banners(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "clip.gif"
             path.write_bytes(private)
-            self.editor.choose(path.as_uri())
+            self.chosen.paths = [path]
+            self.editor.choose()
             self.wait(lambda: self.editor.draft)
         self.api.request.assert_not_called()
         self.editor.save([0, 0.1, 1, 1 / 3], True)
@@ -180,8 +184,8 @@ class Banners(unittest.TestCase):
         )
 
     def test_local_only_and_session_reset(self):
-        with self.assertRaises(ValueError):
-            prepare("https://example.org/a.jpg")
+        self.editor.choose()  # Closed without a choice.
+        self.assertFalse(self.editor.busy or self.editor.draft)
         self.current_gif([])
         token = self.editor.draft["source"].removeprefix("movie:")
         self.assertEqual(content(self.provider.reels[token]), GIF)

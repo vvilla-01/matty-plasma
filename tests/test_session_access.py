@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from matty import session_access
+from matty.private_sockets import folder
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "selinux"))
@@ -24,6 +25,8 @@ from matty import session_access
 session_access.HELPER = {helper!r}
 real = Gio.DBusConnection.new_for_address_sync(
     __import__("os").environ["DBUS_SESSION_BUS_ADDRESS"], Gio.DBusConnectionFlags(9), None, None)
+os_environ = __import__("os").environ
+os_environ["DBUS_SYSTEM_BUS_ADDRESS"] = os_environ["DBUS_SESSION_BUS_ADDRESS"]
 names = {names!r}
 for name in names:
     Gio.bus_own_name_on_connection(real, name, Gio.BusNameOwnerFlags.NONE, None, None)
@@ -48,7 +51,9 @@ sys.path.insert(0, {root!r})
 login = dict(os.environ)
 from matty import session_access
 session_access.HELPER = {helper!r}
+session_access.SOUND = {sound!r}
 session_access.restrict()
+assert os.environ["PULSE_SERVER"].startswith("unix:" + os.environ["XDG_RUNTIME_DIR"] + "/matty-plasma-sound/")
 from PySide6.QtCore import QTimer
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import QApplication
@@ -85,6 +90,9 @@ class FilteredBus(unittest.TestCase):
         self.helper = self.temp / "helper"
         self.helper.write_text(f"#!/bin/sh\nexec {sys.executable} -B {ROOT}/selinux/bus.py\n")
         self.helper.chmod(0o755)
+        self.sound = self.temp / "sound"
+        self.sound.write_text(f"#!/bin/sh\nexec {sys.executable} -IB {ROOT}/matty/sound_filter.py\n")
+        self.sound.chmod(0o755)
 
     def run_client(self, code, names=()):
         script = CLIENT.format(root=str(ROOT), helper=str(self.helper), names=list(names)) + code
@@ -207,7 +215,7 @@ for number in range(1, 5):
     def start(self, *args):
         """Everything the launcher does, up to the first window. Then start Matty a second time."""
         script = self.temp / "start.py"
-        script.write_text(START.format(root=str(ROOT), helper=str(self.helper)))
+        script.write_text(START.format(root=str(ROOT), helper=str(self.helper), sound=str(self.sound)))
         home = self.temp / "home"
         env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "DBUS_", "WAYLAND_"))}
         env.update(
@@ -287,7 +295,7 @@ else:
 
     def test_filter_ends_with_the_application_and_cleans_up_after_a_crash(self):
         self.run_client("pass")
-        folder = self.temp / session_access.FOLDER
+        folder = self.temp / session_access.FOLDERS[0]
         old = folder / "1-2"
         with socket.socket(socket.AF_UNIX) as crashed:
             crashed.bind(str(old))
@@ -306,13 +314,52 @@ else:
             self.assertFalse(bus.valid(address))
         self.assertTrue(bus.valid("unix:path=/run/user/1000/bus,guid=0123abcd"))
         self.temp.chmod(0o777)
+        name = session_access.FOLDERS[0]
         with self.assertRaises(ValueError):
-            bus.folder(str(self.temp))
+            folder(str(self.temp), name)
         self.temp.chmod(0o700)
         (self.temp / "elsewhere").mkdir()
-        (self.temp / session_access.FOLDER).symlink_to("elsewhere")
+        (self.temp / name).symlink_to("elsewhere")
         with self.assertRaises(ValueError):
-            bus.folder(str(self.temp))
+            folder(str(self.temp), name)
+
+    def test_the_system_bus_only_tells_about_the_network(self):
+        # Stands in for the system bus: the same private bus, with a service that could also change things.
+        self.run_client(
+            """
+import os
+manager, root = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
+system = Gio.DBusConnection.new_for_address_sync(
+    os.environ["DBUS_SYSTEM_BUS_ADDRESS"], Gio.DBusConnectionFlags(9), None, None)
+P = D + ".Properties"
+seen = []
+system.signal_subscribe(None, None, None, None, None, 0, lambda _, __, *what: seen.append(what[:3]))
+for name, path, interface, method in (
+    (manager, root, manager, "AddAndActivateConnection"),
+    (manager, root, manager, "Enable"),
+    (manager, root, P, "Set"),
+    (manager, root + "/Settings", manager + ".Settings", "AddConnection"),
+    (manager, root + "/Settings/1", manager + ".Settings.Connection", "GetSecrets"),
+    (manager, root + "/Devices/1", P, "GetAll"),
+):
+    assert call(real, name, path, interface, method) != D + ".Error.AccessDenied"
+    answer = call(system, name, path, interface, method)
+    assert answer == D + ".Error.AccessDenied", (path, method, answer)
+for method in ("Get", "GetAll"):
+    assert call(system, manager, root, P, method) in (D + ".Error.UnknownMethod", D + ".Error.UnknownObject")
+for name in names[1:]:
+    answer = call(system, name, "/", D + ".Peer", "Ping")
+    assert answer in (D + ".Error.ServiceUnknown", D + ".Error.NameHasNoOwner"), (name, answer)
+    assert name not in call(system, D, "/", D, "ListNames")[0]
+real.emit_signal(None, root, P, "PropertiesChanged", GLib.Variant("(sa{sv}as)", (manager, {}, [])))
+real.emit_signal(None, root + "/Settings", manager + ".Settings", "NewConnection", None)
+loop = GLib.MainLoop()
+GLib.timeout_add(300, loop.quit)
+loop.run()
+assert {what for what in seen if what[1] != D} == {(root, P, "PropertiesChanged")}, seen
+""",
+            ("org.freedesktop.NetworkManager", "org.freedesktop.login1", "org.freedesktop.UDisks2"),
+        )
 
 
 class Restrict(unittest.TestCase):
@@ -325,6 +372,7 @@ class Restrict(unittest.TestCase):
         with (
             patch.dict(os.environ, env),
             patch.object(session_access, "HELPER", "/nonexistent"),
+            patch.object(session_access, "SOUND", "/nonexistent"),
             patch.object(
                 session_access.wallet,
                 "start_helper",
@@ -338,6 +386,8 @@ class Restrict(unittest.TestCase):
         ):
             session_access.restrict()
             self.assertEqual(os.environ["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/matty-plasma-no-bus")
+            self.assertEqual(os.environ["DBUS_SYSTEM_BUS_ADDRESS"], "unix:path=/run/matty-plasma-no-bus")
+            self.assertEqual(os.environ["PULSE_SERVER"], "unix:/run/matty-plasma-no-sound")
             self.assertNotIn("AT_SPI_BUS_ADDRESS", os.environ)
             wallet.assert_called_once()
             limit.assert_called_once()
@@ -345,7 +395,7 @@ class Restrict(unittest.TestCase):
     def test_links_go_through_the_portal_only_with_the_filter(self):
         with session_access.portal_links():
             self.assertNotIn("SNAP", os.environ)
-        with patch.object(session_access, "_running", 3):
+        with patch.object(session_access, "_portal", True):
             with session_access.portal_links():
                 self.assertIn("SNAP", os.environ)
             self.assertNotIn("SNAP", os.environ)
