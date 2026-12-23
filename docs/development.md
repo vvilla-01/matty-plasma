@@ -53,7 +53,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 - `attest.py` answers the plugin's app check for computers. `looks.py` validates levels, looks and the WHIP address before QML sees them.
 
 - `push.py`, `push_bus.py` and `webpush.py` implement the optional Linux connector. The RPM supplies its activation service. `share.py` receives local files and text for review, using a [KDE service menu](https://develop.kde.org/docs/apps/dolphin/service-menus/) for files. This descriptor uses KDE's Service type. Run the freedesktop validator on the application launcher.
-- `twitch.py` verifies plugin tickets. `twitch_view.py` runs in the isolated browser helper. `preload.py` schedules foreground reads. See [storage and outbox](cache.md).
+- `twitch.py` verifies plugin tickets. `twitch_view.py` runs in the isolated browser helper, in a window that `TwitchPlayer.qml` leads back to. On Wayland only a newly shown window comes to the front, so returning to the player hides and shows it. Test that in a real KWin session, because the offscreen platform has one window order for everything. `preload.py` schedules foreground reads. See [storage and outbox](cache.md).
 
 ## Companion check and tests
 

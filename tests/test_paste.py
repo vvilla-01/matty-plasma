@@ -1,6 +1,7 @@
 """Clipboard previews and one-shot uploads scoped to the original conversation."""
 
 import base64
+import gc
 import os
 import tempfile
 import unittest
@@ -47,6 +48,12 @@ class PasteTests(unittest.TestCase):
         self.image = QImage(800, 400, QImage.Format_RGB32)
         self.image.fill(Qt.red)
         self.mime.setImageData(self.image)
+
+    def tearDown(self):
+        # The next test prepares files in a worker thread. If Python collected
+        # this client there, its running timers would crash the event loop.
+        self.client = None
+        gc.collect()
 
     def test_preview_cancel_and_confirm_original_pixels_once(self):
         c = self.client

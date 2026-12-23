@@ -1,6 +1,7 @@
 """One private pipe exchange per isolated RPM browser process."""
 
 import re
+from time import monotonic
 
 from PySide6.QtCore import QCoreApplication, QObject, QProcess, QProcessEnvironment, QTimer
 
@@ -127,26 +128,60 @@ class SignIn(_Browser):
 
 
 class PlayerProcess(_Browser):
-    """A player never returns data, including URLs. Only fixed exit codes are accepted."""
+    """A player never returns data, including URLs. Only fixed letters and exit codes are accepted."""
 
-    def __init__(self, line, done):
+    REPLIES = b"AMU"  # Its window was put away, its sound is off, its sound is on.
+    BURST = 32
+
+    def __init__(self, line, done, told):
         super().__init__(line, done, None)
-        self._mute_on_start = False
+        self.told = told
+        self._early = b""
+        self._allowance, self._heard = self.BURST, monotonic()
 
     def _started(self):
         super()._started()
-        if self._mute_on_start:
-            self.protectOutput()
+        early, self._early = self._early, b""
+        if early:
+            self._tell(early)
 
-    def protectOutput(self):
+    def _tell(self, letters):
         if self.done:
             return
         if self.line:
             # The ticket must be the first message even if the device
             # disappears before QProcess has finished starting.
-            self._mute_on_start = True
-        elif self.worker.write(b"M") != 1:
+            self._early += letters
+        elif self.worker.write(letters) != len(letters):
             self._fail()
+
+    def protectOutput(self):
+        self._tell(b"M")
+
+    def unmute(self):
+        self._tell(b"U")
+
+    def present(self):
+        self._tell(b"S")
+
+    def _read(self):
+        letters = bytes(self.worker.read(self.BURST + 1))
+        if self.done or not letters:
+            return
+        # A person cannot press this fast. Do not let a hijacked page keep the app busy.
+        now = monotonic()
+        self._allowance = min(self.BURST, self._allowance + 8 * (now - self._heard)) - len(letters)
+        self._heard = now
+        if self._allowance < 0 or letters.strip(self.REPLIES):
+            return self._fail()
+        for letter in letters.decode("ascii"):
+            if self.done:
+                return
+            self.told(letter)
+
+    def close(self):
+        super().close()
+        self.told = None
 
     def _fail(self):
         if not self.done:
@@ -161,7 +196,7 @@ class PlayerProcess(_Browser):
         self._read()
         if self.done:
             return
-        if status != QProcess.NormalExit or code not in (0, 3) or self.reply:
+        if status != QProcess.NormalExit or code not in (0, 3):
             return self._fail()
         done = self.accept
         self.close()

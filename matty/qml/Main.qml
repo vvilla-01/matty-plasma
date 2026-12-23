@@ -35,26 +35,30 @@ C.ApplicationWindow {
     function protectAttachment() { return chat.viewer.protectOutput() }
     readonly property bool awayFromCall: inCall && (!client.signedIn || routing.callSite!==client.site)
     readonly property string callName: routing.callName
-    readonly property bool hasPlayback: playback.visible || attachmentPlayback.visible
+    readonly property bool hasPlayback: playback.visible || twitchPlayback.visible || attachmentPlayback.visible
     readonly property bool hasActivity: inCall || hasPlayback
     readonly property string attachmentSite: chat.viewer.movie ? chat.viewer.ownerSite : ""
     property Item activityOrigin: null
     readonly property Item focusedBar: {
         if (quitting) return null
         for (let item = activeFocusItem; item; item = item.parent)
-            if (item===callBar || item===playback || item===attachmentPlayback) return item
+            if ([callBar,playback,twitchPlayback,attachmentPlayback].includes(item)) return item
         return null
     }
     readonly property bool focusInActivity: !!focusedBar
     // A disconnected call or a stopped stream can leave focus on a hidden
     // button. Only move it when that bar actually owned the remote.
+    function leaveHiddenBar() {
+        if (focusedBar && !focusedBar.visible && !chat.viewer.visible && !playback.expanded)
+            returnFromActivity()
+    }
     Connections {
         target: ui.focusedBar
-        function onVisibleChanged() {
-            if (target && !target.visible && !chat.viewer.visible && !playback.expanded)
-                ui.returnFromActivity()
-        }
+        function onVisibleChanged() { ui.leaveHiddenBar() }
     }
+    // The bar can also go while another window has the keyboard, such as the
+    // Twitch player that was opened from it. Focus then comes back to it later.
+    onFocusedBarChanged: Qt.callLater(leaveHiddenBar)
     function rememberActivityOrigin() {
         if (!focusInActivity && !popupFocused)
             activityOrigin=activeFocusItem===contentItem ? null : activeFocusItem
@@ -65,12 +69,15 @@ C.ApplicationWindow {
         if (attachmentPlayback.visible) attachmentPlayback.focusControls()
         else aboveAttachment()
     }
+    // Top to bottom: the call, one live player, a chat video.
+    readonly property Item liveBar: playback.visible ? playback : twitchPlayback.visible ? twitchPlayback : null
+    function aboveLive() { if (inCall) callBar.enter() }
     function aboveAttachment() {
-        if (playback.visible) playback.focusControls()
-        else if (inCall) callBar.enter()
+        if (liveBar) liveBar.focusControls()
+        else aboveLive()
     }
     function belowCall() {
-        if (playback.visible) playback.focusControls()
+        if (liveBar) liveBar.focusControls()
         else belowPlayback()
     }
     function belowPlayback() {
@@ -587,9 +594,15 @@ C.ApplicationWindow {
             onReturnRequested: client.returnToPlayback()
             onSwitchRequested: sidebar.switchServer()
             onRememberFocusRequested: ui.rememberActivityOrigin()
-            onUpRequested: if (ui.inCall) callBar.enter()
+            onUpRequested: ui.aboveLive()
             onDownRequested: ui.belowPlayback()
             onBackRequested: ui.returnFromActivity()
+        }
+        TwitchPlayer {
+            id: twitchPlayback
+            objectName: "twitchPlayback"
+            Layout.fillWidth: true
+            attachmentActive: chat.viewer.movie
         }
         AttachmentPlayer { id: attachmentPlayback; Layout.fillWidth: true; viewer: chat.viewer }
         TvHome {

@@ -85,8 +85,33 @@ class RemoteWatch(unittest.TestCase):
         key(Qt.Key_Up)
         win._watch.assert_called_with("clear")
         win.bar.show.assert_called_once()
-        key(Qt.Key_Back)
-        win.close.assert_called_once()
+        for code in (Qt.Key_Back, Qt.Key_Close, Qt.Key_Escape):
+            win.aside.reset_mock()
+            key(code)
+            win.aside.assert_called_once_with()
+        win.close.assert_not_called()
+        key(Qt.Key_MediaStop)
+        win.close.assert_called_once_with()
+
+    def test_back_puts_the_window_away_once_and_return_opens_it_in_front(self):
+        win = Mock()
+        TwitchWindow.aside(win)
+        win.hide.assert_called_once_with()
+        win.tell.assert_called_once_with("A")
+        win.close.assert_not_called()
+        win.isVisible.return_value = False
+        TwitchWindow.aside(win)
+        win.tell.assert_called_once()
+        TwitchWindow.present(win)
+        win.hide.assert_called_once()
+        win.show.assert_called_once_with()
+        # Open behind another window. Only a newly shown one comes to the front on Wayland.
+        win.isVisible.return_value, win.isActiveWindow.return_value = True, False
+        TwitchWindow.present(win)
+        self.assertEqual([win.hide.call_count, win.show.call_count], [2, 2])
+        win.isActiveWindow.return_value = True
+        TwitchWindow.present(win)
+        self.assertEqual(win.hide.call_count, 2)
 
     def test_only_direct_twitch_frame_gets_focus_in_isolated_world(self):
         window = Mock(_selection=0)

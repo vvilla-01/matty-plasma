@@ -1,6 +1,6 @@
 """Private player UI loaded only in the RPM's confined Qt WebEngine helper."""
 
-from PySide6.QtCore import QEvent, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import (
     QWebEngineProfile,
@@ -17,6 +17,7 @@ from .twitch import PLAYER
 
 RESOURCE = QWebEngineUrlRequestInfo.ResourceType
 TWITCH_HOSTS = ("twitch.tv", "twitchcdn.net", "ttvnw.net", "jtvnw.net")
+BACK = (Qt.Key_Back, Qt.Key_Close, Qt.Key_Escape)
 
 
 # Run only in the isolated application world of the Twitch subframe. No
@@ -104,13 +105,17 @@ class PlayerPage(PrivatePage):
 
 
 class TwitchWindow(QWidget):
-    """Native controls stay outside Twitch's frame. Back always stops the player."""
+    """Native controls stay outside Twitch's frame. Back puts the window away and the sound goes on.
 
-    def __init__(self, url, tv):
+    tell() reports to Matty, whose own window then shows the controls: "A" when
+    this window was put away, "M" and "U" when its sound went off or on.
+    """
+
+    def __init__(self, url, tv, tell=lambda letter: None):
         super().__init__()
-        self.tv, self.outside = tv, False
+        self.tv, self.outside, self.tell = tv, False, tell
         self.setWindowTitle("Matty · Twitch")
-        self.setMinimumSize(430, 370)
+        self.setMinimumSize(480, 370)
         self.resize(1060, 670)
         self.setStyleSheet(
             "QWidget {background: #090f1a; color: #eef4fa;}"
@@ -134,7 +139,12 @@ class TwitchWindow(QWidget):
         self.title.setMinimumWidth(0)
         row.addWidget(self.title, 1)
         self.buttons = []
-        for label, slot in (("Mute", self.mute), ("Open on Twitch", self.external), ("Close", self.close)):
+        for label, slot in (
+            ("Mute", self.mute),
+            ("Mini player", self.aside),
+            ("Open on Twitch", self.external),
+            ("Close", self.close),
+        ):
             button = QPushButton(label)
             button.clicked.connect(slot)
             row.addWidget(button)
@@ -157,8 +167,9 @@ class TwitchWindow(QWidget):
         # events. Limit remote decoding to the native controls and window.
         for control in (self, *self.buttons):
             control.installEventFilter(self)
-        for key in (Qt.Key_Back, Qt.Key_Close, Qt.Key_Escape, Qt.Key_MediaStop):
-            QShortcut(QKeySequence(key), self, self.close)
+        for key in BACK:
+            QShortcut(QKeySequence(key), self, self.aside)
+        QShortcut(QKeySequence(Qt.Key_MediaStop), self, self.close)
         if tv:
             self.setWindowState(Qt.WindowFullScreen)
 
@@ -200,15 +211,36 @@ class TwitchWindow(QWidget):
         if self.tv:
             font = self.bar.font()
             font.setPixelSize(max(16, min(32, self.width() // 72)))
-            self.bar.setFont(font)
+            # A window style sheet keeps children from inheriting a parent's font.
+            for item in (self.title, *self.buttons):
+                item.setFont(font)
             self.bar.layout().setContentsMargins(self.width() // 30, 12, self.width() // 30, 12)
 
     def _set_muted(self, muted):
         self.page().setAudioMuted(muted)
         self.buttons[0].setText("Unmute" if muted else "Mute")
+        self.tell("M" if muted else "U")
 
     def mute(self):
         self._set_muted(not self.page().isAudioMuted())
+
+    def unmute(self):
+        self._set_muted(False)
+
+    def aside(self):
+        """Leave the stream without ending it."""
+        if self.isVisible():
+            self.hide()
+            self.tell("A")
+
+    def present(self):
+        # Wayland lets a new window take the front, but not one that is already
+        # open behind another. Hiding does not interrupt the page or its sound.
+        if self.isVisible() and not self.isActiveWindow():
+            self.hide()
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def protectOutput(self):
         self._set_muted(True)
@@ -225,7 +257,9 @@ class TwitchWindow(QWidget):
         if event.type() != QEvent.KeyPress:
             return False
         key = event.key()
-        if key in (Qt.Key_Back, Qt.Key_Close, Qt.Key_Escape, Qt.Key_MediaStop):
+        if key in BACK:
+            self.aside()
+        elif key == Qt.Key_MediaStop:
             self.close()
         elif key == Qt.Key_F11:
             self.showNormal() if self.isFullScreen() else self.showFullScreen()
@@ -259,11 +293,18 @@ class TwitchWindow(QWidget):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.WindowStateChange and self.isMinimized():
-            self.close()
+            self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+            self.aside()
 
-    def closeEvent(self, event):
+    def finish(self):
+        """End the stream. Closing a window that was put away would not end the program."""
         self._selection += 1
+        self.hide()
         self.page().setAudioMuted(True)
         self.web.stop()
         self.session.cookieStore().deleteAllCookies()
+        QCoreApplication.quit()
+
+    def closeEvent(self, event):
+        self.finish()
         super().closeEvent(event)

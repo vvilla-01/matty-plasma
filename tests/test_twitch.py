@@ -160,7 +160,8 @@ class TwitchTests(unittest.TestCase):
         from matty.twitch_view import TwitchWindow
 
         page = Mock()
-        window = SimpleNamespace(tv=True, buttons=[Mock()], bar=Mock(), page=lambda: page)
+        tell = Mock()
+        window = SimpleNamespace(tv=True, buttons=[Mock()], bar=Mock(), page=lambda: page, tell=tell)
         window._set_muted = lambda value: TwitchWindow._set_muted(window, value)
         for _ in range(2):
             TwitchWindow.protectOutput(window)
@@ -171,8 +172,16 @@ class TwitchTests(unittest.TestCase):
         TwitchWindow.mute(window)
         page.setAudioMuted.assert_called_with(False)
         window.buttons[0].setText.assert_called_with("Mute")
+        self.assertEqual([x.args for x in tell.call_args_list], [("M",), ("M",), ("U",)])
 
-    def test_private_pipe_mute_waits_for_the_initial_ticket(self):
+    def until(self, condition):
+        end = time.monotonic() + 4
+        while not condition() and time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.005)
+        self.assertTrue(condition())
+
+    def test_private_pipe_commands_wait_for_the_initial_ticket(self):
         d = self.enterContext(tempfile.TemporaryDirectory())
         program = Path(d) / "browser"
         self.enterContext(patch("matty.sso_process.HELPER", str(program)))
@@ -181,25 +190,55 @@ class TwitchTests(unittest.TestCase):
             "#!/usr/bin/python3 -IB\nimport sys,os\n"
             f"assert sys.stdin.buffer.raw.readline(4098)=={line!r}\n"
             "assert os.read(0, 1)==b'M'\n"
-            "assert os.read(0, 1)==b'M'\n"
+            "os.write(1, b'M')\n"
+            "assert b''.join(os.read(0, 1) for _ in range(3))==b'USM'\n"
+            "os.write(1, b'UA')\n"
+            "assert os.read(0, 1)==b'S'\n"
         )
         program.chmod(0o700)
-        result = []
-        flow = PlayerProcess(line, lambda outside, error: result.append((outside, error)))
+        result, told = [], []
+        flow = PlayerProcess(line, lambda outside, error: result.append((outside, error)), told.append)
         flow.show()
         flow.protectOutput()
-        for _ in range(800):
-            self.app.processEvents()
-            if not flow.line:
-                break
-            time.sleep(0.005)
+        self.until(lambda: told)
+        self.assertEqual(told, ["M"])
+        flow.unmute()
+        flow.present()
         flow.protectOutput()
-        for _ in range(800):
-            self.app.processEvents()
-            if result:
-                break
-            time.sleep(0.005)
+        self.until(lambda: len(told) == 3)
+        self.assertEqual(told, ["M", "U", "A"])
+        self.assertFalse(result)
+        flow.present()
+        self.until(lambda: result)
         self.assertEqual(result, [(False, "")])
+
+    def test_private_pipe_ends_a_player_that_says_anything_else_or_too_much(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        program = Path(d) / "browser"
+        self.enterContext(patch("matty.sso_process.HELPER", str(program)))
+        for body in (
+            "os.write(1, b'Mx')",
+            "os.write(1, b'\\xff')",
+            "os.write(1, b'M\\n')",
+            "os.write(1, b'A' * 33)",
+            "[(os.write(1, b'MU'), time.sleep(.001)) for _ in range(40)]",
+        ):
+            with self.subTest(body=body):
+                program.write_text(
+                    "#!/usr/bin/python3 -IB\nimport os,sys,time\nsys.stdin.buffer.raw.readline()\n"
+                    + body
+                    + "\nos.read(0, 1)\n"
+                )
+                program.chmod(0o700)
+                result, told = [], []
+                flow = PlayerProcess(
+                    player_line(SITE + PATH, True), lambda *end: result.append(end), told.append
+                )
+                flow.show()
+                self.until(lambda: result)
+                self.assertEqual([(outside, bool(error)) for outside, error in result], [(False, True)])
+                self.assertLessEqual(len(told), 40)
+                self.assertIsNone(flow.told)
 
     def test_playback_stays_with_owner_and_ends_on_lost_access(self):
         self.watch()(ANSWER, "", 200, {})
@@ -234,6 +273,88 @@ class TwitchTests(unittest.TestCase):
         self.process.call_args.args[1](False, "")
         self.assertFalse(self.t.active)
         self.assertEqual(restored, [False])
+
+    def test_player_put_away_keeps_playing_and_comes_back(self):
+        shown = []
+        self.t.returnRequested.connect(lambda: shown.append(self.t.playing))
+        self.watch()
+        self.assertFalse(self.t.playing)
+        # Choosing a stream that is still starting cancels it.
+        self.t.watch(LOGIN)
+        self.assertFalse(self.t.active)
+        self.watch()(ANSWER, "", 200, {})
+        browser, told = self.process.return_value, self.process.call_args.args[2]
+        self.assertTrue(self.t.playing)
+        told("A")
+        told("A")
+        self.assertEqual(shown, [True], "A page must not be able to raise Matty again and again")
+        self.t.watch(LOGIN)
+        browser.present.assert_called_once_with()
+        browser.close.assert_not_called()
+        self.assertEqual(self.p.api.request.call_count, 2)
+        # Another server is in front. The controls still belong to the stream.
+        self.c._active = None
+        self.c.panelChanged.emit()
+        told("A")
+        self.assertEqual(shown, [True, True])
+        self.t.present()
+        self.assertEqual(browser.present.call_count, 2)
+
+    def test_player_that_ends_out_of_sight_does_not_take_the_screen(self):
+        shown = Mock()
+        self.watch()(ANSWER, "", 200, {})
+        finished, told = self.process.call_args.args[1:]
+        told("A")
+        self.t.returnRequested.connect(shown)
+        finished(False, "")
+        self.assertFalse(self.t.active or self.t.playing)
+        shown.assert_not_called()
+
+    def test_mute_state_comes_from_the_player(self):
+        self.t.toggleMute()
+        self.watch()(ANSWER, "", 200, {})
+        browser, told = self.process.return_value, self.process.call_args.args[2]
+        changed = Mock()
+        self.t.changed.connect(changed)
+        self.t.toggleMute()
+        browser.protectOutput.assert_called_once_with()
+        self.assertFalse(self.t.muted)
+        told("M")
+        told("M")
+        self.assertTrue(self.t.muted)
+        changed.assert_called_once_with()
+        self.t.toggleMute()
+        browser.unmute.assert_called_once_with()
+        told("U")
+        self.assertFalse(self.t.muted)
+        told("M")
+        self.t.stop()
+        self.assertFalse(self.t.muted)
+
+    def test_bar_shows_the_owner_stream_and_keeps_its_last_picture(self):
+        row = self.p._snapshot["streams"][0]
+        row.update(handle="tw1", title="Dave plays")
+        pictures = self.enterContext(patch.object(Plugin, "preview", return_value="image://one"))
+        self.assertEqual((self.t.title, self.t.picture), ("", ""))
+        self.watch()
+        self.assertEqual((self.t.title, self.t.picture), ("Dave plays", ""))
+        pictures.assert_not_called()
+        self.p.api.request.call_args.args[2](ANSWER, "", 200, {})
+        self.assertEqual(self.t.picture, "image://one")
+        pictures.assert_called_with("stream", "tw1")
+        details = Mock()
+        self.t.detailsChanged.connect(details)
+        # The next still is on its way.
+        pictures.return_value = ""
+        row["title"] = ""
+        self.p.imagesChanged.emit()
+        details.assert_called_once_with()
+        self.assertEqual((self.t.title, self.t.picture), (LOGIN, "image://one"))
+        self.t.stop()
+        self.assertEqual((self.t.title, self.t.picture), ("", ""))
+        details.reset_mock()
+        self.p.imagesChanged.emit()
+        details.assert_not_called()
 
     def test_external_and_disposable_link_switch(self):
         self.watch()(ANSWER, "", 200, {})
@@ -273,7 +394,9 @@ class TwitchTests(unittest.TestCase):
             program.chmod(0o700)
             result = []
             flow = PlayerProcess(
-                player_line(SITE + PATH, True), lambda outside, error: result.append((outside, bool(error)))
+                player_line(SITE + PATH, True),
+                lambda outside, error: result.append((outside, bool(error))),
+                self.fail,
             )
             flow.show()
             end = time.monotonic() + 4
