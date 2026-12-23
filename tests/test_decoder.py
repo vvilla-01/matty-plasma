@@ -1,7 +1,6 @@
 """The separate media processes: what they return, survive and are refused."""
 
 import ast
-import json
 import os
 import signal
 import subprocess
@@ -107,7 +106,7 @@ class Decoding(unittest.TestCase):
     def test_live_memory_that_could_shrink_is_refused(self):
         peer = live.LivePeer.__new__(live.LivePeer)
         peer.pixels = None
-        message = {"w": 4, "h": 4, "matrix": 709, "full": False}
+        message = live.live_format({"w": 4, "h": 4, "matrix": 709, "full": False})
         fd = os.memfd_create("test", os.MFD_ALLOW_SEALING)
         self.addCleanup(os.close, fd)
         os.ftruncate(fd, 24 * 3)
@@ -125,7 +124,7 @@ class Decoding(unittest.TestCase):
 
     def test_the_application_reads_encoded_pictures_nowhere_else(self):
         """Only pictures that Matty ships or has just encoded itself may meet a Qt decoder."""
-        readers = {"QImageReader", "fromData", "loadFromData", "QMovie", "AnimatedImage"}
+        readers = {"QImageReader", "fromData", "loadFromData", "QMovie", "AnimatedImage", "QMediaPlayer"}
         found = set()
         for path in MATTY.glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text())):
@@ -133,10 +132,14 @@ class Decoding(unittest.TestCase):
                 if name in readers:
                     found.add((path.name, name))
         # The self-test only looks at a screenshot it made.
-        allowed = {("decode_worker.py", "QImageReader"), ("selinux_smoke.py", "fromData")}
+        allowed = {
+            ("decode_worker.py", "QImageReader"),
+            ("play_worker.py", "QMediaPlayer"),
+            ("selinux_smoke.py", "fromData"),
+        }
         self.assertEqual(found, allowed)
         for path in MATTY.glob("qml/**/*.qml"):
-            self.assertNotIn("AnimatedImage {", path.read_text(), path.name)
+            self.assertNotRegex(path.read_text(), r"\b(AnimatedImage|MediaPlayer|Video) \{", path.name)
 
 
 class Confinement(unittest.TestCase):
@@ -211,8 +214,8 @@ class Confinement(unittest.TestCase):
         heard = []
         peer = live.LivePeer.__new__(live.LivePeer)
         peer.event = lambda *event: heard.append(event)
-        peer._message(b'{"op":"failed","why":"<b>anything</b>"}', array("i"))
+        peer._message({"op": "failed", "why": "<b>anything</b>"}, array("i"))
         self.assertEqual(heard, [("failed", live.STOPPED)])
         for text in ("GET / HTTP/1.1", "v=0\nz=\u00e9", "v=0\n" + "a" * 65536):
             with self.assertRaises(ValueError):
-                peer._message(json.dumps({"op": "offer", "sdp": text}).encode(), array("i"))
+                peer._message({"op": "offer", "sdp": text}, array("i"))

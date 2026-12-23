@@ -13,7 +13,7 @@ from PySide6.QtMultimedia import QVideoFrameFormat, QVideoSink
 from PySide6.QtWidgets import QApplication
 
 from matty import live_worker
-from matty.live import LivePeer, live_output, picture, sound, video_format
+from matty.live import LivePeer, live_format, live_output, picture, sound, video_format
 from matty.whep import Player, _sound_counters
 
 
@@ -226,7 +226,7 @@ class BackgroundLiveTests(unittest.TestCase):
         layout, shown = told
         self.assertEqual(shown, {"op": "frame", "slot": 0})
         with memoryview(pictures.map) as pixels:
-            frame = picture(video_format(layout), pixels[: pictures.size])
+            frame = picture(video_format(live_format(layout)), pixels[: pictures.size])
         self.assertEqual(frame.pixelFormat(), QVideoFrameFormat.PixelFormat.Format_YUV420P)
         self.assertEqual(frame.surfaceFormat().colorSpace(), QVideoFrameFormat.ColorSpace.ColorSpace_BT709)
         image = frame.toImage()

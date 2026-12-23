@@ -6,6 +6,7 @@ import os
 import re
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from fcntl import F_ADD_SEALS, fcntl
 from pathlib import Path
 from threading import Event, Lock
 from urllib.parse import urlencode
@@ -25,9 +26,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 
-from .decoder import video_frame
+from .decoder import SEALS, video_frame
 from .formatting import _web, beside_gifs, markdown
-from .normalization import QtNormalizer
 from .offline import direct
 from .picture_info import probe
 from .pictures import PREVIEW_BOX, PreviewProvider, moving
@@ -201,7 +201,7 @@ class Media(QObject):
     previewMissing = Signal(str)
     unreadable = Signal(str)
     _still_ready = Signal(object, bytes)
-    video = Signal(str)
+    video = Signal(int)
     videoFailed = Signal(str)
     videoEnded = Signal()
     videoProgress = Signal(float)
@@ -238,7 +238,6 @@ class Media(QObject):
         self.still_target = None
         self._decoding = None
         self._still_ready.connect(self._still_decoded, Qt.QueuedConnection)
-        self._normalizer = None
         self._player = None
         client.sessionEnded.connect(self._switch)
         if hasattr(client, "accountEnded"):
@@ -448,24 +447,21 @@ class Media(QObject):
     @Slot(QObject)
     def watchPlayback(self, player):
         self._player = player
-        self._normalizer = QtNormalizer(
-            player, getattr(self.client, "settings", {}).get("normalizeMedia", True)
-        )
+        player.set_normalization(getattr(self.client, "settings", {}).get("normalizeMedia", True))
         player.destroyed.connect(self._forget_player)
 
     @Slot()
     def _forget_player(self):
         self._player = None
-        self._normalizer = None
 
     def detachPlayback(self):
-        if self._normalizer:
-            self._normalizer.set_enabled(False)
+        if self._player:
+            self._player.close()
             self._forget_player()
 
     def _preferences_changed(self):
-        if self._normalizer:
-            self._normalizer.set_enabled(self.client.settings.get("normalizeMedia", True))
+        if self._player:
+            self._player.set_normalization(self.client.settings.get("normalizeMedia", True))
         if not self._covers_enabled():
             self._cancel_covers()
             for key in list(self.cache):
@@ -793,11 +789,11 @@ class Media(QObject):
             or self.fd is None
             or key in self.cache
             or key.removesuffix("/still") + "/preview" in self.cache
-            or player.source().toLocalFile() != f"/proc/self/fd/{self.fd}"
         ):
             return
-        sink = player.videoSink()
-        frame = sink.videoFrame() if sink else None
+        sink = player.videoSink
+        # The process that plays it may still be starting.
+        frame = sink.videoFrame() if sink and player.ready else None
         if frame and frame.isValid():
             data = _poster_jpeg(frame)
             src = image_source(data)
@@ -805,7 +801,7 @@ class Media(QObject):
                 self.no_still.pop(key, None)
                 self.stills.pop(key, None)
                 self._received(key, src, data, target)
-        elif attempt < 8:
+        elif attempt < 20:
             QTimer.singleShot(
                 250, self, lambda: self._playback_still(key, serial, session, target, attempt + 1)
             )
@@ -833,7 +829,7 @@ class Media(QObject):
             self.videoFailed.emit("Video exceeds the 128 MiB playback limit.")
             return
         try:
-            self.fd = os.memfd_create("matty-video")
+            self.fd = os.memfd_create("matty-video", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
         except OSError as exc:
             self.videoFailed.emit(str(exc))
             return
@@ -888,7 +884,13 @@ class Media(QObject):
             if not video_format(os.pread(self.fd, 16, 0)):
                 failed("Unsupported video format. Try saving the file.")
                 return
-            self.video.emit(f"file:///proc/self/fd/{self.fd}")
+            try:
+                # The process that plays it may only read.
+                fcntl(self.fd, F_ADD_SEALS, SEALS)
+            except OSError as exc:
+                failed(str(exc))
+                return
+            self.video.emit(self.fd)
             if self._player and session == self.session and serial == self.play_serial:
                 keep = "no-store" not in (headers or {}).get("cache-control", "").lower()
                 QTimer.singleShot(

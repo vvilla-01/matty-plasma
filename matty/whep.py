@@ -1,15 +1,14 @@
 """A receive-only Broadcast Box peer. All UI and HTTP work stays on Qt's main thread."""
 
 import ipaddress
+import os
 import re
 from threading import Lock
 from time import monotonic
 
 from PySide6.QtCore import (
     Property,
-    QBuffer,
     QCoreApplication,
-    QIODevice,
     QObject,
     QRectF,
     Qt,
@@ -19,13 +18,15 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import QPainter
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
+from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QmlElement
 from PySide6.QtQuick import QQuickPaintedItem
 from shiboken6 import isValid
 
-from .live import REASONS, LivePeer, load_gst, sound
-from .normalization import PlaybackGain, QtNormalizer
+from .decoder import sealed
+from .film import Film
+from .live import REASONS, LivePeer, follow, load_gst, sound
+from .normalization import PlaybackGain
 
 QML_IMPORT_NAME = "Matty.Playback"
 QML_IMPORT_MAJOR_VERSION = 1
@@ -157,7 +158,7 @@ class Player(QObject):
         self.plugin = plugin
         self.serial = 0
         self.peer = self.pipe = self.audio = self.sink = None
-        self.media = self.output = self.buffer = None
+        self.media = None
         self.handle = self._clip_path = self._title = self._error = ""
         self._reply = None
         self._clip_info = {}
@@ -166,7 +167,7 @@ class Player(QObject):
         self._ended = False
         self._active = self._ready = self._muted = self._paused = False
         self._normalize = True
-        self._meter = self._normalizer = None
+        self._meter = None
         self._gain = PlaybackGain()
         self._backgrounded = False
         self._picture_lock = Lock()
@@ -206,11 +207,11 @@ class Player(QObject):
 
     @Property(int, notify=progress)
     def position(self):
-        return max(0, self.media.position() - self._lead) if self.media else 0
+        return max(0, self.media.position - self._lead) if self.media else 0
 
     @Property(int, notify=progress)
     def duration(self):
-        return max(0, self.media.duration() - self._lead) if self.media else 0
+        return max(0, self.media.duration - self._lead) if self.media else 0
 
     @Slot(QObject)
     def attach(self, sink):
@@ -218,7 +219,7 @@ class Player(QObject):
             return
         self.sink = sink
         if self.media:
-            self.media.setVideoSink(sink)
+            self.media.videoSink = sink
 
     @Slot(bool)
     def setBackgrounded(self, hidden):
@@ -254,8 +255,8 @@ class Player(QObject):
         self._muted = not self._muted
         if self.audio:
             self.audio.set_property("mute", self._muted)
-        if self.output:
-            self.output.setMuted(self._muted)
+        if self.media:
+            self.media.muted = self._muted
         self._update_idle()
         self.changed.emit()
 
@@ -267,8 +268,8 @@ class Player(QObject):
         if self._meter is not None:
             self._meter.set_property("post-messages", enabled)
             self.audio.set_property("volume", 1.0)
-        if self._normalizer:
-            self._normalizer.set_enabled(enabled)
+        if self.media:
+            self.media.set_normalization(enabled)
 
     @Slot(result=bool)
     def protectOutput(self):
@@ -281,7 +282,7 @@ class Player(QObject):
     @Slot()
     def togglePause(self):
         if self.media:
-            if self.media.isPlaying():
+            if self.media.playing:
                 self.media.pause()
             else:
                 if self._ended:
@@ -296,7 +297,7 @@ class Player(QObject):
         if self.live:
             self.protectOutput()
         elif self.media:
-            if self.media.isPlaying():
+            if self.media.playing:
                 self.media.pause()
         else:
             # The clip may still be downloading when the gallery starts.
@@ -305,8 +306,8 @@ class Player(QObject):
 
     @Slot(int)
     def seek(self, ms):
-        if self.media and self.media.isSeekable():
-            self.media.setPosition(self._lead + max(0, min(ms, self.duration)))
+        if self.media and self.media.seekable:
+            self.media.seek(self._lead + max(0, min(ms, self.duration)))
             if self._ended and ms < self.duration:
                 self._ended = False
                 self.changed.emit()
@@ -361,17 +362,13 @@ class Player(QObject):
             peer.close()
         self._latest = None
         self.audio = None
-        if self._normalizer:
-            self._normalizer.set_enabled(False)
-        self._meter = self._normalizer = None
+        self._meter = None
         self._gain = PlaybackGain()
         if self.media:
             media, self.media = self.media, None
-            media.stop()
-            media.setVideoSink(None)
-            media.setSource(QUrl())
+            media.videoSink = None
+            media.close()
             media.deleteLater()
-            self.output = self.buffer = None
         sink, self.sink = self.sink, None
         if sink is not None and isValid(sink):
             sink.setVideoFrame(QVideoFrame())
@@ -403,52 +400,42 @@ class Player(QObject):
             if error or not isinstance(data, bytes) or data[4:8] != b"ftyp":
                 self._failure(serial, error or "The server did not send an MP4 clip.")
                 return
-            self.media = media = QMediaPlayer(self)
-            self.output = QAudioOutput(media)
-            self.output.setMuted(self._muted)
-            media.setAudioOutput(self.output)
-            self._normalizer = QtNormalizer(media, self._normalize)
-            media.setVideoSink(self.sink)
-            self.buffer = QBuffer(media)
-            self.buffer.setData(data)
-            self.buffer.open(QIODevice.ReadOnly)
+            self.media = media = Film(self)
+            media.muted = self._muted
+            media.set_normalization(self._normalize)
+            media.videoSink = self.sink
 
-            def state_changed(*_):
-                if serial == self.serial:
-                    self._paused = not media.isPlaying()
-                    self._ready = True
+            def loaded():
+                # Matty cuts at a keyframe before the chosen start. Seek
+                # once before playback and expose a clip-relative timeline.
+                lead = self._clip_info.get("leadMs")
+                if type(lead) is int and 0 < lead < media.duration and media.seekable:
+                    self._lead = lead
+                    media.seek(lead)
+                self._ready = True
+                if self._paused:
+                    self.changed.emit()
+                else:
+                    media.play()
+
+            def changed():
+                if serial == self.serial and media.ready:
+                    self._paused = not media.playing
+                    self._ended = media.ended
                     self.changed.emit()
 
-            started = False
-
-            def status_changed(status):
-                nonlocal started
-                if serial != self.serial or self.media is not media:
-                    return
-                # Qt can report LoadedMedia again during a seek.
-                if status == QMediaPlayer.LoadedMedia and not started:
-                    started = True
-                    # Matty cuts at a keyframe before the chosen start. Seek
-                    # once before playback and expose a clip-relative timeline.
-                    lead = self._clip_info.get("leadMs")
-                    if type(lead) is int and 0 < lead < media.duration() and media.isSeekable():
-                        self._lead = lead
-                        media.setPosition(lead)
-                    if self._paused:
-                        media.pause()
-                    else:
-                        media.play()
-                elif status == QMediaPlayer.EndOfMedia:
-                    self._ended = True
-                    self._paused = True
-                    self.changed.emit()
-
-            media.mediaStatusChanged.connect(status_changed)
-            media.durationChanged.connect(lambda _: self.progress.emit())
-            media.positionChanged.connect(lambda _: self.progress.emit())
-            media.playbackStateChanged.connect(state_changed)
-            media.errorOccurred.connect(lambda _, msg: self._problem.emit(serial, msg))
-            media.setSourceDevice(self.buffer, QUrl("clip.mp4"))
+            media.loaded.connect(loaded)
+            media.changed.connect(changed)
+            media.progress.connect(self.progress)
+            media.failed.connect(lambda message: self._problem.emit(serial, message))
+            try:
+                fd = sealed(data)
+                try:
+                    media.open(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                self._failure(serial, REASONS["play"])
 
         def identified(row, error, status, _):
             if serial != self.serial:
@@ -590,39 +577,13 @@ class Player(QObject):
             self._poll_sound()
 
     def _poll_sound(self):
-        Gst = self.Gst
-        bus = self.pipe.get_bus()
-        latency = False
-        for _ in range(24):
-            message = bus.pop_filtered(
-                Gst.MessageType.ERROR
-                | Gst.MessageType.EOS
-                | Gst.MessageType.ELEMENT
-                | Gst.MessageType.LATENCY
-                | Gst.MessageType.ASYNC_DONE
-            )
-            if not message:
-                break
-            if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
-                self._failure(self.serial, REASONS["ended"])
-                return
-            if message.type in (Gst.MessageType.LATENCY, Gst.MessageType.ASYNC_DONE):
-                latency = True
-                continue
-            if self._normalize and self._meter is not None and message.src == self._meter:
-                level = message.get_structure()
-                if level and level.has_name("level"):
-                    channels = level.get_value("rms")
-                    if channels:
-                        rms = 10 ** (min(0.0, max(channels)) / 20)
-                        gain = self._gain.update(rms, level.get_value("duration") / Gst.SECOND)
-                        self.audio.set_property("volume", gain)
-        if latency:
-            self.pipe.recalculate_latency()
-            query = Gst.Query.new_latency()
-            if self.peer and self.pipe.query(query):
-                # Pictures wait as long as sound does in the sound server.
-                self.peer.tell("delay", ms=min(1000, query.parse_latency()[1] // Gst.MSECOND))
+        meter = self._meter if self._normalize else None
+        working, delay = follow(self.Gst, self.pipe, meter, self.audio, self._gain)
+        if not working:
+            self._failure(self.serial, REASONS["ended"])
+        elif delay is not None and self.peer:
+            # Pictures wait as long as sound does in the sound server.
+            self.peer.tell("delay", ms=delay)
 
     @Slot(int)
     def _present(self, serial):

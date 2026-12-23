@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
 import QtMultimedia
+import Matty.Playback 1.0
 import org.kde.kirigami as K
 
 C.Popup {
@@ -26,13 +27,13 @@ C.Popup {
     property bool docked: false
     property Item previewHost: null
     readonly property alias moviePlayer: player
-    readonly property alias audio: sound
+    readonly property alias audio: player
     readonly property bool ownWorkspace: workspace===ownerSite
-    // The same AudioOutput lives through loading, docking and server switches.
+    // The same player lives through loading, docking and server switches.
     // Keep the picture running. Only the user's audio button can restore sound.
     function protectOutput() {
-        if (!movie || problem || sound.muted) return false
-        sound.muted=true
+        if (!movie || problem || player.muted) return false
+        player.muted=true
         reveal()
         return true
     }
@@ -83,7 +84,7 @@ C.Popup {
         // visible, focusable controls and cancel the outstanding animation.
         fade.stop()
         if (chrome) overlayOpacity=1
-        else if (visible && movie && player.playbackState===MediaPlayer.PlayingState) fade.start()
+        else if (visible && movie && player.playing) fade.start()
         else overlayOpacity=0
     }
     property int priorVisibility: Window.Windowed
@@ -91,12 +92,12 @@ C.Popup {
     property real offsetX: 0
     property real offsetY: 0
     property real progress: -1
-    readonly property bool loaded: movie ? !!player.source.toString() : photo.status===Image.Ready
+    readonly property bool loaded: movie ? player.ready : photo.status===Image.Ready
     readonly property real u: ui.scale
-    readonly property bool watching: visible && movie && !problem && player.playbackState===MediaPlayer.PlayingState
+    readonly property bool watching: visible && movie && !problem && player.playing
     readonly property bool canHide: visible && movie && chrome && !problem && activeFocus
                                     && !drag.active && !seek.pressed
-                                    && player.playbackState===MediaPlayer.PlayingState
+                                    && player.playing
     Timer {
         id: idle
         objectName: "galleryVideoIdle"
@@ -150,8 +151,7 @@ C.Popup {
         fade.stop()
         overlayOpacity=chrome ? 1 : 0
         position=-1
-        player.stop()
-        player.source=""
+        player.close()
         media.closeVideo()
         photo.path=""
         zoom=1
@@ -200,7 +200,7 @@ C.Popup {
     function toggle() {
         if (!loaded || problem) return
         if (!movie) magnify(zoom>1 ? 1 : 2)
-        else if (player.playbackState===MediaPlayer.PlayingState) player.pause()
+        else if (player.playing) player.pause()
         else player.play()
     }
     function controls(forward) {
@@ -248,9 +248,9 @@ C.Popup {
     }
     Connections {
         target: media
-        function onVideo(src) {
+        function onVideo(fd) {
             if ((gallery.visible || gallery.docked) && gallery.movie) {
-                player.source=src
+                player.open(fd)
                 player.play()
             }
         }
@@ -327,20 +327,12 @@ C.Popup {
                 VideoOutput { id: display; anchors.fill: parent }
                 PlayerFallback { anchors.fill: parent; sink: display.videoSink }
             }
-            MediaPlayer {
+            Film {
                 id: player
                 Component.onCompleted: media.watchPlayback(player)
-                videoOutput: display
-                audioOutput: AudioOutput { id: sound }
-                onPlaybackStateChanged: {
-                    if (gallery.visible && gallery.movie && playbackState===MediaPlayer.PausedState)
-                        gallery.reveal()
-                }
-                onMediaStatusChanged: {
-                    if (gallery.visible && gallery.movie && mediaStatus===MediaPlayer.EndOfMedia)
-                        gallery.reveal()
-                }
-                onErrorOccurred: (code, message)=>{ if (gallery.movie) gallery.problem=message || qsTr("Can't play this video.") }
+                videoSink: display.videoSink
+                onPlayingChanged: if (!playing && gallery.visible && gallery.movie) gallery.reveal()
+                onFailed: message=>{ if (gallery.movie) gallery.problem=message }
             }
             PinchHandler {
                 enabled: !gallery.movie
@@ -598,7 +590,7 @@ C.Popup {
                 Control {
                     id: pause
                     visible: gallery.movie
-                    readonly property bool playing: player.playbackState===MediaPlayer.PlayingState
+                    readonly property bool playing: player.playing
                     glyph: playing ? "media-playback-pause" : "media-playback-start"
                     tip: playing ? qsTr("Pause") : qsTr("Play")
                     onClicked: gallery.toggle()
@@ -634,9 +626,9 @@ C.Popup {
                     id: mute
                     objectName: "galleryMute"
                     visible: gallery.movie
-                    glyph: sound.muted ? "audio-volume-muted" : "audio-volume-high"
-                    tip: sound.muted ? qsTr("Unmute") : qsTr("Mute")
-                    onClicked: sound.muted=!sound.muted
+                    glyph: player.muted ? "audio-volume-muted" : "audio-volume-high"
+                    tip: player.muted ? qsTr("Unmute") : qsTr("Mute")
+                    onClicked: player.muted=!player.muted
                 }
             }
         }

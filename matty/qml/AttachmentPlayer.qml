@@ -1,14 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import QtMultimedia
 
 Rectangle {
     id: bar
     required property var viewer
     readonly property real u: ui.scale
     readonly property var movie: viewer.moviePlayer
-    readonly property bool playing: movie.playbackState===MediaPlayer.PlayingState
+    readonly property bool playing: movie.playing
     color: ui.panel
     visible: viewer.docked
     implicitHeight: Math.round(72*u)
