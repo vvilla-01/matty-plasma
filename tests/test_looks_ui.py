@@ -96,6 +96,19 @@ class Drawn(unittest.TestCase):
             shot("editor")
             QMetaObject.invokeMethod(editor, "reject")
 
+            # The server moved the background to a shade that carries text. Edit the one chosen.
+            background = child(editor, "lookBackground")
+            for row, shown in (
+                ({"background": "#163d79", "chosenBackground": "#1b4a92", "text": "#ffffff"}, "#1b4a92"),
+                ({"background": "#1d2b4f", "text": "#ffffff"}, "#1d2b4f"),
+            ):
+                people[client.myId] = row
+                plugin._people_updated()
+                QMetaObject.invokeMethod(editor, "edit")
+                self.assertEqual(background.property("text"), shown)
+                QMetaObject.invokeMethod(editor, "reject")
+            QTest.qWait(300)
+
             plugin._access = dict(
                 contract=4,
                 version="4.9.0",

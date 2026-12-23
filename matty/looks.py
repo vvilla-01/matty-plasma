@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 COLOR = re.compile(r"#[0-9a-f]{6}")
 VERSION = re.compile(r"[0-9a-f]{16}")
 PARTS = ("name", "background", "accent")
-_DRAWN = (*PARTS, "nameOnDark", "nameOnLight", "accentOnDark", "accentOnLight", "text")
+_DRAWN = (*PARTS, "nameOnDark", "nameOnLight", "accentOnDark", "accentOnLight", "text", "chosenBackground")
 
 
 def _count(value):
