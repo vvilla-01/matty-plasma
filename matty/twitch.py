@@ -243,7 +243,8 @@ class Twitch(QObject):
 
     def _outside(self):
         url = "https://www.twitch.tv/" + self._login
-        current = self._foreground()
+        # The player's own button counts wherever Matty is. A late answer to a request does not.
+        current = self._browser is not None or self._foreground()
         self.stop()
         if current:
             self.client.openLink(url)

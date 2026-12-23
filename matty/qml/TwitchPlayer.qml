@@ -16,8 +16,7 @@ Rectangle {
     function focusControls() { enlarge.forceActiveFocus(Qt.TabFocusReason) }
     function setPlaying(play) { if (player.muted===play) player.toggleMute() }
     readonly property bool keysHere: visible && !attachmentActive
-    // A held key must not repeat. The player answers every change of its sound,
-    // and Matty ends a player that sends too many letters.
+    // A held key must not switch the sound on and off.
     component Key: Shortcut { enabled: bar.keysHere; autoRepeat: false }
     Key { sequence: "Ctrl+J"; onActivated: ui.focusActivity() }
     Key { sequence: "Media Stop"; onActivated: bar.player.stop() }
@@ -40,6 +39,7 @@ Rectangle {
             else if (event.key===Qt.Key_Up) ui.aboveLive()
             else if ([Qt.Key_Left,Qt.Key_Right].includes(event.key)) next?.forceActiveFocus(Qt.TabFocusReason)
             else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) { if (!event.isAutoRepeat) click() }
+            else if (event.key===Qt.Key_Space && event.isAutoRepeat) {}
             else if (event.key===Qt.Key_M) { if (!event.isAutoRepeat) bar.player.toggleMute() }
             else if (event.key===Qt.Key_F) { if (!event.isAutoRepeat) bar.player.present() }
             else return
@@ -71,15 +71,15 @@ Rectangle {
                 glyph: "media-playback-start"
                 ink: "white"
             }
-            Image {
+            // It can be a GIF. Hold its first frame.
+            Movie {
                 id: still
                 objectName: "twitchStill"
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
                 clip: true
-                asynchronous: true
-                cache: false
-                source: bar.visible ? bar.player.picture : ""
+                playing: false
+                picture: bar.visible ? bar.player.picture : ""
             }
             TapHandler { onTapped: bar.player.present() }
             HoverHandler { cursorShape: Qt.PointingHandCursor }

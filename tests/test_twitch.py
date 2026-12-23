@@ -212,6 +212,26 @@ class TwitchTests(unittest.TestCase):
         self.until(lambda: result)
         self.assertEqual(result, [(False, "")])
 
+    def test_private_pipe_expects_an_answer_to_each_mute(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        program = Path(d) / "browser"
+        program.write_text(
+            "#!/usr/bin/python3 -IB\nimport os,sys\nsys.stdin.buffer.raw.readline()\n"
+            "while x := os.read(0, 1): os.write(1, x)\n"
+        )
+        program.chmod(0o700)
+        self.enterContext(patch("matty.sso_process.HELPER", str(program)))
+        result, told = [], []
+        flow = PlayerProcess(player_line(SITE + PATH, True), lambda *end: result.append(end), told.append)
+        flow.show()
+        self.until(lambda: not flow.line)
+        for i in range(100):
+            flow.unmute() if i % 2 else flow.protectOutput()
+            self.until(lambda: len(told) > i)
+        self.assertEqual("".join(told), "MU" * 50)
+        self.assertFalse(result)
+        flow.close()
+
     def test_private_pipe_ends_a_player_that_says_anything_else_or_too_much(self):
         d = self.enterContext(tempfile.TemporaryDirectory())
         program = Path(d) / "browser"
@@ -309,6 +329,14 @@ class TwitchTests(unittest.TestCase):
         finished(False, "")
         self.assertFalse(self.t.active or self.t.playing)
         shown.assert_not_called()
+
+    def test_open_on_twitch_works_with_another_server_in_front(self):
+        self.watch()(ANSWER, "", 200, {})
+        finished = self.process.call_args.args[1]
+        self.c._active = None
+        finished(True, "")
+        self.assertFalse(self.t.active)
+        self.c.openLink.assert_called_once_with(OUTSIDE)
 
     def test_mute_state_comes_from_the_player(self):
         self.t.toggleMute()

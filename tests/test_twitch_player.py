@@ -70,6 +70,17 @@ class TwitchPlayer(unittest.TestCase):
             QTest.keyClick(self.win, getattr(Qt, "Key_" + key))
             QTest.qWait(80)
 
+    def hold(self, key):
+        """A held key repeats as a release and a press."""
+        for held, kinds in (
+            (False, (QEvent.ShortcutOverride, QEvent.KeyPress)),
+            *[(True, (QEvent.KeyRelease, QEvent.ShortcutOverride, QEvent.KeyPress))] * 4,
+            (False, (QEvent.KeyRelease,)),
+        ):
+            for kind in kinds:
+                QApplication.sendEvent(self.win, QKeyEvent(kind, key, Qt.NoModifier, "", held))
+                QTest.qWait(5)
+
     def focus(self):
         return self.qml("ui.activeFocusItem?.objectName")
 
@@ -154,13 +165,12 @@ class TwitchPlayer(unittest.TestCase):
             self.twitch._told("M")
             self.press("MediaPlay")
             browser.unmute.assert_called_once_with()
-            # The player answers each change. A held key would look like an attack.
             browser.unmute.reset_mock()
-            for held in (False, True, True, True):
-                for kind in (QEvent.ShortcutOverride, QEvent.KeyPress):
-                    key = QKeyEvent(kind, Qt.Key_MediaTogglePlayPause, Qt.NoModifier, "", held)
-                    QTest.qWait(5)
-                    QApplication.sendEvent(self.win, key)
+            self.hold(Qt.Key_MediaTogglePlayPause)
+            self.assertEqual(browser.unmute.call_count, 1)
+            browser.unmute.reset_mock()
+            self.item("twitchMute").forceActiveFocus()
+            self.hold(Qt.Key_Space)
             self.assertEqual(browser.unmute.call_count, 1)
             for name in ("twitchStill", "twitchTitle"):
                 browser.present.reset_mock()

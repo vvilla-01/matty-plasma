@@ -155,11 +155,15 @@ class PlayerProcess(_Browser):
         elif self.worker.write(letters) != len(letters):
             self._fail()
 
+    def _set_sound(self, letter):
+        self._allowance += 1  # The player confirms it with a letter of its own.
+        self._tell(letter)
+
     def protectOutput(self):
-        self._tell(b"M")
+        self._set_sound(b"M")
 
     def unmute(self):
-        self._tell(b"U")
+        self._set_sound(b"U")
 
     def present(self):
         self._tell(b"S")
@@ -168,7 +172,7 @@ class PlayerProcess(_Browser):
         letters = bytes(self.worker.read(self.BURST + 1))
         if self.done or not letters:
             return
-        # A person cannot press this fast. Do not let a hijacked page keep the app busy.
+        # A person cannot press this fast in the player. Do not let a hijacked page keep the app busy.
         now = monotonic()
         self._allowance = min(self.BURST, self._allowance + 8 * (now - self._heard)) - len(letters)
         self._heard = now
