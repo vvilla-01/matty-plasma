@@ -62,7 +62,8 @@ def player_line(url, tv):
     base, _, value = url.partition(PLAYER)
     if not site_host(base) or not TICKET.fullmatch(value):
         raise ValueError("Invalid Twitch player address.")
-    return (b"TwitchTV " if tv else b"Twitch ") + url.encode("ascii") + b"\n"
+    # The first word names this exchange. Its helper answers and can be put away.
+    return (b"PlayerTV " if tv else b"Player ") + url.encode("ascii") + b"\n"
 
 
 def supports(plugin):

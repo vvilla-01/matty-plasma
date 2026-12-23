@@ -263,7 +263,7 @@ class TwitchTests(unittest.TestCase):
     def test_playback_stays_with_owner_and_ends_on_lost_access(self):
         self.watch()(ANSWER, "", 200, {})
         self.process.return_value.show.assert_called_once()
-        self.assertEqual(self.process.call_args.args[0], b"TwitchTV " + (SITE + PATH).encode() + b"\n")
+        self.assertEqual(self.process.call_args.args[0], b"PlayerTV " + (SITE + PATH).encode() + b"\n")
         self.c._active = None
         self.c.panelChanged.emit()
         self.c.accountEnded.emit("beta")
@@ -415,7 +415,7 @@ class TwitchTests(unittest.TestCase):
             ("print('illegal')", False, True),
         ):
             program.write_text(
-                "#!/usr/bin/python3 -IB\nimport sys,os\nassert len(sys.argv)==1 and 'MATTY_TEST_SECRET' not in os.environ\nassert sys.stdin.buffer.readline().startswith(b'TwitchTV https://chat.example.com/')\n"
+                "#!/usr/bin/python3 -IB\nimport sys,os\nassert len(sys.argv)==1 and 'MATTY_TEST_SECRET' not in os.environ\nassert sys.stdin.buffer.readline().startswith(b'PlayerTV https://chat.example.com/')\n"
                 + action
                 + "\n"
             )

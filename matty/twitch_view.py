@@ -108,10 +108,11 @@ class TwitchWindow(QWidget):
     """Native controls stay outside Twitch's frame. Back puts the window away and the sound goes on.
 
     tell() reports to Matty, whose own window then shows the controls: "A" when
-    this window was put away, "M" and "U" when its sound went off or on.
+    this window was put away, "M" and "U" when its sound went off or on. Without
+    it nothing leads back here, and Back ends the stream.
     """
 
-    def __init__(self, url, tv, tell=lambda letter: None):
+    def __init__(self, url, tv, tell=None):
         super().__init__()
         self.tv, self.outside, self.tell = tv, False, tell
         self.setWindowTitle("Matty · Twitch")
@@ -141,7 +142,7 @@ class TwitchWindow(QWidget):
         self.buttons = []
         for label, slot in (
             ("Mute", self.mute),
-            ("Mini player", self.aside),
+            *([("Mini player", self.aside)] if tell else []),
             ("Open on Twitch", self.external),
             ("Close", self.close),
         ):
@@ -219,7 +220,8 @@ class TwitchWindow(QWidget):
     def _set_muted(self, muted):
         self.page().setAudioMuted(muted)
         self.buttons[0].setText("Unmute" if muted else "Mute")
-        self.tell("M" if muted else "U")
+        if self.tell:
+            self.tell("M" if muted else "U")
 
     def mute(self):
         self._set_muted(not self.page().isAudioMuted())
@@ -229,7 +231,9 @@ class TwitchWindow(QWidget):
 
     def aside(self):
         """Leave the stream without ending it."""
-        if self.isVisible():
+        if not self.tell:
+            self.close()
+        elif self.isVisible():
             self.hide()
             self.tell("A")
 
@@ -292,6 +296,8 @@ class TwitchWindow(QWidget):
 
     def changeEvent(self, event):
         super().changeEvent(event)
+        # Only X11 tells. On Wayland a minimized player stays in the task bar and
+        # keeps playing, and the controls in Matty lead back to it as well.
         if event.type() == QEvent.WindowStateChange and self.isMinimized():
             self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
             self.aside()

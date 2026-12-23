@@ -150,6 +150,20 @@ class TwitchPlayer(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.run_in(mode, check)
 
+    def test_matty_comes_forward_when_the_player_is_put_away(self):
+        def check():
+            self.play()
+            self.win.hide()
+            QTest.qWait(40)
+            self.twitch._told("A")
+            QTest.qWait(80)
+            self.assertTrue(self.win.isVisible() and self.win.isActive())
+            self.assertTrue(self.item("twitchPlayback").isVisible())
+
+        for mode in ("Bigscreen", "Desktop"):
+            with self.subTest(mode=mode):
+                self.run_in(mode, check)
+
     def test_media_keys_and_a_click_reach_the_stream_from_the_workspace(self):
         def check():
             browser = self.play()

@@ -2,16 +2,28 @@
 
 import os
 import runpy
+import select
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QEvent, Qt, QUrl
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QUrl
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
+from matty.twitch import PLAYER, player_line
 from matty.twitch_view import TwitchWindow
+
+ROOT = Path(__file__).resolve().parents[1]
+# Nothing answers there. The window and its controls work without a page.
+URL = "https://127.0.0.1:49151" + PLAYER + "dave_tv.1790942520000.b8991994b80358ca22b652c037bb50cb"
 
 
 class BrowserEntry(unittest.TestCase):
@@ -127,3 +139,127 @@ class RemoteWatch(unittest.TestCase):
         script, world, _ = target.runJavaScript.call_args.args
         self.assertEqual(world, 1)
         self.assertTrue(script.endswith('("focus")'))
+
+
+class PlayerWindow(unittest.TestCase):
+    """The real window with Qt WebEngine, but without a page."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not os.geteuid():  # Chromium refuses its sandbox to root. No page is loaded here.
+            os.environ["QTWEBENGINE_DISABLE_SANDBOX"] = "1"
+            cls.addClassCleanup(os.environ.pop, "QTWEBENGINE_DISABLE_SANDBOX", None)
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+        cls.app = QApplication.instance() or QApplication([])
+
+    def open(self, tell):
+        self.quit = self.enterContext(patch("matty.twitch_view.QCoreApplication.quit"))
+        win = TwitchWindow(URL, False, tell)
+        self.addCleanup(shiboken6.delete, win)
+        win.show()
+        win.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(win, 3000))
+        return win
+
+    def test_back_escape_and_the_button_leave_it_running(self):
+        told = []
+        win = self.open(told.append)
+        labels = [b.text() for b in win.buttons]
+        self.assertEqual(labels, ["Mute", "Mini player", "Open on Twitch", "Close"])
+        for leave in (
+            lambda: QTest.mouseClick(win.buttons[1], Qt.LeftButton),
+            lambda: QTest.keyClick(win, Qt.Key_Escape),
+            lambda: QTest.keyClick(win.web, Qt.Key_Back),
+        ):
+            told.clear()
+            leave()
+            self.assertFalse(win.isVisible())
+            self.assertEqual(told, ["A"])
+            self.quit.assert_not_called()
+            win.present()
+            self.assertTrue(QTest.qWaitForWindowActive(win, 3000))
+            self.assertEqual(told, ["A"])
+        win.protectOutput()
+        win.unmute()
+        QTest.mouseClick(win.buttons[0], Qt.LeftButton)
+        self.assertEqual(told, ["A", "M", "U", "M"])
+        QTest.mouseClick(win.buttons[-1], Qt.LeftButton)
+        self.assertFalse(win.isVisible())
+        self.quit.assert_called()
+
+    def test_player_that_was_put_away_can_end(self):
+        win = self.open(lambda letter: None)
+        win.aside()
+        self.quit.assert_not_called()
+        win.finish()
+        self.quit.assert_called_once_with()
+        self.assertTrue(win.page().isAudioMuted())
+
+    def test_back_ends_it_for_a_matty_that_cannot_bring_it_back(self):
+        win = self.open(None)
+        self.assertEqual([b.text() for b in win.buttons], ["Mute", "Open on Twitch", "Close"])
+        win.protectOutput()
+        QTest.keyClick(win, Qt.Key_Escape)
+        self.assertFalse(win.isVisible())
+        self.quit.assert_called()
+
+
+@unittest.skipUnless(os.geteuid(), "Chromium refuses its sandbox to root")
+class PlayerHelper(unittest.TestCase):
+    """The packaged script on its own two pipes. Only the SELinux query is replaced."""
+
+    START = """
+import runpy, sys, types
+sys.path.insert(0, sys.argv[1]); script = sys.argv[1] + "/selinux/sso.py"; sys.argv = [script]
+import matty
+sys.modules["selinux"] = types.SimpleNamespace(is_selinux_enabled=lambda: 0)
+runpy.run_path(script, run_name="__main__")
+"""
+
+    def start(self, line):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_RUNTIME_DIR=home, HOME=home)
+        self.helper = self.enterContext(
+            subprocess.Popen(
+                [sys.executable, "-B", "-c", self.START, str(ROOT)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+                env=env,
+            )
+        )
+        self.addCleanup(self.helper.kill)
+        self.helper.stdin.write(line)
+
+    def reply(self, wait):
+        ready = select.select([self.helper.stdout], [], [], wait)[0]
+        return os.read(self.helper.stdout.fileno(), 64) if ready else None
+
+    def ask(self, letters):
+        self.helper.stdin.write(letters)
+        answer = b""
+        while len(answer) < len(letters) and (part := self.reply(20)):
+            answer += part
+        return answer
+
+    def test_letters_go_both_ways_and_the_end_of_the_pipe_ends_it(self):
+        self.start(player_line(URL, False))
+        self.assertEqual(self.ask(b"MU"), b"MU")
+        self.helper.stdin.write(b"S")
+        self.assertIsNone(self.reply(0.5))
+        self.assertEqual(self.ask(b"M"), b"M")
+        self.helper.stdin.close()
+        self.assertEqual(self.helper.wait(10), 0)
+
+    def test_an_older_matty_hears_nothing(self):
+        self.start(player_line(URL, True).replace(b"Player", b"Twitch", 1))
+        self.helper.stdin.write(b"M")
+        self.assertIsNone(self.reply(3))
+        self.helper.stdin.write(b"x")
+        self.assertEqual(self.helper.wait(20), 0)
+        self.assertEqual(self.helper.stdout.read(), b"")
+
+
+if __name__ == "__main__":
+    unittest.main()
