@@ -587,10 +587,10 @@ FocusScope {
                         }
                         Image {
                             id: preview
+                            objectName: "pluginPicture" + tile.index
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             clip: true
-                            asynchronous: true
                             cache: false
                             source: tile.imageData
                         }

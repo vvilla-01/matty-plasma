@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fcntl import F_ADD_SEALS, fcntl
 from pathlib import Path
 from threading import Event, Lock
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 from weakref import WeakMethod
 
 from PySide6.QtCore import (
@@ -355,7 +355,11 @@ class Media(QObject):
         for root in (prefix, "/api/v4/"):
             if url.startswith(root):
                 key = url[len(root) :]
-                return key if re.fullmatch(r"files/[A-Za-z0-9]+", key) else ""
+                if re.fullmatch(r"files/[A-Za-z0-9]+", key):
+                    return key
+                # The server replaces addresses of other sites with its own image proxy.
+                url = self._proxied(key)
+                break
         if not self.client.settings.get("remoteGifs"):
             return ""
         address = _web(url)
@@ -370,6 +374,17 @@ class Media(QObject):
         ):
             return "public:" + url
         return ""
+
+    def _proxied(self, path):
+        """The address inside a link to this server's image proxy. It must pass every check of its own."""
+        route, _, query = path.partition("?")
+        if route != "image" or not getattr(self.client, "imageProxyEnabled", False):
+            return ""
+        try:
+            [(name, address)] = parse_qsl(query, strict_parsing=True, errors="strict")
+        except ValueError:
+            return ""
+        return address if name == "url" else ""
 
     def _cancel_external(self):
         self.external_epoch += 1
