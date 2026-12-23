@@ -210,6 +210,8 @@ allow matty_plasma_t matty_plasma_data_t:file { map watch };
 # another file, or this one once more.
 define(`matty_plasma_chosen', `{ user_home_t user_tmp_t audio_home_t matty_plasma_export_t dosfs_t iso9660_t nfs_t cifs_t fusefs_t }')
 allow { matty_plasma_t matty_plasma_media_t matty_plasma_encode_t } matty_plasma_chosen:file { getattr read };
+# Python asks whether its standard input is a terminal.
+dontaudit { matty_plasma_media_t matty_plasma_encode_t } matty_plasma_chosen:file ioctl;
 allow matty_plasma_t matty_plasma_files_t:fd use;
 # New files leave through a pipe.
 allow matty_plasma_t matty_plasma_files_t:fifo_file { getattr write };
@@ -392,6 +394,13 @@ allow matty_plasma_bus_t self:unix_stream_socket connectto;
 allow matty_plasma_sound_t self:unix_stream_socket connectto;
 optional_policy(`
     pulseaudio_stream_connect(matty_plasma_sound_t)
+')
+optional_policy(`
+    gen_require(`
+        type pulseaudio_home_t;
+    ')
+    # libpulse also looks for a cookie and settings there. The filter needs neither.
+    dontaudit matty_plasma_t pulseaudio_home_t:dir search_dir_perms;
 ')
 
 # The files helper creates Matty's own folders, also in an empty home folder.

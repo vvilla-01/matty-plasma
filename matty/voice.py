@@ -20,6 +20,7 @@ BYE_SINCE = (4, 8, 0)
 def voice_command(tcp=False):
     """The voice helper and its environment, with the sound server as the only thing from this session."""
     command, values = helper("matty-plasma-voice", "voice_peer")
+    values["USER"] = "matty"  # libpulse would otherwise look up the account.
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     if runtime.startswith("/"):
         values["PULSE_SERVER"] = f"unix:{runtime}/pulse/native"

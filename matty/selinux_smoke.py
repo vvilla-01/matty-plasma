@@ -327,7 +327,9 @@ def _voice():
     command, environment = voice_command()
     env = {key: environment.value(key) for key in environment.keys()}
     pipe = subprocess.PIPE
-    with subprocess.Popen(command, env=env, stdin=pipe, stdout=pipe, stderr=subprocess.DEVNULL) as worker:
+    with subprocess.Popen(
+        command, env=env, stdin=pipe, stdout=pipe, stderr=subprocess.DEVNULL, cwd="/"
+    ) as worker:
         try:
             _require(select.select([worker.stdout], [], [], 30)[0], "The voice helper did not answer.")
             reply = json.loads(worker.stdout.readline())
