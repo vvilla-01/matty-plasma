@@ -232,6 +232,34 @@ class TwitchTests(unittest.TestCase):
         self.assertFalse(result)
         flow.close()
 
+    def test_a_closed_player_reports_nothing_more(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        program = Path(d) / "browser"
+        program.write_text(
+            "#!/usr/bin/python3 -IB\nimport os,sys\nsys.stdin.buffer.raw.readline()\n"
+            "os.write(1, b'AMU')\nos.read(0, 1)\n"
+        )
+        program.chmod(0o700)
+        self.enterContext(patch("matty.sso_process.HELPER", str(program)))
+        result, told = [], []
+
+        def stop(letter):
+            told.append(letter)
+            flow.close()
+
+        flow = PlayerProcess(player_line(SITE + PATH, True), lambda *end: result.append(end), stop)
+        flow.show()
+        self.until(lambda: told)
+        # As 0.40.0 starts it.
+        flow = PlayerProcess(player_line(SITE + PATH, True), lambda *end: result.append(end))
+        flow.show()
+        self.until(lambda: not flow.line)
+        for _ in range(40):
+            self.app.processEvents()
+            time.sleep(0.005)
+        self.assertEqual((told, result), (["A"], []))
+        flow.close()
+
     def test_private_pipe_ends_a_player_that_says_anything_else_or_too_much(self):
         d = self.enterContext(tempfile.TemporaryDirectory())
         program = Path(d) / "browser"

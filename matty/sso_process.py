@@ -133,7 +133,8 @@ class PlayerProcess(_Browser):
     REPLIES = b"AMU"  # Its window was put away, its sound is off, its sound is on.
     BURST = 32
 
-    def __init__(self, line, done, told):
+    def __init__(self, line, done, told=None):
+        # 0.40.0 passes no told. It can load this file late, after an update replaced it.
         super().__init__(line, done, None)
         self.told = told
         self._early = b""
@@ -179,9 +180,8 @@ class PlayerProcess(_Browser):
         if self._allowance < 0 or letters.strip(self.REPLIES):
             return self._fail()
         for letter in letters.decode("ascii"):
-            if self.done:
-                return
-            self.told(letter)
+            if self.told:  # Not after close(), which one of these can cause.
+                self.told(letter)
 
     def close(self):
         super().close()
