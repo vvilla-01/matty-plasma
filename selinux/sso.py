@@ -6,6 +6,7 @@ import re
 import stat
 import sys
 import tempfile
+from contextlib import suppress
 
 import selinux
 
@@ -21,7 +22,7 @@ if len(sys.argv) != 1 or not all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (
 sys.path.insert(0, "/usr/share/matty-plasma")
 
 
-def browser(home):
+def browser(home, channel):
     # Keep the compositor socket, but isolate all persistent browser state.
     os.environ.update(
         HOME=home,
@@ -82,11 +83,16 @@ def browser(home):
     # Do not let a buffered read swallow a mute command queued alongside
     # the initial player ticket before the socket notifier is installed.
     line = sys.stdin.buffer.raw.readline(4098)
-    player = line.startswith((b"Twitch ", b"TwitchTV "))
+    # Matty up to 0.40.0 says Twitch and keeps running while an update replaces
+    # this helper. It has no way back to a player that was put away.
+    old = line.startswith((b"Twitch ", b"TwitchTV "))
+    if old:
+        line = line.replace(b"Twitch", b"Player", 1)
+    player = line.startswith((b"Player ", b"PlayerTV "))
     if player:
         from matty.twitch import player_line
 
-        tv = line.startswith(b"TwitchTV ")
+        tv = line.startswith(b"PlayerTV ")
         url = line.partition(b" ")[2][:-1].decode("ascii")
         if line != player_line(url, tv):
             return 1, None
@@ -104,8 +110,15 @@ def browser(home):
     if player:
         from matty.twitch_view import TwitchWindow
 
+        def tell(letter):
+            # Matty accepts these letters and nothing else. Its end closes first when it quits.
+            with suppress(OSError):
+                channel.write(letter.encode("ascii"))
+                channel.flush()
+
         app.setDesktopFileName("ceo.villa.MattyPlasma")
-        win = TwitchWindow(url, tv)
+        win = TwitchWindow(url, tv, None if old else tell)
+        commands = {ord("M"): win.protectOutput, ord("U"): win.unmute, ord("S"): win.present}
     else:
         from matty.sso import SignIn
 
@@ -118,12 +131,13 @@ def browser(home):
     def command(*_):
         if player:
             data = os.read(0, 256)
-            if data and not data.strip(b"M"):
-                win.protectOutput()
+            if data and not data.strip(bytes(commands)):
+                for letter in data:
+                    commands[letter]()
                 return
         # EOF, any other input or an interrupted login closes the helper.
         notifier.setEnabled(False)
-        win.close()
+        (win.finish if player else win.close)()
 
     def renderer_stopped(status, code):
         if status != QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus:
@@ -154,7 +168,7 @@ def main():
         os.dup2(sink.fileno(), 1)
         os.dup2(sink.fileno(), 2)
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="matty-sso-") as home:
-            status, token = browser(home)
+            status, token = browser(home, channel)
         if token:
             channel.write(token.encode("ascii") + b"\n")
         return status

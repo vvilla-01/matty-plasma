@@ -519,7 +519,7 @@ FocusScope {
                 Accessible.role: Accessible.Button
                 Accessible.name: replay ? qsTr("Replay %1").arg(title.text) : title.text
                 Accessible.description: !tile.stream ? tile.downloadStatus :
-                    tile.here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) :
+                    tile.here ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return to Twitch")) :
                     tile.watching ? qsTr("Open Twitch") : qsTr("Open live stream")
                 Accessible.onPressAction: activate()
                 QQC.ProgressBar {
@@ -770,7 +770,7 @@ FocusScope {
                     Caption {
                         visible: tile.stream && tile.poster && tile.here &&
                                  !root.compact && !root.narrow && tile.focused && tile.activeFocus
-                        text: client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop")
+                        text: client.twitch.waiting ? qsTr("Cancel") : qsTr("Return")
                         color: ui.accent
                         font.weight: Font.DemiBold
                         Layout.rightMargin: 12*root.u

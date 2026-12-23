@@ -291,7 +291,7 @@ Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The 
 
 From Dolphin choose **Share with Matty…** for up to ten local files. Select a server and conversation, review the destination and add the files to an unsent draft. Other applications can use `matty-plasma --share /absolute/file` or `matty-plasma --share-text "Message"`. Arguments can appear in process lists and shell history. Use the composer for private text.
 
-[Watch Twitch in Matty](twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority.
+[Watch Twitch in Matty](twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority. **Back** leaves the stream playing in a bar inside Matty, where **Return to the stream** opens it again.
 
 Photos and videos from one post open in a shared gallery. During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The compact Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
@@ -307,7 +307,7 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 | Search messages | Ctrl+F |
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
-| Player controls | Ctrl+J focuses the compact player. F expands a live stream. Back shrinks live streams or stops a clip. M toggles mute |
+| Player controls | Ctrl+J focuses the compact player or the Twitch bar. F expands a live stream. Back shrinks live streams or stops a clip. M toggles mute |
 | Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
 | Paste a screenshot or files | Ctrl+V in the composer |
 | Settings | Ctrl+, |

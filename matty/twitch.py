@@ -62,7 +62,8 @@ def player_line(url, tv):
     base, _, value = url.partition(PLAYER)
     if not site_host(base) or not TICKET.fullmatch(value):
         raise ValueError("Invalid Twitch player address.")
-    return (b"TwitchTV " if tv else b"Twitch ") + url.encode("ascii") + b"\n"
+    # The first word names this exchange. Its helper answers and can be put away.
+    return (b"PlayerTV " if tv else b"Player ") + url.encode("ascii") + b"\n"
 
 
 def supports(plugin):
@@ -77,23 +78,36 @@ def supports(plugin):
     )
 
 
+def listed(stream, login):
+    return stream.get("source") == "twitch" and stream.get("twitchLogin") == login
+
+
 def live(plugin, login):
-    return any(s.get("source") == "twitch" and s.get("twitchLogin") == login for s in plugin.streams)
+    return any(listed(s, login) for s in plugin.streams)
 
 
 class Twitch(QObject):
+    """The player keeps its own window. Matty's window holds the controls that lead back to it."""
+
     changed = Signal()
+    detailsChanged = Signal()
     returnRequested = Signal()
     active = Property(bool, lambda s: s._owner is not None, notify=changed)
     waiting = Property(bool, lambda s: s.active and s._browser is None, notify=changed)
+    playing = Property(bool, lambda s: s._browser is not None, notify=changed)
+    muted = Property(bool, lambda s: s._muted, notify=changed)
     login = Property(str, lambda s: s._login, notify=changed)
     site = Property(str, lambda s: s._owner.site if s._owner else "", notify=changed)
+    title = Property(str, lambda s: str(s._stream().get("title") or s._login), notify=detailsChanged)
+    picture = Property(str, lambda s: s._picture(), notify=detailsChanged)
 
     def __init__(self, client):
         super().__init__(client)
         self.client = weakref.proxy(client)
         self._owner = self._browser = None
         self._login = ""
+        self._muted = self._aside = False
+        self._still = ""
         self._serial = 0
         self._timeout = QTimer(self, singleShot=True, interval=20000)
         self._timeout.timeout.connect(self._timeout_error)
@@ -104,6 +118,19 @@ class Twitch(QObject):
 
     def owns(self, plugin):
         return self._owner is not None and plugin is self._owner.plugin
+
+    def _stream(self):
+        if not self._owner:
+            return {}
+        return next((s for s in self._owner.plugin.streams if listed(s, self._login)), {})
+
+    def _picture(self):
+        """The still the server already offers for this stream. The player's own picture stays with it."""
+        if not self._browser:
+            return ""
+        # Keep the last one while the next is on its way.
+        self._still = self._owner.plugin.preview("stream", self._stream().get("handle", "")) or self._still
+        return self._still
 
     def _ended(self, serial):
         if self._owner and self._owner.serial == serial:
@@ -159,6 +186,29 @@ class Twitch(QObject):
             QTimer.singleShot(0, self, self._check)
         else:
             self._check()
+            self.detailsChanged.emit()
+
+    def _told(self, letter):
+        """What the player's window says about itself. See PlayerProcess.REPLIES."""
+        if letter == "A":
+            # Only once each time it was in front. Later ones could take the screen from another app.
+            if not self._aside:
+                self._aside = True
+                self.returnRequested.emit()
+        elif self._muted != (letter == "M"):
+            self._muted = letter == "M"
+            self.changed.emit()
+
+    @Slot()
+    def present(self):
+        if self._browser:
+            self._aside = False
+            self._browser.present()
+
+    @Slot()
+    def toggleMute(self):
+        if self._browser:
+            self._browser.unmute() if self._muted else self._browser.protectOutput()
 
     @Slot(result=bool)
     def protectOutput(self):
@@ -180,17 +230,22 @@ class Twitch(QObject):
             plugin = self._owner.plugin
             plugin.changed.disconnect(self._snapshot)
             plugin.cardsChanged.disconnect(self._snapshot)
+            plugin.imagesChanged.disconnect(self.detailsChanged)
         self._owner = None
         self._login = ""
+        self._muted = self._aside = False
+        self._still = ""
         browser, self._browser = self._browser, None
         if browser:
             browser.close()
         self.changed.emit()
+        self.detailsChanged.emit()
         self.client._schedule_trim()
 
     def _outside(self):
         url = "https://www.twitch.tv/" + self._login
-        current = self._foreground()
+        # The player's own button counts wherever Matty is. A late answer to a request does not.
+        current = self._browser is not None or self._foreground()
         self.stop()
         if current:
             self.client.openLink(url)
@@ -219,7 +274,8 @@ class Twitch(QObject):
             c.openLink("https://www.twitch.tv/" + login)
             return
         if self.owns(c.plugin) and self._login == login:
-            return self.stop()
+            # As with a native live stream, choosing it again brings it back.
+            return self.stop() if self.waiting else self.present()
         self.stop()
         self._owner = owner
         self._epoch = owner.api.epoch
@@ -228,6 +284,7 @@ class Twitch(QObject):
         plugin = owner.plugin
         plugin.changed.connect(self._snapshot)
         plugin.cardsChanged.connect(self._snapshot)
+        plugin.imagesChanged.connect(self.detailsChanged)
         self._timeout.start()
         self.changed.emit()
 
@@ -237,8 +294,9 @@ class Twitch(QObject):
             if outside:
                 return self._outside()
             # Only a self-closing player should restore its workspace. Stop,
-            # account changes and replacement playback leave focus alone.
-            restore = c._active is owner and (c.bigscreen or self._foreground())
+            # account changes and replacement playback leave focus alone, and
+            # so does a player that was put away earlier.
+            restore = not self._aside and c._active is owner and (c.bigscreen or self._foreground())
             self.stop()
             if restore:
                 self.returnRequested.emit()
@@ -264,8 +322,9 @@ class Twitch(QObject):
             c.pluginVideoRequested.emit()
             from .sso_process import PlayerProcess
 
-            self._browser = PlayerProcess(player_line(url, c.bigscreen), finished)
+            self._browser = PlayerProcess(player_line(url, c.bigscreen), finished, self._told)
             self._browser.show()
             self.changed.emit()
+            self.detailsChanged.emit()
 
         plugin._request("POST", "/twitch/watch", ticket, {"login": login})

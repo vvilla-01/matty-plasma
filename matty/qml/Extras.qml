@@ -458,10 +458,10 @@ Item {
                     readonly property bool playing: hub.twitch && client.twitch.site===client.site &&
                         client.twitch.login===hub.stream.twitchLogin
                     readonly property string actionName: !hub.twitch ? qsTr("Open live stream") :
-                        playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Stop Twitch")) : qsTr("Open Twitch")
+                        playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return to Twitch")) : qsTr("Open Twitch")
                     Accessible.name: actionName
                     text: client.bigscreen ? "" : actionName
-                    icon.name: client.bigscreen && playing ? "process-stop" : "media-playback-start"
+                    icon.name: client.bigscreen && playing && client.twitch.waiting ? "process-stop" : "media-playback-start"
                     width: client.bigscreen ? (activityActions.steam ? profileBody.half : 56*ui.scale) : implicitWidth
                     onClicked: {
                         const stream = hub.stream
