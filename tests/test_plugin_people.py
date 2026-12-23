@@ -108,7 +108,8 @@ class PeopleTests(unittest.TestCase):
         self.assertTrue(self.p.lookError)
         self.assertNotIn("/me/look", self.paths())
         self.p.saveLook({"name": "#F2C14E", "background": "", "accent": ""})
-        refusal = fixture("refusal-bad-look")
+        # What a plugin before 4.11.1 says of a background no text can be read on.
+        refusal = {"error": "No text can be read on that background.", "code": "bad_look"}
         call = self.api.resolve("/me/look", refusal, refusal["error"], 400)
         self.assertEqual(call[0], "PUT")
         self.assertEqual(call[2], {"name": "#f2c14e", "background": None, "accent": None})
@@ -117,6 +118,13 @@ class PeopleTests(unittest.TestCase):
         self.api.resolve("/me/look", fixture("look-saved"))
         self.assertEqual(self.p.lookError, "")
         self.assertIn("/looks", self.paths())
+
+    def test_a_moved_background_keeps_the_one_chosen(self):
+        moved = looks.look(fixture("look-moved"))
+        self.assertEqual(
+            (moved["background"], moved["chosenBackground"], moved["text"]),
+            ("#163d79", "#1b4a92", "#ffffff"),
+        )
 
     def test_chat_board_and_banner_are_independent(self):
         self.open(dict(fixture("access"), access="linked"), fixture("snapshot-levels"))
