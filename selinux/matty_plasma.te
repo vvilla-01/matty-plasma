@@ -88,7 +88,8 @@ domtrans_pattern(matty_plasma_t, matty_plasma_wallet_exec_t, matty_plasma_wallet
 allow matty_plasma_t matty_plasma_helper:process { signal sigkill signull };
 # The launcher gives up new privileges for good. Every step below is one to
 # a domain that can do less with the login session than the application.
-allow matty_plasma_t { matty_plasma_sso_t matty_plasma_helper }:process2 nnp_transition;
+# The bus filter and the wallet helper can do more, and start before that.
+allow matty_plasma_t { matty_plasma_sso_t matty_plasma_decoder }:process2 nnp_transition;
 # Chromium creates, configures and then drops its namespace capabilities.
 # cap_userns is scoped to a noninitial user namespace, never the host.
 allow matty_plasma_sso_t self:user_namespace create;
@@ -342,6 +343,7 @@ allow matty_plasma_bus_t self:unix_stream_socket connectto;
 # The desktop wallet gives every entry to any program that reaches it. Only this
 # helper does, and it hands Matty nothing but the entries stored under its name.
 dbus_session_bus_client(matty_plasma_wallet_t)
+allow matty_plasma_wallet_t { session_dbusd_tmp_t user_tmp_t }:dir search_dir_perms;
 allow matty_plasma_wallet_t session_dbusd_tmp_t:sock_file { getattr write };
 allow matty_plasma_wallet_t unconfined_t:dbus send_msg;
 allow unconfined_t matty_plasma_wallet_t:dbus send_msg;

@@ -24,8 +24,12 @@ _running = None
 _namer = None
 
 
-def filtered_bus(timeout=5):
-    """Replace the session bus address by one that reaches only what Matty needs."""
+def filtered_bus(timeout=20):
+    """Replace the session bus address by one that reaches only what Matty needs.
+
+    A helper that ends early is noticed at once. The time is for a slow login,
+    where giving up would cost notifications and the tray until the next start.
+    """
     global _running
     ours, theirs = os.pipe()
     try:

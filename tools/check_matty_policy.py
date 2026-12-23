@@ -89,8 +89,11 @@ def verify(policy):
         require(child, entry, "file", "entrypoint")
         require(child, "matty_plasma_ro_t", "file", "open read map")
         if parent == APP:
-            # The launcher gives up new privileges before the first helper starts.
-            require(parent, child, "process2", "nnp_transition")
+            # The launcher starts these two, then gives up new privileges, then starts the others.
+            if child not in (BUS, WALLET):
+                require(parent, child, "process2", "nnp_transition")
+            elif "nnp_transition" in allows.get((parent, child, "process2"), set()):
+                failures.append(f"{child} must not start once {parent} has given up new privileges")
         if child in HELPERS:
             continue
         require(child, child, "tcp_socket", "create connect read write")
@@ -101,6 +104,7 @@ def verify(policy):
     require(WALLET, "unconfined_dbusd_t", "dbus", "send_msg")
     require(WALLET, LOGIN, "dbus", "send_msg")
     require(WALLET, "session_dbusd_tmp_t", "sock_file", "write")
+    require(WALLET, "user_tmp_t", "dir", "search")  # /run/user, on the way to that socket.
     require(BUS, BUS_TMP, "sock_file", "create write unlink")
     require(APP, BUS_TMP, "sock_file", "write")
     require(APP, BUS, "unix_stream_socket", "connectto")

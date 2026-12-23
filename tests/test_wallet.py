@@ -215,7 +215,7 @@ class Entry(unittest.TestCase):
         }
         self.assertEqual(
             self.entry.environment(env),
-            {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "DBUS_SESSION_BUS_ADDRESS": good},
+            {"PATH": "/usr/bin", "HOME": "/", "LC_ALL": "C.UTF-8", "DBUS_SESSION_BUS_ADDRESS": good},
         )
         for address in (
             "",
@@ -239,7 +239,7 @@ class Entry(unittest.TestCase):
             program, command, env = run.call_args.args
             self.assertEqual([program, command[1]], ["/usr/bin/python3", "-IB"])
             self.assertEqual(ROOT / "matty" / Path(command[2]).name, Path(wallet_worker.__file__))
-            self.assertNotIn("HOME", env)
+            self.assertEqual(env["HOME"], "/")
             run.reset_mock()
             with (
                 patch("selinux.is_selinux_enabled", return_value=1),

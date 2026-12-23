@@ -20,6 +20,7 @@ WORKER_THRESHOLD = 128 * 1024
 RECORDINGS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".wav", ".flac", ".ogg", ".ogv"}
 LIMIT_MESSAGE = "Select up to 10 files per message."
 INVALID = "Choose local files only. Links and private application folders cannot be shared."
+PROTECTED = "Matty is not allowed to read this file. Copy it to another folder and choose the copy."
 
 
 def input_limit(path):
@@ -78,7 +79,11 @@ def snapshot(path):
     if labels[2:3] == [b"matty_plasma_t"] and not path.is_relative_to(Path.home()):
         raise ValueError("Copy the files into your home folder before sharing.")
     with _parent(path) as directory:
-        info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        try:
+            info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        except PermissionError:
+            # SELinux, for files in or moved from ~/.local/share. A copy gets the label of its new folder.
+            raise PermissionError(PROTECTED) from None
         if info.st_nlink != 1:
             raise ValueError(INVALID)
         return identity(info, input_limit(path))

@@ -305,14 +305,26 @@ def _names(address):
                 name, "/org/freedesktop/DBus", name, "RequestName", args, None, Gio.DBusCallFlags.NONE, 5000
             ).unpack()[0]
             _require(answer in (1, 3), f"The session bus filter refuses {service}.")
-        args = GLib.Variant("(s)", ("org.freedesktop.secrets",))
-        found = bus.call_sync(
-            name, "/org/freedesktop/DBus", name, "NameHasOwner", args, None, Gio.DBusCallFlags.NONE, 5000
-        ).unpack()[0]
-        _require(not found, "Matty can still reach the whole wallet.")
-        bus.close_sync(None)
     except GLib.Error as exc:
         raise RuntimeError(f"The session bus filter refuses a normal start: {exc.message}") from None
+    try:
+        # A call, because it would also start a wallet that is not running yet.
+        bus.call_sync(
+            "org.freedesktop.secrets",
+            "/",
+            "org.freedesktop.DBus.Peer",
+            "Ping",
+            None,
+            None,
+            Gio.DBusCallFlags.NONE,
+            5000,
+        )
+    except GLib.Error as exc:
+        refused = (Gio.DBusError.get_remote_error(exc) or "").rpartition(".")[2]
+        _require(refused in ("ServiceUnknown", "NameHasNoOwner"), "No clear answer about the wallet.")
+    else:
+        raise RuntimeError("Matty can still reach the whole wallet.")
+    bus.close_sync(None)
     print("PASS names on the filtered session bus", flush=True)
 
 

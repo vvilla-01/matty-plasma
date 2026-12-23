@@ -248,6 +248,30 @@ with patch.object(share, "SERVICE", "ceo.villa.MattyPlasma.Other"):
 """
         )
 
+    def test_the_installed_self_test_notices_a_wallet_within_reach(self):
+        self.helper.write_text(
+            f"#!/bin/sh\nexec {sys.executable} -B -c '"
+            f'import sys; sys.path.insert(0, "{ROOT}/selinux"); import bus; '
+            'full = bus.rules; bus.rules = lambda pid: [*full(pid), "--talk=org.freedesktop.secrets"]; '
+            "sys.exit(bus.main())'\n"
+        )
+        self.run_client(
+            """
+import os
+from matty import selinux_smoke
+# Answer in another thread, because the self-test waits in this one.
+from threading import Thread
+Thread(target=GLib.MainLoop().run, daemon=True).start()
+try:
+    selinux_smoke._names(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+except RuntimeError as exc:
+    assert "whole wallet" in str(exc), exc
+else:
+    raise AssertionError
+""",
+            ["org.freedesktop.secrets"],
+        )
+
     def test_a_refused_name_does_not_keep_the_window_closed(self):
         # As in 0.38.0, whose filter had the wrong name.
         self.helper.write_text(

@@ -16,7 +16,8 @@ def environment(env):
     # Never a program to start or a remote host, which GLib would also accept.
     if not re.fullmatch(r"unix:(?:path|abstract)=[^\s;,]+(?:,guid=[0-9a-f]+)?", address):
         raise ValueError
-    return {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "DBUS_SESSION_BUS_ADDRESS": address}
+    # GLib looks the home directory up in the user database if none is given.
+    return {"PATH": "/usr/bin", "HOME": "/", "LC_ALL": "C.UTF-8", "DBUS_SESSION_BUS_ADDRESS": address}
 
 
 def main():
