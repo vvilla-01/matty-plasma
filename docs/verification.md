@@ -61,11 +61,11 @@ Coverage includes every regular file in `/usr/share/matty-plasma` except the res
 
 On the computer that holds the Matty release keys, run `build/sign-plasma.sh <key folder> matty-plasma-<version>.manifest.txt` from Matty Plugin 4.9 or later. Only the manifest goes there and only the two signature files come back. Sign the exact bytes from step 1 with no newline conversion or extra wrapping. Place these three files in the RPM source directory beside the source archive.
 
-| File for 0.39.0 | Contents |
+| File for 0.40.0 | Contents |
 | --- | --- |
-| `matty-plasma-0.39.0.manifest.txt` | Unchanged manifest |
-| `matty-plasma-0.39.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
-| `matty-plasma-0.39.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
+| `matty-plasma-0.40.0.manifest.txt` | Unchanged manifest |
+| `matty-plasma-0.40.0.manifest.rsa.sig` | 512 raw bytes, RSA-4096 PSS with SHA-512, MGF1 SHA-512 and 64-byte salt |
+| `matty-plasma-0.40.0.manifest.mldsa87.sig` | 4,627 raw bytes, pure ML-DSA-87 with empty context |
 
 Use raw binary signatures. Base64 is only used for the plugin's HTTP release response. The two algorithms match the [plugin release verifier](https://github.com/vvilla-01/matty-plugin/blob/ff118eddd08b92ed3af8d2b3f0a17d75e0286957/server/release/release.go). See [OpenSSL pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) for the verifier interface.
 

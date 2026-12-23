@@ -19,7 +19,7 @@ The installer uses sudo for DNF and the audit query. It checks files as the desk
 For a manual installation or a second desktop user, run these steps as appropriate. The first command is needed once per system, from the package directory.
 
 ```sh
-sudo dnf install ./matty-plasma-0.39.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.39.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.40.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.40.0-1.fc45.noarch.rpm
 for path in ~/.config/matty-plasma ~/.cache/matty-plasma ~/.cache/ceo.villa.MattyPlasma; do
     if [ -d "$path" ] && [ ! -L "$path" ]; then restorecon -R -x "$path"; fi
 done
@@ -69,7 +69,7 @@ A login session's D-Bus can start programs outside every sandbox. Up to 0.37.0 a
 
 The filter passes Matty's own names, notifications, the tray, UnifiedPush distributors, the two Matty bridge services, the lock state, input methods and a few portal calls: opening a web link, reading appearance settings, the power profile and registering the application. It refuses everything else, including systemd, Flatpak, KWin, KRunner, global shortcuts, screen casting and changes to the environment of new programs. One program often answers to several names and offers much more behind them. Plasma's own shell shows the notifications, for example, and also runs scripts. For notifications, the tray and UnifiedPush the filter therefore passes one object each, and nothing else of the program behind it. Web links open through the desktop portal, so the browser starts in its own domain.
 
-A desktop wallet does not separate applications. Any program that reaches it can read every entry while it is open. The application therefore cannot reach the wallet, nor open the file in which KWallet keeps it. For the same reason it cannot attach files from `~/.local/share`. Copy them to another folder first. Old KDE 4 wallets under `~/.kde` are not covered. Delete them if you no longer need them. Before the filter starts, the launcher starts a [helper](../matty/wallet_worker.py) in a domain of its own. The helper takes four requests over a private socket: whether the wallet answers, and reading, saving or deleting one entry by its name. It adds Matty's own schema to every request, so it finds nothing that another program saved. Entries keep the format and place they had in earlier releases. A compromised Matty process can still read Matty's own entries, which it needs for signing in.
+A desktop wallet does not separate applications. Any program that reaches it can read every entry while it is open. The application therefore cannot reach the wallet, nor open the file in which KWallet keeps it. For the same reason it cannot attach files from `~/.local/share`. Copy them to another folder first. Old KDE 4 wallets under `~/.kde` are not covered. Delete them if you no longer need them. This depends on the SELinux label that Fedora gives `~/.local/share`. After restoring or copying a home directory, run `restorecon -RF ~/.local` to set it again. Before the filter starts, the launcher starts a [helper](../matty/wallet_worker.py) in a domain of its own. The helper takes four requests over a private socket: whether the wallet answers, and reading, saving or deleting one entry by its name. It adds Matty's own schema to every request, so it finds nothing that another program saved. Entries keep the format and place they had in earlier releases. A compromised Matty process can still read Matty's own entries, which it needs for signing in.
 
 The launcher also uses Landlock to limit which sockets with a path the application can connect to: the display, sound, the filtered bus, and system services for names, users and logging. This covers sockets such as a terminal multiplexer, the systemd user manager or the accessibility bus, which SELinux labels like the display socket. It needs Linux 7.1 or later. Landlock also hides other programs from Matty, so a small process started before the limit tells the call controls which program sent a media key. It answers nothing else. If a screen reader or another accessibility tool is active when Matty starts, a second filter with [Flatpak's rules](https://docs.flatpak.org/en/latest/sandbox-permissions.html) covers the accessibility bus. Start Matty again after turning on a screen reader.
 
@@ -143,7 +143,7 @@ sudo /usr/bin/python3 -IB /usr/share/matty-plasma/tools/check_matty_policy.py /s
 For offline work, pass a linked policy file to `tools/check_matty_policy.py`. The checker evaluates the binary's Boolean values and tests both transitions, type attributes, network and state access, and forbidden permissions. File checks use `python3-libselinux`. The default `tools/check_selinux.py` checks the per-user files only. Its `--system` mode also requires dedicated installed labels. To inspect an uninstalled application package, pipe its manifest into the checker.
 
 ```sh
-rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.39.0-1.fc45.noarch.rpm |
+rpm -qp --queryformat '[%{FILEMODES}\\t%{FILENAMES}\\n]' ./matty-plasma-0.40.0-1.fc45.noarch.rpm |
   /usr/bin/python3 -IB tools/check_selinux.py --rpm-manifest
 ```
 

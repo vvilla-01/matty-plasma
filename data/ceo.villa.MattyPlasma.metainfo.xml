@@ -14,7 +14,8 @@
     The offline template editor prepares public settings for use in Qubes OS.</p>
   </description>
   <launchable type="desktop-id">ceo.villa.MattyPlasma.desktop</launchable>
-  <releases><release version="0.39.0" type="development" date="2026-12-23"/>
+  <releases><release version="0.40.0" type="development" date="2026-12-23"/>
+    <release version="0.39.0" type="development" date="2026-12-23"/>
     <release version="0.38.0" type="development" date="2026-12-22"/>
     <release version="0.37.0" type="development" date="2026-12-22"/>
     <release version="0.36.0" type="development" date="2026-12-22"/>
