@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -47,6 +48,14 @@ class FilmTests(unittest.TestCase):
         self.addCleanup(self.film.close)
         self.problems = []
         self.film.failed.connect(self.problems.append)
+
+    def test_opening_does_not_look_like_a_pause(self):
+        states = []
+        self.film.changed.connect(lambda: states.append(self.film.playing))
+        self.open(plain(1))
+        self.film.play()
+        self.until(lambda: self.film.ready)
+        self.assertEqual(set(states), {True})
 
     def until(self, check, seconds=8):
         end = time.monotonic() + seconds
@@ -193,6 +202,8 @@ class Messages(unittest.TestCase):
         live.video_format(good)
         for change in (
             {"w": 0},
+            {"w": 1},
+            {"h": 1},
             {"w": True, "h": 16777217},
             {"h": 2.0},
             {"w": 16384, "h": 16384},
@@ -206,6 +217,7 @@ class Messages(unittest.TestCase):
                 live.video_format(good | change)
         peer = FilmPeer.__new__(FilmPeer)
         peer.event = Mock()
+        peer.once = set()
         with patch.object(
             peer, "_layout", lambda message, fd: setattr(peer, "format", live.video_format(message))
         ):
@@ -219,6 +231,39 @@ class Messages(unittest.TestCase):
         peer.event.assert_not_called()
         peer._message({"op": "failed", "why": "<b>anything</b>"}, array("i"))
         peer.event.assert_called_once_with("failed", live.REASONS["play"])
+        message = {"op": "loaded", "duration": 5, "seekable": 1, "sound": True, "more": [[]] * 999}
+        peer._message(message, array("i"))
+        peer.event.assert_called_with("loaded", {"duration": 5, "seekable": False, "sound": True})
+        with self.assertRaises(ValueError):
+            peer._message(message, array("i"))
+
+    def test_qt_never_sees_a_size_it_cannot_divide(self):
+        """One row of pixels has no row of color. Qt would end the whole application."""
+        for name in PLANES:
+            for width, height in ((64, 1), (1, 64), (1, 1)):
+                with self.subTest(name, size=(width, height)), self.assertRaises(ValueError):
+                    live.video_format({"w": width, "h": height, "pixels": name})
+            for width, height in ((2, 2), (5, 7), (65, 49)):
+                with self.subTest(name, size=(width, height)):
+                    form = live.video_format({"w": width, "h": height, "pixels": name})
+                    size = sum(row * count for row, count in rows(name, width, height))
+                    self.assertTrue(live.picture(form, bytes([90]) * size).isValid())
+
+    def test_a_flood_of_messages_leaves_time_for_the_interface(self):
+        script = (
+            "import socket\n"
+            "link = socket.socket(fileno=0)\n"
+            'while True: link.send(b\'{"op":"at","ms":1,"turn":0}\')\n'
+        )
+        heard = []
+        real = live.start
+        with patch.object(live, "start", lambda _, **kw: real([sys.executable, "-c", script], **kw)):
+            peer = FilmPeer(lambda *event: heard.append(event), None)
+        time.sleep(1.5)
+        begun = time.monotonic()
+        peer.close()
+        self.assertLess(time.monotonic() - begun, 0.5)
+        self.assertTrue(live._RATE <= len(heard) <= 3 * live._RATE, len(heard))
 
 
 if __name__ == "__main__":

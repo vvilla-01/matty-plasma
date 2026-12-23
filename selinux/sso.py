@@ -32,6 +32,7 @@ def browser(home):
         XDG_STATE_HOME=home + "/state",
         XDG_CACHE_HOME=home + "/cache",
         DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/no-session-bus",
+        DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + home + "/no-system-bus",
         # Both views reject client certificates. Keep NSS/OpenSC from probing
         # the user's smart-card daemon when loading the system trust store.
         PCSCLITE_CSOCK_NAME=home + "/no-pcsc",
@@ -68,9 +69,9 @@ def browser(home):
         os.environ.pop(key, None)
     if not os.environ.get("XDG_RUNTIME_DIR"):
         os.environ["XDG_RUNTIME_DIR"] = home
-    # libpulse must only connect to the existing socket. Its automatic
+    # libpulse must only connect to the sound filter. Its automatic
     # discovery otherwise tries to change the shared login directory.
-    os.environ["PULSE_SERVER"] = "unix:" + os.environ["XDG_RUNTIME_DIR"] + "/pulse/native"
+    os.environ.setdefault("PULSE_SERVER", "unix:/run/matty-plasma-no-sound")
 
     from PySide6.QtCore import QCoreApplication, QSocketNotifier, Qt
     from PySide6.QtWidgets import QApplication

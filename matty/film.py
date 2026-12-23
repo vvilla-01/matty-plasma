@@ -32,10 +32,12 @@ class FilmPeer(Peer):
             frame.setMirrored(self.mirrored)
             self.frame(frame, message["turn"])
         elif op in ("loaded", "at", "sought", "end"):
-            for key in ("duration", "ms", "turn"):
-                if key in message and (type(message[key]) is not int or not 0 <= message[key] < 2**53):
-                    raise ValueError("Invalid video position")
-            self.event(op, message)
+            if op == "loaded":
+                self._first(op)
+            numbers = {key: message[key] for key in ("duration", "ms", "turn") if key in message}
+            if any(type(n) is not int or not 0 <= n < 2**53 for n in numbers.values()):
+                raise ValueError("Invalid video position")
+            self.event(op, numbers | {key: message.get(key) is True for key in ("seekable", "sound")})
         elif op == "failed":
             self.event("failed", REASONS["play"])
 
@@ -127,6 +129,8 @@ class Film(QObject):
 
     @Slot()
     def close(self):
+        if self.peer is None:
+            return  # Nothing changed, so tell nobody. The gallery would show its controls.
         self._silence()
         peer, self.peer = self.peer, None
         if peer:
@@ -204,8 +208,10 @@ class Film(QObject):
         fd = self.peer.sound
         os.set_blocking(fd, False)
         try:
-            while os.read(fd, 65536):
-                pass
+            # As much as the pipe can hold. A broken helper may never stop writing.
+            for _ in range(16):
+                if not os.read(fd, 65536):
+                    break
         except BlockingIOError:
             pass
         try:
@@ -255,8 +261,8 @@ class Film(QObject):
         elif kind == "loaded":
             self._ready = True
             self._duration = value["duration"]
-            self._seekable = value["seekable"] is True
-            self._sound = value["sound"] is True
+            self._seekable = value["seekable"]
+            self._sound = value["sound"]
             self.ticker.start()
             self.loaded.emit()
             if peer is self.peer:

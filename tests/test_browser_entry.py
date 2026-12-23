@@ -40,6 +40,7 @@ class BrowserEntry(unittest.TestCase):
             HTTPS_PROXY="secret",
             HOME="/home/tester",
             DBUS_SESSION_BUS_ADDRESS="session",
+            PULSE_SERVER="unix:/run/user/7/pulse/native",
         ):
             self.launch()
         self.execute.assert_called_once_with(
@@ -52,6 +53,12 @@ class BrowserEntry(unittest.TestCase):
                 "QT_QPA_PLATFORM": "wayland",
             },
         )
+
+    def test_sound_goes_through_the_filter_of_the_application(self):
+        address = "unix:/run/user/7/matty-plasma-sound/12-34"
+        with patch.dict(os.environ, clear=True, PULSE_SERVER=address):
+            self.launch()
+        self.assertEqual(self.execute.call_args.args[2], {"PATH": "/usr/bin:/bin", "PULSE_SERVER": address})
 
     def test_invalid_domain_mode_pipes_and_arguments_are_rejected(self):
         with patch.object(sys, "argv", ["sso", "extra"]):

@@ -194,7 +194,7 @@ def check(win, client, video):
 
     def observe():
         if gallery.property("visible") and gallery.property("chrome"):
-            overlays.append(player.position())
+            overlays.append(player.position)
 
     gallery.visibleChanged.connect(observe)
     gallery.chromeChanged.connect(observe)
@@ -212,15 +212,15 @@ def check(win, client, video):
             ],
         )
         ok()
-        wait(lambda: player.position() > 200 and player.videoSink().videoFrame().isValid())
+        wait(lambda: player.position > 200 and player.videoSink.videoFrame().isValid())
         assert win.visibility() == QQuickWindow.FullScreen and gallery.property("visible")
         assert gallery.property("movie") and gallery.property("postId") == pid
-        assert player.isPlaying() and not gallery.property("chrome") and not overlays, overlays
+        assert player.playing and not gallery.property("chrome") and not overlays, overlays
         QTest.keyClick(win, Qt.Key_Back)
         wait(lambda: not gallery.property("visible") and timeline.property("okTarget") == pid)
         QTest.qWait(300)
         assert win.visibility() == prior and not gallery.property("docked")
-        assert not player.isPlaying() and media.fd is None
+        assert not player.playing and media.fd is None
     print("PASS uploaded video plays full screen from one OK without overlays and Back stops it")
 
 

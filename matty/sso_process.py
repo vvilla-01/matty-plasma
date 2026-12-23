@@ -47,6 +47,7 @@ class _Browser(QObject):
             "XDG_SESSION_TYPE",
             "XDG_RUNTIME_DIR",
             "QT_QPA_PLATFORM",
+            "PULSE_SERVER",
         ):
             if source.contains(key):
                 env.insert(key, source.value(key))

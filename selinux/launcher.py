@@ -3,6 +3,7 @@
 
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import selinux
@@ -61,8 +62,8 @@ if os.environ.get("WAYLAND_DISPLAY") and (
     platform == "wayland" or (not platform and os.environ.get("XDG_SESSION_TYPE") == "wayland")
 ):
     os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
-    os.environ.pop("DISPLAY", None)
-    os.environ.pop("XAUTHORITY", None)
+    for key in ("DISPLAY", "XAUTHORITY", "SESSION_MANAGER"):
+        os.environ.pop(key, None)
 
 # Use the interpreters for QML and regular expressions.
 os.environ["QV4_FORCE_INTERPRETER"] = "1"
@@ -106,10 +107,8 @@ if (
         GALLIUM_DRIVER="softpipe",
     )
 
-# Do not let libpulse try to secure (chmod) a shared session directory.
-runtime = os.environ.get("XDG_RUNTIME_DIR")
-if runtime and (Path(runtime) / "pulse/native").is_socket():
-    os.environ.setdefault("PULSE_SERVER", "unix:" + runtime + "/pulse/native")
+# Sound goes through a filter for this protocol. PipeWire's own is out of reach.
+os.environ["QT_AUDIO_BACKEND"] = "pulseaudio"
 
 # Keep the plugin scanner's writable registry out of the shared GStreamer cache.
 cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -119,21 +118,35 @@ os.environ["XDG_DATA_HOME"] = str(cache / "matty-plasma/share")
 os.environ["MESA_SHADER_CACHE_DIR"] = str(cache / "matty-plasma")
 os.environ["GST_REGISTRY"] = str(cache / "matty-plasma" / "registry.bin")
 os.environ["GST_REGISTRY_1_0"] = os.environ["GST_REGISTRY"]
+# Files in the shared temporary folders have names that other programs could expect.
+os.environ["TMPDIR"] = str(cache / "matty-plasma/tmp")
 sys.path.insert(0, "/usr/share/matty-plasma")
+from matty.command_line import arguments, named_files, tv_layout  # noqa: E402
+from matty.files import desktop_files  # noqa: E402
 from matty.session_access import restrict  # noqa: E402
 
+args = arguments()
+desktop_files.names = named_files(args), tv_layout(args)
 restrict()
+with suppress(OSError):
+    os.mkdir(os.environ["TMPDIR"], 0o700)
 from matty.__main__ import main  # noqa: E402
 
 # Preserve personal Matty settings at the same path while giving KConfig
-# its own writable root and retaining read-only access to the KDE theme.
-if "--self-test-selinux" not in sys.argv:
+# its own writable root and a copy of the desktop's colors and fonts.
+if not args.self_test_selinux:
+    from matty import appearance
     from matty.config import Config
 
     os.umask(0o077)
+    try:
+        appearance.prepare()
+    except (OSError, ValueError) as exc:
+        print(f"Matty continues without the desktop's colors: {exc}", file=sys.stderr)
+        os.environ["XDG_CONFIG_DIRS"] = "/etc/xdg"
+    appearance.follow()
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     Config.settings_root = config
     os.environ["XDG_CONFIG_HOME"] = str(config / "matty-plasma/kde")
-    os.environ["XDG_CONFIG_DIRS"] = str(config) + ":" + (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg")
 
-sys.exit(main())
+sys.exit(main(args))

@@ -1,4 +1,3 @@
-import argparse
 import os
 import sys
 from pathlib import Path
@@ -10,70 +9,19 @@ os.environ["QT_LOGGING_RULES"] = (
 )
 
 from . import __version__
+from .command_line import arguments, named_files, tv_layout
 from .config import Config, read
 from .desktop import APP_ID, application_icon
+from .files import desktop_files
 from .process_security import disable_dumping
 
 _PORTAL_TIMEOUT_MS = 500
 
 
-def arguments():
-    parser = argparse.ArgumentParser(prog="matty-plasma", description="Native Mattermost client for Plasma")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--bigscreen", action="store_true", help="Full-screen remote control layout")
-    group.add_argument("--desktop", action="store_true", help="Desktop layout")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--autostart", action="store_true", help="Restore opted-in sessions minimized at login"
-    )
-    mode.add_argument("--share-text", metavar="TEXT", help="Review shared text before adding to a draft")
-    mode.add_argument("--push", action="store_true", help=argparse.SUPPRESS)
-    mode.add_argument(
-        "--share", metavar="FILE", nargs="+", help="Review local files before uploading to a chat draft"
-    )
-    mode.add_argument(
-        "--template",
-        action="store_true",
-        help="Offline editor, ignores personal settings and never accesses the wallet",
-    )
-    mode.add_argument("--demo", action="store_true", help="Open a local sample workspace")
-    mode.add_argument(
-        "--live-timing", action="store_true", help="Print local live playback counters every ten seconds"
-    )
-    mode.add_argument(
-        "--check-encoding",
-        type=Path,
-        metavar="FILE",
-        help="Verify confined GPU upload compression locally. Discard the result without sending it.",
-    )
-    mode.add_argument(
-        "--self-test-selinux",
-        action="store_true",
-        help="Test the installed RPM in its enforcing SELinux domain with an isolated, offline profile",
-    )
-    parser.add_argument(
-        "--defaults", metavar="PATH", help="Load a public configuration over system defaults"
-    )
-    parser.add_argument(
-        "--validate-config", metavar="PATH", type=Path, help="Check a defaults file offline and exit"
-    )
-    parser.add_argument("--version", action="version", version=f"Matty Plasma {__version__}")
-    args = parser.parse_args()
-    if args.check_encoding and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
-        parser.error("Use --check-encoding FILE by itself.")
-    if args.autostart and sys.argv[1:] != ["--autostart"]:
-        parser.error("Use --autostart by itself.")
-    if args.push and len(sys.argv) != 2:
-        parser.error("Use --push only with the desktop notification service.")
-    if (args.share or args.share_text is not None) and (args.validate_config or args.defaults):
-        parser.error("Do not combine a share with a defaults file.")
-    if args.self_test_selinux and (args.desktop or args.bigscreen or args.defaults or args.validate_config):
-        parser.error("run --self-test-selinux by itself")
-    return args
-
-
-def main():
-    args = arguments()
+def main(args=None):
+    if args is None:  # A source checkout. The packaged launcher has started the helper already.
+        args = arguments()
+        desktop_files.names = named_files(args), tv_layout(args)
     if args.autostart:
         # Exit before initializing Qt, the wallet or a network stack unless
         # this user opted in and has previously authenticated sessions.
@@ -98,15 +46,19 @@ def main():
     if args.validate_config:
         disable_dumping()
         try:
-            cfg = read(args.validate_config)
+            cfg = read(desktop_files.argument(args.validate_config))
             print(f"Valid configuration with {len(cfg['servers'])} server(s).")
             return 0
         except (OSError, ValueError) as e:
             print(e, file=sys.stderr)
             return 1
-    if args.defaults and not Path(args.defaults).is_file():
-        print("Defaults file not found.", file=sys.stderr)
-        return 1
+    defaults = None
+    if args.defaults:
+        try:
+            defaults = desktop_files.argument(args.defaults)
+        except ValueError:
+            print("Defaults file not found.", file=sys.stderr)
+            return 1
 
     app = _application()
     if args.live_timing:
@@ -114,7 +66,7 @@ def main():
     mode = "Bigscreen" if args.bigscreen else "Desktop" if args.desktop else ""
     return _window(
         app,
-        Config(args.defaults, args.template),
+        Config(defaults, args.template),
         mode,
         demo=args.demo,
         share_files=args.share,
@@ -145,6 +97,7 @@ def _application():
             "org.kde.desktop" if Path("/usr/lib64/qt6/qml/org/kde/desktop/qmldir").exists() else "Fusion"
         )
     protect_session(app, portal_deadline)
+    desktop_files.listen()
     return app
 
 

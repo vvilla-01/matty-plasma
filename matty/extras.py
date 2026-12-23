@@ -1,22 +1,21 @@
 """Conversations with integrations, public profiles and account preferences."""
 
-import json
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
-from PySide6.QtCore import Property, QLocale, QTime, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QLocale, QTime, QTimer, Signal, Slot
 
-from .config import read_regular
 from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
+from .files import desktop_files
 from .formatting import markdown
 from .image_compression import compress_image
 from .media_privacy import private_name
 from .outgoing import sanitize
+from .server_json import loads
 
 
 def custom_status(user):
@@ -26,10 +25,10 @@ def custom_status(user):
     value = props.get("customStatus")
     try:
         if isinstance(value, str):
-            value = json.loads(value)
+            value = loads(value)
         if not isinstance(value, dict):
             return {}
-    except (ValueError, RecursionError):
+    except ValueError:
         return {}
     expires = value.get("expires_at")
     if expires and value.get("duration") != "dont_clear":
@@ -275,8 +274,8 @@ class Extras(Admin):
             user = data.get("user")
             if isinstance(user, str):
                 try:
-                    user = json.loads(user)
-                except (ValueError, RecursionError):
+                    user = loads(user)
+                except ValueError:
                     return
             if isinstance(user, dict) and user.get("id") == self._profile:
                 self._profile_reads.discard("user")
@@ -286,7 +285,7 @@ class Extras(Admin):
         try:
             request = data.get("dialog")
             if isinstance(request, str):
-                request = json.loads(request)
+                request = loads(request)
             form = request["dialog"]
             if not isinstance(form, dict) or not isinstance(request.get("url"), str):
                 return
@@ -304,7 +303,7 @@ class Extras(Admin):
                 ):
                     return
                 names.add(name)
-        except (ValueError, TypeError, RecursionError, KeyError):
+        except (ValueError, TypeError, KeyError):
             return
         if self._form:
             self.notice.emit("Finish the current integration dialog and try the other action again.")
@@ -629,17 +628,28 @@ class Extras(Admin):
         }
         self._save("PUT", "/users/me/patch", patch)
 
-    @Slot(str)
-    def avatar(self, local_url):
-        url = QUrl(local_url)
-        if not url.isLocalFile() or url.host() or not key(self.api.my_id):
+    @Slot()
+    def chooseAvatar(self):
+        owner = self.api.epoch, self.api.my_id
+
+        def chosen(picked, error):
+            if owner != (self.api.epoch, self.api.my_id):
+                return
+            if error:
+                self._set(profileError=error)
+            elif picked:
+                self.avatar(picked[0])
+
+        desktop_files.choose("picture", chosen)
+
+    def avatar(self, file):
+        if not key(self.api.my_id):
             return
         try:
-            path = Path(url.toLocalFile())
-            data = read_regular(path, 10 * 1024 * 1024)
+            data = file.read(10 * 1024 * 1024)
             if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
                 raise ValueError
-            _, mime, data = compress_image(*sanitize(path.name, data))
+            _, mime, data = compress_image(*sanitize(file.name, data))
             if len(data) > 10 * 1024 * 1024:
                 raise ValueError
         except (OSError, ValueError):

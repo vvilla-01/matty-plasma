@@ -41,6 +41,9 @@ Requires:       breeze-icon-theme
 Requires:       libsecret
 Requires:       libseccomp
 Requires:       xdg-dbus-proxy
+# Its file dialog is the only way to open or save a personal file.
+Requires:       xdg-desktop-portal
+Requires:       xdg-desktop-portal-kde
 Requires:       openssl >= 3.5
 Requires:       opus
 Requires:       vosk-api-devel
@@ -51,6 +54,7 @@ Requires:       gstreamer1-plugins-bad-free
 Requires:       gstreamer1-plugins-bad-free-libs
 Requires:       libnice-gstreamer1
 Recommends:     qt6-qtwebengine
+Recommends:     pulseaudio-daemon
 Suggests:       plasma-bigscreen
 Suggests:       gstreamer1-plugin-openh264
 
@@ -92,7 +96,7 @@ install -Dm0644 data/qubes.py %{buildroot}%{_libexecdir}/matty-plasma-qubes
 install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
 install -Dm0644 selinux/sso.py %{buildroot}%{_datadir}/matty-plasma/tools/sso.py
 install -Dm0755 selinux/browser_entry.py %{buildroot}%{_libexecdir}/matty-plasma-sso
-for name in bus live media wallet; do
+for name in bus encode files live media sound voice wallet; do
     install -Dm0755 "selinux/$name.py" "%{buildroot}%{_libexecdir}/matty-plasma-$name"
 done
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
@@ -132,7 +136,7 @@ python3 -IB tools/plasma_manifest.py generate "%{buildroot}" > /dev/null
 %posttrans selinux
 %selinux_relabel_post
 if selinuxenabled && test -e %{_bindir}/matty-plasma; then
-    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-{sso,bus,live,media,wallet}
+    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-{sso,bus,encode,files,live,media,sound,voice,wallet}
 fi
 
 %files selinux
@@ -146,8 +150,12 @@ fi
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_libexecdir}/matty-plasma-bus
+%{_libexecdir}/matty-plasma-encode
+%{_libexecdir}/matty-plasma-files
 %{_libexecdir}/matty-plasma-live
 %{_libexecdir}/matty-plasma-media
+%{_libexecdir}/matty-plasma-sound
+%{_libexecdir}/matty-plasma-voice
 %{_libexecdir}/matty-plasma-wallet
 %{_libexecdir}/matty-plasma-vacuumtube
 %{_libexecdir}/matty-plasma-qubes

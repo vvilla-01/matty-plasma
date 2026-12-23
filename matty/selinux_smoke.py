@@ -1,11 +1,16 @@
 """Offline smoke test run by the packaged Matty entry point, under its own domain."""
 
+import json
 import os
+import select
+import socket
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from .config import DEFAULTS, Config, validate
+from .config import DEFAULTS, Config, atomic, validate
+from .files import desktop_files
 from .storage import History
 from .wallet import check_helper
 
@@ -55,11 +60,12 @@ def _isolate(home):
         GST_REGISTRY=registry,
         GST_REGISTRY_1_0=registry,
         DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/no-session-bus",
+        DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={runtime}/no-system-bus",
     )
 
 
 def _template(win, client):
-    from PySide6.QtCore import QObject, QUrl
+    from PySide6.QtCore import QObject
 
     _require(client.template and client.api.offline, "Template editor is not offline.")
     for name, value in (
@@ -83,7 +89,7 @@ def _template(win, client):
     client.setting("remember", False)
     _require(not client.signedIn and not client.config.path.exists(), "Template changed personal state.")
     export = Path.home() / "defaults.json"
-    client.configFile(QUrl.fromLocalFile(str(export)), True)
+    atomic(export, client.config.public())
     cfg = Config(export)
     _require(
         cfg.default == "https://chat.example.invalid"
@@ -251,8 +257,7 @@ def _film():
 
 
 def _helpers():
-    """Pictures and live streams must work through their own domains, and the session bus must not."""
-    import socket
+    """Pictures and live streams must work through their own domains."""
     from threading import Event
 
     from . import decoder
@@ -275,14 +280,94 @@ def _helpers():
         peer.close()
     _require(heard and heard[0][0] == "offer", "The live video helper did not prepare an offer.")
     _film()
-    with socket.socket(socket.AF_UNIX) as bus:
+    print("PASS picture, video and live video helpers", flush=True)
+
+
+def _closed(runtime):
+    """The session bus starts programs, the sound server records them, and the system bus has the network."""
+    for path in (
+        *(Path(runtime) / name for name in ("bus", "pulse/native", "pipewire-0", "systemd/private")),
+        Path("/run/dbus/system_bus_socket"),
+    ):
+        with socket.socket(socket.AF_UNIX) as link:
+            try:
+                link.connect(str(path))
+            except OSError:
+                continue
+        raise RuntimeError(f"Matty can still reach {path}. Update the kernel and Matty's SELinux policy.")
+    print("PASS sockets of the login session refused", flush=True)
+
+
+def _files():
+    """Its helper must answer. This shows no dialog and opens no personal file."""
+    desktop_files.prepare()
+    _require(isinstance(desktop_files.desktop(), dict), "The files helper did not answer.")
+    print("PASS files helper", flush=True)
+
+
+def _sound():
+    """The filter must let Matty in, and tell nothing about other programs."""
+
+    def ask(*words):
+        command = ["/usr/bin/pactl", *words]
+        return subprocess.run(command, capture_output=True, timeout=20).returncode == 0
+
+    if not ask("info"):
+        print("SKIP sound, which is not running in this login", flush=True)
+        return False
+    _require(not ask("list", "clients"), "Matty can still see other programs at the sound server.")
+    print("PASS sound through its filter", flush=True)
+    return True
+
+
+def _voice():
+    """Prepare a call, without a microphone, a server or a sound."""
+    from .voice import voice_command
+
+    command, environment = voice_command()
+    env = {key: environment.value(key) for key in environment.keys()}
+    pipe = subprocess.PIPE
+    with subprocess.Popen(command, env=env, stdin=pipe, stdout=pipe, stderr=subprocess.DEVNULL) as worker:
         try:
-            bus.connect(f"/run/user/{os.getuid()}/bus")
-        except OSError:
-            pass
-        else:
-            raise RuntimeError("Matty can still reach the whole session bus.")
-    print("PASS picture, video and live video helpers, session bus refused", flush=True)
+            _require(select.select([worker.stdout], [], [], 30)[0], "The voice helper did not answer.")
+            reply = json.loads(worker.stdout.readline())
+            # A computer without a network gets as far as looking for one.
+            ready = "offer" in reply or "IPv4" in reply.get("error", "")
+            _require(ready, "The voice helper prepared no call.")
+        finally:
+            worker.kill()
+    print("PASS voice helper", flush=True)
+
+
+def _network(address):
+    """The system bus says whether there is a network and does nothing else."""
+    from gi.repository import Gio, GLib
+
+    flags = Gio.DBusConnectionFlags
+    name, path = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
+
+    def ask(interface, method, *words):
+        args = GLib.Variant("(ss)", words) if words else None
+        try:
+            bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 5000)
+        except GLib.Error as exc:
+            return (Gio.DBusError.get_remote_error(exc) or str(exc)).rpartition(".")[2]
+        return ""
+
+    try:
+        bus = Gio.DBusConnection.new_for_address_sync(
+            address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None
+        )
+    except GLib.Error as exc:
+        raise RuntimeError(f"The system bus filter refuses Matty: {exc.message}") from None
+    state = ask("org.freedesktop.DBus.Properties", "Get", name, "State")
+    if state in ("ServiceUnknown", "NameHasNoOwner"):
+        print("SKIP the network state, without NetworkManager", flush=True)
+    else:
+        _require(not state, f"The system bus filter refuses the network state: {state}")
+        _require(ask(name, "GetDevices"), "Matty can still do more at NetworkManager.")
+        print("PASS network state on the filtered system bus", flush=True)
+    bus.close_sync(None)
 
 
 def _names(address):
@@ -340,6 +425,21 @@ def _wallet():
         print("SKIP the wallet, which is not running in this login", flush=True)
 
 
+def _watch_pages():
+    """Collect names that a page uses and nobody defines. Such a button does nothing and stays silent."""
+    from PySide6.QtCore import qInstallMessageHandler
+
+    broken = []
+
+    def heard(_kind, _context, text):
+        print(text, file=sys.stderr, flush=True)
+        if "ReferenceError:" in text:
+            broken.append(text)
+
+    qInstallMessageHandler(heard)
+    return broken
+
+
 def _probe(win, client):
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtTest import QTest
@@ -356,17 +456,16 @@ def _probe(win, client):
     _require(client.bigscreen == (client.mode == "Bigscreen"), "Layout selection failed.")
     _video()
     if not client.bigscreen:
-        # The isolated registry forces a first-use scanner pass. No peer,
-        # socket or microphone is created by the factory checks.
+        # The isolated registry forces a first-use scanner pass.
         import wave
         from threading import Event
 
         from PySide6.QtGui import QImage
 
+        from .live import load_gst
         from .outgoing import sanitize
         from .paste import encode_png
         from .recording_compression import compress_recording, memory_file
-        from .voice_peer import load_gst
 
         source = QImage(24, 24, QImage.Format_RGB32)
         source.fill(0xFFFF0000)
@@ -381,7 +480,8 @@ def _probe(win, client):
             result = compress_recording("silent.wav", recording, Event())
             _require(result and result[2].startswith(b"OggS"), "Local upload compression failed.")
         print("PASS local recording compression", flush=True)
-        load_gst()
+        # Plays the sound of videos and streams.
+        _require(load_gst().ElementFactory.find("pulsesink"), "GStreamer has no sound output.")
         _helpers()
         print("PASS software video conversion and GStreamer discovery", flush=True)
     if client.bigscreen:
@@ -393,7 +493,10 @@ def run(application, window):
     try:
         _check_domain()
         bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
-        with tempfile.TemporaryDirectory(dir="/tmp", prefix="matty-test-") as directory:
+        system = os.environ.get("DBUS_SYSTEM_BUS_ADDRESS")
+        _closed(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        # The launcher put this in Matty's own cache. It may not write to /tmp.
+        with tempfile.TemporaryDirectory(prefix="matty-test-") as directory:
             _isolate(Path(directory))
             from .selfcheck import check_local, generate_manifest
 
@@ -406,10 +509,15 @@ def run(application, window):
             if bus:
                 _names(bus)
                 _wallet()
+                _network(system)
             else:
                 print("SKIP names on the session bus, which this login does not have", flush=True)
+            _files()
+            if _sound():
+                _voice()
             app = application()
             app.setQuitOnLastWindowClosed(False)
+            broken = _watch_pages()
             try:
                 print("Qt platform", app.platformName(), flush=True)
                 for mode in ("Template", "Desktop", "Bigscreen"):
@@ -420,6 +528,7 @@ def run(application, window):
                     layout = "Desktop" if template else mode
                     status = window(app, cfg, layout, demo=not template, probe=_probe)
                     _require(status == 0, f"{mode} window failed to load.")
+                    _require(not broken, f"{mode} uses something that is missing: {broken[:1]}")
                     print("PASS", mode, flush=True)
             finally:
                 app.shutdown()

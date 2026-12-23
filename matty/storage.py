@@ -11,6 +11,7 @@ from threading import Lock
 
 from .config import atomic, private_directory, read_regular, unlink_private
 from .conversations import number
+from .server_json import loads
 
 IMAGE_LIMIT = 16 * 1024 * 1024
 MEDIA_BYTES = 96 * 1024 * 1024
@@ -285,7 +286,7 @@ class History:
         if not data:
             return {}
         try:
-            snapshot = json.loads(data)
+            snapshot = loads(data)
             if collapsed is not None and snapshot["collapsed"] != collapsed:
                 return {}
             # A change-only sync cannot fill in older messages missing from
@@ -308,7 +309,7 @@ class History:
                             people[uid] = names[uid]
             self._track(path.stem, snapshot)
             return snapshot
-        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             return {}
 
     def _discard(self, path):

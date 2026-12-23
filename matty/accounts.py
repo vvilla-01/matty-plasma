@@ -5,7 +5,6 @@ and notification actions, which must survive a change of workspace. Background
 accounts keep channel routing and mute information, not a second chat UI.
 """
 
-import json
 import secrets
 import weakref
 from typing import NamedTuple
@@ -16,13 +15,14 @@ from PySide6.QtCore import QObject, QTimer
 from . import conversations as conv
 from .network import Transport
 from .outbox import Outbox
+from .server_json import loads
 
 
 def decoded(value):
     if isinstance(value, str):
         try:
-            value = json.loads(value)
-        except (ValueError, RecursionError):
+            value = loads(value)
+        except ValueError:
             return {}
     return value if isinstance(value, dict) else {}
 

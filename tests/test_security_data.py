@@ -8,13 +8,15 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from chosen import Chosen
 from PySide6.QtCore import QMimeData, QUrl
 from PySide6.QtWidgets import QApplication
 
 from matty.config import Config, atomic, read
+from matty.files import desktop_files
 from matty.media import Media
 from matty.outbox import Outbox
-from matty.paste import prepare, read_file
+from matty.paste import TRANSFER, prepare
 from matty.share import selection
 from matty.storage import History
 
@@ -82,9 +84,8 @@ class PrivateData(unittest.TestCase):
         path.write_bytes(b"old")
         link = self.root / "hardlink"
         link.hardlink_to(path)
-        for export in (True, False):
-            with self.assertRaises(FileExistsError):
-                atomic(link, b"new", export=export)
+        with self.assertRaises(FileExistsError):
+            atomic(link, b"new")
         self.assertTrue(path.samefile(link))
         link.unlink()
         with patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
@@ -162,9 +163,11 @@ class PrivateData(unittest.TestCase):
     def paste(path):
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(path))])
-        return prepare(mime, 0)[0][0]
+        mime.setData(TRANSFER[0], b"key\0")
+        return prepare(mime, 0, desktop_files.received)[0][0]
 
     def test_clipboard_and_share_reject_hidden_and_linked_files(self):
+        chosen = Chosen(self)
         hidden = self.root / ".private"
         hidden.write_bytes(b"local")
         link = self.root / "alias.txt"
@@ -173,25 +176,28 @@ class PrivateData(unittest.TestCase):
         hardlink.hardlink_to(hidden)
         for path in (hidden, link, hardlink, Path("/proc/self/status")):
             with self.subTest(path=path):
+                chosen.paths = [path]
                 with self.assertRaises(ValueError):
                     self.paste(path)
                 with self.assertRaises(ValueError):
                     selection([path])
 
-    def test_upload_rechecks_directory_even_when_the_selected_file_is_unchanged(self):
+    def test_upload_reads_the_reviewed_file_after_its_folder_changed(self):
         folder = self.root / "documents"
         folder.mkdir()
         path = folder / "notes.txt"
         path.write_bytes(b"reviewed")
+        Chosen(self).paths = [path]
         attachment = self.paste(path)
         self.assertEqual(attachment.read(), b"reviewed")
-        moved = self.root / "elsewhere"
-        folder.rename(moved)
-        folder.symlink_to(moved)
-        with self.assertRaises(ValueError):
+        elsewhere = self.root / "elsewhere"
+        folder.rename(elsewhere)
+        folder.mkdir()
+        path.write_bytes(b"another")
+        self.assertEqual(attachment.read(), b"reviewed")
+        (elsewhere / "notes.txt").write_bytes(b"modified")
+        with self.assertRaisesRegex(ValueError, "changed"):
             attachment.read()
-        with self.assertRaises(ValueError):
-            read_file(path)
 
 
 class RemoteGifPrivacy(unittest.TestCase):

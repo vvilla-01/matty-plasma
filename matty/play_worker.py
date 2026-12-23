@@ -22,9 +22,9 @@ from PySide6.QtMultimedia import (
     QVideoSink,
 )
 
-from .confine import confine
+from .confine import MIB, confine
 from .decode_worker import receive, send
-from .raw_video import pack, rows
+from .raw_video import PIXELS, pack, rows
 
 SLOTS = 3
 WAITING = 90  # Pictures held back at most, a second and a half at 60 per second.
@@ -275,7 +275,7 @@ def play(read=()):
     with socket.socket(fileno=os.dup(0)) as link:
         os.set_blocking(1, False)
         # A decoder for a very large picture needs room, but not all memory.
-        confine(read=read, memory=4096 * 1024 * 1024)
+        confine(read=read, memory=4096 * MIB, output=SLOTS * 4 * PIXELS)
         app = QCoreApplication(["matty-video"])
         playback = Playback(link)
         app.exec()

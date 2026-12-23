@@ -5,7 +5,6 @@ import math
 import re
 import struct
 from dataclasses import dataclass
-from pathlib import Path
 
 from PySide6.QtCore import (
     Property,
@@ -15,14 +14,13 @@ from PySide6.QtCore import (
     QRect,
     Qt,
     QThreadPool,
-    QUrl,
     Signal,
     Slot,
 )
 from PySide6.QtGui import QImage, QPainter
 
 from . import decoder
-from .config import read_regular
+from .files import desktop_files
 from .picture_info import probe
 
 MIB = 1024**2
@@ -226,13 +224,9 @@ class Draft:
     crop: list | None = None
 
 
-def prepare(local_url, shape=BANNER):
+def prepare(file, shape=BANNER):
     """Read the selected file once, so a later change cannot change the image sent."""
-    url = QUrl(local_url)
-    if not url.isLocalFile() or url.host():
-        raise ValueError("Choose a local picture.")
-    path = Path(url.toLocalFile())
-    raw = read_regular(path, 32 * MIB)
+    raw = file.read(32 * MIB)
     gif = raw.startswith((b"GIF87a", b"GIF89a"))
     if gif and len(raw) > shape.gif_bytes:
         raise ValueError(
@@ -342,14 +336,24 @@ class BannerEditor(QObject):
 
         QThreadPool.globalInstance().start(run)
 
-    @Slot(str)
-    def choose(self, local_url):
+    @Slot()
+    def choose(self):
         if not self._allowed() or self._busy or self._draft:
             return
-        self._busy = True
-        self.changed.emit()
-        self.started.emit()
-        self._work(lambda: prepare(local_url, self.shape))
+        session = self._session
+
+        def chosen(picked, error):
+            if session != self._session or not self._allowed() or self._busy or self._draft:
+                return
+            if error:
+                self.parent().notice.emit(error)
+            elif picked:
+                self._busy = True
+                self.changed.emit()
+                self.started.emit()
+                self._work(lambda: prepare(picked[0], self.shape))
+
+        desktop_files.choose("picture", chosen)
 
     @Slot()
     def adjust(self):

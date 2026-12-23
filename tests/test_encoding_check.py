@@ -9,6 +9,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from chosen import Chosen
+
 from matty import encoding_check
 from matty.__main__ import main
 
@@ -20,6 +22,7 @@ class EncodingCheck(unittest.TestCase):
         self.clip = self.home / "private meeting.mp4"
         self.clip.write_bytes(b"synthetic-video")
         self.before = self.clip.read_bytes()
+        Chosen(self)
         self.domain = self.enterContext(patch.object(encoding_check, "_check_domain"))
         self.prepare = self.enterContext(patch.object(encoding_check, "prepare_upload"))
         self.output = StringIO()
@@ -41,7 +44,7 @@ class EncodingCheck(unittest.TestCase):
                 with self.subTest(attempts=attempts):
 
                     def run(name, source, stop, progress):
-                        self.assertEqual(source.path, self.clip)
+                        self.assertEqual(source.name, self.clip.name)
                         self.assertEqual(source.read(), self.before)
                         for attempt in attempts:
                             progress(attempt, 0)
@@ -58,9 +61,9 @@ class EncodingCheck(unittest.TestCase):
 
     def test_enforcement_is_checked_before_reading_any_file(self):
         self.domain.side_effect = RuntimeError("Expected matty_plasma_t")
-        with patch.object(encoding_check, "snapshot") as snapshot:
+        with patch.object(encoding_check, "desktop_files") as opened:
             self.assertEqual(encoding_check.check_encoding(self.clip), 1)
-            snapshot.assert_not_called()
+            opened.argument.assert_not_called()
         self.prepare.assert_not_called()
 
     def test_skips_links_and_replaced_inputs_and_rejects_mixed_modes(self):

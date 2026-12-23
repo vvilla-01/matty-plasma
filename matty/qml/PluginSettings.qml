@@ -37,7 +37,7 @@ Item {
             visible: !client.bigscreen
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            model: choice.options
+            model: choice.options.map(o => ({text: ui.plain(o.text), value: o.value}))
             textRole: "text"
             displayText: choice.shown
             currentIndex: choice.index
@@ -101,7 +101,7 @@ Item {
                 objectName: "pluginSection-" + modelData.key
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: modelData.title
+                text: ui.plain(modelData.title)
                 Binding {
                     target: row.background
                     property: "visible"
@@ -183,7 +183,7 @@ Item {
                 AdaptiveCheckBox {
                     objectName: "pluginSwitch-" + field.key
                     visible: field.type === "bool"
-                    text: field.modelData.name
+                    text: ui.plain(field.modelData.name)
                     checked: field.modelData.value === true
                     onToggled: field.edit(checked)
                 }

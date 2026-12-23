@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from chosen import Chosen
 from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
@@ -16,8 +17,10 @@ from PySide6.QtWidgets import QApplication
 from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
+from matty.files import desktop_files
+from matty.local_files import open_chosen
 from matty.network import Transport
-from matty.paste import MAX_BYTES, encode_png, snapshot
+from matty.paste import MAX_BYTES, TRANSFER, encode_png
 from matty.plugin import Plugin
 from matty.upload_limits import MAX_UPLOAD, MIB, effective_limit, server_limit
 from matty.voice import Voice
@@ -41,12 +44,23 @@ class PasteTests(unittest.TestCase):
         c.req = Mock()
         self.errors = []
         c.feedback.connect(self.errors.append)
+        self.chosen = Chosen(self)
         self.mime = QMimeData()
         gui = self.enterContext(patch("matty.client.QGuiApplication"))
         gui.clipboard.return_value.mimeData.return_value = self.mime
         self.image = QImage(800, 400, QImage.Format_RGB32)
         self.image.fill(Qt.red)
         self.mime.setImageData(self.image)
+
+    def copy(self, *paths):
+        """Copied in a file manager, which gives a key for the files."""
+        self.mime.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+        self.mime.setData(TRANSFER[0], b"key")
+        self.chosen.paths = paths
+
+    def attach(self, path):
+        self.chosen.paths = [path]
+        self.client.chooseAttachments()
 
     def test_preview_cancel_and_confirm_original_pixels_once(self):
         c = self.client
@@ -89,6 +103,12 @@ class PasteTests(unittest.TestCase):
         self.mime.clear()
         self.mime.setData("image/png", encode_png(self.image))
         self.assertTrue(c.previewPaste().get("preview"))
+        # Text that comes with a drawing in a format that nothing here reads.
+        self.mime.clear()
+        self.mime.setText("words")
+        self.mime.setData("image/x-emf", b"drawing")
+        self.assertFalse(c.previewPaste())
+        self.assertFalse(self.errors)
         c.req.assert_not_called()
 
     def test_files_are_reviewed_and_replacement_requires_new_confirmation(self):
@@ -97,7 +117,7 @@ class PasteTests(unittest.TestCase):
         for p in paths:
             p.write_bytes(b"approved content")
         self.mime.clear()
-        self.mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+        self.copy(*paths)
         self.assertEqual(c.previewPaste()["names"], ["report.txt", "another_.txt"])
         c.req.assert_not_called()
         c.confirmPaste()
@@ -105,21 +125,75 @@ class PasteTests(unittest.TestCase):
         for call in c.req.call_args_list:
             self.assertIn(b"approved content", call.args[3])
         c.req.reset_mock()
-        self.mime.setUrls([QUrl.fromLocalFile(str(paths[0]))])
+        self.copy(paths[0])
         c.previewPaste()
         paths[0].write_bytes(b"other content")
         c.confirmPaste()
         self.assertIn("changed", self.errors[-1])
         c.req.assert_not_called()
 
-    def test_a_file_out_of_reach_gets_an_explanation(self):
-        # The policy hides ~/.local/share, where KWallet keeps its file.
-        with (
-            tempfile.TemporaryDirectory() as temp,
-            patch("matty.paste.os.stat", side_effect=PermissionError(13, "x")),
+    def test_named_files_have_to_be_picked_and_a_drag_uses_its_key(self):
+        c = self.client
+        path = self.folder / "report.txt"
+        path.write_bytes(b"approved content")
+        url = QUrl.fromLocalFile(str(path))
+        self.mime.clear()
+        self.mime.setUrls([url])
+        # A program that only names files. The dialog opens in their folder.
+        self.assertEqual(c.previewPaste(), {"handled": True})
+        c.dropFiles("", [url])
+        self.assertEqual(self.chosen.asked, [("attachments", str(self.folder))] * 2)
+        c.req.assert_not_called()
+        self.chosen.paths = [path]
+        c.dropFiles("one-time-key\0", [url])
+        self.assertEqual(self.chosen.asked[-1], ("received", "one-time-key"))
+        c.req.assert_called_once()
+        c.dropFiles("", [QUrl("https://example.org/a.png")])
+        self.assertIn("local files", self.errors[-1])
+
+    def test_the_key_counts_even_if_qt_cannot_tell_the_names(self):
+        # Qt asks the desktop for the names by itself when there is a key. In the RPM it gets no answer.
+        path = self.folder / "report.txt"
+        path.write_bytes(b"approved content")
+        self.mime.clear()
+        self.mime.setData("text/uri-list", b"")
+        self.mime.setData(TRANSFER[0], b"one-time-key")
+        self.chosen.paths = [path]
+        with patch.object(QMimeData, "urls", side_effect=AssertionError("This would use up the key")):
+            self.assertEqual(self.client.previewPaste()["names"], ["report.txt"])
+        self.assertEqual(self.chosen.asked, [("received", "one-time-key")])
+
+    def test_one_unusable_file_does_not_cost_the_others(self):
+        paths = [self.folder / name for name in ("one.txt", "broken.jpg", "three.txt")]
+        for path in paths:
+            path.write_bytes(b"content")
+        self.chosen.paths = paths
+        self.client.chooseAttachments()
+        self.assertEqual(self.client.req.call_count, 2)
+        self.assertEqual(len(self.errors), 1)
+        self.client.req.reset_mock()
+        self.chosen.paths = [paths[0], self.folder, paths[2]]
+        self.client.dropFiles("one-time-key", [])
+        self.assertEqual(self.client.req.call_count, 2)
+        self.assertIn(self.folder.name, self.errors[-1])
+
+    def test_dialog_result_goes_only_to_the_conversation_it_was_opened_for(self):
+        c = self.client
+        path = self.folder / "report.txt"
+        path.write_bytes(b"approved content")
+        self.chosen.paths = [path]
+        finish = []
+        with patch.object(
+            desktop_files, "choose", side_effect=lambda kind, done, folder: finish.append(done)
         ):
-            with self.assertRaisesRegex(OSError, "^Matty is not allowed to read this file"):
-                snapshot(Path(temp) / "game.jpg")
+            c.chooseAttachments()
+        c._channelId = "elsewhere"
+        finish[0]([open_chosen(path)], "")
+        self.assertIn("Conversation changed", self.errors[-1])
+        c._signedIn = False
+        c.chooseAttachments()
+        self.assertFalse(self.chosen.asked)
+        c.req.assert_not_called()
 
     def test_capacity_checked_at_preview_and_confirmation(self):
         c = self.client
@@ -132,7 +206,7 @@ class PasteTests(unittest.TestCase):
         path = self.folder / "large.bin"
         with path.open("wb") as stream:
             stream.truncate(MAX_UPLOAD + 1)
-        self.mime.setUrls([QUrl.fromLocalFile(str(path))])
+        self.copy(path)
         self.assertNotIn("names", c.previewPaste())
         self.assertIn("256 MiB", self.errors[-1])
         c.req.assert_not_called()
@@ -147,7 +221,7 @@ class PasteTests(unittest.TestCase):
         with path.open("wb") as stream:
             stream.write(b"RIFF....AVI private-recording")
             stream.truncate(140153543)
-        self.mime.setUrls([QUrl.fromLocalFile(str(path))])
+        self.copy(path)
         draft = c._attachments
         prepared = ("screen.webm", "video/webm", b"compressed")
         with patch("matty.upload_preparation.compress_recording", return_value=prepared) as encode:
@@ -183,7 +257,7 @@ class PasteTests(unittest.TestCase):
 
         for action in (ValueError("Could not compress"), mutate):
             with patch("matty.upload_preparation.compress_recording", side_effect=action):
-                c.upload(QUrl.fromLocalFile(str(path)))
+                self.attach(path)
                 self.finish_preparation()
                 self.assertFalse(c.attachments or c._upload_previews.jobs)
                 c.req.assert_not_called()
@@ -215,7 +289,7 @@ class PasteTests(unittest.TestCase):
         path = self.folder / "screen.webm"
         with path.open("wb") as stream:
             stream.truncate(MAX_BYTES + 1)
-        self.client.upload(QUrl.fromLocalFile(str(path)))
+        self.attach(path)
         self.finish_preparation()
         self.assertFalse(self.client.attachments)
         self.assertIn("metadata", self.errors[-1])
@@ -252,7 +326,7 @@ class PasteTests(unittest.TestCase):
         c = self.client
         first = self.folder / "one.txt"
         first.write_bytes(bytes(9 * MIB))
-        c.upload(QUrl.fromLocalFile(str(first)))
+        self.attach(first)
         c._upload_bytes("two.txt", bytes(200000))
         self.finish_preparation()
         c.req.assert_called_once()

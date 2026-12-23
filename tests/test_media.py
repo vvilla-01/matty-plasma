@@ -116,7 +116,7 @@ class MediaTests(unittest.TestCase):
         self.assertFalse(image_source(sample, pixels=10))
         self.assertFalse(image_source(b"<svg/>"))
         self.assertEqual(rows[1]["name"], "_bad_name.mp4")
-        self.assertEqual(self.media.saveTarget(files[2]["name"]).fileName(), rows[1]["name"])
+        self.assertEqual(filename(files[2]["name"]), rows[1]["name"])
         self.assertEqual(filename(".."), "Attachment")
 
     def test_clear_disregards_late_callbacks_and_same_id(self):

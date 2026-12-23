@@ -1,8 +1,9 @@
 """Mattermost sidebar, team counters and notification decisions shared by the Qt views."""
 
 import hashlib
-import json
 import re
+
+from .server_json import loads
 
 OTHER = "local:other"
 
@@ -99,8 +100,8 @@ def grouped_channels(channels, groups, folds, current):
 def mentioned(value, uid):
     if isinstance(value, str):
         try:
-            value = json.loads(value)
-        except (ValueError, RecursionError):
+            value = loads(value)
+        except ValueError:
             return False
     return isinstance(value, list) and uid in value
 

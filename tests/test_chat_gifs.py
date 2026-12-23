@@ -60,7 +60,8 @@ class ChatGifs(unittest.TestCase):
             self.assertNotIn("giphy.com", rendered)
             self.assertIn("https://example.org", rendered)
             self.assertIn("Hello", rendered)
-        for text in ["`" + URL + "`", "[Descriptive link](" + URL + ")"]:
+        around = "[![Build](" + URL + ")](https://ci.example.org/1)"
+        for text in ["`" + URL + "`", "[Descriptive link](" + URL + ")", around, "See " + around + " now"]:
             self.assertEqual(beside_gifs(text, [URL]), text)
         self.assertFalse(decorate({"id": "p", "message": "```\n" + URL + "\n```"}, {}, set())["inlineGifs"])
 

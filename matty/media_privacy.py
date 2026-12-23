@@ -85,7 +85,6 @@ def clean_recording(src, kind, cancelled, limit):
             raise ValueError(UNSAFE)
         mux, mime = _output(kind, video, audio)
         cmd = [
-            "/usr/bin/ffmpeg",
             "-v",
             "error",
             "-nostdin",
@@ -116,7 +115,8 @@ def clean_recording(src, kind, cancelled, limit):
         if kind == "mp3":
             cmd += ["-id3v2_version", "0", "-write_id3v1", "0"]
         with memory_file() as out:
-            ok = _run([*cmd, "-fs", str(limit + MIB), "-f", mux, "fd:"], src, out, cancelled, 90, limit)
+            args = [*cmd, "-fs", str(limit + MIB), "-f", mux, "fd:"]
+            ok = _run("ffmpeg", args, src, out, cancelled, 90, limit)
             if ok:
                 result, seconds = _probe(out, kind, cancelled)
                 if [s.get("codec_name") for s in result] != video + audio or (

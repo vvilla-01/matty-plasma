@@ -7,8 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from matty import voice_peer
 from matty.__main__ import protect_session
-from matty.voice import audio_environment
+from matty.voice import voice_command
+from matty.voice_peer import sound_socket
 from matty.whep import playback_answer
 
 SITE = "https://mattermost.example"
@@ -101,20 +103,37 @@ class MediaBoundaries(unittest.TestCase):
             protect_session(app)
         protect.assert_called_once_with()
 
-    def test_only_selected_environment_reaches_audio_peer(self):
+    def test_only_the_sound_server_reaches_the_voice_helper(self):
         with patch.dict(
             os.environ,
             PULSE_SERVER="unix:/mock",
+            XDG_RUNTIME_DIR="/run/mock",
             GST_REGISTRY="/private/mock.bin",
             HTTP_PROXY="http://proxy.example",
             MATTY_TEST_TOKEN="synthetic",
             DBUS_SESSION_BUS_ADDRESS="unix:/mock",
         ):
-            env = audio_environment()
+            command, env = voice_command()
             self.assertEqual(env.value("PULSE_SERVER"), "unix:/mock")
-            self.assertEqual(env.value("GST_REGISTRY"), "/private/mock.bin")
-            for key in ("HTTP_PROXY", "MATTY_TEST_TOKEN", "DBUS_SESSION_BUS_ADDRESS"):
+            self.assertEqual(sound_socket(env.value("PULSE_SERVER")), "/mock")
+            hidden = "GST_REGISTRY HTTP_PROXY MATTY_TEST_TOKEN DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR"
+            for key in hidden.split():
                 self.assertFalse(env.contains(key))
+            self.assertNotIn("--tcp", command)
+            self.assertEqual(voice_command(tcp=True)[0], [*command, "--tcp"])
+            del os.environ["PULSE_SERVER"]
+            self.assertEqual(voice_command()[1].value("PULSE_SERVER"), "unix:/run/mock/pulse/native")
+        # Never a server on another computer.
+        for server in ("tcp:sound.example", "sound.example", ""):
+            self.assertEqual(sound_socket(server), "")
+        with (
+            patch.dict(os.environ, PULSE_SERVER="tcp:sound.example"),
+            patch.object(voice_peer, "load_gst"),
+            patch.object(voice_peer, "confine", side_effect=AssertionError("Started")),
+            patch.object(voice_peer, "send") as sent,
+        ):
+            voice_peer.main([])
+        sent.assert_called_once_with(error=voice_peer.ELSEWHERE)
 
     def test_playback_accepts_local_server_only_for_loopback_ice(self):
         answer = DESCRIPTION + CANDIDATE.replace(b"10.1.2.3", b"127.0.0.1")

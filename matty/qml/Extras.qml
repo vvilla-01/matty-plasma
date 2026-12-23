@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs as Native
 import org.kde.kirigami as Kirigami
 
 Item {
@@ -80,7 +79,6 @@ Item {
         function onCloseViews() {
             integration.form = ({})
             commandLink.url = ""
-            imageFile.close()
             for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
             plugin.rowEditor.cancel()
@@ -295,7 +293,7 @@ Item {
                     visible: header.hasBanner
                     playing: profileSheet.visible && client.settings.autoplayGifs
                     covered: !ui.visible || ui.visibility === Window.Minimized || !profileSheet.activeFocus
-                             || imageFile.visible || bannerEditor.visible || lookEditor.visible
+                             || client.choosing || bannerEditor.visible || lookEditor.visible
                              || (profileSheet.contentItem?.contentItem?.contentY || 0) >= height
                     picture: profileSheet.visible ? (hub.activity.banner || "") : ""
                     crop: hub.activity.bannerCrop || []
@@ -360,7 +358,7 @@ Item {
                         color: camera.tvFocus ? ui.accent : ui.panel
                         border.color: camera.hovered || camera.activeFocus ? ui.accent : ui.line
                     }
-                    onClicked: { imageFile.target = ""; imageFile.open() }
+                    onClicked: extras.chooseAvatar()
                 }
                 Column {
                     id: names
@@ -617,7 +615,7 @@ Item {
                     visible: hub.canSetBanner
                     text: hub.activity.hasBanner ? qsTr("Change banner") : qsTr("Banner")
                     icon.name: "image-x-generic"
-                    onClicked: { imageFile.target = "banner"; imageFile.open() }
+                    onClicked: plugin.bannerEditor.choose()
                 }
                 ProfileAction {
                     objectName: "profileAdjustBanner"
@@ -699,7 +697,7 @@ Item {
     }
     LookEditor {
         id: lookEditor
-        onPictureRequested: { imageFile.target = "row"; imageFile.open() }
+        onPictureRequested: plugin.rowEditor.choose()
     }
     ExtraSheet {
         id: removeLook
@@ -709,21 +707,6 @@ Item {
         onAboutToShow: userId = hub.person.id
         onSubmitted: { close(); plugin.removeLook(userId) }
         ExtraText { text: qsTr("This removes their colors and the picture behind their name for everyone.") }
-    }
-    Native.FileDialog {
-        id: imageFile
-        // "" for the profile picture, "banner", or "row" for the picture behind a name.
-        property string target
-        readonly property bool previewed: target !== ""
-        title: target === "row" ? qsTr("Choose a picture behind your name") :
-               target === "banner" ? qsTr("Choose a profile banner") : qsTr("Upload profile picture")
-        nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.gif)")]
-        acceptLabel: previewed ? qsTr("Preview") : qsTr("Upload")
-        onAccepted: {
-            if (target === "row") plugin.rowEditor.choose(selectedFile.toString())
-            else if (target === "banner") plugin.bannerEditor.choose(selectedFile.toString())
-            else extras.avatar(selectedFile.toString())
-        }
     }
     ExtraSheet {
         id: removeBanner

@@ -32,7 +32,7 @@ Loader {
             readonly property Item tvDown: holder.tvDown
             readonly property Item tvLeft: holder.tvLeft
             readonly property Item tvRight: holder.tvRight
-            text: holder.title
+            text: ui.plain(holder.title)
             icon.name: holder.glyph
             highlighted: holder.primary
             implicitHeight: client.bigscreen ? Math.round(44 * ui.scale) : 36

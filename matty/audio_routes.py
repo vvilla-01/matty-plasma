@@ -134,8 +134,9 @@ class PortWatcher(QObject):
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if not runtime or not Path("/usr/bin/pactl").is_file():
             return
-        self.socket = Path(runtime) / "pulse/native"
-        if os.environ.get("PULSE_SERVER") not in (None, "", "unix:" + str(self.socket), str(self.socket)):
+        server = os.environ.get("PULSE_SERVER") or runtime + "/pulse/native"
+        self.socket = Path(server.removeprefix("unix:"))
+        if not self.socket.is_absolute():
             return
         if not self.socket.is_socket():
             self.retry.start()

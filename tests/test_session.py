@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from chosen import Chosen
 from PySide6.QtCore import QUrl
 from PySide6.QtNetwork import QHostAddress, QTcpServer
 from PySide6.QtWebSockets import QWebSocketServer
@@ -1122,6 +1123,30 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(render.call_count, 100)
             self.assertEqual(c.posts, projected)
 
+    def test_one_message_that_fails_leaves_the_others(self):
+        self.server.messages = {
+            n: dict(HELLO, id=n, message=f"text {n}", create_at=k + 1) for k, n in enumerate("abc")
+        }
+        deep = []
+        for _ in range(9900):
+            deep = [deep]
+        self.server.messages["a"]["props"] = dict(
+            attachments=[7, {"fields": 50_000_000}], override_username=9, other=deep
+        )
+
+        def failing(post, *args, **options):
+            if post.get("message") == "text b":
+                raise TypeError
+            return decorate(post, *args, **options)
+
+        with patch("matty.client.decorate", failing):
+            self.login()
+        posts = self.client.posts
+        self.assertEqual([row["id"] for row in posts], ["a", "b", "c"])
+        self.assertEqual(posts[0]["attachments"][0]["fields"], [])
+        self.assertIn("cannot be shown", posts[1]["body"])
+        self.assertIn("text c", posts[2]["body"])
+
     def test_member_pages_update_author_and_outbox_without_reformatting(self):
         self.login()
         c = self.client
@@ -1232,7 +1257,9 @@ class SessionTests(unittest.TestCase):
         c = self.client
         source = self.temp / "note.txt"
         source.write_bytes(b"example attachment")
-        c.upload(QUrl.fromLocalFile(str(source)))
+        chosen = Chosen(self)
+        chosen.paths = [source]
+        c.chooseAttachments()
         self.until(lambda: c.attachments and c.attachments[0].get("id"))
         self.assertIn(b'filename="note.txt"', self.server.uploaded)
         self.assertIn(b"\r\n\r\ntown\r\n", self.server.uploaded)
@@ -1254,7 +1281,8 @@ class SessionTests(unittest.TestCase):
         self.until(lambda: not c.sending)
         self.assertEqual(c.posts[-1]["message"], "Updated note")
         target = self.temp / "download.txt"
-        c.download("file1", QUrl.fromLocalFile(str(target)))
+        chosen.target = target
+        c.download("file1", "note.txt")
         self.until(target.exists)
         self.assertEqual(target.read_bytes(), source.read_bytes())
         self.assertNotIn("x-requested-with", self.server.calls[-1][3])
@@ -1310,7 +1338,8 @@ class SessionTests(unittest.TestCase):
         c.login(site, "token", "", "sample-session", "")
         c.demo()
         path = self.temp / "default.json"
-        c.configFile(QUrl.fromLocalFile(str(path)), True)
+        Chosen(self).target = path
+        c.exportSettings()
         self.app.processEvents()
         self.assertFalse(c.signedIn)
         self.assertFalse(c.api.token)
