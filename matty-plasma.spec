@@ -92,7 +92,7 @@ install -Dm0644 data/qubes.py %{buildroot}%{_libexecdir}/matty-plasma-qubes
 install -Dm0644 data/vacuumtube.py %{buildroot}%{_libexecdir}/matty-plasma-vacuumtube
 install -Dm0644 selinux/sso.py %{buildroot}%{_datadir}/matty-plasma/tools/sso.py
 install -Dm0755 selinux/browser_entry.py %{buildroot}%{_libexecdir}/matty-plasma-sso
-for name in bus live media; do
+for name in bus live media wallet; do
     install -Dm0755 "selinux/$name.py" "%{buildroot}%{_libexecdir}/matty-plasma-$name"
 done
 install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/matty_plasma.pp.bz2
@@ -132,7 +132,7 @@ python3 -IB tools/plasma_manifest.py generate "%{buildroot}" > /dev/null
 %posttrans selinux
 %selinux_relabel_post
 if selinuxenabled && test -e %{_bindir}/matty-plasma; then
-    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-{sso,bus,live,media}
+    restorecon -R %{_bindir}/matty-plasma %{_datadir}/matty-plasma %{_libexecdir}/matty-plasma-{sso,bus,live,media,wallet}
 fi
 
 %files selinux
@@ -148,6 +148,7 @@ fi
 %{_libexecdir}/matty-plasma-bus
 %{_libexecdir}/matty-plasma-live
 %{_libexecdir}/matty-plasma-media
+%{_libexecdir}/matty-plasma-wallet
 %{_libexecdir}/matty-plasma-vacuumtube
 %{_libexecdir}/matty-plasma-qubes
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Qubes.service

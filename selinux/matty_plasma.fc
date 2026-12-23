@@ -7,5 +7,6 @@ HOME_DIR/\.cache/ceo\.villa\.MattyPlasma(/.*)? gen_context(system_u:object_r:mat
 /usr/libexec/matty-plasma-sso          --  gen_context(system_u:object_r:matty_plasma_sso_exec_t,s0)
 /usr/libexec/matty-plasma-media   --  gen_context(system_u:object_r:matty_plasma_media_exec_t,s0)
 /usr/libexec/matty-plasma-live    --  gen_context(system_u:object_r:matty_plasma_live_exec_t,s0)
+/usr/libexec/matty-plasma-wallet  --  gen_context(system_u:object_r:matty_plasma_wallet_exec_t,s0)
 /usr/libexec/matty-plasma-bus     --  gen_context(system_u:object_r:matty_plasma_bus_exec_t,s0)
 /run/user/%{USERID}/matty-plasma-bus(/.*)? gen_context(system_u:object_r:matty_plasma_bus_tmp_t,s0)

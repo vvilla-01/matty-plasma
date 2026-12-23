@@ -17,7 +17,7 @@ from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
 from matty.network import Transport
-from matty.paste import MAX_BYTES, encode_png
+from matty.paste import MAX_BYTES, encode_png, snapshot
 from matty.plugin import Plugin
 from matty.upload_limits import MAX_UPLOAD, MIB, effective_limit, server_limit
 from matty.voice import Voice
@@ -111,6 +111,15 @@ class PasteTests(unittest.TestCase):
         c.confirmPaste()
         self.assertIn("changed", self.errors[-1])
         c.req.assert_not_called()
+
+    def test_a_file_out_of_reach_gets_an_explanation(self):
+        # The policy hides ~/.local/share, where KWallet keeps its file.
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("matty.paste.os.stat", side_effect=PermissionError(13, "x")),
+        ):
+            with self.assertRaisesRegex(OSError, "^Matty is not allowed to read this file"):
+                snapshot(Path(temp) / "game.jpg")
 
     def test_capacity_checked_at_preview_and_confirmation(self):
         c = self.client

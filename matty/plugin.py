@@ -30,12 +30,13 @@ from shiboken6 import isValid
 from . import __version__, attest, looks, policy, verification
 from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
-from .config import Config, Wallet, check_export, read_regular
+from .config import Config, check_export, read_regular
 from .network import BOOTSTRAP
 from .picture_info import probe
 from .profile_awards import profile_awards
 from .release import check_release
 from .selfcheck import installed_release
+from .wallet import Wallet
 from .whep import Player
 
 BASE = "/plugins/ceo.villa.matty/api/v1"

@@ -26,6 +26,7 @@ class SelfCheckTests(unittest.TestCase):
             self.root / "usr/libexec/matty-plasma-media",
             self.root / "usr/libexec/matty-plasma-qubes",
             self.root / "usr/libexec/matty-plasma-vacuumtube",
+            self.root / "usr/libexec/matty-plasma-wallet",
             self.app / "matty/__init__.py",
             self.app / "matty/__main__.py",
             self.app / "matty/selfcheck.py",

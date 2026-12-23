@@ -17,6 +17,13 @@ PROXY = "/usr/bin/xdg-dbus-proxy"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 PORTAL = "org.freedesktop.portal.Desktop"
 DESKTOP = "/org/freedesktop/portal/desktop"
+# The programs behind these names also answer to much more. Plasma's shell
+# runs scripts, for example. Matty reaches one object of each and no other.
+OBJECTS = (
+    ("org.freedesktop.Notifications", "org.freedesktop.Notifications", "/org/freedesktop/Notifications"),
+    ("org.kde.StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher"),
+    ("org.unifiedpush.Distributor.*", "org.unifiedpush.Distributor2", "/org/unifiedpush/Distributor"),
+)
 
 
 def rules(pid):
@@ -31,10 +38,6 @@ def rules(pid):
     talk = [
         "ceo.villa.MattyPlasma.Qubes",  # Both check every request again.
         "ceo.villa.MattyPlasma.VacuumTube",
-        "org.freedesktop.Notifications",
-        "org.freedesktop.secrets",  # The saved login.
-        "org.kde.StatusNotifierWatcher",
-        "org.unifiedpush.Distributor.*",
         # Input methods, through the interfaces meant for sandboxed programs.
         "org.freedesktop.portal.Fcitx",
         "org.freedesktop.portal.IBus",
@@ -51,12 +54,16 @@ def rules(pid):
         ("org.a11y.Bus", f"{PROPERTIES}.Get@/org/a11y/bus"),
         ("org.a11y.Bus", f"{PROPERTIES}.GetAll@/org/a11y/bus"),
     ]
+    for name, interface, path in OBJECTS:
+        for rule in (f"{interface}.*", f"{PROPERTIES}.*", "org.freedesktop.DBus.Introspectable.Introspect"):
+            call.append((name, f"{rule}@{path}"))
     broadcast = [
         (PORTAL, "*"),
         ("org.freedesktop.ScreenSaver", "org.freedesktop.ScreenSaver.*"),
         ("org.a11y.Bus", f"{PROPERTIES}.PropertiesChanged@/org/a11y/bus"),
         # Colors, fonts and icons changed in System Settings.
         *((name, "*") for name in ("org.kde.systemsettings", "org.kde.kded6", "org.kde.plasmashell")),
+        *((name, f"*@{path}") for name, _, path in OBJECTS),
     ]
     return [
         "--filter",

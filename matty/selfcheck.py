@@ -21,6 +21,7 @@ _PROGRAMS = (
     "usr/libexec/matty-plasma-media",
     "usr/libexec/matty-plasma-qubes",
     "usr/libexec/matty-plasma-vacuumtube",
+    "usr/libexec/matty-plasma-wallet",
 )
 _REQUIRED = {
     "matty/__init__.py",

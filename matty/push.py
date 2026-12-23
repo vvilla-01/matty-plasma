@@ -11,11 +11,12 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
 from . import policy, unreads, webpush
-from .config import Config, Wallet, atomic, read_regular, unlink_private
+from .config import Config, atomic, read_regular, unlink_private
 from .conversations import valid_id
 from .network import Transport
 from .plugin import BASE
 from .push_bus import SERVICE, Connector, provider
+from .wallet import Wallet
 
 
 def digest(value):

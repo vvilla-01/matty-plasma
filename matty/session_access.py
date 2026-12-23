@@ -8,6 +8,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import wallet
 from .confine import limit_sockets
 
 HELPER = "/usr/libexec/matty-plasma-bus"
@@ -23,8 +24,12 @@ _running = None
 _namer = None
 
 
-def filtered_bus(timeout=5):
-    """Replace the session bus address by one that reaches only what Matty needs."""
+def filtered_bus(timeout=20):
+    """Replace the session bus address by one that reaches only what Matty needs.
+
+    A helper that ends early is noticed at once. The time is for a slow login,
+    where giving up would cost notifications and the tray until the next start.
+    """
     global _running
     ours, theirs = os.pipe()
     try:
@@ -134,6 +139,7 @@ def restrict():
     os.environ.pop("AT_SPI_BUS_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_BUS_TYPE", None)
+    wallet.start_helper()  # With the address of the real bus, and before the limit below.
     if os.environ.get("DBUS_SESSION_BUS_ADDRESS") and not filtered_bus():
         print("Matty continues without the session bus. Check xdg-dbus-proxy.", file=sys.stderr)
         # Not unset, or libraries would look for the real one.

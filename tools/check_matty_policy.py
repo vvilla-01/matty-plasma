@@ -21,8 +21,8 @@ SSO_ENTRY = "matty_plasma_sso_exec_t"
 DATA = "matty_plasma_data_t"
 SHM = "matty_plasma_shm_t"
 LOGIN = "unconfined_t"
-MEDIA, LIVE, BUS = (f"matty_plasma_{name}_t" for name in ("media", "live", "bus"))
-HELPERS = {domain: domain.removesuffix("_t") + "_exec_t" for domain in (MEDIA, LIVE, BUS)}
+MEDIA, LIVE, BUS, WALLET = (f"matty_plasma_{name}_t" for name in ("media", "live", "bus", "wallet"))
+HELPERS = {domain: domain.removesuffix("_t") + "_exec_t" for domain in (MEDIA, LIVE, BUS, WALLET)}
 DECODERS = {MEDIA, LIVE}
 PIXELS = "matty_plasma_pixels_t"
 BUS_TMP = "matty_plasma_bus_tmp_t"
@@ -89,8 +89,11 @@ def verify(policy):
         require(child, entry, "file", "entrypoint")
         require(child, "matty_plasma_ro_t", "file", "open read map")
         if parent == APP:
-            # The launcher gives up new privileges before the first helper starts.
-            require(parent, child, "process2", "nnp_transition")
+            # The launcher starts these two, then gives up new privileges, then starts the others.
+            if child not in (BUS, WALLET):
+                require(parent, child, "process2", "nnp_transition")
+            elif "nnp_transition" in allows.get((parent, child, "process2"), set()):
+                failures.append(f"{child} must not start once {parent} has given up new privileges")
         if child in HELPERS:
             continue
         require(child, child, "tcp_socket", "create connect read write")
@@ -98,6 +101,10 @@ def verify(policy):
         require(child, "unreserved_port_t", "tcp_socket", "name_connect")
     require(BUS, "unconfined_dbusd_t", "dbus", "acquire_svc send_msg")
     require(BUS, "session_dbusd_tmp_t", "sock_file", "write")
+    require(WALLET, "unconfined_dbusd_t", "dbus", "send_msg")
+    require(WALLET, LOGIN, "dbus", "send_msg")
+    require(WALLET, "session_dbusd_tmp_t", "sock_file", "write")
+    require(WALLET, "user_tmp_t", "dir", "search")  # /run/user, on the way to that socket.
     require(BUS, BUS_TMP, "sock_file", "create write unlink")
     require(APP, BUS_TMP, "sock_file", "write")
     require(APP, BUS, "unix_stream_socket", "connectto")
@@ -143,7 +150,7 @@ def verify(policy):
             "security_t",
         }
     )
-    secrets = {"ssh_home_t", "gpg_secret_t", "shadow_t"}
+    secrets = {"ssh_home_t", "gpg_secret_t", "gkeyringd_gnome_home_t", "mozilla_home_t", "shadow_t"}
     shared = {"user_home_t", "config_home_t", "cache_home_t", "data_home_t"}
     private = {DATA, "matty_plasma_export_t"} | shared
     cross_tmp = {
@@ -176,19 +183,21 @@ def verify(policy):
             forbidden.add("create")
         if cls == "dbus" and (source != BUS or target == "system_dbusd_t"):
             forbidden.add("acquire_svc")
-        if source != BUS:
-            # The session bus can start programs outside any sandbox.
+        if source not in (BUS, WALLET):
+            # The session bus can start programs outside any sandbox, and has the wallet on it.
             if cls == "sock_file" and target == "session_dbusd_tmp_t":
                 forbidden.update({"open", "read", "write"})
+        if source in DECODERS | {WALLET}:
+            # The decoders get descriptors and the wallet helper gets text, from Matty only.
+            if cls in {"file", "dir", "lnk_file"} and target in private | {"matty_plasma_tmp_t"}:
+                forbidden.update(mutate - {"append"} | {"open", "search", "add_name", "remove_name"})
         if source in DECODERS:
-            # Descriptors from Matty only. No session socket, home file or desktop service.
+            # No session socket or desktop service either.
             # Fedora lets every domain ask the resolver. The system call filter does not.
             if cls == "sock_file" and target in home_and_tmp:
                 forbidden.update({"open", "write"})
             if cls == "unix_stream_socket" and target in unconfined | {APP, SSO, BUS, "xserver_t"}:
                 forbidden.add("connectto")
-            if cls in {"file", "dir", "lnk_file"} and target in private | {"matty_plasma_tmp_t"}:
-                forbidden.update(mutate - {"append"} | {"open", "search", "add_name", "remove_name"})
         if source in HELPERS and (cls == "tcp_socket" or (cls == "udp_socket" and source != LIVE)):
             forbidden.update({"create", "bind", "connect", "name_connect", "name_bind", "node_bind"})
         if source == SSO and cls == "sock_file" and target in {"syslogd_var_run_t", "pcscd_var_run_t"}:
@@ -247,7 +256,8 @@ def verify(policy):
                     forbidden.update({"execmod", "execute"})
             if target in secrets | shared | {"etc_t"}:
                 forbidden.update(mutate)
-            if target in secrets:
+            # KWallet keeps its files under ~/.local/share, sometimes with an empty password.
+            if target in secrets | {"data_home_t"}:
                 forbidden.update({"open", "read", "map"})
         if extra := permissions & forbidden:
             failures.append(f"unexpected {source} -> {target} {cls} {' '.join(sorted(extra))}")
@@ -268,7 +278,7 @@ def main():
         print("FAIL", failure)
     if not failures:
         print(
-            "PASS  Matty, SSO, decoder and bus filter transitions, confinement, data isolation and network rules in the linked policy."
+            "PASS  Matty, SSO, decoder, wallet and bus filter transitions, confinement, data isolation and network rules in the linked policy."
         )
     return int(bool(failures))
 
