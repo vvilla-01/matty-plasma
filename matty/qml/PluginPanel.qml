@@ -585,15 +585,14 @@ FocusScope {
                                 Rectangle { anchors.fill: parent; color: ["#332d6371","#50884278","#4727274d"][tile.index%3] }
                             }
                         }
-                        // A channel's picture can be a GIF. Hold its first frame.
-                        Movie {
+                        Image {
                             id: preview
                             objectName: "pluginPicture" + tile.index
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             clip: true
-                            playing: false
-                            picture: tile.imageData
+                            cache: false
+                            source: tile.imageData
                         }
                         Rectangle {
                             anchors.centerIn: parent
