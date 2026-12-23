@@ -46,7 +46,7 @@ The RPM also provides `ceo.villa.MattyPlasma.Qubes` on the session bus. The serv
 | `matty_plasma_data_t` | Personal settings, last session marker, encrypted history and runtime caches. Named transitions create the application's directories under the standard config and cache roots. |
 | `matty_plasma_export_t` | New downloads and exported defaults in ordinary home directories. Matty checks the destination before replacing a file. If an export has been relabeled, choose a new filename to keep the protected file intact. |
 | `matty_plasma_tmp_t` and `matty_plasma_shm_t` | Scratch storage and separate memory-backed Qt buffers. Qt probes a JIT mapping even in interpreter mode. Only the dedicated shared memory type gets executable mapping and modification permissions. It cannot serve as a program entry point. |
-| `matty_plasma_media_t` | `/usr/libexec/matty-plasma-media` decodes pictures and single video frames. It has no network, opens no home file and reaches no session service. |
+| `matty_plasma_media_t` | `/usr/libexec/matty-plasma-media` decodes pictures and videos. It has no network, opens no home file and reaches no session service. |
 | `matty_plasma_live_t` | `/usr/libexec/matty-plasma-live` receives and decodes one live stream. It has UDP and no TCP. Sound leaves it as plain samples, so it has no connection to the sound server or the microphone. |
 | `matty_plasma_pixels_t` | Anonymous memory in which both decoders return plain pixels. |
 | `matty_plasma_wallet_t` | `/usr/libexec/matty-plasma-wallet` reads, saves and deletes Matty's own entries in the desktop wallet. It has no network and opens no file in your home directory. |
@@ -57,11 +57,11 @@ The root-owned launcher enters the browser domain, then replaces itself with the
 
 ## Separate decoders
 
-Pictures, video thumbnails and live streams come from other people, and codecs are complicated. The process that holds the login never runs an image codec on them, nor a video codec for thumbnails and live streams. It sends the bytes in sealed anonymous memory and takes back plain pixels, after checking their size and seals. A crash or a timeout costs one picture, and the next one starts a fresh helper. Signing out or switching servers also replaces it.
+Pictures, videos and live streams come from other people, and codecs are complicated. The process that holds the login never runs an image, video or sound codec on them. It sends the bytes in sealed anonymous memory and takes back plain pixels, after checking their size and seals. A crash or a timeout costs one picture, and the next one starts a fresh helper. Signing out or switching servers also replaces it.
 
 On top of SELinux, each helper drops privileges by itself with a system call filter, [Landlock](https://docs.kernel.org/userspace-api/landlock.html) and limits on memory and time. This also applies in a source checkout and with SELinux disabled. The live helper loads a fixed list of GStreamer plugins, without the plugin scanner or its cache, and decodes in software.
 
-Videos and clips that you play still decode inside the main process, through Qt Multimedia. Files you attach are cleaned and compressed by FFmpeg in the main domain.
+Videos and clips that you play get a media helper each. It receives the complete file as sealed memory and decodes it in software. Pictures and sound return as plain pixels and samples. The main process shows and plays them. Files you attach are cleaned and compressed by FFmpeg in the main domain.
 
 ## Session bus and session sockets
 

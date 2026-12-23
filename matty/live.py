@@ -1,4 +1,4 @@
-"""The application's side of a live stream: plain pictures and sound from a separate process."""
+"""The application's side of live streams and videos: plain pictures and sound from a separate process."""
 
 import json
 import mmap
@@ -10,10 +10,11 @@ from array import array
 from fcntl import F_GET_SEALS, F_SEAL_GROW, F_SEAL_SHRINK, fcntl
 from threading import Lock, Thread
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QRect, QSize
 from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 
 from .decoder import helper
+from .raw_video import PLANES, rows, unpack
 
 # GStreamer only carries sound in this one fixed format from here to the output.
 SAMPLES = "audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved"
@@ -25,8 +26,9 @@ REASONS = {
     "format": "Could not read the live video format.",
     "ended": "The stream ended or a media decoder is unavailable.",
     "reach": "WebRTC could not reach Broadcast Box.",
+    "play": "Can't play this video.",
 }
-STOPPED = "The live video helper stopped."
+STOPPED = "The video helper stopped."
 _FIXED = F_SEAL_SHRINK | F_SEAL_GROW
 
 
@@ -70,63 +72,118 @@ def sound(Gst, fd, sink="autoaudiosink name=output"):
     return pipe
 
 
+def follow(Gst, pipe, meter, volume, gain):
+    """Handle what the sound output reported. Returns whether it still works and its new delay in ms, or None."""
+    bus = pipe.get_bus()
+    latency = False
+    for _ in range(24):
+        message = bus.pop_filtered(
+            Gst.MessageType.ERROR
+            | Gst.MessageType.EOS
+            | Gst.MessageType.ELEMENT
+            | Gst.MessageType.LATENCY
+            | Gst.MessageType.ASYNC_DONE
+        )
+        if not message:
+            break
+        if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
+            return False, None
+        if message.type in (Gst.MessageType.LATENCY, Gst.MessageType.ASYNC_DONE):
+            latency = True
+            continue
+        if meter is not None and message.src == meter:
+            level = message.get_structure()
+            if level and level.has_name("level"):
+                channels = level.get_value("rms")
+                if channels:
+                    rms = 10 ** (min(0.0, max(channels)) / 20)
+                    volume.set_property(
+                        "volume", gain.update(rms, level.get_value("duration") / Gst.SECOND)
+                    )
+    if latency:
+        pipe.recalculate_latency()
+        query = Gst.Query.new_latency()
+        if pipe.query(query):
+            return True, min(1000, query.parse_latency()[1] // Gst.MSECOND)
+    return True, None
+
+
+def _choose(kind, name):
+    """One of Qt's own names. The helper cannot pass anything else."""
+    return kind[name] if name in kind.__members__ else next(iter(kind))
+
+
+def live_format(message):
+    """What the live helper announces: always 8 bit 4:2:0."""
+    spaces = {709: "ColorSpace_BT709", 601: "ColorSpace_BT601", 2020: "ColorSpace_BT2020"}
+    return dict(
+        w=message["w"],
+        h=message["h"],
+        pixels="Format_YUV420P",
+        space=spaces.get(message["matrix"]),
+        range="ColorRange_Full" if message["full"] is True else "",
+    )
+
+
 def video_format(message):
     """Check the announced picture layout before touching any of its memory."""
     width, height = message["w"], message["h"]
-    if type(width) is not int or type(height) is not int:
-        raise ValueError("Invalid live frame size")
-    if not (0 < width <= 16384 and 0 < height <= 16384 and width * height <= 16777216):
-        raise ValueError("Invalid live frame size")
-    fmt = QVideoFrameFormat(QSize(width, height), QVideoFrameFormat.PixelFormat.Format_YUV420P)
-    space = QVideoFrameFormat.ColorSpace
-    spaces = {709: space.ColorSpace_BT709, 601: space.ColorSpace_BT601, 2020: space.ColorSpace_BT2020}
-    if message["matrix"] in spaces:
-        fmt.setColorSpace(spaces[message["matrix"]])
-    if message["full"] is True:
-        fmt.setColorRange(QVideoFrameFormat.ColorRange.ColorRange_Full)
+    if message["pixels"] not in PLANES:
+        raise ValueError("Unknown pixel format")
+    rows(message["pixels"], width, height)
+    known = QVideoFrameFormat
+    fmt = known(QSize(width, height), known.PixelFormat[message["pixels"]])
+    fmt.setColorSpace(_choose(known.ColorSpace, message.get("space")))
+    fmt.setColorTransfer(_choose(known.ColorTransfer, message.get("transfer")))
+    fmt.setColorRange(_choose(known.ColorRange, message.get("range")))
+    light = message.get("light", 0)
+    if type(light) in (int, float) and 0 < light <= 10000:
+        fmt.setMaxLuminance(light)
+    view = message.get("view")
+    if view:
+        x, y, w, h = view
+        if any(type(n) is not int for n in view) or not (
+            0 <= x < x + w <= width and 0 <= y < y + h <= height
+        ):
+            raise ValueError("Invalid video frame size")
+        fmt.setViewport(QRect(x, y, w, h))
     return fmt
 
 
 def picture(fmt, raw):
-    """Copy packed 4:2:0 planes. Qt then owns a frame that the helper cannot reach."""
+    """Copy packed planes. Qt then owns a frame that the helper cannot reach."""
     frame = QVideoFrame(fmt)
     if not frame.map(QVideoFrame.MapMode.WriteOnly):
         raise ValueError("Could not allocate a video frame")
     try:
-        width, height = fmt.frameWidth(), fmt.frameHeight()
-        pos = 0
-        for plane in range(3):
-            row, rows = (width, height) if not plane else ((width + 1) // 2, (height + 1) // 2)
-            dest, pitch = frame.bits(plane), frame.bytesPerLine(plane)
-            if pitch < row or pos + rows * row > len(raw) or (rows - 1) * pitch + row > len(dest):
-                raise ValueError("Invalid live frame layout")
-            if pitch == row:
-                dest[: rows * row] = raw[pos : pos + rows * row]
-                pos += rows * row
-            else:
-                # Qt may pad each row.
-                for y in range(rows):
-                    dest[y * pitch : y * pitch + row] = raw[pos : pos + row]
-                    pos += row
+        planes = rows(fmt.pixelFormat().name, fmt.frameWidth(), fmt.frameHeight())
+        if frame.planeCount() != len(planes):
+            raise ValueError("Invalid video frame layout")
+        position = 0
+        for plane, (row, count) in enumerate(planes):
+            position = unpack(frame.bits(plane), frame.bytesPerLine(plane), raw, position, row, count)
     finally:
         frame.unmap()
     return frame
 
 
-class LivePeer:
-    """One helper process for one stream. Its thread reports through the two callbacks."""
+class Peer:
+    """One helper process for one stream or video. Its thread reports through the two callbacks."""
+
+    HELPER = ()
 
     def __init__(self, event, frame):
         self.event, self.frame = event, frame
         self.closed = False
         self.sending = Lock()
         self.format = self.pixels = None
-        command, env = helper("matty-plasma-live", "live_worker")
+        name, module, *args = self.HELPER
+        command, env = helper(name, module)
         self.link, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.sound, output = os.pipe()
         try:
             self.process = subprocess.Popen(
-                command, stdin=theirs, stdout=output, stderr=subprocess.DEVNULL, env=env, cwd="/"
+                [*command, *args], stdin=theirs, stdout=output, stderr=subprocess.DEVNULL, env=env, cwd="/"
             )
         except BaseException:
             self.link.close()
@@ -139,57 +196,40 @@ class LivePeer:
         self.reader = Thread(name="Matty live picture", target=self._read, daemon=True)
         self.reader.start()
 
-    def tell(self, op, **values):
+    def tell(self, op, fd=None, **values):
+        rights = [] if fd is None else [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array("i", [fd]))]
         with self.sending:
             if not self.closed:
                 try:
-                    self.link.send(json.dumps({"op": op, **values}).encode(), socket.MSG_DONTWAIT)
+                    message = json.dumps({"op": op, **values}).encode()
+                    self.link.sendmsg([message], rights, socket.MSG_DONTWAIT)
                 except OSError:
                     pass  # The reader notices a helper that stopped.
 
     def _layout(self, message, fd):
         self.format = fmt = video_format(message)
-        width, height = fmt.frameWidth(), fmt.frameHeight()
-        self.size = width * height + 2 * ((width + 1) // 2) * ((height + 1) // 2)
+        planes = rows(fmt.pixelFormat().name, fmt.frameWidth(), fmt.frameHeight())
+        self.size = sum(row * count for row, count in planes)
         # The helper may still write, which could only spoil its own picture.
         # It must not be able to shrink memory while it is being read.
         length = os.fstat(fd).st_size
         if fcntl(fd, F_GET_SEALS) & _FIXED != _FIXED or not self.size <= length <= 8 * self.size:
-            raise ValueError("Invalid live frame memory")
+            raise ValueError("Invalid video frame memory")
         if self.pixels:
             self.pixels.close()
         self.pixels = mmap.mmap(fd, length, prot=mmap.PROT_READ)
 
-    def _message(self, data, fds):
-        message = json.loads(data)
-        op = message["op"]
-        if op == "video":
-            self._layout(message, fds[0])
-        elif op == "frame":
-            slot = message["slot"]
-            if type(slot) is not int or slot < 0 or (slot + 1) * self.size > len(self.pixels):
-                raise ValueError("Invalid live frame")
-            with memoryview(self.pixels) as pixels:
-                frame = picture(self.format, pixels[slot * self.size : (slot + 1) * self.size])
-            self.tell("done", slot=slot)
-            self.frame(frame)
-        elif op == "offer":
-            text = message["sdp"]
-            if (
-                not isinstance(text, str)
-                or not text.isascii()
-                or len(text) > 65536
-                or not re.match(r"v=0\r?\n", text)
-            ):
-                raise ValueError("Invalid offer")
-            self.event("offer", text)
-        elif op == "media":
-            if message["kind"] in ("audio", "video"):
-                self.event("media", message["kind"])
-        elif op == "stats":
-            self.event("stats", {k: v for k, v in message["counters"].items() if type(v) is int})
-        elif op == "failed":
-            self.event("failed", REASONS.get(message["why"], STOPPED))
+    def _picture(self, message):
+        slot = message["slot"]
+        if type(slot) is not int or slot < 0 or (slot + 1) * self.size > len(self.pixels):
+            raise ValueError("Invalid video frame")
+        with memoryview(self.pixels) as pixels:
+            frame = picture(self.format, pixels[slot * self.size : (slot + 1) * self.size])
+        self.tell("done", slot=slot)
+        return frame
+
+    def _message(self, message, fds):
+        raise NotImplementedError
 
     def _read(self):
         try:
@@ -203,7 +243,7 @@ class LivePeer:
                     if not data:
                         break
                     if not self.closed:
-                        self._message(data, fds)
+                        self._message(json.loads(data), fds)
                 finally:
                     for fd in fds:
                         os.close(fd)
@@ -233,3 +273,31 @@ class LivePeer:
         if self.pixels:
             self.pixels.close()
         Thread(name="Matty live end", target=finish).start()
+
+
+class LivePeer(Peer):
+    HELPER = "matty-plasma-live", "live_worker"
+
+    def _message(self, message, fds):
+        op = message["op"]
+        if op == "video":
+            self._layout(live_format(message), fds[0])
+        elif op == "frame":
+            self.frame(self._picture(message))
+        elif op == "offer":
+            text = message["sdp"]
+            if (
+                not isinstance(text, str)
+                or not text.isascii()
+                or len(text) > 65536
+                or not re.match(r"v=0\r?\n", text)
+            ):
+                raise ValueError("Invalid offer")
+            self.event("offer", text)
+        elif op == "media":
+            if message["kind"] in ("audio", "video"):
+                self.event("media", message["kind"])
+        elif op == "stats":
+            self.event("stats", {k: v for k, v in message["counters"].items() if type(v) is int})
+        elif op == "failed":
+            self.event("failed", REASONS.get(message["why"], STOPPED))

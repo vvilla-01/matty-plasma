@@ -53,11 +53,11 @@ class PlayerTests(unittest.TestCase):
         self.plugin.playClip("one")
         self.assertTrue(self.player.muted)
         self.assertEqual(self.api.request.call_count, 1)
-        self.player.output = output = Mock()
+        self.player.media = film = Mock()
         self.player.toggleMute()
-        output.setMuted.assert_called_once_with(False)
+        self.assertIs(film.muted, False)
         self.assertTrue(self.player.protectOutput())
-        output.setMuted.assert_called_with(True)
+        self.assertIs(film.muted, True)
 
     def test_headset_disconnect_mutes_live_sink_without_tearing_it_down(self):
         self.player._open("Live", handle="channel")

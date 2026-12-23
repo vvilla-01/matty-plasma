@@ -1,4 +1,4 @@
-"""Decode pictures and single video frames for Matty, away from its session and files.
+"""Decode pictures and videos for Matty, away from its session and files.
 
 The application sends bytes in memory over a private socket and gets plain
 pixels back. Nothing here can open a connection, write a file or see an account.
@@ -166,6 +166,10 @@ def main(args, read=()):
     if args[:1] == ["frame"] and len(args) == 3:
         confine(read=read, memory=3072 * MIB, output=64 * MIB, cpu=10, execute=True)
         frame(args[1], max(16, min(2160, int(args[2]))))
+    if args == ["play"]:
+        from matty.play_worker import play
+
+        play(read)
     if args != ["pictures"]:
         return 1
     with socket.socket(fileno=os.dup(0)) as link:

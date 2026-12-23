@@ -440,7 +440,7 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(all(b"authorization: bearer session" in r for r in requests))
         self.assertIn(b"range: bytes=0-", requests[0])
         self.assertNotIn(b"range:", requests[1])
-        self.assertEqual(Path(QUrl(played[0]).toLocalFile()).read_bytes(), sent)
+        self.assertEqual(os.pread(played[0], len(sent) + 1, 0), sent)
         m.closeVideo()
         self.assertIsNone(m.fd)
 

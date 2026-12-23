@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""Decodes pictures and video frames for Matty, in a domain without files, accounts or connections."""
+"""Decodes pictures and videos for Matty, in a domain without files, accounts or connections."""
 
 import sys
 
