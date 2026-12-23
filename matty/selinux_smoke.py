@@ -257,6 +257,32 @@ def _helpers():
     print("PASS picture and live video helpers, session bus refused", flush=True)
 
 
+def _names(address):
+    """A normal start claims these on the filtered bus. The test windows have no bus and cannot tell."""
+    from gi.repository import Gio, GLib
+
+    from .push_bus import SERVICE as PUSH
+    from .share import SERVICE as SHARE
+
+    flags = Gio.DBusConnectionFlags
+    name = "org.freedesktop.DBus"
+    try:
+        bus = Gio.DBusConnection.new_for_address_sync(
+            address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None
+        )
+        for service in (SHARE, PUSH):
+            # Do not wait in line. A running Matty may keep its names.
+            args = GLib.Variant("(su)", (service, 4))
+            answer = bus.call_sync(
+                name, "/org/freedesktop/DBus", name, "RequestName", args, None, Gio.DBusCallFlags.NONE, 5000
+            ).unpack()[0]
+            _require(answer in (1, 3), f"The session bus filter refuses {service}.")
+        bus.close_sync(None)
+    except GLib.Error as exc:
+        raise RuntimeError(f"The session bus filter refuses a normal start: {exc.message}") from None
+    print("PASS names on the filtered session bus", flush=True)
+
+
 def _probe(win, client):
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtTest import QTest
@@ -309,6 +335,7 @@ def _probe(win, client):
 def run(application, window):
     try:
         _check_domain()
+        bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="matty-test-") as directory:
             _isolate(Path(directory))
             from .selfcheck import check_local, generate_manifest
@@ -319,6 +346,10 @@ def run(application, window):
                 # Exercise the same directory and file reads before a signed release exists.
                 generate_manifest(Path("/"))
             print(f"PASS Plasma payload ({state})", flush=True)
+            if bus:
+                _names(bus)
+            else:
+                print("SKIP names on the session bus, which this login does not have", flush=True)
             app = application()
             app.setQuitOnLastWindowClosed(False)
             try:

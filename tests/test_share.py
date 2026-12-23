@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from PySide6.QtDBus import QDBusMessage
+
 from matty.paste import MAX_FILES
 from matty.share import Share, selection
 from matty.upload_limits import MAX_UPLOAD
@@ -23,6 +25,19 @@ class ShareTests(unittest.TestCase):
         self.client._paste_context.return_value = (1, 21, "https://server", "me", "room", "")
         self.share = Share()
         self.share.bind(self.client, Mock())
+
+    def test_another_owner_of_the_name_is_never_replaced_or_offered_anything(self):
+        for answer, status in (([True], 1), ([], 1), ([False], None)):
+            with self.subTest(answer=answer), patch("matty.share.QDBusConnection") as connection:
+                bus = connection.sessionBus.return_value
+                bus.registerService.return_value = False
+                bus.call.return_value.type.return_value = QDBusMessage.ReplyMessage
+                bus.call.return_value.arguments.return_value = answer
+                with patch("builtins.print"):
+                    self.assertEqual(Share().start(), status)
+                bus.unregisterObject.assert_called_once()
+                (message, *_), _ = bus.call.call_args
+                self.assertEqual(message.member(), "NameHasOwner")
 
     def test_receive_never_reads_or_uploads(self):
         with patch("matty.share.snapshot", side_effect=AssertionError):

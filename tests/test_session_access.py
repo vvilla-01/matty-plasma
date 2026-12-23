@@ -40,6 +40,40 @@ assert session_access.filtered_bus()
 ours = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 """
 
+START = """
+import os
+import subprocess
+import sys
+sys.path.insert(0, {root!r})
+login = dict(os.environ)
+from matty import session_access
+session_access.HELPER = {helper!r}
+session_access.restrict()
+from PySide6.QtCore import QTimer
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtWidgets import QApplication
+from matty import __main__ as start
+if "--second" in sys.argv:
+    sys.argv.remove("--second")
+    sys.exit(start.main())
+real = QApplication.exec
+def run(*_):
+    app = QApplication.instance()
+    window = next(w for w in app.topLevelWindows() if isinstance(w, QQuickWindow))
+    second = subprocess.Popen([sys.executable, "-B", *sys.orig_argv[2:], "--second"], env=login)
+    def check():
+        if window.isVisible() and second.poll() is not None:
+            print("window opened, second start", second.returncode, flush=True)
+            timer.stop()
+            app.quit()
+    timer = QTimer(interval=100)
+    timer.timeout.connect(check)
+    timer.start()
+    return real()
+QApplication.exec = run
+sys.exit(start.main())
+"""
+
 
 @unittest.skipUnless(
     shutil.which("xdg-dbus-proxy") and shutil.which("dbus-run-session"), "xdg-dbus-proxy is not installed"
@@ -76,8 +110,8 @@ for name in hidden:
     assert call(ours, D, "/", D, "RequestName", "(su)", name, 0) != (1,)
 answer = call(ours, D, "/", D, "UpdateActivationEnvironment", "(a{ss})", {"PATH": "/tmp"})
 assert answer == "org.freedesktop.DBus.Error.AccessDenied", answer
-assert call(ours, D, "/", D, "RequestName", "(su)", "ceo.villa.MattyPlasma", 4) == (1,)
-assert call(real, D, "/", D, "NameHasOwner", "(s)", "ceo.villa.MattyPlasma") == (True,)
+for name in ("ceo.villa.MattyPlasma", "ceo.villa.MattyPlasma.Other"):
+    assert call(ours, D, "/", D, "RequestName", "(su)", name, 4) != (1,), name
 portal, desktop = "org.freedesktop.portal.", "/org/freedesktop/portal/desktop"
 for method in ("ScreenCast.CreateSession", "RemoteDesktop.CreateSession", "OpenURI.OpenFile"):
     answer = call(ours, portal + "Desktop", desktop, portal + method.split(".")[0], method.split(".")[1])
@@ -91,6 +125,89 @@ for method in ("ScreenCast.CreateSession", "RemoteDesktop.CreateSession", "OpenU
                 "org.freedesktop.portal.Desktop",
             ),
         )
+
+    def test_every_name_the_application_claims_is_allowed(self):
+        # Through the code that claims them, so that neither side can change alone.
+        self.run_client(
+            """
+import os
+from unittest.mock import Mock
+from PySide6.QtCore import QCoreApplication
+from matty import lock_controls, push_bus, share
+app = QCoreApplication([])
+def owned(name):
+    return call(real, D, "/", D, "NameHasOwner", "(s)", name) == (True,)
+from matty.selinux_smoke import _names
+_names(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+service = share.Share()
+assert service.start() is None and service._bus and owned(share.SERVICE)
+push = push_bus.Connector(Mock())
+row = lock_controls.MediaRow(push.bus, Mock(), 1)
+push.daemon("ListNames")  # Both names were requested before this answer.
+assert owned(push_bus.SERVICE)
+assert owned(f"org.mpris.MediaPlayer2.MattyCall.instance{os.getpid()}_1")
+for number in range(1, 5):
+    name = f"org.kde.StatusNotifierItem-{os.getpid()}-{number}"
+    assert call(ours, D, "/", D, "RequestName", "(su)", name, 4) == (1,), name
+"""
+        )
+
+    def start(self, *args):
+        """Everything the launcher does, up to the first window. Then start Matty a second time."""
+        script = self.temp / "start.py"
+        script.write_text(START.format(root=str(ROOT), helper=str(self.helper)))
+        home = self.temp / "home"
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "DBUS_", "WAYLAND_"))}
+        env.update(
+            HOME=str(home),
+            XDG_RUNTIME_DIR=str(self.temp),
+            QT_QPA_PLATFORM="offscreen",
+            QT_QUICK_BACKEND="software",
+        )
+        return subprocess.run(
+            ["dbus-run-session", "--", sys.executable, "-B", str(script), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def test_a_normal_start_opens_the_window(self):
+        for layout in ("--desktop", "--bigscreen"):
+            with self.subTest(layout=layout):
+                result = self.start(layout)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("window opened, second start 0", result.stdout)
+                self.assertNotIn("launch service", result.stderr)
+
+    def test_the_installed_self_test_notices_a_refused_name(self):
+        self.run_client(
+            """
+import os
+from unittest.mock import patch
+from matty import selinux_smoke, share
+with patch.object(share, "SERVICE", "ceo.villa.MattyPlasma.Other"):
+    try:
+        selinux_smoke._names(os.environ["DBUS_SESSION_BUS_ADDRESS"])
+    except RuntimeError as exc:
+        assert "filter refuses" in str(exc)
+    else:
+        raise AssertionError
+"""
+        )
+
+    def test_a_refused_name_does_not_keep_the_window_closed(self):
+        # As in 0.38.0, whose filter had the wrong name.
+        self.helper.write_text(
+            f"#!/bin/sh\nexec {sys.executable} -B -c '"
+            f'import sys; sys.path.insert(0, "{ROOT}/selinux"); import bus; '
+            'full = bus.rules; bus.rules = lambda pid: [r for r in full(pid) if not r.endswith(".Share")]; '
+            "sys.exit(bus.main())'\n"
+        )
+        result = self.start("--desktop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("window opened, second start 1", result.stdout)
+        self.assertIn("without its launch service", result.stderr)
 
     def test_filter_ends_with_the_application_and_cleans_up_after_a_crash(self):
         self.run_client("pass")

@@ -1,4 +1,4 @@
-policy_module(matty_plasma, 0.38.0)
+policy_module(matty_plasma, 0.39.0)
 
 type matty_plasma_t;
 type matty_plasma_exec_t;
@@ -268,6 +268,8 @@ kernel_read_system_state(matty_plasma_helper)
 kernel_read_kernel_sysctls(matty_plasma_helper)
 selinux_get_enforce_mode(matty_plasma_helper)
 allow matty_plasma_helper cgroup_t:dir search;
+# A start from a terminal passes it on. The kernel takes it away here.
+userdom_dontaudit_use_user_terminals(matty_plasma_helper)
 # FFmpeg asks for the name of the user, which is of no use here.
 dontaudit matty_plasma_helper init_var_run_t:dir search_dir_perms;
 allow matty_plasma_helper matty_plasma_ro_t:dir list_dir_perms;
