@@ -2,6 +2,14 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.40.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.40.0
+
+- Matty no longer reads or writes your personal files itself. A helper shows the desktop's file dialog and hands over what you pick. In 0.40.0 and earlier, a compromised Matty process could read ordinary files in your home directory and create files that run at your next login. See [SELinux](selinux.md#your-files).
+- Files you attach, voice calls and Mumble voices are processed in separate programs, as pictures and videos already were.
+- Matty plays and records through a filter, which keeps the sound of other programs away from it. It reads the state of the network through another one, which refuses the rest of the system bus.
+- The key that proves this computer to a server stays in the wallet helper, with the same fingerprint as before.
+- Exported defaults and saved downloads get the usual SELinux label of their folder.
+
 ## Changes in 0.40.0
 
 - Matty no longer reaches the saved passwords of other programs. A small helper in its own SELinux domain reads and saves Matty's own entries. Saved logins stay. See [SELinux](selinux.md#session-bus-and-session-sockets).

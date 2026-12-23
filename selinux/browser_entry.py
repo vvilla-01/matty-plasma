@@ -2,6 +2,7 @@
 """Enter the browser domain before starting the private Qt WebEngine worker."""
 
 import os
+import re
 import stat
 import sys
 
@@ -41,6 +42,9 @@ def main():
     ):
         if key in os.environ:
             env[key] = os.environ[key]
+    sound = os.environ.get("PULSE_SERVER", "")
+    if re.fullmatch(r"unix:/[^\s;,]+/matty-plasma-sound/[0-9]+-[0-9]+", sound):
+        env["PULSE_SERVER"] = sound
     platform = os.environ.get("QT_QPA_PLATFORM")
     if platform in ("wayland", "wayland-egl", "xcb", "offscreen"):
         env["QT_QPA_PLATFORM"] = platform

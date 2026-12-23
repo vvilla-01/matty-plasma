@@ -1,19 +1,21 @@
 """Recognize a picture and its size without decoding it. Pure Python, bounds checked by slicing."""
 
+import re
 import struct
-from itertools import chain
+from itertools import chain, count
 
 SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 AVIF = (b"avif", b"avis")
+FILL = re.compile(b"\xff+")  # Real files have a few of these between segments.
 
 
 def _jpeg(data):
     pos = 2
     for _ in range(4096):
-        while data[pos : pos + 2] == b"\xff\xff":
-            pos += 1
-        if data[pos : pos + 1] != b"\xff":
+        fill = FILL.match(data, pos)
+        if not fill:
             break
+        pos = fill.end() - 1
         marker = data[pos + 1]
         if marker == 0x01 or 0xD0 <= marker <= 0xD8:
             pos += 2
@@ -41,10 +43,10 @@ def _webp(data):
     raise ValueError
 
 
-def _boxes(data, pos, end):
-    for _ in range(1024):
-        if pos + 8 > end:
-            return
+def _boxes(data, pos, end, seen):
+    while pos + 8 <= end:
+        if next(seen) >= 4096:
+            raise ValueError
         size, tag = struct.unpack_from(">I4s", data, pos)
         start = pos + 8
         if size == 1:
@@ -61,16 +63,17 @@ def _boxes(data, pos, end):
 def _avif(data):
     # The largest item, whether the picture is whole or assembled from tiles.
     best = (0, 0)
-    for tag, start, end in _boxes(data, 0, len(data)):
+    seen = count()
+    for tag, start, end in _boxes(data, 0, len(data), seen):
         if tag != b"meta":
             continue
-        for tag, start, end in _boxes(data, start + 4, end):
+        for tag, start, end in _boxes(data, start + 4, end, seen):
             if tag != b"iprp":
                 continue
-            for tag, start, end in _boxes(data, start, end):
+            for tag, start, end in _boxes(data, start, end, seen):
                 if tag != b"ipco":
                     continue
-                for tag, start, end in _boxes(data, start, end):
+                for tag, start, end in _boxes(data, start, end, seen):
                     if tag == b"ispe" and end - start >= 12:
                         size = struct.unpack_from(">II", data, start + 4)
                         best = max(best, size, key=lambda wh: wh[0] * wh[1])

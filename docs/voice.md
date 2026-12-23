@@ -72,7 +72,7 @@ A local end-to-end check is available with `python3 tools/check_mumble.py /path/
 
 With WebRTC enabled, open **Voice** in the Matty panel. If the panel shows a direct host, choose **Use bridge** first. Then select **Join muted**. The first connection replaces any active Matty voice session for this account, including one on Android. Switch the mic on with **Unmute**. **Deafen** turns off both directions. Moving channels and reconnecting both return the microphone to mute. The call stays active when you switch back to chat. **Leave** stops the local audio process immediately and asks the plugin to close its Mumble session.
 
-Use Plasma’s Audio Volume controls to change the system default or the microphone. The app uses the PulseAudio interface provided by Fedora’s PipeWire setup. The plugin and the Mumble server must both permit speaking. When the server mutes or suppresses you, the local capture source stops. If the server delays lifting your mute for two seconds, you can retry.
+Use Plasma’s Audio Volume controls to change the system default or the microphone. The app uses the PulseAudio interface provided by Fedora’s PipeWire setup. The plugin and the Mumble server must both permit speaking. When the server mutes or suppresses you, the local capture source stops. If the server delays lifting your mute for two seconds, you can retry. These calls need a sound server on this computer, so an address of another one in `PULSE_SERVER` ends them with a message.
 
 ### Access and network
 

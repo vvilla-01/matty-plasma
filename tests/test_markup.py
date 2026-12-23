@@ -26,16 +26,23 @@ from matty.offline import direct, keep_interface_offline
 from matty.plugin import _image
 
 QML = Path(matty.__file__).parent / "qml"
+# These read their text as markup in the style of the desktop, whatever the theme. Some of them
+# also do so for a label that is never seen, because Matty replaces their content.
+CONTROLS = (
+    "CheckBox|AdaptiveCheckBox|RadioButton|Switch|MenuItem|WorkspaceAction|SharedPostAction|ComboBox"
+    "|ItemDelegate|CheckDelegate|RadioDelegate|SwitchDelegate|SwipeDelegate|MenuBarItem|TabButton|RoundButton"
+    "|GroupBox|TextField|TextArea|SearchField"
+)
 LITERAL = re.compile(r'(?:qsTr\("[^"]*"\)|"[^"]*")\s*\}?')
 
 
-def bodies(source):
-    for match in re.finditer(r"\b(?:\w+\.)?(?:Label|Text) \{", source):
+def bodies(source, kinds="Label|Text"):
+    for match in re.finditer(rf"\b(?:\w+\.)?({kinds}) \{{", source):
         end, depth = match.end(), 1
         while depth:
             depth += {"{": 1, "}": -1}.get(source[end], 0)
             end += 1
-        yield source[: match.start()].count("\n") + 1, source[match.end() : end]
+        yield match[1], source[: match.start()].count("\n") + 1, source[match.end() : end]
 
 
 class Markup(unittest.TestCase):
@@ -73,11 +80,39 @@ class Markup(unittest.TestCase):
     def test_every_label_states_how_it_reads_text(self):
         unsure = []
         for path in sorted(QML.glob("*.qml")):
-            for line, body in bodies(path.read_text()):
+            for _, line, body in bodies(path.read_text()):
                 text = re.search(r"\btext: ([^\n;]*)", body)
                 fixed = text and LITERAL.fullmatch(text[1].strip())
                 if "textFormat" not in body and not fixed:
                     unsure.append(f"{path.name}:{line}")
+        self.assertEqual(unsure, [])
+
+    def test_controls_get_no_markup_from_a_server(self):
+        unsure = []
+        for path in sorted(QML.glob("*.qml")):
+            for kind, line, body in bodies(path.read_text(), CONTROLS):
+                own, nested, depth = "", "", 0
+                for character in body[:-1]:
+                    depth += character == "{"
+                    if depth:
+                        nested += character
+                    else:
+                        own += character + ("ui.plain(" if "ui.plain(" in nested else "")
+                        nested = ""
+                    depth -= character == "}"
+                for name, value in re.findall(
+                    r"(?<![.\w])(text|title|model|placeholderText): ((?:[^\n;]|\n[ \t]*(?:[:?.+]|qsTr))*)",
+                    own,
+                ):
+                    if "Text" in name + kind and name == "text":
+                        continue  # What someone writes is never markup.
+                    rest = re.sub(r'qsTr\("[^"]*"\)|"[^"]*"', "''", value)
+                    rest = re.sub(r"[^?:]+\?", "", rest)  # What decides between fixed texts.
+                    rest = re.sub(
+                        r"\bhub\.words\b(\[choice\])?|\bboardKeys\.map\(.*", "", rest
+                    )  # Fixed too.
+                    if "ui.plain(" not in value and re.search(r"[A-Za-z]", rest):
+                        unsure.append(f"{path.name}:{line} {value}")
         self.assertEqual(unsure, [])
 
     def test_interface_has_no_network(self):
@@ -139,6 +174,31 @@ class Markup(unittest.TestCase):
         self.assertFalse(_image(picture("JPEG", 641, 100), *limits))
         self.assertFalse(_image(picture("PNG", 600, 100), *limits))
         self.assertTrue(_image(picture("PNG", 641, 100)))
+
+    def test_names_in_the_sidebar_load_nothing(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp, HOME=temp))
+        hits, port = self.serve()
+        name = f'<img src="http://127.0.0.1:{port}/seen">'
+
+        def probe(win, client):
+            win.showNormal()
+            win.resize(1000, 700)
+            client.demo()
+            QTest.qWait(200)
+            for channel in client._channels:
+                channel["display_name"] = name
+            client._label_channels()
+            self.spin(700)
+            shown, items = [], [win.contentItem()]
+            while items:
+                item = items.pop()
+                shown.append(item.property("label"))
+                items.extend(item.childItems())
+            self.assertIn(name, shown)
+
+        self.assertEqual(_window(self.app, Config(), "desktop", probe=probe), 0)
+        self.assertEqual(hits, [])
 
     def test_nickname_in_tooltip_is_plain(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())

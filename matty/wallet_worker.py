@@ -2,9 +2,11 @@
 
 The application may be under someone else's control. It chooses the name and
 the text of an entry. The schema, the label and the wallet are fixed here, and
-there is no request that lists entries or names another program's.
+there is no request that lists entries or names another program's. The keys that
+prove this computer to a server stay here. The application gets signatures only.
 """
 
+import base64
 import json
 import os
 import select
@@ -17,6 +19,7 @@ if not __package__:
     # Started by the packaged helper, isolated from other module directories.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from matty import computer_key
 from matty.process_security import disable_dumping
 from matty.wallet import LIMIT, Entries
 
@@ -54,7 +57,17 @@ def reply(entries, action, name, text):
         isinstance(name, str) and 0 < len(name) <= 4096 and name.isprintable() and isinstance(text, str)
     ):
         raise ValueError
+    computer = computer_key.MARK in name
+    if computer != (action in ("public", "sign")):
+        raise ValueError
     match action:
+        case "public":
+            return base64.b64encode(computer_key.saved(entries, name).public).decode()
+        case "sign":
+            # The key was made by the request for its public half, or the server never saw it.
+            return base64.b64encode(
+                computer_key.Key.unpack(entries.get(name)).sign(*json.loads(text))
+            ).decode()
         case "get":
             return entries.get(name)
         case "save":

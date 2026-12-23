@@ -479,7 +479,7 @@ class RemoteInput(unittest.TestCase):
         cfg = Config(template=True)
         for choice in ("Multi-tap", "Predictive", "Digits", "Off"):
             cfg.settings["tvKeypad"] = choice
-            cfg.save(path)
+            path.write_bytes(cfg.public())
             self.assertEqual(Config(path, True).settings["tvKeypad"], choice)
         with self.assertRaises(ValueError):
             validate({"settings": {"tvKeypad": "custom"}})

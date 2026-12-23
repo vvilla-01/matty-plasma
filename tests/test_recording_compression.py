@@ -263,7 +263,7 @@ class RecordingCompressionTests(unittest.TestCase):
         attempted = []
 
         def fail_encoder(command, **options):
-            if command[0] == FFMPEG:
+            if "ffmpeg" in command:
                 attempted.append(True)
                 raise OSError("Synthetic encoder failure")
             return launch(command, **options)

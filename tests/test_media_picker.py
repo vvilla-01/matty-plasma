@@ -1,6 +1,7 @@
 """Local picker, disposable media and remote events. Never browse a real library."""
 
 import base64
+import json
 import os
 import shutil
 import subprocess
@@ -11,35 +12,18 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QImage
+from chosen import Chosen
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from matty import files_picker
 from matty.__main__ import _window
 from matty.config import Config
 from matty.media_picker import MediaPicker, _roots
 from matty.paste import encode_png
-
-
-class Conversation(QObject):
-    sessionEnded = Signal()
-    _sending = False
-    room = "one"
-
-    def __init__(self):
-        super().__init__()
-        self.attachments = []
-
-    def _paste_context(self):
-        return self.room
-
-    def _can_upload(self):
-        return True
-
-    def _upload_bytes(self, name, data):
-        self.attachments.append((name, data))
 
 
 class PickerTest(unittest.TestCase):
@@ -63,8 +47,9 @@ class PickerTest(unittest.TestCase):
         self.source = self.photos / "sky.png"
         self.source.write_bytes(self.photo)
         self.enterContext(patch("matty.media_picker._roots", return_value=self.paths))
-        self.client = Conversation()
-        self.model = MediaPicker(self.client)
+        self.model = MediaPicker()
+        self.attached = []
+        self.model.attached.connect(lambda items: self.attached.append([item.name for item in items]))
         self.addCleanup(self.model.shutdown)
 
     def wait(self):
@@ -112,19 +97,16 @@ class PickerTest(unittest.TestCase):
         self.assertEqual(m.rowCount(), 1)
         m.toggle(0)
         self.assertEqual(m.picked, 2)
-        self.assertFalse(self.client.attachments)
+        self.assertFalse(self.attached)
         self.assertTrue(m.attach())
-        self.assertEqual(self.client.attachments, [("a.mp4", b"fixture"), ("sky.png", self.photo)])
-        self.assertFalse(m.attach())
+        self.assertEqual(self.attached, [["a.mp4", "sky.png"]])
 
-    def test_changed_files_targets_and_session_end_cancel_without_uploading(self):
+    def test_changed_files_are_not_attached(self):
         m = self.model
         m.begin()
         self.wait()
-        m.toggle(0)
-        self.client.room = "two"
         self.assertFalse(m.attach())
-        self.client.room = "one"
+        m.toggle(0)
         self.source.write_bytes(b"modified")
         self.assertFalse(m.attach())
         self.assertIn("changed", m.message)
@@ -132,14 +114,14 @@ class PickerTest(unittest.TestCase):
         self.source.symlink_to(self.root / "private")
         self.assertFalse(m.attach())
         m.choose(3)
-        self.client.sessionEnded.emit()
+        m.clear()
         self.wait()
-        self.assertFalse(m.picked or m.rows or m.attach() or self.client.attachments)
+        self.assertFalse(m.picked or m.rows or m.attach() or self.attached)
 
     def test_selection_accounts_for_existing_files_and_cancel_discards_thumbnails(self):
         (self.movies / "frame.png").write_bytes(self.photo)
-        self.client.attachments = [None] * 9
         m = self.model
+        m.taken = 9
         m.begin()
         self.wait()
         m.toggle(0)
@@ -196,10 +178,8 @@ class PickerTest(unittest.TestCase):
             self.wait()
             run.assert_not_called()
 
-    def test_remote_select_folder_back_attach_and_restore_focus(self):
-        album = self.movies / "Clips"
-        album.mkdir()
-        (album / "blue.png").write_bytes(self.photo)
+    def test_the_button_asks_the_helper_and_takes_the_focus_back(self):
+        chosen = Chosen(self)
 
         def probe(window, client):
             window.setVisibility(QQuickWindow.Visibility.Windowed)
@@ -207,56 +187,132 @@ class PickerTest(unittest.TestCase):
             window.requestActivate()
             client.demo()
             QTest.qWait(260)
-
-            def press(key, name="mediaControls"):
+            for key in (Qt.Key_Select, Qt.Key_Right, Qt.Key_Left):
                 QTest.keyClick(window, key)
-                QTest.qWait(130)
-                for _ in range(80):
-                    # The picker takes focus once its opening animation ends.
-                    if not client.mediaPicker.loading and window.activeFocusItem().objectName() == name:
-                        break
-                    QTest.qWait(25)
-                QTest.qWait(35)
-                self.assertEqual(window.activeFocusItem().objectName(), name)
-
+                QTest.qWait(200)
+            self.assertEqual(window.activeFocusItem().objectName(), "chat-attachButton")
             with (
                 patch.object(client, "_upload_bytes") as submit,
                 patch.object(client, "_can_upload", return_value=True),
             ):
+                chosen.paths = [self.source]
                 QTest.keyClick(window, Qt.Key_Select)
-                QTest.qWait(130)
-                for _ in range(80):
-                    if not client.mediaPicker.loading:
-                        break
-                    QTest.qWait(25)
-                QTest.qWait(35)
-                press(Qt.Key_Right, "composer")
-                press(Qt.Key_Left, "chat-attachButton")
-                press(Qt.Key_Select)
-                control = window.activeFocusItem()
-                model = client.mediaPicker
-                self.assertEqual(model.rowCount(), 2)
-                self.assertEqual(control.property("zone"), "grid")
-                press(Qt.Key_Select)
-                self.assertEqual(model.picked, 1)
-                press(Qt.Key_Left)
-                press(Qt.Key_Down)
-                press(Qt.Key_Down)
-                press(Qt.Key_Select)
-                self.assertEqual(model.album, 2)
-                press(Qt.Key_Select)
-                self.assertEqual(model.folder, "Clips")
-                press(Qt.Key_Back)
-                self.assertFalse(model.folder)
-                submit.assert_not_called()
-                press(Qt.Key_Up)
-                self.assertEqual(control.property("zone"), "attach")
-                press(Qt.Key_Select, "chat-attachButton")
+                QTest.qWait(60)
                 submit.assert_called_once()
-                press(Qt.Key_Select)
-                press(Qt.Key_Select)
-                press(Qt.Key_Escape, "chat-attachButton")
-                self.assertEqual(model.picked, 0)
+                self.assertEqual(submit.call_args.args[0], "sky.png")
+                self.assertEqual(chosen.asked, [("pick", 0)])
+                # "Other files" leads to the desktop's dialog.
+                chosen.paths = []
+                QTest.keyClick(window, Qt.Key_Select)
+                QTest.qWait(60)
+                self.assertEqual(chosen.asked[1:], [("pick", 0), ("attachments", "")])
                 submit.assert_called_once()
+            self.assertEqual(window.activeFocusItem().objectName(), "chat-attachButton")
+            submitted = chosen.styles[0]
+            self.assertEqual(files_picker.style(submitted)["scale"], window.property("scale"))
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def run_picker(self, probe, taken=0):
+        colors = dict.fromkeys(files_picker.COLORS, "#ff102030")
+        order = json.dumps({"style": {"scale": 1.2, **colors}, "taken": taken})
+
+        def opened(window, model):
+            window.setVisibility(QQuickWindow.Visibility.Windowed)
+            window.resize(1280, 720)
+            window.requestActivate()
+
+            def press(key):
+                QTest.keyClick(window, key)
+                QTest.qWait(60)
+                settled()
+
+            def settled():
+                for _ in range(120):
+                    focus = window.activeFocusItem()
+                    if not model.loading and focus and focus.objectName() == "mediaControls":
+                        return
+                    QTest.qWait(25)
+                self.fail("The picker did not take the focus.")
+
+            settled()
+            probe(window, model, press)
+
+        return files_picker.run(self.app, order, opened)
+
+    def test_remote_select_folder_back_and_attach(self):
+        album = self.movies / "Clips"
+        album.mkdir()
+        (album / "blue.png").write_bytes(self.photo)
+
+        def probe(window, model, press):
+            control = window.activeFocusItem()
+            self.assertEqual(model.rowCount(), 2)
+            self.assertEqual(control.property("zone"), "grid")
+            press(Qt.Key_Select)
+            self.assertEqual(model.picked, 1)
+            press(Qt.Key_Left)
+            press(Qt.Key_Down)
+            press(Qt.Key_Down)
+            press(Qt.Key_Select)
+            self.assertEqual(model.album, 2)
+            press(Qt.Key_Select)
+            self.assertEqual(model.folder, "Clips")
+            press(Qt.Key_Back)
+            self.assertFalse(model.folder)
+            press(Qt.Key_Up)
+            self.assertEqual(control.property("zone"), "attach")
+            QTest.keyClick(window, Qt.Key_Select)
+            QTest.qWait(300)
+
+        result = self.run_picker(probe)
+        self.assertEqual([Path(path).name for path, _ in result["files"]], ["blue.png"])
+        self.assertFalse(result["other"])
+
+    def test_infrared_keys_that_qt_does_not_know(self):
+        def raw(window, scan, symbol):
+            for edge in (QEvent.KeyPress, QEvent.KeyRelease):
+                event = QKeyEvent(edge, Qt.Key_unknown, Qt.NoModifier, scan, symbol, 0)
+                self.app.sendEvent(window, event)
+            QTest.qWait(60)
+
+        def probe(window, model, press):
+            raw(window, 360, 0x10081160)
+            self.assertEqual(model.picked, 1)
+            raw(window, 360, 0x10081160)
+            self.assertEqual(model.picked, 0)
+            raw(window, 182, 0)
+            QTest.qWait(300)
+            self.assertTrue(window.property("finished"))
+
+        self.assertEqual(self.run_picker(probe), {"files": [], "other": False})
+
+    def test_back_attaches_nothing_and_other_files_asks_for_the_dialog(self):
+        def leave(window, model, press):
+            press(Qt.Key_Select)
+            press(Qt.Key_Left)
+            QTest.keyClick(window, Qt.Key_Escape)
+            QTest.qWait(300)
+
+        def others(window, model, press):
+            press(Qt.Key_Left)
+            for _ in range(4):
+                press(Qt.Key_Down)
+            QTest.keyClick(window, Qt.Key_Select)
+            QTest.qWait(300)
+
+        self.assertEqual(self.run_picker(leave), {"files": [], "other": False})
+        self.assertEqual(self.run_picker(others), {"files": [], "other": True})
+
+    def test_only_colors_and_a_size_come_from_the_application(self):
+        good = {"scale": 1.0, **dict.fromkeys(files_picker.COLORS, "#80123456")}
+        self.assertEqual(files_picker.style(good)["bg"], "#123456")
+        for change in (
+            {"scale": 0},
+            {"scale": float("nan")},
+            {"fg": "red"},
+            {"fg": "image://x/y"},
+            {"bg": 3},
+        ):
+            with self.assertRaises((ValueError, TypeError)):
+                files_picker.style(good | change)

@@ -40,7 +40,7 @@ def build(repo, temp):
     return executable
 
 
-def synthetic_peer():
+def synthetic_peer(tcp):
     sys.path.insert(0, str(TOOLS.parent))
     from matty import voice_peer as media
 
@@ -57,12 +57,30 @@ def synthetic_peer():
     )
     if "pulsesrc" in media.PIPELINE or "pulsesink" in media.PIPELINE:
         raise RuntimeError("The pipeline has changed. Check device isolation.")
-    peer = media.Peer()
+    # The same limits as in a call, without a sound server.
+    folders = [p for p in sys.path if p.startswith("/")]
+    media.confine(read=folders, tcp=tcp, **media.LIMITS)
+    peer = media.Peer(tcp=tcp)
     address = Nice.Address.new()
     if not address.set_from_string("127.0.0.1") or not peer.ice.get_property("agent").add_local_address(
         address
     ):
         raise RuntimeError("Cannot bind ICE to loopback")
+
+    class Tone:
+        """The test tone in place of the microphone. It has no sound device to choose."""
+
+        def __init__(self, element):
+            self.element = element
+
+        def __getattr__(self, name):
+            return getattr(self.element, name)
+
+        def set_property(self, name, value):
+            if name != "device":
+                self.element.set_property(name, value)
+
+    peer.mic = Tone(peer.mic)
     audible = 0
 
     def probe(pad, info):
@@ -91,12 +109,21 @@ def read(process):
     return json.loads(process.stdout.readline())
 
 
-def exchange(client, server):
+def only(kind, text):
+    """Leave no other way to connect."""
+    rows = [r for r in text.splitlines() if not r.startswith("a=candidate:") or f" {kind} " in r.lower()]
+    if not any(r.startswith("a=candidate:") for r in rows):
+        raise RuntimeError(f"No {kind} candidate")
+    return "\r\n".join(rows) + "\r\n"
+
+
+def exchange(client, server, kind):
     offer = read(client)
     if "offer" not in offer:
         raise RuntimeError(offer.get("error", "Expected WebRTC offer"))
-    write(server, offer)
+    write(server, {"offer": only(kind, offer["offer"])})
     answer = read(server)
+    answer["answer"] = only(kind, answer["answer"])
     if any(
         " 127.0.0.1 " not in row for row in answer["answer"].splitlines() if row.startswith("a=candidate:")
     ):
@@ -121,22 +148,24 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         binary = build(args.plugin, Path(temp))
-        command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--synthetic-peer"]
-        with (
-            subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client,
-            subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server,
-        ):
-            try:
-                exchange(client, server)
-            finally:
-                for process in (client, server):
-                    if process.poll() is None:
-                        process.kill()
+        for kind in ("udp", "tcp"):
+            command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--synthetic-peer", kind]
+            with (
+                subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client,
+                subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server,
+            ):
+                try:
+                    exchange(client, server, kind)
+                finally:
+                    for process in (client, server):
+                        if process.poll() is None:
+                            process.kill()
+            print(f"Voice over {kind.upper()} passed.")
     print("Matty Plugin loopback passed.")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--synthetic-peer"]:
-        synthetic_peer()
+    if sys.argv[1:2] == ["--synthetic-peer"]:
+        synthetic_peer(sys.argv[2] == "tcp")
     else:
         main()

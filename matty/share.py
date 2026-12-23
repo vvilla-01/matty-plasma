@@ -3,16 +3,19 @@
 import json
 import os
 import re
+import socket
 import sys
 import time
 from urllib.parse import unquote
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
-from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusUnixFileDescriptor
 
 from .desktop import APP_ID
 from .extras import sensitive_command
-from .paste import INVALID, LIMIT_MESSAGE, MAX_FILES, Attachment, input_limit, local_path, snapshot
+from .files import desktop_files, named, receive, send
+from .local_files import CHANGED, INVALID, LIMIT_MESSAGE, MAX_FILES, local_path
+from .paste import reviewed
 
 SERVICE = APP_ID + ".Share"
 OBJECT = "/Share"
@@ -47,42 +50,48 @@ def plain_text(text, client=None):
 
 
 def selection(values):
+    """Open the files named on the command line, through the files helper."""
     if not 1 <= len(values) <= MAX_FILES:
         raise ValueError(LIMIT_MESSAGE)
-    files = []
+    names = []
     for value in values:
-        value = os.fspath(value)
-        if not value or "://" in value or ".." in value.split("/"):
+        name = os.fspath(value)
+        if not name or "://" in name or ".." in name.split("/"):
             raise ValueError(INVALID)
-        path = local_path(os.path.abspath(value))
-        files.append([str(path), snapshot(path)])
-    return json.dumps(files, ensure_ascii=False)
+        local_path(os.path.abspath(name))
+        names.append(name)
+    return [reviewed(desktop_files.argument(name)) for name in names]
 
 
-def offered_content(payload):
-    # The other process may be any app on the user's session bus. Do not stat,
-    # open or decode a path here. Only the user's Upload action can do that.
+def offered_text(payload):
+    # The other process may be any app on the user's session bus.
     if len(payload) > 65536:
         raise ValueError(INVALID)
-    rows = json.loads(payload)
-    if isinstance(rows, dict) and set(rows) == {"text"}:
-        return [], plain_text(rows["text"])
-    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_FILES:
+    content = json.loads(payload)
+    if not isinstance(content, dict) or set(content) != {"text"}:
+        raise ValueError(INVALID)
+    return plain_text(content["text"])
+
+
+def pack_files(items):
+    """One end of a socket that already holds the names and the open files."""
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with ours:
+        rows = [{"name": item.name, "folder": item.file.folder} for item in items]
+        send(ours, rows, [item.file.fd for item in items])
+    return theirs
+
+
+def offered_files(link):
+    """Files that are open already. The names are for the review only, and nothing is read before it."""
+    link.settimeout(0.5)
+    data, fds = receive(link)
+    items = [reviewed(file) for file in named(json.loads(data), fds)]
+    if not 1 <= len(items) <= MAX_FILES:
         raise ValueError(LIMIT_MESSAGE)
-    files = []
-    for row in rows:
-        if not isinstance(row, list) or len(row) != 2:
-            raise ValueError(INVALID)
-        path, stamp = local_path(row[0]), row[1]
-        if (
-            not isinstance(stamp, list)
-            or len(stamp) != 5
-            or not all(type(v) is int for v in stamp)
-            or not 0 <= stamp[2] <= input_limit(path)
-        ):
-            raise ValueError(INVALID)
-        files.append(Attachment(path.name, path, tuple(stamp)))
-    return files, ""
+    for item in items:
+        local_path(os.path.join(item.file.folder, item.name), clipboard=True)
+    return items
 
 
 class _Receiver(QObject):
@@ -98,7 +107,18 @@ class _Receiver(QObject):
 
     @Slot(str, result=bool)
     def Offer(self, payload):
-        return self.parent().offer(payload)
+        try:
+            return self.parent().offer(text=offered_text(payload))
+        except (ValueError, RecursionError):
+            return False
+
+    @Slot(QDBusUnixFileDescriptor, result=bool)
+    def OfferFiles(self, link):
+        try:
+            with socket.socket(fileno=os.dup(link.fileDescriptor())) as end:
+                return self.parent().offer(offered_files(end))
+        except (ValueError, KeyError, TypeError, IndexError, OSError, RecursionError):
+            return False
 
 
 class Share(QObject):
@@ -118,23 +138,22 @@ class Share(QObject):
         try:
             if files and text is not None:
                 raise ValueError("Share either files or text.")
-            payload = selection(files) if files else ""
-            if text is not None:
-                payload = json.dumps({"text": plain_text(text)}, ensure_ascii=False)
+            files = selection(files) if files else []
+            text = "" if text is None else plain_text(text)
         except (ValueError, OSError) as exc:
             print(exc, file=sys.stderr)
             return 1
         bus = QDBusConnection.sessionBus()
         if not primary:
-            status = self._forward(bus, payload, background)
+            status = self._forward(bus, files, text, background)
             if status == 0:
                 return 0
             # A closing owner may vanish during activation. Never replay a
             # share or bypass the kernel lock on an activation timeout.
-            if payload or not recover or not recover():
+            if files or text or not recover or not recover():
                 print(
-                    "Could not share. Check the existing Matty window."
-                    if payload
+                    "Could not share. Check the existing Matty window, or restart it after an update."
+                    if files or text
                     else "Matty is already running. Check the current window or wait for it to finish closing.",
                     file=sys.stderr,
                 )
@@ -159,7 +178,7 @@ class Share(QObject):
                 )
         if background and not self._bus:
             return 0
-        if payload and not self.offer(payload):
+        if (files or text) and not self.offer(files, text):
             return 1
         return None
 
@@ -174,23 +193,30 @@ class Share(QObject):
         return reply.type() != QDBusMessage.ReplyMessage or reply.arguments() != [False]
 
     @staticmethod
-    def _forward(bus, payload, background):
+    def _forward(bus, files, text, background):
         if background:
             return 0
         # A concurrent launch can win the profile lock just before exporting
         # /Share. Only retry a missing owner, never replay a delivered offer.
         if bus.isConnected():
             token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
-            use_token = not payload and bool(_TOKEN.fullmatch(token))
-            method = "Offer" if payload else "ActivateWithToken" if use_token else "Activate"
+            use_token = not (files or text) and bool(_TOKEN.fullmatch(token))
+            method, argument = "Activate", None
+            if files:
+                with pack_files(files) as link:
+                    method, argument = "OfferFiles", QDBusUnixFileDescriptor(link.fileno())
+            elif text:
+                method, argument = "Offer", json.dumps({"text": text}, ensure_ascii=False)
+            elif use_token:
+                method, argument = "ActivateWithToken", token
             call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, method)
             call.setAutoStartService(False)
-            if payload or use_token:
-                call.setArguments([payload or token])
+            if argument is not None:
+                call.setArguments([argument])
             until = time.monotonic() + 1
             while True:
                 # First-time QML compilation can delay activation past three seconds.
-                reply = bus.call(call, QDBus.Block, 3000 if payload else 6000)
+                reply = bus.call(call, QDBus.Block, 3000 if files or text else 6000)
                 if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
                     return 0
                 if use_token and reply.errorName() == "org.freedesktop.DBus.Error.UnknownMethod":
@@ -238,19 +264,15 @@ class Share(QObject):
             self._show(token=token)
         return True
 
-    def offer(self, payload):
+    def offer(self, files=(), text=""):
         if self._closed:
-            return False
-        try:
-            files, text = offered_content(payload)
-        except (ValueError, RecursionError):
             return False
         if self._files or self._text:
             if self._client:
                 self._show()
                 self._client.feedback.emit("Finish or cancel the previous share first.")
             return False
-        self._files, self._text = files, text
+        self._files, self._text = list(files), text
         if self._show:
             self._show()
         self.changed.emit()
@@ -263,8 +285,7 @@ class Share(QObject):
     @Property("QVariantList", notify=changed)
     def files(self):
         return [
-            dict(name=file.name, folder=str(file.path.parent), size=file.expected[2])
-            for file in self._files
+            dict(name=item.name, folder=item.file.folder, size=item.expected[2]) for item in self._files
         ]
 
     @Slot()
@@ -319,8 +340,8 @@ class Share(QObject):
         self.cancel()
         uploaded = False
         try:
-            if any(snapshot(item.path) != item.expected for item in files):
-                raise ValueError("A file changed. Share the files again to review them.")
+            if any(item.file.identity() != item.expected for item in files):
+                raise ValueError(CHANGED)
             for item in files:
                 if context != client._paste_context() or not client._can_upload():
                     break

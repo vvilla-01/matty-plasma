@@ -3,6 +3,7 @@
 import html
 import json
 import re
+from itertools import takewhile
 from urllib.parse import parse_qs, urlsplit
 
 from PySide6.QtCore import QRegularExpression
@@ -30,7 +31,36 @@ def status_text(user):
         return ""
 
 
-def markdown(text, custom=None):
+# The time for a table grows with the square of its rows, so a short message
+# could keep the window busy for minutes. People read far smaller ones in a chat.
+MAX_CELLS = 1000
+MAX_TEXT = 16384  # As in a Mattermost post.
+_TABLE = re.compile(r"(?m)^(?=[^\n]*-)[ \t\v\f>*+\d.)|:-]*\|[ \t\v\f|:-]*$")
+
+
+class Tables:
+    """How much of the tables in one post is shown as a table. The rest stays text."""
+
+    def __init__(self):
+        self.cells = MAX_CELLS
+
+    def check(self, match):
+        if self.cells >= 0:
+            after = match.string[match.end() :].split("\n", MAX_CELLS + 1)[1:]
+            rows = 2 + sum(1 for _ in takewhile(lambda line: line.strip(" \t"), after))
+            self.cells -= (match[0].count("|") + 1) * rows
+        # Without this line under the titles, the rest is no table.
+        return match[0] if self.cells >= 0 else match[0].replace("|", "\\|")
+
+    def limit(self, text):
+        text = re.sub("\r\n?", "\n", text)
+        return _TABLE.sub(self.check, text) if "|" in text else text
+
+
+def markdown(text, custom=None, tables=None):
+    if len(text) > MAX_TEXT:
+        text = text[:MAX_TEXT] + "…"
+
     def inline(match):
         if match["post"]:
             return f"[{match[0]}]({match[0]})"
@@ -45,10 +75,10 @@ def markdown(text, custom=None):
             return f"[{match[0]}](matty-emoji:{custom[name]})"
         return match[0]
 
-    text = TOKENS.sub(inline, text)
+    text = TOKENS.sub(inline, (tables or Tables()).limit(text))
     # No raw HTML and no image sources. Even reference-style images must not cause
     # a request from a TextEdit, so remove all images from the parsed document.
-    text = re.sub(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
+    text = re.sub(r"!\[([^\[\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
     doc = QTextDocument()
     doc.setMarkdown(
         text,
@@ -126,17 +156,18 @@ def rich_parts(text, body, custom):
         return [{"html": body}] if text else []
     result = []
     cursor = 0
+    tables = Tables()
     for m in FENCE.finditer(text):
         prefix = text[cursor : m.start()].strip("\n")
         if prefix:
-            result.append({"html": markdown(prefix, custom)})
+            result.append({"html": markdown(prefix, custom, tables)})
         result.append({"code": m["code"].removesuffix("\n"), "language": m["lang"]})
         cursor = m.end()
         if len(result) > 60:
             break
     tail = text[cursor:].strip("\n")
     if tail:
-        result.append({"html": markdown(tail, custom)})
+        result.append({"html": markdown(tail, custom, tables)})
     return result
 
 
@@ -560,7 +591,7 @@ def beside_card(message, card):
 # Keep Markdown labels, code, and other URLs separate from the address the image replaces.
 _GIF_TOKEN = re.compile(
     r"(?P<code>`+[^`]*`+)|"
-    r"(?P<image>!?)\[(?P<label>[^\]\n]*)\]\((?P<markdown>(?:https?://|/api/v4/)[^\s)<>]+)(?:\s+\"[^\"]*\")?\)|"
+    r"(?P<image>!?)\[(?P<label>[^\[\]\n]{0,1000})\]\((?P<markdown>(?:https?://|/api/v4/)[^\s)<>]+)(?:\s+\"[^\"]*\")?\)|"
     r"<(?P<angle>https?://[^\s<>]+)>|"
     r"(?<![\w/\[(])(?P<bare>https?://[^\s<>`]+)",
     re.I,
@@ -648,6 +679,8 @@ def beside_gifs(text, ready):
         address = _gif_address(match)
         if not address or address not in ready:
             return match[0]
+        if match["image"] and text[: match.start()].endswith("[") and text.startswith("](", match.end()):
+            return match[0]  # All there is to click on in the link around it.
         if match["markdown"] and not match["image"]:
             label = match["label"].strip()
             if label != address and label.lower() not in ("", "gif", "giphy"):
@@ -655,6 +688,46 @@ def beside_gifs(text, ready):
         return match[0][len(address) :] if match["bare"] else ""
 
     return _GIF_TOKEN.sub(omit, text).strip()
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _rows(value, limit):
+    """Only objects, and no more than anyone would read, whatever a server sends."""
+    return [v for v in value if isinstance(v, dict)][:limit] if isinstance(value, list) else []
+
+
+def _attachments(value):
+    """The cards of an integration, or of any member who writes the same into a message."""
+    left, tables = 2 * MAX_TEXT, Tables()
+
+    def short(row, *keys):
+        nonlocal left
+        for key in keys:
+            text = row.get(key)
+            text = text if isinstance(text, str) else "" if text is None else json.dumps(text)
+            row[key] = text if len(text) <= left else text[:left] + "…"
+            left -= min(left, len(text))
+        return row
+
+    result = []
+    for card in _rows(value, 20):
+        card = short(dict(card), "pretext", "author_name", "title", "text", "fallback", "footer")
+        card.update({key: tables.limit(card[key]) for key in ("text", "fallback")})
+        card["fields"] = [short(dict(field), "title", "value") for field in _rows(card.get("fields"), 50)]
+        card["actions"] = [
+            dict(act, options=_rows(act.get("options"), 200)) for act in _rows(card.get("actions"), 25)
+        ]
+        result.append(card)
+    return result
+
+
+def unreadable(post):
+    """What remains of a post with content that Matty cannot show."""
+    kept = ("id", "user_id", "channel_id", "root_id", "create_at", "update_at")
+    return {key: post[key] for key in kept if key in post} | {"message": "*This message cannot be shown.*"}
 
 
 def decorate_people(row, users):
@@ -665,7 +738,7 @@ def decorate_people(row, users):
         if user is not None
         else {
             "id": row.get("user_id", ""),
-            "username": (row.get("props") or {}).get("override_username") or "…",
+            "username": str(_mapping(row.get("props")).get("override_username") or "…")[:128],
         }
     )
     if row["reacts"]:
@@ -677,9 +750,10 @@ def decorate_people(row, users):
 
 def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
     p = dict(post)
-    meta = p.get("metadata") or {}
-    props = p.get("props") or {}
+    p["metadata"] = meta = _mapping(p.get("metadata"))
+    p["props"] = props = _mapping(p.get("props"))
     p["message"] = p.get("message") or ""
+    p["type"] = p.get("type") or ""
     p["body"] = body if body is not None else markdown(p["message"], custom)
     custom = custom or {}
     p["custom"] = [
@@ -687,15 +761,12 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
         for n in dict.fromkeys(re.findall(r":([a-zA-Z0-9_+-]+):", p["message"]))
         if n in custom
     ][:20]
-    p["files"] = meta.get("files") or [{"id": x, "name": "Attachment"} for x in p.get("file_ids") or []]
-    p["attachments"] = [v for v in props.get("attachments") or [] if isinstance(v, dict)]
+    p["files"] = _rows(meta.get("files"), 50) or [
+        {"id": x, "name": "Attachment"} for x in p.get("file_ids") or []
+    ]
+    p["attachments"] = _attachments(props.get("attachments"))
     p["saved"] = p["id"] in saved
-    if (
-        not p["message"]
-        and not p["files"]
-        and not p["attachments"]
-        and p.get("type", "").startswith("custom_")
-    ):
+    if not p["message"] and not p["files"] and not p["attachments"] and p["type"].startswith("custom_"):
         p["message"] = p["type"].replace("_", " ")
         p["body"] = markdown(p["message"])
     # The client caches body by the original text. Two identical messages can have different embeds.
@@ -752,8 +823,10 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
         ):
             p["links"].append(card["url"])
     reactions = {}
-    for r in meta.get("reactions") or []:
-        name = r.get("emoji_name", "")
+    for r in _rows(meta.get("reactions"), 10_000):
+        name, person = r.get("emoji_name"), r.get("user_id")
+        if not isinstance(name, str) or not isinstance(person, str):
+            continue
         entry = reactions.setdefault(
             name,
             {
@@ -763,7 +836,7 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 "ids": [],
             },
         )
-        entry["ids"].append(r["user_id"])
+        entry["ids"].append(person)
     p["reacts"] = list(reactions.values())
     decorate_people(p, users)
     return p

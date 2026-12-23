@@ -185,9 +185,12 @@ class TwitchTests(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         program = Path(d) / "browser"
         self.enterContext(patch("matty.sso_process.HELPER", str(program)))
+        sound = "unix:/run/user/7/matty-plasma-sound/12-34"
+        self.enterContext(patch.dict(os.environ, PULSE_SERVER=sound))
         line = player_line(SITE + PATH, True)
         program.write_text(
             "#!/usr/bin/python3 -IB\nimport sys,os\n"
+            f"assert os.environ['PULSE_SERVER']=={sound!r}\n"
             f"assert sys.stdin.buffer.raw.readline(4098)=={line!r}\n"
             "assert os.read(0, 1)==b'M'\n"
             "os.write(1, b'M')\n"

@@ -4,6 +4,7 @@ import html
 import re
 import secrets
 import time
+import weakref
 from pathlib import Path
 from threading import Event
 from urllib.parse import quote, unquote, urlsplit
@@ -17,11 +18,12 @@ from . import reactions, spotify, unreads, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
-from .config import PERSONAL, atomic, normalize, read, valid_qube_target, validate
+from .config import PERSONAL, normalize, read, valid_qube_target, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
-from .formatting import BROADCASTS, decorate, decorate_people, display
-from .media_picker import MediaPicker
+from .files import desktop_files
+from .formatting import BROADCASTS, decorate, decorate_people, display, unreadable
+from .media import filename
 from .media_privacy import recording_type
 from .network import valid_token
 from .outbox import Outbox
@@ -30,9 +32,9 @@ from .paste import (
     MAX_FILES,
     WORKER_THRESHOLD,
     Attachment,
+    Unnamed,
     prepare,
-    snapshot,
-    upload_name,
+    reviewed,
 )
 from .plugin import looks_like_token
 from .preload import LoadAhead, merge_changes, watermark
@@ -80,6 +82,10 @@ class Client(QObject):
     resultsChanged = Signal()
     finderFinished = Signal(str)
     feedback = Signal(str)
+    choosingChanged = Signal()
+    choosing = Property(bool, lambda self: desktop_files.dialogs > 0, notify=choosingChanged)
+    attachmentsChosen = Signal()
+    settingsImported = Signal()
     focusComposer = Signal(str)
     tvKeyboard = Signal(QObject)
     posted = Signal()
@@ -211,7 +217,6 @@ class Client(QObject):
     rootId = prop("rootId", str, navigation)
     following = prop("following", bool, navigation)
     attachments = prop("attachments", LIST, changed)
-    mediaPicker = Property(QObject, lambda s: s._media_picker, constant=True)
     results = prop("results", LIST, resultsChanged)
     searching = prop("searching", bool, resultsChanged)
     searchError = prop("searchError", str, resultsChanged)
@@ -387,10 +392,11 @@ class Client(QObject):
         self._quitting = False
         self._ahead = LoadAhead(self)
         self._upload_previews = UploadPreviews(self)
-        self._media_picker = MediaPicker(self)
         self._names_timer = QTimer(self, singleShot=True, interval=1500)
         self._names_timer.timeout.connect(self._save_names)
         self.sessionEnded.connect(self._names_timer.stop)
+        self.sessionEnded.connect(desktop_files.dismiss)
+        desktop_files.watcher = weakref.WeakMethod(self._dialogs_changed)
         self._catchup = QTimer(self, singleShot=True)
         self._catchup.timeout.connect(self._retry_catchup)
         self.sessionEnded.connect(self._catchup.stop)
@@ -798,50 +804,74 @@ class Client(QObject):
             self.config.default = next(iter(s["url"] for s in self.config.servers), "")
         self._save()
 
-    @Slot(QUrl, bool)
-    def configFile(self, url, export):
-        if not url.isLocalFile():
-            return
+    @Slot()
+    def exportSettings(self):
+        def saving(saving, error):
+            if saving is None:
+                if error:
+                    self.feedback.emit(error)
+                return
+            self._save_file(
+                saving, self.config.public(), "Saved public server settings without credentials."
+            )
+
+        desktop_files.save("settings", "matty-settings.json", saving)
+
+    def _save_file(self, saving, data, message):
+        """Write a complete file to where the person chose to have it."""
         try:
-            path = Path(url.toLocalFile())
-            if export:
-                self.config.save(path)
-                self.feedback.emit("Saved public server settings without credentials.")
-            else:
-                data = read(path)
-                # Imported profiles are defaults only. Keep live origins visible
-                # and never use the imported list to initiate a connection.
-                urls = {entry["url"] for entry in data["servers"]}
-                data["servers"].extend(
-                    s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
-                )
-                previous_layout = self._collapsed_threads
-                self.config.load(data)
-                self.config.settings["startMinimized"] = False
-                if not self._template and not self._demo:
-                    if not (self.config.settings["remember"] and self.config.settings["autoConnect"]):
-                        self._startup = ""
-                        for account in list(self._accounts.values()):
-                            if not account.user:
-                                self._drop_account(account)
-                    if not self.config.settings["remember"]:
-                        self.config.settings.update(
-                            autoConnect=False, cache=False, preload=False, keepOutbox=False
-                        )
-                        for site in self._history_sites():
-                            self._forget_credentials(site)
-                if not (self.config.settings["remember"] and self.config.settings["cache"]):
-                    # The old server list is still available until _save refreshes it.
-                    self._disable_history()
-                elif not self.config.settings["keepOutbox"]:
-                    self._disable_outbox()
-                self._clear_login()
-                if previous_layout != self._collapsed_threads:
-                    self._thread_layout_changed()
-                self._save()
-                if self._accounts:
-                    self._persist_accounts()
-                self.feedback.emit("Settings imported.")
+            saving.write(data)
+        except OSError:
+            pass  # The helper then reports an incomplete file.
+        saving.commit(lambda error: self.feedback.emit(error or message))
+
+    @Slot()
+    def importSettings(self):
+        def chosen(picked, error):
+            if error:
+                self.feedback.emit(error)
+            elif picked:
+                self._import(picked[0])
+                self.settingsImported.emit()
+
+        desktop_files.choose("settings", chosen)
+
+    def _import(self, file):
+        try:
+            data = read(file)
+            # Imported profiles are defaults only. Keep live origins visible
+            # and never use the imported list to initiate a connection.
+            urls = {entry["url"] for entry in data["servers"]}
+            data["servers"].extend(
+                s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
+            )
+            previous_layout = self._collapsed_threads
+            self.config.load(data)
+            self.config.settings["startMinimized"] = False
+            if not self._template and not self._demo:
+                if not (self.config.settings["remember"] and self.config.settings["autoConnect"]):
+                    self._startup = ""
+                    for account in list(self._accounts.values()):
+                        if not account.user:
+                            self._drop_account(account)
+                if not self.config.settings["remember"]:
+                    self.config.settings.update(
+                        autoConnect=False, cache=False, preload=False, keepOutbox=False
+                    )
+                    for site in self._history_sites():
+                        self._forget_credentials(site)
+            if not (self.config.settings["remember"] and self.config.settings["cache"]):
+                # The old server list is still available until _save refreshes it.
+                self._disable_history()
+            elif not self.config.settings["keepOutbox"]:
+                self._disable_outbox()
+            self._clear_login()
+            if previous_layout != self._collapsed_threads:
+                self._thread_layout_changed()
+            self._save()
+            if self._accounts:
+                self._persist_accounts()
+            self.feedback.emit("Settings imported.")
         except (OSError, ValueError) as e:
             self.feedback.emit(str(e))
 
@@ -1561,7 +1591,6 @@ class Client(QObject):
             self.playback.stop()
         self._ahead.reset()
         self._upload_previews.shutdown()
-        self._media_picker.shutdown()
         self._names_timer.stop()
         self._catchup.stop()
         self.disconnectServer()
@@ -2579,14 +2608,19 @@ class Client(QObject):
                 # while the divider and author grouping are recomputed below.
                 row = cached.copy()
             else:
-                row = decorate(
-                    p,
-                    self.users,
-                    self.flagged,
-                    self._html.get(text),
-                    self._custom,
-                    link_previews=previews,
-                )
+                try:
+                    row = decorate(
+                        p,
+                        self.users,
+                        self.flagged,
+                        self._html.get(text),
+                        self._custom,
+                        link_previews=previews,
+                    )
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    # One strange post must not hide all the others.
+                    row = decorate(unreadable(p), self.users, self.flagged, custom=self._custom)
+                    text = ""
                 row["localOnly"] = False
                 if row.get("clip") or row.get("plan"):
                     row["shareOwner"] = self.plugin.shareOwner
@@ -4014,7 +4048,12 @@ class Client(QObject):
         self._paste = None
         context = self._paste_context()
         try:
-            prepared = prepare(QGuiApplication.clipboard().mimeData(), len(self._attachments))
+            prepared = prepare(
+                QGuiApplication.clipboard().mimeData(), len(self._attachments), desktop_files.received
+            )
+        except Unnamed as exc:
+            self._choose_named(exc.args[0])
+            return {"handled": True}
         except (ValueError, OSError) as exc:
             self.feedback.emit(str(exc))
             return {"handled": True}
@@ -4057,19 +4096,84 @@ class Client(QObject):
             except (ValueError, OSError) as exc:
                 self.feedback.emit(str(exc))
 
-    @Slot(QUrl)
-    def upload(self, url):
-        if not self._can_upload() or not url.isLocalFile():
-            self.feedback.emit("File sharing requires a server and a local file.")
+    def _dialogs_changed(self):
+        self.choosingChanged.emit()
+
+    def _can_attach(self):
+        if not self._can_upload():
+            self.feedback.emit("File sharing requires an active server conversation.")
+        elif len(self._attachments) >= MAX_FILES:
+            self.feedback.emit(LIMIT_MESSAGE)
+        else:
+            return True
+        return False
+
+    def _attach(self, files, error, context):
+        """Add what the person picked to the conversation that was open then."""
+        if files and (context != self._paste_context() or not self._can_upload() or self._sending):
+            return self.feedback.emit("Conversation changed. Attach your files again.")
+        if len(files) + len(self._attachments) > MAX_FILES:
+            return self.feedback.emit(LIMIT_MESSAGE)
+        for file in files:
+            try:
+                item = reviewed(file)
+                self._upload_bytes(item.name, item.source())
+            except (ValueError, OSError) as exc:
+                self.feedback.emit(str(exc))
+        if error:
+            self.feedback.emit(error)
+
+    @Slot()
+    def chooseAttachments(self, folder=""):
+        if not self._can_attach():
             return
-        path = Path(url.toLocalFile())
+        context = self._paste_context()
+
+        def chosen(files, error):
+            self._attach(files, error, context)
+            self.attachmentsChosen.emit()
+
+        desktop_files.choose("attachments", chosen, folder)
+
+    def _choose_named(self, path):
+        """The other program told only the names. The person has to confirm them in the desktop's dialog."""
+        self.feedback.emit("Choose the files again to attach them.")
+        self.chooseAttachments(str(Path(path).parent))
+
+    @Slot(MAP)
+    def pickMedia(self, style):
+        """The picker for a remote control. It is a program of its own, so give it Matty's colors."""
+        if not self._can_attach():
+            return
+        context = self._paste_context()
+
+        def chosen(files, other, error):
+            self._attach(files, error, context)
+            if other and not error:
+                self.chooseAttachments()
+            else:
+                self.attachmentsChosen.emit()
+
+        desktop_files.pick(style, len(self._attachments), chosen)
+
+    @Slot(str, LIST)
+    def dropFiles(self, key, urls):
+        """A drag carries a one-time key for its files. Matty never opens them by name."""
+        key = key.rstrip("\0")
+        if not self._can_attach():
+            return
+        names = [url.toLocalFile() for url in urls if url.isLocalFile() and not url.host()]
+        if not key:
+            if names:
+                self._choose_named(names[0])
+            else:
+                self.feedback.emit("Drop local files only.")
+            return
         try:
-            if len(self._attachments) >= MAX_FILES:
-                raise ValueError(LIMIT_MESSAGE)
-            selected = Attachment(upload_name(path.name), path, snapshot(path))
-            self._upload_bytes(selected.name, selected.source())
-        except (ValueError, OSError) as exc:
-            self.feedback.emit(str(exc))
+            files, error = desktop_files.received(key, dropped=True)
+        except ValueError as exc:
+            files, error = [], str(exc)
+        self._attach(files, error, self._paste_context())
 
     def _upload_bytes(self, name, file):
         items = self._attachments
@@ -4168,22 +4272,33 @@ class Client(QObject):
             self._upload_previews.cancel(item.get("pending"))
             self.changed.emit()
 
-    @Slot(str, QUrl)
-    def download(self, key, url):
-        if not url.isLocalFile() or not re.fullmatch(r"[a-zA-Z0-9]+", key):
+    @Slot(str, str)
+    def download(self, key, name):
+        """Ask where to save an attachment, then load it."""
+        if not re.fullmatch(r"[a-zA-Z0-9]+", key):
             return
+        owner = self.api.epoch, self._site, self._myId
 
-        def done(data, error, *_):
+        def chosen(saving, error):
             if error:
                 self.feedback.emit(error)
+            if saving is None:
                 return
-            try:
-                atomic(Path(url.toLocalFile()), data, export=True)
-                self.feedback.emit("Attachment saved.")
-            except OSError as exc:
-                self.feedback.emit(str(exc))
+            if owner != (self.api.epoch, self._site, self._myId):
+                saving.cancel()
+                self.feedback.emit("Account changed. Save the attachment again.")
+                return
 
-        self.req("GET", "/files/" + key, done, raw=True, media=True)
+            def done(data, error, *_):
+                if error:
+                    saving.cancel()
+                    self.feedback.emit(error)
+                else:
+                    self._save_file(saving, data, "Attachment saved.")
+
+            self.req("GET", "/files/" + key, done, raw=True, media=True)
+
+        desktop_files.save("attachment", filename(name), chosen)
 
     @Property(QObject, constant=True)
     def channelAdmin(self):

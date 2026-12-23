@@ -10,6 +10,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
+from matty.command_line import arguments, tv_layout
 from matty.config import Config, address, normalize, validate
 from matty.extra_admin import roles_for, session_row, update_info
 from matty.extras import Extras, sensitive_command, valid_submission
@@ -46,31 +47,24 @@ class Offline(unittest.TestCase):
             cfg.save()
             self.assertFalse(cfg.path.exists())
             path = Path(temp) / "export.json"
-            cfg.save(path)
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            path.write_bytes(cfg.public())
             self.assertEqual(Config(path, True).default, "https://chat.example.org")
             self.assertNotIn("password", path.read_text())
 
-    def test_protected_export_is_checked_before_replace(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "defaults.json"
-            path.write_bytes(b"untouched")
-            cfg = Config(template=True)
-            with (
-                patch.object(Path, "read_bytes", return_value=b"user:role:matty_plasma_t:s0"),
-                patch("os.getxattr", return_value=b"user:object_r:user_home_t:s0") as label,
-            ):
-                with self.assertRaisesRegex(FileExistsError, "new filename"):
-                    cfg.save(path)
-                self.assertEqual(path.read_text(), "untouched")
-                label.return_value = b"user:object_r:matty_plasma_export_t:s0"
-                cfg.save(path)
-                self.assertIn("servers", path.read_text())
-                alias = path.with_suffix(".link")
-                alias.symlink_to(path)
-                with self.assertRaises(FileExistsError):
-                    cfg.save(alias)
-                self.assertTrue(alias.is_symlink())
+    def test_the_files_helper_learns_of_a_layout_for_a_remote_control(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=temp):
+            cfg = Config()
+            for mode in ("Bigscreen", "Auto"):
+                cfg.settings["mode"] = mode
+                cfg.save()
+                for words, expected in (
+                    ([], mode == "Bigscreen"),
+                    (["--bigscreen"], True),
+                    (["--desktop"], False),
+                    (["--template"], False),
+                ):
+                    with patch("sys.argv", ["matty-plasma", *words]):
+                        self.assertEqual(tv_layout(arguments()), expected, (mode, words))
 
     def test_secrets_and_duplicates_rejected(self):
         server = {"name": "Community", "url": "https://chat.example.org"}

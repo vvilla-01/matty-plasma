@@ -11,6 +11,7 @@ from PySide6.QtWebSockets import QWebSocket
 from . import __version__
 from .config import normalize
 from .offline import direct
+from .server_json import loads
 
 REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
@@ -253,8 +254,8 @@ class Transport(QObject):
                 200 <= status < 300 or status == 304
             ) and reply.error() == QNetworkReply.NetworkError.NoError
             try:
-                data = buf if raw and good else json.loads(buf) if buf else {}
-            except (ValueError, RecursionError):
+                data = buf if raw and good else loads(buf) if buf else {}
+            except ValueError:
                 data = None
                 error = "Unexpected response. Check the server address and path."
             if not good:
@@ -364,8 +365,8 @@ class Transport(QObject):
             if not current():
                 return
             try:
-                obj = json.loads(msg)
-            except (ValueError, RecursionError):
+                obj = loads(msg)
+            except ValueError:
                 return
             if not isinstance(obj, dict):
                 return

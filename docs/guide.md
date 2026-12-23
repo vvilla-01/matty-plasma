@@ -194,7 +194,7 @@ Matty clips open full screen with focus on the picture. **OK** pauses or resumes
 
 **Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
 
-On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
+On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. After changing the layout to Bigscreen in Settings, restart Matty so that Save goes straight to Downloads. Until then it asks where to save. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
 The tray menu lets you mute the microphone, leave a call, mute playback or stop the player while another workspace is open. When you minimize or hide Matty or lock Plasma, live WHEP audio can continue with video decoding paused. A live WHEP stream muted in the background for five uninterrupted minutes stops. Showing Matty or unmuting the stream resets the timer. Clips are exempt.
 

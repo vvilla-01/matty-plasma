@@ -59,7 +59,7 @@ class Workspace(unittest.TestCase):
         self.assertTrue(window.call_args.kwargs["minimized"])
         self.assertEqual(window.call_args.args[1].resume_sites, [site])
         export = Path.home() / "defaults.json"
-        cfg.save(export)
+        export.write_bytes(cfg.public())
         self.assertNotIn("startMinimized", json.loads(export.read_bytes())["settings"])
         self.assertFalse(Config(export, True).settings["startMinimized"])
         with self.assertRaises(ValueError):
@@ -78,7 +78,7 @@ class Workspace(unittest.TestCase):
         self.assertTrue(share.activate())
         share.bind(Mock(), show)
         show.assert_called_once()
-        share.offer(json.dumps({"text": "Draft for review"}))
+        share.offer(text="Draft for review")
         share.activate()
         self.assertEqual(share.text, "Draft for review")
         self.assertFalse(share.files)

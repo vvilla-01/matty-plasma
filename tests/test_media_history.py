@@ -14,8 +14,9 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
+from chosen import Chosen
 from decoding import settle
-from PySide6.QtCore import QBuffer, QIODevice, Qt, QUrl
+from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -70,6 +71,7 @@ class EncryptedMedia(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.temp = Path(temp)
+        self.chosen = Chosen(self)
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp))
         self.wallet = self.enterContext(patch("matty.client.Wallet")).return_value
         self.wallet.get.return_value = {"uid": USER, "key": KEY}
@@ -303,7 +305,8 @@ class EncryptedMedia(unittest.TestCase):
                 elif action == "import":
                     file = self.temp / "public.json"
                     file.write_text(json.dumps({"settings": {"cache": False}}))
-                    c.configFile(QUrl.fromLocalFile(str(file)), False)
+                    self.chosen.paths = [file]
+                    c.importSettings()
                 elif action == "forget":
                     c.forget(SITE)
                 else:

@@ -1,4 +1,8 @@
-"""One disposable, audio-only WebRTC peer. No access token or HTTP in this process."""
+"""One disposable, audio-only WebRTC peer, away from Matty's session and files.
+
+It sends the microphone and plays what others say. It reaches the sound server
+and the voice server, but no address, access token, HTTP or desktop bus.
+"""
 
 import ipaddress
 import json
@@ -6,6 +10,31 @@ import os
 import re
 import sys
 import threading
+
+if __package__:
+    from . import live_worker
+    from .confine import MIB, confine
+    from .sdp import answer_lines
+else:
+    here = os.path.dirname(os.path.abspath(__file__))
+    # Not this directory. Its module names must not shadow others.
+    sys.path[:] = [os.path.dirname(here), *(p for p in sys.path if p != here)]
+    from matty import live_worker
+    from matty.confine import MIB, confine
+    from matty.sdp import answer_lines
+
+# Nothing else is ever loaded, so no other decoder or source can be reached.
+PLUGINS = """
+coreelements app webrtc nice dtls srtp sctp rtp rtpmanager udp opus audioconvert audioresample
+audiotestsrc audiomixer volume level webrtcdsp pulseaudio
+""".split()
+NEEDED = """
+webrtcbin nicesrc nicesink appsink sctpenc dtlssrtpenc opusenc opusdec rtphdrextclientaudiolevel
+webrtcdsp pulsesink pulsesrc
+""".split()
+
+# The sound library shares samples in files of up to 64 MiB.
+LIMITS = dict(memory=2048 * MIB, output=128 * MIB, files=256, network=True)
 
 # The command pipe is private to the application. Neither the plugin nor the
 # remote data channel gets to issue commands, select a device or supply a URI.
@@ -19,30 +48,19 @@ def send(**event):
 
 def load_gst():
     global Gst, GstWebRTC, GstSdp, GLib
-    import gi
+    from gi.repository import GLib
 
-    for module in ("Gst", "GstWebRTC", "GstSdp", "GstRtp"):
-        gi.require_version(module, "1.0")
-    from gi.repository import GLib, Gst, GstRtp, GstSdp, GstWebRTC  # noqa: F401
+    modules = "Gst", "GstWebRTC", "GstSdp", "GstRtp"
+    Gst, GstWebRTC, GstSdp, _ = live_worker.load(PLUGINS, NEEDED, modules)
 
-    Gst.init(None)
-    if not all(
-        Gst.ElementFactory.find(name)
-        for name in (
-            "webrtcbin",
-            "nicesrc",
-            "nicesink",
-            "sctpenc",
-            "dtlssrtpenc",
-            "opusenc",
-            "opusdec",
-            "rtphdrextclientaudiolevel",
-            "webrtcdsp",
-            "pulsesink",
-            "pulsesrc",
-        )
-    ):
-        raise ImportError("Missing WebRTC or audio elements")
+
+ELSEWHERE = "This call needs a sound server on this computer. PULSE_SERVER names another one."
+
+
+def sound_socket(server):
+    """The path of the only sound server this process may use."""
+    path = server.removeprefix("unix:")
+    return path if path.startswith("/") else ""
 
 
 def voice_offer(text, *, tcp=False):
@@ -90,11 +108,13 @@ def voice_offer(text, *, tcp=False):
 
 
 def check_answer(text, *, allow_loopback=False, tcp=False):
-    """The plugin advertises only literal IPv4 host candidates on its voice port."""
-    if not isinstance(text, str) or len(text) > 65536 or "\x00" in text:
-        raise ValueError("Invalid answer")
+    """The plugin advertises only literal IPv4 host candidates on its voice port.
+
+    Returns the checked lines, so that GStreamer reads nothing but these.
+    """
     candidates = 0
-    for line in text.splitlines():
+    lines = answer_lines(text)
+    for line in lines:
         if line.startswith("m=") and not line.startswith(("m=audio ", "m=application ")):
             raise ValueError("Unexpected media")
         if line.lower().startswith("a=candidate:"):
@@ -121,6 +141,7 @@ def check_answer(text, *, allow_loopback=False, tcp=False):
             candidates += 1
     if not 0 < candidates <= 128:
         raise ValueError("Missing or excessive candidates")
+    return "\r\n".join(lines) + "\r\n"
 
 
 # The two audio generators carry digital silence only. The first sustains the
@@ -246,7 +267,7 @@ class Peer:
             send(error="GStreamer could not offer four voice tracks with audio levels.")
 
     def _apply(self, text, allow_loopback):
-        check_answer(text, allow_loopback=allow_loopback, tcp=self.tcp)
+        text = check_answer(text, allow_loopback=allow_loopback, tcp=self.tcp)
         result, sdp = GstSdp.SDPMessage.new()
         if (
             result != GstSdp.SDPResult.OK
@@ -360,11 +381,26 @@ class Peer:
             self.loop.quit()
 
 
-if __name__ == "__main__":
+def main(args, read=()):
     try:
         load_gst()
-        Peer(tcp="--tcp" in sys.argv[1:]).run()
+        tcp = args == ["--tcp"]
+        server = os.environ.get("PULSE_SERVER", "")
+        sound = sound_socket(server)
+        if server and not sound:
+            send(error=ELSEWHERE)
+            return 0
+        confine(read=read, tcp=tcp, sound=sound, **LIMITS)
+        Peer(tcp=tcp).run()
     except (ImportError, ValueError):
         send(error="Install PyGObject, GStreamer WebRTC, Opus and libnice-gstreamer1 to use voice.")
     except Exception:
         send(error="Unable to start the GStreamer voice connection.")
+    return 0
+
+
+if __name__ == "__main__":
+    # A private runtime of a user install lies outside the system directories.
+    main(sys.argv[1:], [p for p in sys.path if p.startswith("/")])
+    # Skip destructors. A stuck network thread must not keep this process alive.
+    os._exit(0)

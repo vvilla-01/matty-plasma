@@ -36,7 +36,7 @@ class ControllerTests(unittest.TestCase):
         for profile in ("Auto", "Keyboard", "HP MCE", "TV remote"):
             cfg = Config()
             cfg.settings["controller"] = profile
-            cfg.save(dest)
+            dest.write_bytes(cfg.public())
             self.assertEqual(Config(dest, True).settings["controller"], profile)
         with self.assertRaises(ValueError):
             validate({"settings": {"controller": "unsupported"}})

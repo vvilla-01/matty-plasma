@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import QtQuick.Dialogs as Native
 import org.kde.kirigami as K
 
 FocusScope {
@@ -26,7 +25,7 @@ FocusScope {
         !ui.resting && !ui.launching && !ui.launchTransition && !ui.quitting && !ui.tvLanding && !ui.showingPlugin &&
         !ui.focusInActivity && !restore.visible && !quitTv.visible && !reactionDefaults.visible &&
         !details.visible && !directPane.visible && !voiceLogin.visible && !openLink.visible &&
-        !upload.visible && !download.visible
+        !client.choosing
     // Workspace changes can expose the timeline between two property writes
     // without painting it. Disarm immediately and wait for bindings to settle
     // before any scroll or focus callback can acknowledge the conversation.
@@ -103,7 +102,7 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || mediaChooser.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
+    readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
@@ -179,7 +178,6 @@ FocusScope {
     property string editing: ""
     property string editReason: ""
     property var target: ({})
-    property var attachment: ({})
     readonly property alias viewer: galleryView
     readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
@@ -353,10 +351,14 @@ FocusScope {
             qubeFiles.popup(C.Overlay.overlay)
         }
     }
+    function attachFiles() {
+        if (!chat.tv) return client.chooseAttachments()
+        const style={scale: ui.scale}
+        for (const name of ["bg","line","accent","fg","subtle","muted","tint","panel"]) style[name]=ui[name].toString()
+        client.pickMedia(style)
+    }
     function saveAttachment(file) {
-        chat.attachment=file
-        download.selectedFile=media.saveTarget(file.name || "")
-        download.open()
+        if (file.id) client.download(file.id,file.name || "")
     }
     function append(text, keepPicker = false) {
         compose.insert(compose.cursorPosition,text)
@@ -422,7 +424,6 @@ FocusScope {
         function onOpenChat() {
             qubeConfirm.close()
             qubeFiles.close()
-            if (mediaChooser.visible) mediaChooser.close()
             messages.cancelVim()
             chat.linkedPost=""
             linkHighlight.stop()
@@ -483,9 +484,6 @@ FocusScope {
             galleryView.switchWorkspace()
             qubeConfirm.close()
             qubeFiles.close()
-            download.close()
-            upload.close()
-            mediaChooser.close()
             actions.close()
             reactions.close()
             links.close()
@@ -494,7 +492,6 @@ FocusScope {
             expressions.close()
             compose.clear()
             chat.target={}
-            chat.attachment={}
             chat.options=[]
         }
     }
@@ -868,7 +865,7 @@ FocusScope {
                 C.ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
-                    text: modelData.label
+                    text: ui.plain(modelData.label)
                     contentItem: ExtraText { text: modelData.label }
                     onClicked: chat.take(modelData)
                 }
@@ -912,7 +909,7 @@ FocusScope {
                     id: inputRow
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 7 }
                     spacing: 4
-                    ChatButton { id: attachButton; objectName: "chat-attachButton"; glyph: "mail-attachment"; tip: qsTr("Attach files"); enabled: !chat.editing; onClicked: chat.tv ? mediaChooser.open() : upload.open() }
+                    ChatButton { id: attachButton; objectName: "chat-attachButton"; glyph: "mail-attachment"; tip: qsTr("Attach files"); enabled: !chat.editing; onClicked: chat.attachFiles() }
                     C.ScrollView {
                         id: composeFrame
                         Layout.preferredWidth: 0
@@ -1018,7 +1015,15 @@ FocusScope {
                     ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs (Ctrl+E)"); onClicked: expressions.forMessage(emotes) }
                     ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }
                 }
-                DropArea { anchors.fill: parent; onDropped: drop=>{ for(const file of drop.urls) client.upload(file) } }
+                DropArea {
+                    anchors.fill: parent
+                    onDropped: drop=>{
+                        const kind=["application/vnd.portal.filetransfer","application/vnd.portal.files"].find(name=>drop.formats.includes(name))
+                        // Reading the names would use up the key.
+                        if (kind) client.dropFiles(drop.getDataAsString(kind),[])
+                        else client.dropFiles("",drop.urls)
+                    }
+                }
             }
             RowLayout {
                 visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
@@ -1268,16 +1273,11 @@ FocusScope {
             text: qsTr("Upload adds these attachments to your draft. Send the message when you’re ready.")
         }
     }
-    TvMediaPicker {
-        id: mediaChooser
-        onOtherFiles: upload.open()
-        onRestoreFocus: if (chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
-    }
-    Native.FileDialog { id: upload; fileMode: Native.FileDialog.OpenFiles; onAccepted: {for (const url of selectedFiles) client.upload(url)} }
-    Native.FileDialog {
-        id: download
-        fileMode: Native.FileDialog.SaveFile
-        onAccepted: if (chat.attachment.id) client.download(chat.attachment.id,selectedFile)
+    Connections {
+        target: client
+        function onAttachmentsChosen() {
+            if (chat.tv && chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
+        }
     }
     Gallery {
         id: galleryView

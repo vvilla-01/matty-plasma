@@ -1,5 +1,6 @@
 """The helper between Matty and the desktop wallet, with an entry store in memory and a real one."""
 
+import base64
 import json
 import os
 import shutil
@@ -11,7 +12,10 @@ from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
-from matty import wallet, wallet_worker
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from matty import computer_key, wallet, wallet_worker
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://chat.example"
@@ -58,8 +62,12 @@ assert wallet.check_helper() == "ready"
 assert mine.get("https://chat.example") == {{"token": "earlier"}}
 assert mine.get("https://mail.example") == {{}}
 mine.forget("https://mail.example")
-mine.save("https://chat.example#computer:u1", {{"private": "k"}})
-assert json.loads(direct.get("https://chat.example#computer:u1")) == {{"private": "k"}}
+# A computer key of an earlier version keeps its fingerprint, and so its approval.
+from matty import computer_key
+key = computer_key.Key()
+direct.save("https://chat.example#computer:u1", key.pack())
+assert mine.computer("https://chat.example", "u1").public == key.public
+assert mine.computer("https://chat.example", "u2").public != key.public
 mine.forget("https://chat.example")
 assert mine.get("https://chat.example") == {{}}
 assert Secret.password_lookup_sync(other, {{"site": "https://mail.example"}}, None) == "someone else's"
@@ -119,6 +127,31 @@ class WalletHelper(unittest.TestCase):
             helper.link.send(message)
         helper.save(SITE, "text")
         self.assertEqual(helper.get(SITE), "text")
+
+    def test_the_key_of_this_computer_signs_but_never_leaves_the_helper(self):
+        helper = self.helper()
+        with patch.object(wallet, "_helper", helper):
+            key = wallet.Wallet().computer(SITE, "u1")
+            self.assertEqual(wallet.Wallet().computer(SITE, "u1").public, key.public)
+            self.assertNotEqual(wallet.Wallet().computer(SITE, "u2").public, key.public)
+        parts = (SITE, "u1", "A" * 44, "0" * 64)
+        serialization.load_der_public_key(key.public).verify(
+            key.sign(*parts), computer_key.message(*parts), ec.ECDSA(hashes.SHA256())
+        )
+        name = computer_key.entry(SITE, "u1")
+        for request in (
+            ("get", name),
+            ("save", name, "{}"),
+            ("forget", name),
+            ("public", SITE),
+            ("sign", SITE, json.dumps(parts)),
+            ("sign", computer_key.entry(SITE, "u3"), json.dumps(parts)),
+            ("sign", name, json.dumps((*parts[:3], "anything else"))),
+            ("sign", name, json.dumps("text")),
+        ):
+            with self.subTest(request=request), self.assertRaisesRegex(RuntimeError, "^The wallet refused"):
+                helper.ask(*request)
+        self.assertEqual(helper.ask("public", name), base64.b64encode(key.public).decode())
 
     def test_a_late_answer_never_belongs_to_the_next_request(self):
         helper = self.helper()
@@ -215,7 +248,13 @@ class Entry(unittest.TestCase):
         }
         self.assertEqual(
             self.entry.environment(env),
-            {"PATH": "/usr/bin", "HOME": "/", "LC_ALL": "C.UTF-8", "DBUS_SESSION_BUS_ADDRESS": good},
+            {
+                "PATH": "/usr/bin",
+                "HOME": "/",
+                "LC_ALL": "C.UTF-8",
+                "DBUS_SESSION_BUS_ADDRESS": good,
+                "OPENSSL_CONF": "/dev/null",
+            },
         )
         for address in (
             "",

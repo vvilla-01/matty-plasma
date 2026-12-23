@@ -27,6 +27,7 @@ from .decoder import sealed
 from .film import Film
 from .live import REASONS, LivePeer, follow, load_gst, sound
 from .normalization import PlaybackGain
+from .sdp import answer_lines
 
 QML_IMPORT_NAME = "Matty.Playback"
 QML_IMPORT_MAJOR_VERSION = 1
@@ -56,9 +57,9 @@ def _sound_counters(pipe, Gst):
 
 def playback_answer(data, site):
     """Accept bounded audio/video answers and only literal UDP ICE addresses."""
-    if len(data) > 65536 or b"\0" in data:
+    if len(data) > 65536:
         raise ValueError
-    lines = data.decode("utf-8").splitlines()
+    lines = answer_lines(data.decode())
     if not lines or lines[0] != "v=0":
         raise ValueError
     local = QUrl(site).host() in ("localhost", "127.0.0.1", "::1")
@@ -66,10 +67,6 @@ def playback_answer(data, site):
     media = set()
     candidates = 0
     for line in lines:
-        if not line:
-            continue
-        if len(line) > 4096 or line != line.lstrip() or line[1:2] != "=":
-            raise ValueError
         if line.startswith("m="):
             kind = line.split()[0]
             if kind not in ("m=audio", "m=video") or kind in media:

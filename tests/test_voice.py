@@ -247,6 +247,18 @@ class VoiceTests(unittest.TestCase):
         for invalid in ("example.org", "169.254.169.254", "0.0.0.0", "224.1.1.1"):
             with self.assertRaises(ValueError):
                 check_answer(clean.replace("127.0.0.1", invalid))
+        # GStreamer reads these as candidates and media sections too.
+        self.assertEqual(check_answer(clean.replace("\r\n", "\n"), allow_loopback=True), clean)
+        for hidden in (
+            " a=candidate:2 1 UDP 1 127.0.0.1 9001 typ host",
+            "\ta=candidate:2 1 UDP 1 127.0.0.1 9001 typ host",
+            "a= candidate:2 1 UDP 1 127.0.0.1 9001 typ host",
+            "a=\tcandidate:2 1 UDP 1 127.0.0.1 9001 typ host",
+            "a=mid:0\ra=candidate:2 1 UDP 1 127.0.0.1 9001 typ host",
+            "m= video 9 UDP/TLS/RTP/SAVPF 96",
+        ):
+            with self.subTest(hidden=hidden), self.assertRaises(ValueError):
+                check_answer(clean + hidden + "\r\n", allow_loopback=True)
 
     def test_tcp_only_when_offered_and_only_outgoing(self):
         audio = "m=audio 0 UDP/TLS/RTP/SAVPF 111\r\n"

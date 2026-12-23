@@ -3,9 +3,10 @@
 import os
 
 from .image_compression import compress_image
+from .local_files import input_limit, read_all
 from .media_privacy import UNSAFE, clean_recording, private_name, recording_type
 from .outgoing import sanitize
-from .paste import Attachment, checked_file, input_limit, read_snapshot
+from .paste import Attachment
 from .recording_compression import compress_recording, memory_file
 from .upload_limits import MAX_UPLOAD, over_limit
 
@@ -26,10 +27,10 @@ def prepare_upload(name, source, cancelled, limit=MAX_UPLOAD, progress=None):
         raise ValueError("Cancelled")
     prepared = None
     if isinstance(source, Attachment):
-        with checked_file(source.path, source.expected, input_limit(source.path)) as src:
+        with source.file.reader(source.expected, input_limit(source.name)) as src:
             prepared = _recording(name, src, cancelled, limit, progress)
             if not prepared:
-                data = read_snapshot(src, MAX_UPLOAD)
+                data = read_all(src, MAX_UPLOAD)
     else:
         data = source
         if recording_type(data[:16]):

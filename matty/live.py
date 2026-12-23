@@ -8,12 +8,13 @@ import socket
 import subprocess
 from array import array
 from fcntl import F_GET_SEALS, F_SEAL_GROW, F_SEAL_SHRINK, fcntl
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
+from time import monotonic
 
 from PySide6.QtCore import QRect, QSize
 from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 
-from .decoder import helper
+from .decoder import helper, start
 from .raw_video import PLANES, rows, unpack
 
 # GStreamer only carries sound in this one fixed format from here to the output.
@@ -30,6 +31,8 @@ REASONS = {
 }
 STOPPED = "The video helper stopped."
 _FIXED = F_SEAL_SHRINK | F_SEAL_GROW
+# Messages read in a second, far above what any video needs. Each full KiB counts as another one.
+_RATE = 1000
 
 
 def load_gst():
@@ -175,14 +178,16 @@ class Peer:
     def __init__(self, event, frame):
         self.event, self.frame = event, frame
         self.closed = False
+        self.ending = Event()
         self.sending = Lock()
+        self.once = set()
         self.format = self.pixels = None
         name, module, *args = self.HELPER
         command, env = helper(name, module)
         self.link, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.sound, output = os.pipe()
         try:
-            self.process = subprocess.Popen(
+            self.process = start(
                 [*command, *args], stdin=theirs, stdout=output, stderr=subprocess.DEVNULL, env=env, cwd="/"
             )
         except BaseException:
@@ -231,7 +236,14 @@ class Peer:
     def _message(self, message, fds):
         raise NotImplementedError
 
+    def _first(self, what):
+        """These start something, which a broken helper must not do again and again."""
+        if what in self.once:
+            raise ValueError("Repeated message")
+        self.once.add(what)
+
     def _read(self):
+        spent, begun = 0, monotonic()
         try:
             while True:
                 data, extra, _, _ = self.link.recvmsg(131072, socket.CMSG_SPACE(4), socket.MSG_CMSG_CLOEXEC)
@@ -247,6 +259,11 @@ class Peer:
                 finally:
                     for fd in fds:
                         os.close(fd)
+                spent += 1 + len(data) // 1024
+                if spent >= _RATE:
+                    # Leave the interface time for everything else.
+                    self.ending.wait(max(0, begun + 1 - monotonic()))
+                    spent, begun = 0, monotonic()
         except Exception:
             pass  # Broken memory, messages or connections all end this stream.
         if not self.closed:
@@ -258,6 +275,7 @@ class Peer:
             if self.closed:
                 return
             self.closed = True
+            self.ending.set()
             self.link.shutdown(socket.SHUT_RDWR)
 
         def finish():
@@ -293,11 +311,15 @@ class LivePeer(Peer):
                 or not re.match(r"v=0\r?\n", text)
             ):
                 raise ValueError("Invalid offer")
+            self._first(op)
             self.event("offer", text)
         elif op == "media":
-            if message["kind"] in ("audio", "video"):
+            if message["kind"] in ("audio", "video") and message["kind"] not in self.once:
+                self._first(message["kind"])
                 self.event("media", message["kind"])
         elif op == "stats":
-            self.event("stats", {k: v for k, v in message["counters"].items() if type(v) is int})
+            counters = message["counters"]
+            if len(counters) <= 64:
+                self.event("stats", {k[:64]: v for k, v in counters.items() if type(v) is int})
         elif op == "failed":
             self.event("failed", REASONS.get(message["why"], STOPPED))

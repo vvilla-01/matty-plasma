@@ -43,9 +43,11 @@ Item {
         id: item
         Layout.fillWidth: true
         Layout.minimumWidth: 0
+        property string label: ""
         property string actionText: ""
+        text: ui.plain(label)
         contentItem: RowLayout {
-            ExtraText { text: item.text }
+            ExtraText { text: item.label }
             Label { color: ui.accent; text: item.actionText; textFormat: Text.PlainText }
         }
     }
@@ -120,7 +122,7 @@ Item {
             delegate: RowButton {
                 required property var modelData
                 enabled: modelData.id !== client.myId
-                text: [modelData.nickname, "@" + modelData.username, modelData.delete_at ? qsTr("Deactivated") : ""].filter(Boolean).join(" · ")
+                label: [modelData.nickname, "@" + modelData.username, modelData.delete_at ? qsTr("Deactivated") : ""].filter(Boolean).join(" · ")
                 actionText: enabled ? qsTr("Manage") : qsTr("You")
                 onClicked: { extras.manage(modelData.id); account.open() }
             }
@@ -220,9 +222,9 @@ Item {
                 delegate: RowButton {
                     required property var modelData
                     enabled: !modelData.pat
-                    text: [modelData.device, modelData.used].filter(Boolean).join(" · ")
+                    label: [modelData.device, modelData.used].filter(Boolean).join(" · ")
                     actionText: enabled ? qsTr("Sign out") : ""
-                    onClicked: manager.confirm("revoke", qsTr("Sign out device?"), text, modelData.id)
+                    onClicked: manager.confirm("revoke", qsTr("Sign out device?"), label, modelData.id)
                 }
             }
             Button {
@@ -235,7 +237,7 @@ Item {
                 model: manager.info.teams
                 delegate: RowButton {
                     required property var modelData
-                    text: modelData.name
+                    label: modelData.name
                     actionText: qsTr("Remove")
                     onClicked: manager.confirm("remove", qsTr("Remove from team?"),
                         qsTr("This removes access to %1 and its channels.").arg(modelData.name), modelData.id)

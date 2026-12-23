@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""Matty's only connection to the login session bus. The names and calls below are all it can reach.
+"""Matty's only connection to the buses of the login session and the system. What is below is all it can reach.
 
 A session bus lets programs start other programs, script the desktop and
 control windows. Matty gets xdg-dbus-proxy in front of it, in an SELinux
@@ -8,10 +8,8 @@ domain of its own. The caller cannot change these rules.
 
 import os
 import re
-import socket
 import stat
 import sys
-from pathlib import Path
 
 PROXY = "/usr/bin/xdg-dbus-proxy"
 PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -74,6 +72,16 @@ def rules(pid):
     ]
 
 
+def system_rules():
+    """Whether there is a network, and one that costs money. The same service could also change it."""
+    name, path = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
+    return [
+        "--filter",
+        *(f"--call={name}={PROPERTIES}.{method}@{path}" for method in ("Get", "GetAll")),
+        f"--broadcast={name}={PROPERTIES}.PropertiesChanged@{path}",
+    ]
+
+
 def reader_rules():
     """What a screen reader needs from an application, as Flatpak has it. No control of other windows."""
     registry, root = "org.a11y.atspi.Registry", "/org/a11y/atspi/registry"
@@ -115,27 +123,6 @@ def valid(address):
     return address if re.fullmatch(r"unix:(?:path|abstract)=[^\s;,]+(?:,guid=[0-9a-f]+)?", address) else ""
 
 
-def folder(runtime):
-    """A private directory for the filtered sockets, without those of earlier runs."""
-    info = os.lstat(runtime)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-        raise ValueError
-    path = Path(runtime) / "matty-plasma-bus"
-    path.mkdir(0o700, exist_ok=True)
-    info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError
-    for old in path.iterdir():
-        with socket.socket(socket.AF_UNIX) as probe:
-            try:
-                probe.connect(str(old))
-            except ConnectionRefusedError:
-                old.unlink(missing_ok=True)
-            except OSError:
-                pass
-    return path
-
-
 def main():
     import selinux
 
@@ -145,19 +132,23 @@ def main():
     if len(sys.argv) != 1 or not stat.S_ISFIFO(os.fstat(1).st_mode):
         return 1
     address = valid(os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""))
-    if not address:
+    system = valid(os.environ.get("DBUS_SYSTEM_BUS_ADDRESS") or "unix:path=/run/dbus/system_bus_socket")
+    if not address or not system:
         return 1
+    sys.path.insert(0, "/usr/share/matty-plasma")
+    from matty.private_sockets import folder
+
     try:
-        path = folder(os.environ["XDG_RUNTIME_DIR"])
+        path = folder(os.environ["XDG_RUNTIME_DIR"], "matty-plasma-bus")
     except (KeyError, OSError, ValueError):
         return 1
     pid, mine = os.getppid(), os.getpid()
-    sockets = [path / f"{pid}-{mine}"]
-    options = [address, str(sockets[0]), *rules(pid)]
+    sockets = [path / f"{pid}-{mine}", path / f"{pid}-{mine}-system"]
+    options = [address, str(sockets[0]), *rules(pid), system, str(sockets[1]), *system_rules()]
     reader = reader_address()
     if reader:
         sockets.append(path / f"{pid}-{mine}-reader")
-        options += [reader, str(sockets[1]), *reader_rules()]
+        options += [reader, str(sockets[2]), *reader_rules()]
     # The proxy writes one more byte once it listens, and ends when the
     # reading side closes with the application.
     os.write(1, (" ".join(map(str, sockets)) + "\n").encode())

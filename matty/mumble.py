@@ -1,6 +1,5 @@
 """Small direct Mumble client. Legacy-compatible Opus voice tunneled inside verified TLS."""
 
-import ctypes as C
 import hashlib
 import struct
 import time
@@ -14,6 +13,7 @@ from . import Mumble_pb2 as pb
 from .audio_routes import is_headset
 from .config import address, fingerprint
 from .offline import direct
+from .opus import Opus, Voice, voices
 
 # The first four delays in Android's VoiceProtocol. Do not retry indefinitely.
 RETRY_SECONDS = (1, 2, 5, 10)
@@ -51,44 +51,6 @@ def parse_number(data, i):
     raise ValueError("Invalid voice packet")
 
 
-class Opus:
-    """One encoder for local PCM or one decoder for a remote speaker."""
-
-    def __init__(self, encode=False):
-        lib = C.CDLL("libopus.so.0")
-        error = C.c_int()
-        self.encode = encode
-        create = lib.opus_encoder_create if encode else lib.opus_decoder_create
-        create.restype = C.c_void_p
-        self.destroy = lib.opus_encoder_destroy if encode else lib.opus_decoder_destroy
-        self.destroy.argtypes = [C.c_void_p]
-        self.destroy.restype = None
-        self.fn = lib.opus_encode if encode else lib.opus_decode
-        ptr, num = C.c_void_p, C.c_int
-        self.fn.argtypes = [ptr, ptr, num, ptr, num] if encode else [ptr, ptr, num, ptr, num, num]
-        self.fn.restype = num
-        self.ptr = create(48000, 1, *([2048] if encode else []), C.byref(error))
-        if not self.ptr or error.value:
-            raise RuntimeError("Cannot create Opus codec")
-        if encode:
-            lib.opus_encoder_ctl(C.c_void_p(self.ptr), 4002, 32000)
-
-    def convert(self, data):
-        if self.encode:
-            if len(data) != 1920:
-                raise ValueError("Expected 20 ms of 48 kHz mono PCM")
-            buff = C.create_string_buffer(1275)
-            n = self.fn(self.ptr, data, 960, buff, len(buff))
-        else:
-            buff = C.create_string_buffer(11520)
-            n = 2 * self.fn(self.ptr, data, len(data), buff, 5760, 0)
-        return buff.raw[:n] if n > 0 else b""
-
-    def __del__(self):
-        if getattr(self, "ptr", None):
-            self.destroy(self.ptr)
-
-
 def audio_format():
     fmt = QAudioFormat()
     fmt.setSampleRate(48000)
@@ -99,7 +61,7 @@ def audio_format():
 
 class Speaker:
     def __init__(self, device):
-        self.codec = Opus()
+        self.codec = Voice()
         self.sink = self.output = None
         self.route(device)
 
@@ -321,6 +283,7 @@ class Mumble(QObject):
             self._devices.audioOutputsChanged.disconnect(self.refresh_outputs)
             self._devices.deleteLater()
             self._devices = self._output = None
+            voices.stop()
             self._selection = ""
             self._options = []
             self.outputsChanged.emit()
@@ -575,6 +538,7 @@ class Mumble(QObject):
                 self._devices = QMediaDevices(self)
                 self._devices.audioOutputsChanged.connect(self.refresh_outputs)
                 self.refresh_outputs()
+                voices.start()
             # Murmur 1.4 omits channel_id for root in the initial roster.
             # Only the named self record at ServerSync is a full snapshot.
             # Later UserState messages are deltas and cannot imply a move.

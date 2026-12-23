@@ -14,9 +14,13 @@ domain_type(matty_plasma_sso_t)
 domain_entry_file(matty_plasma_sso_t, matty_plasma_sso_exec_t)
 ubac_constrained(matty_plasma_sso_t)
 attribute matty_plasma_gui;
+# These show windows. The files helper has one for remote controls.
+attribute matty_plasma_display;
 
-# Pictures, video frames and live streams from other people are decoded in
-# two domains that hold no login, open no home file and reach no session socket.
+# Pictures, videos, live streams and voices from other people are decoded in
+# domains that hold no login and open no home file. Of the login session, only
+# the one for voice calls reaches anything, which is the sound filter. The one
+# that compresses recordings for upload may use the graphics device.
 type matty_plasma_media_t;
 type matty_plasma_media_exec_t;
 domain_type(matty_plasma_media_t)
@@ -27,12 +31,24 @@ type matty_plasma_live_exec_t;
 domain_type(matty_plasma_live_t)
 domain_entry_file(matty_plasma_live_t, matty_plasma_live_exec_t)
 ubac_constrained(matty_plasma_live_t)
+type matty_plasma_voice_t;
+type matty_plasma_voice_exec_t;
+domain_type(matty_plasma_voice_t)
+domain_entry_file(matty_plasma_voice_t, matty_plasma_voice_exec_t)
+ubac_constrained(matty_plasma_voice_t)
+type matty_plasma_encode_t;
+type matty_plasma_encode_exec_t;
+domain_type(matty_plasma_encode_t)
+domain_entry_file(matty_plasma_encode_t, matty_plasma_encode_exec_t)
+ubac_constrained(matty_plasma_encode_t)
 attribute matty_plasma_decoder;
 typeattribute matty_plasma_media_t matty_plasma_decoder;
 typeattribute matty_plasma_live_t matty_plasma_decoder;
+typeattribute matty_plasma_voice_t matty_plasma_decoder;
+typeattribute matty_plasma_encode_t matty_plasma_decoder;
 
 # The session bus can start programs outside every sandbox. Only a filter
-# with fixed rules connects to it, never the application itself.
+# with fixed rules connects to it and to the system bus, never the application.
 type matty_plasma_bus_t;
 type matty_plasma_bus_exec_t;
 domain_type(matty_plasma_bus_t)
@@ -45,28 +61,51 @@ type matty_plasma_wallet_exec_t;
 domain_type(matty_plasma_wallet_t)
 domain_entry_file(matty_plasma_wallet_t, matty_plasma_wallet_exec_t)
 ubac_constrained(matty_plasma_wallet_t)
+
+# Shows the desktop's file dialog, and opens and saves what the person picks.
+type matty_plasma_files_t;
+type matty_plasma_files_exec_t;
+domain_type(matty_plasma_files_t)
+domain_entry_file(matty_plasma_files_t, matty_plasma_files_exec_t)
+ubac_constrained(matty_plasma_files_t)
+
+# The sound server also records what other programs play and loads modules.
+# Only a filter connects to it, never the application itself.
+type matty_plasma_sound_t;
+type matty_plasma_sound_exec_t;
+domain_type(matty_plasma_sound_t)
+domain_entry_file(matty_plasma_sound_t, matty_plasma_sound_exec_t)
+ubac_constrained(matty_plasma_sound_t)
+
+# These reach more of the login session than the application does.
+attribute matty_plasma_session;
+typeattribute matty_plasma_bus_t matty_plasma_session;
+typeattribute matty_plasma_wallet_t matty_plasma_session;
+typeattribute matty_plasma_files_t matty_plasma_session;
+typeattribute matty_plasma_sound_t matty_plasma_session;
 attribute matty_plasma_helper;
-typeattribute matty_plasma_media_t matty_plasma_helper;
-typeattribute matty_plasma_live_t matty_plasma_helper;
-typeattribute matty_plasma_bus_t matty_plasma_helper;
-typeattribute matty_plasma_wallet_t matty_plasma_helper;
+typeattribute matty_plasma_decoder matty_plasma_helper;
+typeattribute matty_plasma_session matty_plasma_helper;
 typeattribute matty_plasma_t matty_plasma_gui;
 typeattribute matty_plasma_sso_t matty_plasma_gui;
+typeattribute matty_plasma_gui matty_plasma_display;
+typeattribute matty_plasma_files_t matty_plasma_display;
 
 type matty_plasma_ro_t;
 files_type(matty_plasma_ro_t)
 type matty_plasma_data_t;
 userdom_user_home_content(matty_plasma_data_t)
+# Files that versions before 0.41.0 saved for the person.
 type matty_plasma_export_t;
 userdom_user_home_content(matty_plasma_export_t)
-type matty_plasma_tmp_t;
-userdom_user_tmp_file(matty_plasma_tmp_t)
 
 gen_require(`
     type unconfined_t;
     role unconfined_r;
-    type config_home_t, cache_home_t, data_home_t, user_fonts_cache_t;
+    type config_home_t, cache_home_t, data_home_t, audio_home_t;
+    type user_fonts_t, user_fonts_cache_t, user_fonts_config_t;
     type user_home_dir_t, user_home_t, user_tmp_t;
+    type dosfs_t, iso9660_t, nfs_t, cifs_t, fusefs_t;
     type session_dbusd_tmp_t, gconf_home_t;
     type tmpfs_t, udev_var_run_t, locale_t, root_t, systemd_resolved_var_run_t;
     type cgroup_t, sysctl_net_t, init_var_run_t;
@@ -78,17 +117,22 @@ gen_require(`
 
 # Transition at the root-owned, executable RPM launcher, never at the
 # system Python interpreter or a user-editable installation.
-role unconfined_r types { matty_plasma_t matty_plasma_sso_t matty_plasma_media_t matty_plasma_live_t matty_plasma_bus_t matty_plasma_wallet_t };
+role unconfined_r types { matty_plasma_t matty_plasma_sso_t matty_plasma_media_t matty_plasma_live_t matty_plasma_voice_t matty_plasma_encode_t };
+role unconfined_r types { matty_plasma_bus_t matty_plasma_wallet_t matty_plasma_files_t matty_plasma_sound_t };
 domtrans_pattern(matty_plasma_t, matty_plasma_sso_exec_t, matty_plasma_sso_t)
 allow matty_plasma_t matty_plasma_sso_t:process { signal sigkill signull };
 domtrans_pattern(matty_plasma_t, matty_plasma_media_exec_t, matty_plasma_media_t)
 domtrans_pattern(matty_plasma_t, matty_plasma_live_exec_t, matty_plasma_live_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_voice_exec_t, matty_plasma_voice_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_encode_exec_t, matty_plasma_encode_t)
 domtrans_pattern(matty_plasma_t, matty_plasma_bus_exec_t, matty_plasma_bus_t)
 domtrans_pattern(matty_plasma_t, matty_plasma_wallet_exec_t, matty_plasma_wallet_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_files_exec_t, matty_plasma_files_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_sound_exec_t, matty_plasma_sound_t)
 allow matty_plasma_t matty_plasma_helper:process { signal sigkill signull };
 # The launcher gives up new privileges for good. Every step below is one to
 # a domain that can do less with the login session than the application.
-# The bus filter and the wallet helper can do more, and start before that.
+# The helpers that can do more start before that.
 allow matty_plasma_t { matty_plasma_sso_t matty_plasma_decoder }:process2 nnp_transition;
 # Chromium creates, configures and then drops its namespace capabilities.
 # cap_userns is scoped to a noninitial user namespace, never the host.
@@ -152,40 +196,27 @@ allow matty_plasma_gui self:shm create_shm_perms;
 # Keep System V synchronization local to the application.
 allow matty_plasma_t self:sem create_sem_perms;
 
-# Shared settings are read-only. Add new Matty subdirectories using named
-# transitions even when an empty home has no XDG roots yet.
-userdom_list_user_home_dirs(matty_plasma_t)
-allow matty_plasma_t gconf_home_t:dir { search getattr };
-allow matty_plasma_t user_home_dir_t:dir { write add_name };
-type_transition matty_plasma_t user_home_dir_t:dir config_home_t ".config";
-type_transition matty_plasma_t user_home_dir_t:dir cache_home_t ".cache";
-allow matty_plasma_t { config_home_t cache_home_t }:dir { create write add_name };
-allow matty_plasma_t { config_home_t cache_home_t data_home_t }:dir { list_dir_perms watch };
-allow matty_plasma_t config_home_t:file { read_file_perms map watch };
-# ~/.local/share holds the wallet itself, which may have an empty password.
-# Matty lists directories there and opens no file.
-allow matty_plasma_t { config_home_t cache_home_t data_home_t }:lnk_file read_lnk_file_perms;
-type_transition matty_plasma_t config_home_t:dir matty_plasma_data_t "matty-plasma";
-type_transition matty_plasma_t cache_home_t:dir matty_plasma_data_t "matty-plasma";
-type_transition matty_plasma_t cache_home_t:dir matty_plasma_data_t "ceo.villa.MattyPlasma";
+# Matty's own folders. The files helper creates them, because nothing else in
+# the home folder may be written, listed or opened here.
+userdom_search_user_home_dirs(matty_plasma_t)
+allow matty_plasma_t { gconf_home_t config_home_t cache_home_t }:dir search_dir_perms;
+allow matty_plasma_t { config_home_t cache_home_t }:lnk_file read_lnk_file_perms;
 manage_dirs_pattern(matty_plasma_t, matty_plasma_data_t, matty_plasma_data_t)
 manage_files_pattern(matty_plasma_t, matty_plasma_data_t, matty_plasma_data_t)
 allow matty_plasma_t matty_plasma_data_t:dir watch;
 allow matty_plasma_t matty_plasma_data_t:file { map watch };
 
-# Attachment and defaults pickers can read ordinary home files. Allow new
-# exports and atomic saves, without write/unlink on existing user_home_t files.
-allow matty_plasma_t user_home_t:dir list_dir_perms;
-allow matty_plasma_t user_home_t:file read_file_perms;
-userdom_read_user_home_content_symlinks(matty_plasma_t)
-allow matty_plasma_t { user_home_t user_home_dir_t }:dir { write add_name remove_name };
-type_transition matty_plasma_t { user_home_t user_home_dir_t }:file matty_plasma_export_t;
-allow matty_plasma_t matty_plasma_export_t:file manage_file_perms;
+# What the person chose arrives open for reading. There is no way to open
+# another file, or this one once more.
+define(`matty_plasma_chosen', `{ user_home_t user_tmp_t audio_home_t matty_plasma_export_t dosfs_t iso9660_t nfs_t cifs_t fusefs_t }')
+allow { matty_plasma_t matty_plasma_media_t matty_plasma_encode_t } matty_plasma_chosen:file { getattr read };
+# Python asks whether its standard input is a terminal.
+dontaudit { matty_plasma_media_t matty_plasma_encode_t } matty_plasma_chosen:file ioctl;
+allow matty_plasma_t matty_plasma_files_t:fd use;
+# New files leave through a pipe.
+allow matty_plasma_t matty_plasma_files_t:fifo_file { getattr write };
 
-# Private scratch files, shared memory and Qt IPC.
-files_tmp_filetrans(matty_plasma_t, matty_plasma_tmp_t, { dir file sock_file })
-userdom_user_tmp_filetrans(matty_plasma_t, matty_plasma_tmp_t, { dir file sock_file })
-# Separate anonymous Qt buffers from on-disk files under /tmp.
+# Anonymous Qt buffers and media. Scratch files go to Matty's own cache.
 type matty_plasma_shm_t;
 userdom_user_tmp_file(matty_plasma_shm_t)
 # Qt probes a private JITCode:QtQml memfd even in interpreter mode.
@@ -193,18 +224,11 @@ userdom_user_tmp_file(matty_plasma_shm_t)
 allow matty_plasma_shm_t tmpfs_t:filesystem associate;
 type_transition matty_plasma_t tmpfs_t:file matty_plasma_shm_t;
 allow matty_plasma_t matty_plasma_shm_t:file { manage_file_perms map execmod execute };
-manage_dirs_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
-manage_files_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
-manage_sock_files_pattern(matty_plasma_t, matty_plasma_tmp_t, matty_plasma_tmp_t)
-allow matty_plasma_t matty_plasma_tmp_t:file { map watch };
-allow matty_plasma_t matty_plasma_tmp_t:dir watch;
 
-# Separate private browser scratch space. Neither application may open
-# the other application's temporary files.
+# Separate private browser scratch space. The application may not open it.
 type matty_plasma_sso_tmp_t;
 userdom_user_tmp_file(matty_plasma_sso_tmp_t)
 files_tmp_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, { dir file sock_file })
-userdom_user_tmp_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, { dir file sock_file })
 fs_tmpfs_filetrans(matty_plasma_sso_t, matty_plasma_sso_tmp_t, file)
 manage_dirs_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plasma_sso_tmp_t)
 manage_files_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plasma_sso_tmp_t)
@@ -212,41 +236,39 @@ manage_sock_files_pattern(matty_plasma_sso_t, matty_plasma_sso_tmp_t, matty_plas
 allow matty_plasma_sso_t matty_plasma_sso_tmp_t:file { map watch };
 allow matty_plasma_sso_t matty_plasma_sso_tmp_t:dir watch;
 
-# KWin and PipeWire run in the user's session. Access their sockets and
-# exchanged descriptors, not their processes.
-dbus_system_bus_client(matty_plasma_gui)
-allow matty_plasma_gui unconfined_t:unix_stream_socket connectto;
-allow matty_plasma_gui user_tmp_t:sock_file { getattr write };
-# KWin keymaps and PipeWire rings arrive as open read/write descriptors.
+# KWin runs in the user's session. Access its socket and exchanged
+# descriptors, not its process.
+allow matty_plasma_display unconfined_t:unix_stream_socket connectto;
+userdom_search_user_tmp_dirs(matty_plasma_display)
+allow matty_plasma_display user_tmp_t:sock_file { getattr write };
+# KWin keymaps arrive as open read/write descriptors.
 # Do not allow arbitrary opens of files in the session runtime directory.
-userdom_mmap_rw_inherited_user_tmp_files(matty_plasma_gui)
-allow matty_plasma_gui unconfined_t:dir search;
+userdom_mmap_rw_inherited_user_tmp_files(matty_plasma_display)
+allow matty_plasma_display unconfined_t:dir search;
 # XCB checks the parent executable name for debugger detection.
-allow matty_plasma_gui unconfined_t:lnk_file { getattr read };
+allow matty_plasma_display unconfined_t:lnk_file { getattr read };
 # Reading /proc/PPID/exe triggers the kernel's PTRACE_MODE_READ check.
 # No file open or process ptrace permission on the parent.
-allow matty_plasma_gui unconfined_t:file read;
-rtkit_daemon_dbus_chat(matty_plasma_t)
-# Plasma session logging and the desktop network status monitor.
+allow matty_plasma_display unconfined_t:file read;
+# Plasma session logging.
 logging_send_syslog_msg(matty_plasma_t)
-optional_policy(`
-    networkmanager_dbus_chat(matty_plasma_t)
-')
 # Read-only device discovery by GStreamer and Qt WebEngine.
 allow matty_plasma_gui udev_var_run_t:lnk_file read_lnk_file_perms;
 allow matty_plasma_t udev_var_run_t:file read_file_perms;
 allow matty_plasma_gui self:netlink_kobject_uevent_socket { create bind getattr getopt setopt read };
-xserver_read_user_xauth(matty_plasma_gui)
-xserver_stream_connect(matty_plasma_gui)
-xserver_use_user_fonts(matty_plasma_gui)
-allow matty_plasma_t user_fonts_cache_t:file map;
+xserver_read_user_xauth(matty_plasma_display)
+xserver_stream_connect(matty_plasma_display)
+miscfiles_read_fonts(matty_plasma_display)
+# The person's own fonts and their cache. Other programs read that cache too,
+# so nothing of Matty writes there.
+allow { matty_plasma_t matty_plasma_files_t } data_home_t:dir search_dir_perms;
+allow { matty_plasma_t matty_plasma_files_t } { user_fonts_t user_fonts_cache_t user_fonts_config_t }:dir list_dir_perms;
+allow { matty_plasma_t matty_plasma_files_t } { user_fonts_t user_fonts_cache_t user_fonts_config_t }:file { read_file_perms map };
+allow { matty_plasma_t matty_plasma_files_t } { user_fonts_t user_fonts_config_t }:lnk_file read_lnk_file_perms;
+dontaudit { matty_plasma_t matty_plasma_files_t } user_fonts_cache_t:dir { write audit_access };
 dev_read_sysfs(matty_plasma_gui)
 dev_rw_dri(matty_plasma_gui)
 dev_map_dri(matty_plasma_gui)
-optional_policy(`
-    pulseaudio_read_home_files(matty_plasma_t)
-    pulseaudio_stream_connect(matty_plasma_t)
-')
 
 # Configurable Mattermost, WebSocket, Mumble and TURN endpoints. No TCP
 # listen or raw sockets. ICE binds local ephemeral UDP ports for media.
@@ -305,47 +327,123 @@ allow matty_plasma_decoder matty_plasma_pixels_t:file { manage_file_perms map };
 allow matty_plasma_t matty_plasma_pixels_t:file { getattr read write map };
 allow matty_plasma_t matty_plasma_decoder:fd use;
 allow matty_plasma_media_t matty_plasma_shm_t:file { getattr read write };
-# The media picker hands over a video that the person is looking at.
-allow matty_plasma_media_t { user_home_t matty_plasma_data_t matty_plasma_export_t matty_plasma_tmp_t }:file { getattr read };
+allow matty_plasma_encode_t matty_plasma_shm_t:file { getattr read write };
+allow matty_plasma_media_t matty_plasma_data_t:file { getattr read };
 
-# WebRTC media over UDP. No TCP, no host names.
-miscfiles_read_generic_certs(matty_plasma_live_t)
-allow matty_plasma_live_t self:netlink_route_socket { create_socket_perms nlmsg_read };
-allow matty_plasma_live_t self:udp_socket create_socket_perms;
-kernel_read_network_state(matty_plasma_live_t)
-corenet_udp_bind_generic_node(matty_plasma_live_t)
-corenet_udp_bind_all_unreserved_ports(matty_plasma_live_t)
-corenet_udp_sendrecv_generic_if(matty_plasma_live_t)
-corenet_udp_sendrecv_generic_node(matty_plasma_live_t)
-corenet_udp_sendrecv_all_ports(matty_plasma_live_t)
+# Compression on the graphics card. No other device.
+dev_rw_dri(matty_plasma_encode_t)
+dev_map_dri(matty_plasma_encode_t)
 
-# The filter talks to the session on Matty's behalf and owns its names there:
-# sharing, UnifiedPush and the call controls of the lock screen.
-dbus_session_bus_client(matty_plasma_bus_t)
+# WebRTC media over UDP. No host names.
+define(`matty_plasma_webrtc', `{ matty_plasma_live_t matty_plasma_voice_t }')
+miscfiles_read_generic_certs(matty_plasma_webrtc)
+allow matty_plasma_webrtc self:netlink_route_socket { create_socket_perms nlmsg_read };
+allow matty_plasma_webrtc self:udp_socket create_socket_perms;
+kernel_read_network_state(matty_plasma_webrtc)
+corenet_udp_bind_generic_node(matty_plasma_webrtc)
+corenet_udp_bind_all_unreserved_ports(matty_plasma_webrtc)
+corenet_udp_sendrecv_generic_if(matty_plasma_webrtc)
+corenet_udp_sendrecv_generic_node(matty_plasma_webrtc)
+corenet_udp_sendrecv_all_ports(matty_plasma_webrtc)
+# Voice also has the setting to use TCP, which goes to the voice server's own port.
+allow matty_plasma_voice_t self:tcp_socket { create connect read write getattr getopt setopt shutdown ioctl };
+corenet_tcp_connect_all_ports(matty_plasma_voice_t)
+corenet_tcp_sendrecv_generic_if(matty_plasma_voice_t)
+corenet_tcp_sendrecv_generic_node(matty_plasma_voice_t)
+corenet_tcp_sendrecv_all_ports(matty_plasma_voice_t)
+
+# The helpers that connect to programs of the login session.
+userdom_search_user_tmp_dirs(matty_plasma_session)
+allow matty_plasma_session user_tmp_t:sock_file { getattr write };
+allow matty_plasma_session unconfined_t:unix_stream_socket connectto;
+define(`matty_plasma_bus_client', `{ matty_plasma_bus_t matty_plasma_wallet_t matty_plasma_files_t }')
+dbus_session_bus_client(matty_plasma_bus_client)
+allow matty_plasma_bus_client session_dbusd_tmp_t:dir search_dir_perms;
+allow matty_plasma_bus_client session_dbusd_tmp_t:sock_file { getattr write };
+allow matty_plasma_bus_client unconfined_t:dbus send_msg;
+allow unconfined_t matty_plasma_bus_client:dbus send_msg;
+
+# The bus filter owns Matty's names on the session bus: sharing, UnifiedPush
+# and the call controls of the lock screen.
 dbus_connect_session_bus(matty_plasma_bus_t)
-allow matty_plasma_bus_t session_dbusd_tmp_t:sock_file { getattr write };
-allow matty_plasma_bus_t unconfined_t:dbus send_msg;
-allow unconfined_t matty_plasma_bus_t:dbus send_msg;
-allow matty_plasma_bus_t unconfined_t:unix_stream_socket connectto;
-allow matty_plasma_bus_t user_tmp_t:sock_file { getattr write };
 fs_getattr_tmpfs(matty_plasma_bus_t)
 # Attachments for another qube pass through as sealed memory.
 allow matty_plasma_bus_t matty_plasma_shm_t:file { getattr read write };
+# On the system bus it passes on whether there is a network.
+dbus_system_bus_client(matty_plasma_bus_t)
+optional_policy(`
+    networkmanager_dbus_chat(matty_plasma_bus_t)
+')
+
+# The sockets that both filters offer.
 type matty_plasma_bus_tmp_t;
 userdom_user_tmp_file(matty_plasma_bus_tmp_t)
 userdom_user_tmp_filetrans(matty_plasma_bus_t, matty_plasma_bus_tmp_t, { dir sock_file })
 manage_dirs_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
 manage_sock_files_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t)
 stream_connect_pattern(matty_plasma_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t, matty_plasma_bus_t)
+type matty_plasma_sound_tmp_t;
+userdom_user_tmp_file(matty_plasma_sound_tmp_t)
+userdom_user_tmp_filetrans(matty_plasma_sound_t, matty_plasma_sound_tmp_t, { dir sock_file })
+manage_dirs_pattern(matty_plasma_sound_t, matty_plasma_sound_tmp_t, matty_plasma_sound_tmp_t)
+manage_sock_files_pattern(matty_plasma_sound_t, matty_plasma_sound_tmp_t, matty_plasma_sound_tmp_t)
+stream_connect_pattern({ matty_plasma_gui matty_plasma_voice_t }, matty_plasma_sound_tmp_t, matty_plasma_sound_tmp_t, matty_plasma_sound_t)
+userdom_search_user_tmp_dirs(matty_plasma_voice_t)
 # Tell sockets of a running filter from those left by a crash.
 allow matty_plasma_bus_t self:unix_stream_socket connectto;
+allow matty_plasma_sound_t self:unix_stream_socket connectto;
+optional_policy(`
+    pulseaudio_stream_connect(matty_plasma_sound_t)
+')
+optional_policy(`
+    gen_require(`
+        type pulseaudio_home_t;
+    ')
+    # libpulse also looks for a cookie and settings there. The filter needs neither.
+    dontaudit matty_plasma_t pulseaudio_home_t:dir search_dir_perms;
+')
 
-# The desktop wallet gives every entry to any program that reaches it. Only this
-# helper does, and it hands Matty nothing but the entries stored under its name.
-dbus_session_bus_client(matty_plasma_wallet_t)
-allow matty_plasma_wallet_t { session_dbusd_tmp_t user_tmp_t }:dir search_dir_perms;
-allow matty_plasma_wallet_t session_dbusd_tmp_t:sock_file { getattr write };
-allow matty_plasma_wallet_t unconfined_t:dbus send_msg;
-allow unconfined_t matty_plasma_wallet_t:dbus send_msg;
-allow matty_plasma_wallet_t unconfined_t:unix_stream_socket connectto;
-allow matty_plasma_wallet_t user_tmp_t:sock_file { getattr write };
+# The files helper creates Matty's own folders, also in an empty home folder.
+allow matty_plasma_files_t { gconf_home_t config_home_t cache_home_t }:dir search_dir_perms;
+allow matty_plasma_files_t { user_home_t user_home_dir_t config_home_t cache_home_t }:lnk_file read_lnk_file_perms;
+type_transition matty_plasma_files_t user_home_dir_t:dir config_home_t ".config";
+type_transition matty_plasma_files_t user_home_dir_t:dir cache_home_t ".cache";
+allow matty_plasma_files_t { config_home_t cache_home_t }:dir { create write add_name };
+type_transition matty_plasma_files_t config_home_t:dir matty_plasma_data_t "matty-plasma";
+type_transition matty_plasma_files_t cache_home_t:dir matty_plasma_data_t "matty-plasma";
+type_transition matty_plasma_files_t cache_home_t:dir matty_plasma_data_t "ceo.villa.MattyPlasma";
+allow matty_plasma_files_t matty_plasma_data_t:dir { create getattr search };
+# Colors, fonts and icons of the desktop, and when they change.
+allow matty_plasma_files_t config_home_t:dir { list_dir_perms watch };
+allow matty_plasma_files_t config_home_t:file { read_file_perms watch };
+# ~/.local/share holds the wallet itself, which may have an empty password.
+# The person cannot attach files from there.
+userdom_search_user_home_dirs(matty_plasma_files_t)
+files_tmp_filetrans(matty_plasma_files_t, user_tmp_t, file)
+type_transition matty_plasma_files_t user_home_dir_t:{ dir file } user_home_t;
+allow matty_plasma_files_t user_home_dir_t:dir rw_dir_perms;
+manage_dirs_pattern(matty_plasma_files_t, user_home_t, user_home_t)
+manage_files_pattern(matty_plasma_files_t, { user_home_t user_home_dir_t audio_home_t }, { user_home_t audio_home_t matty_plasma_export_t })
+manage_files_pattern(matty_plasma_files_t, user_tmp_t, user_tmp_t)
+# Memory sticks, phones and network folders, where the desktop mounted them.
+files_list_mnt(matty_plasma_files_t)
+manage_files_pattern(matty_plasma_files_t, { dosfs_t nfs_t cifs_t fusefs_t }, { dosfs_t nfs_t cifs_t fusefs_t })
+read_files_pattern(matty_plasma_files_t, iso9660_t, iso9660_t)
+allow matty_plasma_files_t { dosfs_t iso9660_t nfs_t cifs_t fusefs_t }:dir list_dir_perms;
+fs_getattr_all_fs(matty_plasma_files_t)
+
+# Its picker for remote controls is a window with previews. It has no network,
+# and the previews come from the decoder.
+type matty_plasma_files_shm_t;
+userdom_user_tmp_file(matty_plasma_files_shm_t)
+allow matty_plasma_files_shm_t tmpfs_t:filesystem associate;
+type_transition matty_plasma_files_t tmpfs_t:file matty_plasma_files_shm_t;
+allow matty_plasma_files_t matty_plasma_files_shm_t:file { manage_file_perms map execmod execute };
+allow matty_plasma_files_t self:shm create_shm_perms;
+allow matty_plasma_files_t unconfined_t:fd use;
+domtrans_pattern(matty_plasma_files_t, matty_plasma_media_exec_t, matty_plasma_media_t)
+allow matty_plasma_files_t matty_plasma_media_t:process { signal sigkill signull };
+allow matty_plasma_files_t matty_plasma_media_t:fd use;
+allow matty_plasma_files_t matty_plasma_pixels_t:file { getattr read write map };
+allow matty_plasma_media_t matty_plasma_files_t:unix_stream_socket { read write getattr getopt setopt shutdown ioctl };
+allow matty_plasma_media_t matty_plasma_files_shm_t:file { getattr read write };

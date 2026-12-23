@@ -92,7 +92,7 @@ FocusScope {
                     readonly property bool selected: root.selected===index
                     readonly property bool current: activeFocus
                     objectName: "controllerChoice"+index
-                    text: modelData
+                    text: ui.plain(modelData)
                     Accessible.checkable: true
                     Accessible.checked: selected
                     focus: root.cursor===index
@@ -128,7 +128,7 @@ FocusScope {
                     }
                     contentItem: C.Label {
                         textFormat: Text.PlainText
-                        text: root.editing && option.current ? "‹  "+option.text+"  ›" : (option.selected ? "✓ " : "")+option.text
+                        text: root.editing && option.current ? "‹  "+option.modelData+"  ›" : (option.selected ? "✓ " : "")+option.modelData
                         color: option.current ? root.inverse : root.ink
                         font.pixelSize: (ui.tv ? 16 : 14)*root.u
                         font.weight: Font.DemiBold

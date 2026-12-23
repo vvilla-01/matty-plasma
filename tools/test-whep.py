@@ -15,7 +15,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtMultimedia import QVideoSink
 from PySide6.QtTest import QTest
 
-from matty.live_worker import load
+from matty.live_worker import PLUGINS, load
 from matty.plugin import BASE
 
 
@@ -36,10 +36,10 @@ class LiveSite(Workspace):
 def main():
     app = QGuiApplication([])
     Gst, rtc, sdp, _ = load(
-        extra=(
+        (
+            *PLUGINS,
             "audiotestsrc",
             "videotestsrc",
-            "videoconvertscale",
             "volume",
             "level",
             "autodetect",

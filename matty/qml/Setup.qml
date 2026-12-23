@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import QtQuick.Dialogs as Native
 import org.kde.kirigami as K
 
 Rectangle {
@@ -32,7 +31,6 @@ Rectangle {
     readonly property bool list: stage === "servers"
     readonly property bool wide: width >= 820 * ui.scale
     function reset() {
-        files.close()
         ui.dismissForSwitch(remove)
         ui.dismissForSwitch(signOut)
         ui.dismissForSwitch(kind.popup)
@@ -520,16 +518,16 @@ Rectangle {
                         visible: setup.tv && setup.list
                         Layout.fillWidth: true
                         spacing: 10*ui.scale
-                        AdaptiveButton { Layout.fillWidth: true; title: qsTr("Import"); glyph: "document-import"; onTriggered: { files.fileMode=Native.FileDialog.OpenFile; files.open() } }
-                        AdaptiveButton { Layout.fillWidth: true; title: qsTr("Export"); glyph: "document-export"; onTriggered: { files.fileMode=Native.FileDialog.SaveFile; files.open() } }
+                        AdaptiveButton { Layout.fillWidth: true; title: qsTr("Import"); glyph: "document-import"; onTriggered: client.importSettings() }
+                        AdaptiveButton { Layout.fillWidth: true; title: qsTr("Export"); glyph: "document-export"; onTriggered: client.exportSettings() }
                     }
                     Flow {
                         visible: !setup.tv
                         Layout.fillWidth: true
                         spacing: 6
                         C.ToolButton { visible: !client.template && !setup.auth && !setup.hasSessions; text: qsTr("Explore demo"); icon.name: "view-preview"; onClicked: client.demo() }
-                        C.ToolButton { visible: !setup.auth; text: qsTr("Import"); icon.name: "document-import"; onClicked: { files.fileMode=Native.FileDialog.OpenFile; files.open() } }
-                        C.ToolButton { visible: !setup.auth; text: qsTr("Export"); icon.name: "document-export"; onClicked: { files.fileMode=Native.FileDialog.SaveFile; files.open() } }
+                        C.ToolButton { visible: !setup.auth; text: qsTr("Import"); icon.name: "document-import"; onClicked: client.importSettings() }
+                        C.ToolButton { visible: !setup.auth; text: qsTr("Export"); icon.name: "document-export"; onClicked: client.exportSettings() }
                     }
                 }
             }
@@ -555,11 +553,9 @@ Rectangle {
             }
         }
     }
-    Native.FileDialog {
-        id: files
-        nameFilters: [qsTr("Server settings (*.json)")]
-        defaultSuffix: "json"
-        onAccepted: { client.configFile(selectedFile,fileMode===Native.FileDialog.SaveFile); setup.reset() }
+    Connections {
+        target: client
+        function onSettingsImported() { setup.reset() }
     }
     ConfirmAction {
         id: signOut

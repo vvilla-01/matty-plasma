@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
+from chosen import Chosen
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtNetwork import QHostAddress, QTcpServer
 from PySide6.QtTest import QTest
@@ -75,6 +76,7 @@ class ClipDownloads(unittest.TestCase):
         self.enterContext(
             patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root), XDG_CACHE_HOME=str(self.root))
         )
+        self.chosen = Chosen(self)
         self.target = self.root / "one # 50% 🎬.mp4"
         self.other = self.root / "two.mp4"
         self.calls = []
@@ -93,6 +95,10 @@ class ClipDownloads(unittest.TestCase):
         self.calls.append(reply)
         return reply
 
+    def save(self, ident, target, plugin=None):
+        self.chosen.target = target
+        (plugin or self.p).saveClip(ident, False)
+
     def redeem(self):
         ticket = self.calls[-1]
         self.assertEqual(ticket.path, BASE + "/clips/download-ticket")
@@ -107,16 +113,16 @@ class ClipDownloads(unittest.TestCase):
 
     def test_serial_ticket_exchange_concurrent_movies_and_duplicate_suppression(self):
         p = self.p
-        p.download(A, self.target.as_uri())
-        p.download(A, self.other.as_uri())
-        p.download(B, self.other.as_uri())
+        self.save(A, self.target)
+        self.save(A, self.other)
+        self.save(B, self.other)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(p.clipDownloads, {A: -1, B: -1})
         a = self.redeem()
         b = self.redeem()
         a.chunk(MP4[:4], 4, len(MP4))
         b.chunk(MP4, len(MP4), -1)
-        p.download(A, self.other.as_uri())
+        self.save(A, self.other)
         self.assertEqual(len(self.calls), 6)
         self.assertEqual(p.clipDownloads, {A: 16, B: -1})
         self.assertFalse(self.target.exists() or self.other.exists())
@@ -157,7 +163,7 @@ class ClipDownloads(unittest.TestCase):
             self.assertEqual(b"x-requested-with:" in raw.lower(), method == "POST")
             return socket
 
-        self.p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         ticket = request("/clips/download-ticket", "POST")
         body = json.dumps({"url": TICKET}).encode()
         ticket.write(
@@ -182,18 +188,18 @@ class ClipDownloads(unittest.TestCase):
     def test_cancel_retry_and_logout_ignore_late_packets_and_discard_partial_files(self):
         p = self.p
         self.target.write_bytes(b"old")
-        p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         first = self.redeem()
         first.chunk(MP4[:12], 12, 24)
         p.cancelDownload(A)
         self.assertTrue(first.aborted)
         self.assertIn("cancelled", p.downloadResults[A])
-        p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         second = self.redeem()
         first.complete(MP4)
         self.assertEqual(p.clipDownloads, {A: -1})
         second.chunk(MP4[:12], 12, 24)
-        p.download(B, self.other.as_uri())
+        self.save(B, self.other)
         ticket = self.calls[-1]
         p.reset()
         self.assertTrue(second.aborted and ticket.aborted)
@@ -204,7 +210,7 @@ class ClipDownloads(unittest.TestCase):
         self.assertFalse(p.clipDownloads or p.downloadResults)
 
     def test_rejections_are_clear_retryable_and_never_repeat_server_grants(self):
-        self.p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         self.calls[-1].complete(None, 403, TICKET)
         self.assertIn("no longer allows", self.p.downloadResults[A])
         self.assertNotIn(TICKET, self.p.downloadResults[A])
@@ -214,29 +220,43 @@ class ClipDownloads(unittest.TestCase):
             lambda r: r.complete(b"not an MP4 file"),
             lambda r: r.downloadProgress.emit(1, CLIP_LIMIT + 1),
         ):
-            self.p.download(A, self.target.as_uri())
+            self.save(A, self.target)
             reply(self.redeem())
             self.assertFalse(self.p.downloading or self.target.exists())
             self.assertTrue(self.p.downloadResults[A])
 
-    def test_selinux_relabel_before_commit_preserves_old_file_and_allows_new_name(self):
-        self.target.write_bytes(b"original")
-        with (
-            patch.object(Path, "read_bytes", return_value=b"user:role:matty_plasma_t:s0"),
-            patch("os.getxattr", return_value=b"user:object_r:matty_plasma_export_t:s0") as label,
-        ):
-            self.p.download(A, self.target.as_uri())
-            reply = self.redeem()
-            reply.chunk(MP4, 24, 24)
-            label.return_value = b"user:object_r:user_home_t:s0"
-            reply.complete()
-            self.assertIn("protected", self.p.downloadResults[A])
-            self.p.download(A, self.target.as_uri())
-            self.assertFalse(self.p.downloading)
-            self.p.download(A, self.other.as_uri())
+    def test_a_failed_save_is_reported_and_a_closed_dialog_starts_nothing(self):
+        self.chosen.target = None
+        self.p.saveClip(A, False)
+        self.chosen.target = self.root / "clip.txt"
+        self.p.saveClip(A, False)
+        self.assertIn(".mp4", self.p.downloadResults[A])
+        self.assertTrue(self.chosen.saves[-1].cancelled)
+        self.assertFalse(self.calls or self.p.downloading)
+        self.save(A, self.target)
+        with patch.object(self.chosen.saves[-1], "commit", side_effect=lambda done: done("Disk full")):
             self.redeem().complete(MP4)
-        self.assertEqual(self.target.read_bytes(), b"original")
-        self.assertEqual(self.other.read_bytes(), MP4)
+        self.assertEqual(self.p.downloadResults[A], "Disk full")
+        self.save(A, self.target)
+        with patch.object(self.chosen.saves[-1], "write", side_effect=BrokenPipeError):
+            self.redeem().complete(MP4)
+        self.assertIn("disk space", self.p.downloadResults[A])
+        self.assertTrue(self.chosen.saves[-1].cancelled)
+        self.assertFalse(self.target.exists())
+
+    def test_the_file_reaches_its_place_after_the_reply_is_gone(self):
+        self.save(A, self.target)
+        waiting = []
+        with patch.object(self.chosen.saves[-1], "commit", side_effect=waiting.append):
+            transfer = self.redeem()
+            transfer.complete(MP4)
+        # Qt deletes the reply before the helper answers.
+        transfer.isRunning = Mock(side_effect=RuntimeError("Internal C++ object already deleted"))
+        self.p.cancelDownload(A)
+        self.assertIn(A, self.p.clipDownloads)
+        waiting[0]("")
+        self.assertEqual(self.p.downloadResults[A], "Clip saved.")
+        self.assertFalse(self.p.downloading)
 
     def test_parked_account_is_retained_and_only_its_owner_can_see_results(self):
         api = Transport(offline=True)
@@ -254,7 +274,7 @@ class ClipDownloads(unittest.TestCase):
         client._active = owner
         client._set_panel(owner)
         first = owner.plugin
-        first.download(A, self.target.as_uri())
+        self.save(A, self.target, first)
         reply = self.redeem()
         first.park()
         client._active = other
@@ -278,7 +298,7 @@ class ClipDownloads(unittest.TestCase):
         self.calls[-1].complete({"clips": first.clips})
         self.assertEqual(first.downloadResults[A], "Clip saved.")
         owner.panel_running = True
-        first.download(B, self.other.as_uri())
+        self.save(B, self.other, first)
         pending = self.redeem()
         pending.chunk(MP4[:12], 12, 24)
         client.signOutServer(owner.site)
@@ -286,27 +306,23 @@ class ClipDownloads(unittest.TestCase):
         pending.complete(MP4)
         self.assertFalse(self.other.exists() or first.clipDownloads or first.downloadResults)
 
-    def test_download_requires_linked_access_permission_and_a_local_destination(self):
+    def test_download_requires_linked_access_and_permission(self):
         self.p._access["access"] = "letIn"
-        self.p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         self.p._access["access"] = "linked"
         self.p._clips[0]["canDownload"] = "true"
-        self.p.download(A, self.target.as_uri())
-        for destination in ("file://other.invalid/root.mp4", "https://other.invalid/x", "file:local.mp4"):
-            self.p.download(B, destination)
-        self.assertFalse(self.calls or self.p.downloading)
-        self.p.download(B, self.target.as_uri())
+        self.save(A, self.target)
+        self.assertFalse(self.calls or self.p.downloading or self.chosen.asked)
         self.p._clips[0]["canDownload"] = True
-        self.p.download(A, self.target.as_uri())
+        self.save(A, self.target)
         self.assertEqual(len(self.calls), 1)
-        self.assertIn("filename", self.p.downloadResults[A])
+        # Not a TV session, so the button on the remote opens the dialog too.
+        self.p.saveClip(B, True)
+        self.assertEqual(self.chosen.asked, [("clip", f"clip-{A}.mp4"), ("clip", f"clip-{B}.mp4")])
 
     def test_tv_save_progress_and_cancel_keep_remote_focus(self):
-        folder = self.root / "My Downloads #100%"
-        folder.mkdir()
-        (self.root / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/My Downloads #100%"\n')
-        previous = folder / f"clip-{A}.mp4"
-        previous.write_bytes(b"existing")
+        self.chosen.downloads = self.root / "My Downloads #100%"
+        self.chosen.downloads.mkdir()
 
         def probe(window, client):
             client.demo()
@@ -362,7 +378,6 @@ class ClipDownloads(unittest.TestCase):
             self.assertEqual(tile.property("downloadStatus"), panel.downloadResults[A])
             self.assertEqual(button, window.activeFocusItem())
 
-        with patch.object(Config, "settings_root", self.root), patch.dict(os.environ, HOME=str(self.root)):
-            self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
-        self.assertEqual(previous.read_bytes(), b"existing")
-        self.assertEqual([p.read_bytes() for p in folder.iterdir() if p != previous], [MP4])
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+        self.assertFalse(self.chosen.asked)
+        self.assertEqual((self.chosen.downloads / f"clip-{A}.mp4").read_bytes(), MP4)

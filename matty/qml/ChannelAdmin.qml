@@ -372,7 +372,7 @@ C.Popup {
                     readonly property bool nativeKeys: true
                     readonly property bool chosen: list.activeFocus && ListView.isCurrentItem
                     width: list.width-12*sheet.u; height: (sheet.tv ? 49 : 40)*sheet.u
-                    text: modelData.handle
+                    text: ui.plain(modelData.handle)
                     focusPolicy: Qt.NoFocus
                     Keys.onPressed: event=>{
                         if (![Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return].includes(event.key)) return
@@ -385,7 +385,7 @@ C.Popup {
                         sheet.selectPerson(index)
                     }
                     contentItem: C.Label {
-                        text: personRow.text
+                        text: personRow.modelData.handle
                         leftPadding: 10*sheet.u
                         color: ui.fg; textFormat: Text.PlainText; elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter

@@ -103,7 +103,7 @@ Control {
                     Component {
                         id: button
                         Button {
-                            text: actionLoader.act.name || qsTr("Run")
+                            text: ui.plain(actionLoader.act.name || qsTr("Run"))
                             highlighted: ["good", "primary"].includes(actionLoader.act.style)
                             onClicked: extras.action(card.postId, actionLoader.act.id, "", false)
                         }

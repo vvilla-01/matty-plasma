@@ -1,4 +1,8 @@
-"""Compress recordings on an available VA-API encoder or in software."""
+"""Compress recordings on an available VA-API encoder or in software.
+
+A file can come from anywhere before it is attached here. FFmpeg reads it in a
+helper process, which gets two open files and cannot reach anything else.
+"""
 
 import json
 import math
@@ -8,8 +12,9 @@ import subprocess
 import time
 from pathlib import Path
 
+from .decoder import helper, start
 from .outgoing import IMAGE_BRANDS
-from .upload_acceleration import driver_environment, render_nodes
+from .upload_acceleration import render_nodes
 from .upload_limits import DEFAULT_TARGET, MAX_UPLOAD, MIB, size_text
 
 MIN_RECORDING = MIB
@@ -44,32 +49,37 @@ def memory_file():
     return os.fdopen(os.memfd_create("matty-media"), "w+b", buffering=0)
 
 
-def _run(command, src, dest, cancelled, timeout, limit, report=None, driver=None):
+def _run(program, args, src, dest, cancelled, timeout, limit, report=None, device=None):
+    """Run ffmpeg or ffprobe from one open file to another. False if the result is too large."""
     if cancelled.is_set():
         raise ValueError("Cancelled")
-    start = time.monotonic()
+    begun = time.monotonic()
     src.seek(0)
-    env = {"LC_ALL": "C"}
-    if driver:
-        env.update(driver_environment(driver))
     # No source paths, shell, inherited credentials or network protocols.
+    if device:
+        command, env = helper("matty-plasma-encode", "decode_worker")
+        command += ["encode", *device, *args]
+    else:
+        command, env = helper("matty-plasma-media", "decode_worker")
+        command += ["attachment", program, *args]
     with (
         memory_file() as stats,
-        subprocess.Popen(
+        start(
             command,
             stdin=src,
             stdout=dest,
             stderr=stats if report else subprocess.DEVNULL,
             env=env,
+            cwd="/",
             close_fds=True,
         ) as process,
     ):
         offset = 0
         previous_size = 0
-        last_output = start
+        last_output = begun
         try:
             while process.poll() is None:
-                if cancelled.wait(0.1) or time.monotonic() - start > timeout:
+                if cancelled.wait(0.1) or time.monotonic() - begun > timeout:
                     raise ValueError(ERROR)
                 if report:
                     block = os.pread(stats.fileno(), 8192, offset)
@@ -81,7 +91,7 @@ def _run(command, src, dest, cancelled, timeout, limit, report=None, driver=None
                 size = os.fstat(dest.fileno()).st_size
                 if size != previous_size:
                     previous_size, last_output = size, time.monotonic()
-                elif driver and time.monotonic() - last_output > 20:
+                elif device and time.monotonic() - last_output > 20:
                     raise ValueError(ERROR)
                 if size > limit:
                     return False
@@ -106,8 +116,7 @@ def _probe(src, kind, cancelled):
         "stream=codec_type,codec_name,width,height,channels,color_transfer,pix_fmt,avg_frame_rate:"
         "stream_disposition=attached_pic:stream_tags=alpha_mode:format=duration"
     )
-    command = [
-        "/usr/bin/ffprobe",
+    args = [
         "-v",
         "error",
         "-max_alloc",
@@ -119,7 +128,7 @@ def _probe(src, kind, cancelled):
         *_input(kind),
     ]
     with memory_file() as info:
-        if not _run(command, src, info, cancelled, 15, 65536):
+        if not _run("ffprobe", args, src, info, cancelled, 15, 65536):
             raise ValueError(ERROR)
         info.seek(0)
         metadata = json.loads(info.read())
@@ -133,8 +142,7 @@ def _probe(src, kind, cancelled):
 
 
 def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, retry, report, device=None):
-    command = [
-        "/usr/bin/ffmpeg",
+    args = [
         "-nostdin",
         "-v",
         "quiet",
@@ -150,11 +158,11 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         "2",
     ]
     if device:
-        command += ["-vaapi_device", device[0]]
+        args += ["-vaapi_device", device[0]]
     if video:
         # Keep decoding, rotation and scaling identical across both paths.
-        command += ["-hwaccel", "none"]
-    command += _input(kind)
+        args += ["-hwaccel", "none"]
+    args += _input(kind)
     if video:
         # Apply the phone rotation first. Avoid upscaling or duplicating slow captures.
         long, short, fps = (1280, 720, 24) if retry else (1920, 1080, 30)
@@ -165,9 +173,9 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         num, den = map(int, video.get("avg_frame_rate", "0/0").split("/"))
         if den > 0 and num > fps * den:
             scale = f"fps={fps}," + scale
-        command += ["-map", "0:V:0", "-fpsmax", str(fps)]
+        args += ["-map", "0:V:0", "-fpsmax", str(fps)]
         if device:
-            command += [
+            args += [
                 "-vf",
                 scale + ",format=nv12,hwupload",
                 "-c:v",
@@ -186,7 +194,7 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
                 "0",
             ]
         else:
-            command += [
+            args += [
                 "-vf",
                 scale,
                 "-pix_fmt",
@@ -207,7 +215,7 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
                 "3",
             ]
             if retry and bitrate:
-                command += [
+                args += [
                     "-minrate",
                     str(bitrate),
                     "-maxrate",
@@ -216,8 +224,8 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
                     str(2 * bitrate),
                 ]
             else:
-                command += ["-crf", "35" if retry else "30"]
-    command += [
+                args += ["-crf", "35" if retry else "30"]
+    args += [
         "-map",
         "0:a?",
         "-sn",
@@ -242,7 +250,7 @@ def _encode(src, kind, video, bitrate, dest, cancelled, *, limit, audio_rate, re
         "mp4" if device else "webm" if video else "ogg",
         "fd:",
     ]
-    return _run(command, src, dest, cancelled, 900, limit, report, device[1] if device else None)
+    return _run("ffmpeg", args, src, dest, cancelled, 900, limit, report, device)
 
 
 def _rates(size, limit, duration, audio_count, retry):

@@ -59,7 +59,7 @@ class ThreadSettings(unittest.TestCase):
                 template = Config(self.public, template=True)
                 self.assertFalse(template.warning)
                 self.assertEqual(template.settings["showThreadReplies"], expected)
-                template.save(self.public)
+                self.public.write_bytes(template.public())
                 exported = json.loads(self.public.read_text())["settings"]
                 self.assertNotIn("collapsed", exported)
                 self.assertEqual(exported["showThreadReplies"], expected)

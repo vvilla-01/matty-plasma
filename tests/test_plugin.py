@@ -9,6 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
+from chosen import Chosen
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication as QCoreApplication
 
@@ -338,12 +339,15 @@ class ContractTests(unittest.TestCase):
 
     def test_download_rejects_foreign_ticket_and_redirect(self):
         clip = self.clips()
+        chosen = Chosen(self)
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "clip.mp4"
-            self.p.download(clip, target.as_uri())
+            chosen.target = target
+            self.p.saveClip(clip, False)
             self.api.resolve("/clips/download-ticket", {"url": "https://example.invalid/clip"})
             self.assertEqual(self.api.calls, [])
-            self.p.download(clip, target.as_uri())
+            chosen.target = target
+            self.p.saveClip(clip, False)
             doc = fixture("clip-download-ticket")
             self.api.resolve("/clips/download-ticket", doc)
             self.api.resolve(doc["url"][len(BASE) :], None, status=303, location="//example.invalid/clip")
@@ -352,9 +356,11 @@ class ContractTests(unittest.TestCase):
 
     def test_download_uses_authorized_media(self):
         clip = self.clips()
+        chosen = Chosen(self)
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "clip.mp4"
-            self.p.download(clip, target.as_uri())
+            chosen.target = target
+            self.p.saveClip(clip, False)
             doc = fixture("clip-download-ticket")
             self.api.resolve("/clips/download-ticket", doc)
             request = self.api.resolve(

@@ -1,8 +1,12 @@
-"""Remote-controlled, local-only media browsing. Expose row numbers, never file URLs."""
+"""Remote-controlled, local-only media browsing. Expose row numbers, never file URLs.
+
+Runs in a process of the files helper, not in the application, which only
+gets the files that were attached.
+"""
 
 import os
-import weakref
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 
@@ -19,17 +23,16 @@ from PySide6.QtCore import (
 )
 
 from .decoder import video_frame
-from .paste import (
+from .local_files import (
+    CHANGED,
     LIMIT_MESSAGE,
     MAX_FILES,
-    Attachment,
-    _parent,
-    checked_file,
     identity,
     input_limit,
     local_path,
-    read_snapshot,
-    snapshot,
+    open_plain,
+    parent,
+    read_all,
 )
 from .recording_compression import container
 from .upload_limits import size_text
@@ -45,6 +48,13 @@ KINDS = {
     for suffix in suffixes.split()
 }
 MAX_ROWS = 1000
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    path: Path
+    expected: tuple | None = None
 
 
 def _roots():
@@ -77,8 +87,8 @@ def _scan(directories, recent, stop):
         if stop.is_set() or not remaining:
             break
         try:
-            with _parent(folder / "entry") as parent:
-                fd = os.open(".", os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
+            with parent(folder / "entry") as directory:
+                fd = os.open(".", os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
             try:
                 with os.scandir(fd) as entries:
                     opened = True
@@ -92,7 +102,7 @@ def _scan(directories, recent, stop):
                             path = local_path(str(folder / entry.name))
                             if entry.is_dir(follow_symlinks=False):
                                 if not recent:
-                                    rows.append((Attachment(path.name, path), "folder"))
+                                    rows.append((Entry(path.name, path), "folder"))
                                 elif folder in roots and path not in folders:
                                     if len(folders) < 50:
                                         folders.append(path)
@@ -104,7 +114,7 @@ def _scan(directories, recent, stop):
                                 info = entry.stat(follow_symlinks=False)
                                 if info.st_nlink == 1 and info.st_size:
                                     expected = identity(info, input_limit(path))
-                                    rows.append((Attachment(path.name, path, expected), kind))
+                                    rows.append((Entry(path.name, path, expected), kind))
                         except (OSError, ValueError):
                             continue
             finally:
@@ -125,9 +135,10 @@ def _scan(directories, recent, stop):
 
 
 def _preview(item, kind, stop):
-    with checked_file(item.path, item.expected, input_limit(item.path)) as src:
+    file = open_plain(item.path, item.expected)
+    with file.reader(item.expected, input_limit(item.name)) as src:
         if kind == "photo":
-            return picture(read_snapshot(src))
+            return picture(read_all(src))
         fmt = container(src.read(16))
         if fmt not in ("mov", "matroska", "avi", "ogg"):
             return ""
@@ -135,17 +146,18 @@ def _preview(item, kind, stop):
 
 
 class MediaPicker(QAbstractListModel):
-    """Scope selections and asynchronous previews to the active composer."""
+    """Folders, selection and asynchronous previews. taken files are already in the message."""
 
     changed = Signal()
     ready = Signal(int)
+    attached = Signal(list)
     _loaded = Signal(object, object, str)
     _rendered = Signal(object, int, str)
     LABEL, KIND, DETAIL, THUMB, CHOSEN = range(Qt.UserRole + 1, Qt.UserRole + 6)
 
-    def __init__(self, client):
-        super().__init__(client)
-        self.client = weakref.proxy(client)
+    def __init__(self, taken=0, parent=None):
+        super().__init__(parent)
+        self.taken = taken
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.stop = Event()
@@ -153,14 +165,13 @@ class MediaPicker(QAbstractListModel):
         self.selected = {}
         self.thumbs = OrderedDict()
         self.pending = set()
-        self.context = None
+        self.roots = ()
         self.stack = []
         self.section = 0
         self.notice = ""
         self.busy = False
         self._loaded.connect(self._finish, Qt.QueuedConnection)
         self._rendered.connect(self._show, Qt.QueuedConnection)
-        client.sessionEnded.connect(self.clear)
 
     loading = Property(bool, lambda s: s.busy, notify=changed)
     message = Property(str, lambda s: s.notice, notify=changed)
@@ -245,7 +256,6 @@ class MediaPicker(QAbstractListModel):
 
     @Slot()
     def clear(self):
-        self.context = None
         self.selected.clear()
         self.stack.clear()
         self._reset()
@@ -258,13 +268,12 @@ class MediaPicker(QAbstractListModel):
     @Slot()
     def begin(self):
         self.clear()
-        self.context = self.client._paste_context()
         self.roots = _roots()
         self.choose(0)
 
     @Slot(int)
     def choose(self, section):
-        if self.context is None or not 0 <= section <= 3:
+        if not self.roots or not 0 <= section <= 3:
             return
         self.section = section
         self.stack.clear()
@@ -322,7 +331,7 @@ class MediaPicker(QAbstractListModel):
             return
         if item.path in self.selected:
             del self.selected[item.path]
-        elif len(self.selected) + len(self.client.attachments) >= MAX_FILES:
+        elif len(self.selected) + self.taken >= MAX_FILES:
             self.notice = LIMIT_MESSAGE
         else:
             self.selected[item.path] = item
@@ -331,30 +340,15 @@ class MediaPicker(QAbstractListModel):
 
     @Slot(result=bool)
     def attach(self):
-        client = self.client
         items = list(self.selected.values())
         if not items:
             return False
         try:
-            if not client._can_upload() or client._sending or self.context != client._paste_context():
-                raise ValueError("Reopen the picker in an active conversation.")
-            if len(items) + len(client.attachments) > MAX_FILES:
-                raise ValueError(LIMIT_MESSAGE)
             for item in items:
-                if snapshot(item.path) != item.expected:
-                    raise ValueError("A selection changed. Reopen the picker and review it.")
-            for item in items:
-                if self.context != client._paste_context():
-                    return False
-                client._upload_bytes(item.name, item.source())
-                self.selected.pop(item.path, None)
+                open_plain(item.path, item.expected)
         except (OSError, ValueError) as exc:
-            self.notice = (
-                str(exc) if isinstance(exc, ValueError) else "Cannot read this file. Select it again."
-            )
-            if self.rows:
-                self.dataChanged.emit(self.index(0), self.index(len(self.rows) - 1), [self.CHOSEN])
+            self.notice = str(exc) if isinstance(exc, ValueError) else CHANGED
             self.changed.emit()
             return False
-        self.clear()
+        self.attached.emit(items)
         return True

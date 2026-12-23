@@ -11,6 +11,7 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from matty import decode_worker
 from matty import recording_compression as rec
 from matty import upload_acceleration as accel
 
@@ -123,21 +124,27 @@ class EncoderSelection(unittest.TestCase):
             lambda attempt, percent: self.updates.append((attempt, percent)),
         )
 
-    def launch(self, argv, *, stdin, stdout, stderr, env, close_fds):
+    def launch(self, argv, *, stdin, stdout, stderr, env, cwd, close_fds):
         # Exercise the real size, duration, cancellation and retry logic. Every
         # child must start with rewound input and a separate empty output.
         self.assertEqual(stdin.tell(), 0)
         self.assertEqual(os.fstat(stdout.fileno()).st_size, 0)
         self.assertTrue(close_fds)
+        self.assertEqual(cwd, "/")
+        self.assertFalse({"DISPLAY", "FFREPORT", "LIBVA_DRIVERS_PATH"} & env.keys())
+        # Always through the helper, never FFmpeg in the application's own process.
+        self.assertEqual(Path(argv[2]).name, "decode_worker.py")
+        mode, program, argv = argv[3], argv[4], argv[5:]
         self.assertNotIn("private", " ".join(argv))
         self.assertEqual(argv[argv.index("-protocol_whitelist") + 1], "fd")
         self.assertEqual(argv[argv.index("-i") + 1], "fd:")
         device = "-vaapi_device" in argv
-        if not device:
-            self.assertEqual(env, {"LC_ALL": "C"})
+        self.assertEqual(mode, "encode" if device else "attachment")
+        if device:
+            self.gpu_device, program, argv = (program, argv[0]), "ffmpeg", argv[1:]
         child = Mock(returncode=0)
         child.poll.return_value = 0
-        if argv[0] == "/usr/bin/ffprobe":
+        if program == "ffprobe":
             self.assertFalse(device)
             if stdin is self.src:
                 streams, seconds = self.streams, self.duration
@@ -148,12 +155,12 @@ class EncoderSelection(unittest.TestCase):
                 seconds = self.length if gpu else self.duration
             stdout.write(json.dumps({"streams": streams, "format": {"duration": seconds}}).encode())
         else:
-            self.assertEqual(argv[0], "/usr/bin/ffmpeg")
+            self.assertEqual(program, "ffmpeg")
             self.assertIs(stdin, self.src)
             stdin.seek(0, os.SEEK_END)
             self.encoders.append(argv[argv.index("-c:v") + 1])
             if device:
-                self.gpu_command, self.gpu_env = argv, env
+                self.gpu_command = argv
                 if callable(self.gpu):
                     self.gpu(child, stdout)
                 else:
@@ -167,10 +174,17 @@ class EncoderSelection(unittest.TestCase):
             self.assertEqual(self.compress(), ("private.mp4", "video/mp4", b"mp4"))
         self.assertEqual(self.encoders, ["h264_vaapi"])
         self.assertEqual(self.updates, [(0, 0)])
+        self.assertEqual(self.gpu_device, GPU)
+        with patch.object(decode_worker, "confine") as confine, patch.object(os, "execve") as execute:
+            decode_worker.main(["encode", *GPU, "-nostdin"])
+        self.assertEqual(confine.call_args.kwargs["device"], NODE)
+        path, command, env = execute.call_args.args
+        self.assertEqual((path, command), ("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-nostdin"]))
         self.assertEqual(
-            self.gpu_env,
+            env,
             {
                 "LC_ALL": "C",
+                "PATH": "/usr/bin",
                 "LIBVA_DRIVERS_PATH": "/usr/lib64/dri",
                 "LIBVA_DRIVER_NAME": "i965",
                 "MESA_SHADER_CACHE_DISABLE": "true",
@@ -190,6 +204,21 @@ class EncoderSelection(unittest.TestCase):
         self.assertIn("fps=30", cmd[cmd.index("-vf") + 1])
         self.assertTrue(cmd[cmd.index("-vf") + 1].endswith("format=nv12,hwupload"))
         self.assertEqual(cmd[-3:], ["-f", "mp4", "fd:"])
+
+    def test_the_encoder_opens_no_other_device_and_runs_no_other_program(self):
+        with patch.object(decode_worker, "confine") as confine, patch.object(os, "execve") as execute:
+            for args in (
+                ["encode", "/dev/dri/card0", "i965", "-h"],
+                ["encode", "/dev/video0", "i965", "-h"],
+                ["encode", "/dev/dri/renderD128/../card0", "i965", "-h"],
+                ["encode", NODE, "/tmp/evil", "-h"],
+                ["attachment", "/bin/sh", "-c", "id"],
+                ["attachment", "../../tmp/evil", "-h"],
+            ):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    decode_worker.main(args)
+            confine.assert_not_called()
+            execute.assert_not_called()
 
     def test_bad_hardware_outputs_are_discarded_before_software_fallback(self):
         for options in (
