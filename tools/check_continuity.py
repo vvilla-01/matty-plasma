@@ -19,7 +19,8 @@ os.environ.update(
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from PySide6.QtCore import QEventLoop, QObject, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtCore import QEventLoop, QObject, QPointF, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtGui import QColor
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -78,12 +79,22 @@ def sample(path):
     return path.read_bytes()
 
 
+def picture(color, size="160x90", kind="mjpeg"):
+    """A JPEG, or a GIF of two frames, in one color."""
+    source = f"color={color}:size={size}:rate=5"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source]
+    command += ["-frames:v", "2" if kind == "gif" else "1", "-f", kind, "-"]
+    return subprocess.run(command, check=True, timeout=30, capture_output=True).stdout
+
+
 class Site(Mattermost):
-    def __init__(self, name, clip):
+    def __init__(self, name, clip, color):
         super().__init__()
         self.token = name + "-test-session"
         self.name = name
         self.clip = clip
+        self.color = color
+        self.thumb, self.cover = picture(color), picture(color, kind="gif")
         self.overrides["POST", "/channels/members/me/view"] = (200, {})
         for uid in ("otto", "iris"):
             self.overrides["GET", f"/users/{uid}/image"] = (404, {})
@@ -95,13 +106,20 @@ class Site(Mattermost):
         if path == BASE + "/access":
             return 200, dict(name=self.name, access="linked", contract=4, configured=True, version="4.7.0")
         if path == BASE + "/streams":
-            return 200, {"configured": True, "streams": [{"handle": "local", "title": self.name}]}
+            return 200, {
+                "configured": True,
+                "streams": [dict(handle="local", title=self.name, thumbnailVersion="1")],
+            }
         if path == BASE + "/release":
             return 404, {}
         if path == BASE + "/accounts":
             return 200, {}
         if path == BASE + "/clips":
-            return 200, {"clips": [dict(id="same", title=self.name + " clip", leadMs=2300)]}
+            return 200, {"clips": [dict(id="same", title=self.name + " clip", leadMs=2300, thumb="1")]}
+        if path == BASE + "/clips/thumb":
+            return 200, self.thumb
+        if path == BASE + "/channel/thumbnail":
+            return 200, self.cover
         if path in (BASE + "/clips/video", "/files/movie"):
             return 200, self.clip
         return super()._dispatch(method, path, body, headers)
@@ -113,7 +131,7 @@ def run(*_):
     client = context.contextProperty("client")
     media = context.contextProperty("media")
     clip = sample(Path(os.environ["XDG_CACHE_HOME"]) / "fixture.mp4")
-    a, b = Site("Alpha", clip), Site("Beta", clip)
+    a, b = Site("Alpha", clip, "red"), Site("Beta", clip, "blue")
 
     def qml(code):
         e = QQmlExpression(context, window, code)
@@ -156,6 +174,31 @@ def run(*_):
         assert qml("plugin.name") == server.name
         assert context.contextProperty("voice") is client.voice
 
+    def painted(name):
+        """The color a visible item has on screen, away from the badges on top of it."""
+        rows = [window.contentItem()]
+        while rows:
+            item = rows.pop()
+            if item.objectName() == name and item.isVisible():
+                at = item.mapToScene(QPointF(item.width() / 6, item.height() / 3))
+                return window.grabWindow().pixelColor(at.toPoint())
+            rows += item.childItems()
+
+    def pictures(server):
+        qml("ui.showPlugin()")
+        want = QColor(server.color)
+        for section in (0, 1):
+            client.plugin.selectSection(section)
+            wait(
+                lambda: (
+                    (color := painted("pluginPicture0"))
+                    and all(abs(x - y) < 12 for x, y in zip(color.getRgb(), want.getRgb(), strict=True))
+                )
+            )
+        qml("ui.back()")
+        qml("ui.showNav=false")
+        wait(lambda: qml("chat.visible"))
+
     def execute():
         try:
             window.setVisibility(QQuickWindow.Visibility.Windowed)
@@ -166,6 +209,11 @@ def run(*_):
                 client.saveServer(server.name, server.url, "")
                 client.login(server.url, "token", "", server.token, "")
                 ready(server)
+            for server in (a, b, a):
+                client.activateServer(server.url)
+                ready(server)
+                pictures(server)
+            print("PASS stream and clip pictures of each server")
             qml("chat.append('draft on Alpha')")
             owner = client.plugin
             owner.selectSection(1)

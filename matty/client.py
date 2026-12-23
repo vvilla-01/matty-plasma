@@ -371,6 +371,7 @@ class Client(QObject):
         self.prefs.connect(self._unread_timer.start)
         self._active = None
         self._idle_plugin, self._idle_voice = plugin, voice
+        self.pictures = None
         self._playing = self.routing = None
         self._returning_to_panel = False
         self._trim = QTimer(self, singleShot=True, interval=0)
@@ -483,6 +484,12 @@ class Client(QObject):
                 and not account.plugin.downloading
             ):
                 account.stop_panel()
+
+    def show_pictures(self, provider):
+        """Every server has a panel of its own. Each one, also a later one, shows pictures from here."""
+        self.pictures = provider
+        for plugin in (self._idle_plugin, *(a.plugin for a in self._accounts.values() if a.plugin)):
+            plugin.show_pictures(provider)
 
     def _set_panel(self, account):
         if account:

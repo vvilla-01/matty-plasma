@@ -1619,12 +1619,16 @@ class Plugin(QObject):
         self._gallery = provider
         provider.ready.connect(self._decoded)
 
+    def _picture_key(self, path=""):
+        # Servers share the provider, and two of them can use the same path.
+        return f"panel:{self._share_owner}:{path}"
+
     def _forget_picture(self, path):
         if self._gallery:
-            self._gallery.drop("panel:" + path)
+            self._gallery.drop(self._picture_key(path))
 
     def _decoded(self, key, _):
-        if key.startswith("panel:"):
+        if key.startswith(self._picture_key()):
             self._notify()
             self.imagesChanged.emit()
 
@@ -1632,7 +1636,7 @@ class Plugin(QObject):
         src = self._picture(path, **kind)
         if not src or not self._gallery:
             return ""
-        return self._gallery.register("panel:" + path, src, PANEL_BOX, "panel")
+        return self._gallery.register(self._picture_key(path), src, PANEL_BOX, "panel")
 
     @Slot(str, str, result=str)
     def preview(self, kind, key):
