@@ -97,19 +97,19 @@ The new directory holds `secret.asc`, `revocation.asc` and the public `RPM-GPG-K
 
 ## Sign and publish a release
 
-Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.39.0 run the following from the source tree.
+Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.40.0 run the following from the source tree.
 
 ```bash
 base=https://vvilla-01.github.io/matty-plasma/fedora/45/
 tools/package_signing.sh sign ~/.local/share/matty-package-signing "$base" \
-    https://github.com/vvilla-01/matty-plasma/releases/download/v0.39.0/ ../signed-0.39.0 \
-    ../matty-plasma-0.39.0-1.fc45.noarch.rpm \
-    ../matty-plasma-selinux-0.39.0-1.fc45.noarch.rpm
+    https://github.com/vvilla-01/matty-plasma/releases/download/v0.40.0/ ../signed-0.40.0 \
+    ../matty-plasma-0.40.0-1.fc45.noarch.rpm \
+    ../matty-plasma-selinux-0.40.0-1.fc45.noarch.rpm
 ```
 
 It checks the RPM headers, versions and digests, signs copies, verifies them against the exported key in a temporary RPM database, then writes and signs the metadata. The result has two parts and nothing is uploaded.
 
-1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.39.0` and publish it **first**.
+1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.40.0` and publish it **first**.
 2. `repo/` holds the metadata, the public key and `matty-plasma.repo`. It replaces `fedora/45/` on the `gh-pages` branch. It points at the release from step 1, so the branch never carries the RPMs.
 
 Upload the files unchanged. Afterwards check the new release from a disposable Fedora 45 system, both as an update and as a first installation. Never replace the RPMs of a published release, because the metadata carries their checksums. Raise the version or the RPM release instead, and keep the same address and key.

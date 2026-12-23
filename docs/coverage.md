@@ -1,6 +1,13 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.39.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.40.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+
+## Changes in 0.40.0
+
+- Matty no longer reaches the saved passwords of other programs. A small helper in its own SELinux domain reads and saves Matty's own entries. Saved logins stay. See [SELinux](selinux.md#session-bus-and-session-sockets).
+- The session bus filter passes single functions instead of whole programs. In 0.39.0 and earlier, a compromised Matty process could run scripts in Plasma's own shell, outside its sandbox.
+- Videos and clips played in full are decoded in the separate media program too. Voice and files you attach are still processed in the main program.
+- Files in `~/.local/share` can no longer be attached from the RPM, because KWallet keeps its file there. Copy them to another folder first.
 
 ## Changes in 0.39.0
 
