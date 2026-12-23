@@ -17,7 +17,7 @@ from . import reactions, spotify, unreads, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
-from .config import PERSONAL, Wallet, atomic, normalize, read, valid_qube_target, validate
+from .config import PERSONAL, atomic, normalize, read, valid_qube_target, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .formatting import BROADCASTS, decorate, decorate_people, display
@@ -46,6 +46,7 @@ from .timeline import TimelineModel
 from .upload_limits import LARGE_FILE, MAX_UPLOAD, effective_limit, over_limit, server_limit
 from .upload_preparation import prepare_upload
 from .upload_previews import UploadPreviews
+from .wallet import Wallet
 
 API = "/api/v4"
 MAP = "QVariantMap"

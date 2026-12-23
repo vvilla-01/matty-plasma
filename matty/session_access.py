@@ -8,6 +8,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import wallet
 from .confine import limit_sockets
 
 HELPER = "/usr/libexec/matty-plasma-bus"
@@ -134,6 +135,7 @@ def restrict():
     os.environ.pop("AT_SPI_BUS_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_ADDRESS", None)
     os.environ.pop("DBUS_STARTER_BUS_TYPE", None)
+    wallet.start_helper()  # With the address of the real bus, and before the limit below.
     if os.environ.get("DBUS_SESSION_BUS_ADDRESS") and not filtered_bus():
         print("Matty continues without the session bus. Check xdg-dbus-proxy.", file=sys.stderr)
         # Not unset, or libraries would look for the real one.

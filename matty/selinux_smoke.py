@@ -5,8 +5,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .config import DEFAULTS, Config, Wallet, validate
+from .config import DEFAULTS, Config, validate
 from .storage import History
+from .wallet import check_helper
 
 
 def _require(condition, message):
@@ -110,7 +111,6 @@ def _template(win, client):
     _require(history.get_media("sample", key) == b"private picture", "Encrypted media round trip failed.")
     History.wipe(cfg.default)
     _require(not history.get_media("sample", key), "Media remained after cache wipe.")
-    Wallet()  # Load the Secret Service schema only. No account lookup or wallet operation.
 
 
 def _remote(win):
@@ -277,10 +277,27 @@ def _names(address):
                 name, "/org/freedesktop/DBus", name, "RequestName", args, None, Gio.DBusCallFlags.NONE, 5000
             ).unpack()[0]
             _require(answer in (1, 3), f"The session bus filter refuses {service}.")
+        args = GLib.Variant("(s)", ("org.freedesktop.secrets",))
+        found = bus.call_sync(
+            name, "/org/freedesktop/DBus", name, "NameHasOwner", args, None, Gio.DBusCallFlags.NONE, 5000
+        ).unpack()[0]
+        _require(not found, "Matty can still reach the whole wallet.")
         bus.close_sync(None)
     except GLib.Error as exc:
         raise RuntimeError(f"The session bus filter refuses a normal start: {exc.message}") from None
     print("PASS names on the filtered session bus", flush=True)
+
+
+def _wallet():
+    """Its helper must get an answer from the wallet. This opens no wallet and reads no entry."""
+    try:
+        state = check_helper()
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError(f"The wallet helper cannot reach the wallet: {exc}") from None
+    if state == "ready":
+        print("PASS wallet through its helper", flush=True)
+    else:
+        print("SKIP the wallet, which is not running in this login", flush=True)
 
 
 def _probe(win, client):
@@ -348,6 +365,7 @@ def run(application, window):
             print(f"PASS Plasma payload ({state})", flush=True)
             if bus:
                 _names(bus)
+                _wallet()
             else:
                 print("SKIP names on the session bus, which this login does not have", flush=True)
             app = application()

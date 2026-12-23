@@ -38,10 +38,18 @@ type matty_plasma_bus_exec_t;
 domain_type(matty_plasma_bus_t)
 domain_entry_file(matty_plasma_bus_t, matty_plasma_bus_exec_t)
 ubac_constrained(matty_plasma_bus_t)
+
+# Reads and saves Matty's own entries in the desktop wallet, and no others.
+type matty_plasma_wallet_t;
+type matty_plasma_wallet_exec_t;
+domain_type(matty_plasma_wallet_t)
+domain_entry_file(matty_plasma_wallet_t, matty_plasma_wallet_exec_t)
+ubac_constrained(matty_plasma_wallet_t)
 attribute matty_plasma_helper;
 typeattribute matty_plasma_media_t matty_plasma_helper;
 typeattribute matty_plasma_live_t matty_plasma_helper;
 typeattribute matty_plasma_bus_t matty_plasma_helper;
+typeattribute matty_plasma_wallet_t matty_plasma_helper;
 typeattribute matty_plasma_t matty_plasma_gui;
 typeattribute matty_plasma_sso_t matty_plasma_gui;
 
@@ -70,12 +78,13 @@ gen_require(`
 
 # Transition at the root-owned, executable RPM launcher, never at the
 # system Python interpreter or a user-editable installation.
-role unconfined_r types { matty_plasma_t matty_plasma_sso_t matty_plasma_media_t matty_plasma_live_t matty_plasma_bus_t };
+role unconfined_r types { matty_plasma_t matty_plasma_sso_t matty_plasma_media_t matty_plasma_live_t matty_plasma_bus_t matty_plasma_wallet_t };
 domtrans_pattern(matty_plasma_t, matty_plasma_sso_exec_t, matty_plasma_sso_t)
 allow matty_plasma_t matty_plasma_sso_t:process { signal sigkill signull };
 domtrans_pattern(matty_plasma_t, matty_plasma_media_exec_t, matty_plasma_media_t)
 domtrans_pattern(matty_plasma_t, matty_plasma_live_exec_t, matty_plasma_live_t)
 domtrans_pattern(matty_plasma_t, matty_plasma_bus_exec_t, matty_plasma_bus_t)
+domtrans_pattern(matty_plasma_t, matty_plasma_wallet_exec_t, matty_plasma_wallet_t)
 allow matty_plasma_t matty_plasma_helper:process { signal sigkill signull };
 # The launcher gives up new privileges for good. Every step below is one to
 # a domain that can do less with the login session than the application.
@@ -151,7 +160,9 @@ type_transition matty_plasma_t user_home_dir_t:dir config_home_t ".config";
 type_transition matty_plasma_t user_home_dir_t:dir cache_home_t ".cache";
 allow matty_plasma_t { config_home_t cache_home_t }:dir { create write add_name };
 allow matty_plasma_t { config_home_t cache_home_t data_home_t }:dir { list_dir_perms watch };
-allow matty_plasma_t { config_home_t data_home_t }:file { read_file_perms map watch };
+allow matty_plasma_t config_home_t:file { read_file_perms map watch };
+# ~/.local/share holds the wallet itself, which may have an empty password.
+# Matty lists directories there and opens no file.
 allow matty_plasma_t { config_home_t cache_home_t data_home_t }:lnk_file read_lnk_file_perms;
 type_transition matty_plasma_t config_home_t:dir matty_plasma_data_t "matty-plasma";
 type_transition matty_plasma_t cache_home_t:dir matty_plasma_data_t "matty-plasma";
@@ -327,3 +338,12 @@ manage_sock_files_pattern(matty_plasma_bus_t, matty_plasma_bus_tmp_t, matty_plas
 stream_connect_pattern(matty_plasma_t, matty_plasma_bus_tmp_t, matty_plasma_bus_tmp_t, matty_plasma_bus_t)
 # Tell sockets of a running filter from those left by a crash.
 allow matty_plasma_bus_t self:unix_stream_socket connectto;
+
+# The desktop wallet gives every entry to any program that reaches it. Only this
+# helper does, and it hands Matty nothing but the entries stored under its name.
+dbus_session_bus_client(matty_plasma_wallet_t)
+allow matty_plasma_wallet_t session_dbusd_tmp_t:sock_file { getattr write };
+allow matty_plasma_wallet_t unconfined_t:dbus send_msg;
+allow unconfined_t matty_plasma_wallet_t:dbus send_msg;
+allow matty_plasma_wallet_t unconfined_t:unix_stream_socket connectto;
+allow matty_plasma_wallet_t user_tmp_t:sock_file { getattr write };

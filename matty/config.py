@@ -1,4 +1,4 @@
-"""Public, offline configuration, and opt-in per-user secret storage."""
+"""Public, offline configuration, and the private settings of one user."""
 
 import json
 import os
@@ -422,35 +422,3 @@ class Config:
                 (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
                 export=destination is not None,
             )
-
-
-class Wallet:
-    """KWallet's Secret Service API. Never fall back to plaintext storage."""
-
-    def __init__(self):
-        import gi
-
-        gi.require_version("Secret", "1")
-        from gi.repository import Secret
-
-        self.secret = Secret
-        self.schema = Secret.Schema.new(
-            "ceo.villa.MattyPlasma", Secret.SchemaFlags.NONE, {"site": Secret.SchemaAttributeType.STRING}
-        )
-
-    def get(self, site):
-        return json.loads(self.secret.password_lookup_sync(self.schema, {"site": site}, None) or "{}")
-
-    def save(self, site, obj):
-        if not self.secret.password_store_sync(
-            self.schema,
-            {"site": site},
-            self.secret.COLLECTION_DEFAULT,
-            "Matty Plasma · " + site,
-            json.dumps(obj),
-            None,
-        ):
-            raise RuntimeError("The wallet could not save this session.")
-
-    def forget(self, site):
-        self.secret.password_clear_sync(self.schema, {"site": site}, None)

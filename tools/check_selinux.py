@@ -17,7 +17,9 @@ except ImportError:
 APP = "ceo.villa.MattyPlasma"
 AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
 NAME = "matty-plasma"
-HELPERS = {name: Path("/usr/libexec/matty-plasma-" + name) for name in ("sso", "media", "live", "bus")}
+HELPERS = {
+    name: Path("/usr/libexec/matty-plasma-" + name) for name in ("sso", "media", "live", "bus", "wallet")
+}
 VIDEO_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".VacuumTube.service")
 VIDEO_HELPER = Path("/usr/libexec/matty-plasma-vacuumtube")
 QUBES_SERVICE = Path("/usr/share/dbus-1/services") / (APP + ".Qubes.service")

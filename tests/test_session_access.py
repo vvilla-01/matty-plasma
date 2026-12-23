@@ -100,7 +100,7 @@ class FilteredBus(unittest.TestCase):
     def test_only_listed_names_and_calls_are_reachable(self):
         self.run_client(
             """
-hidden = ("org.freedesktop.systemd1", "org.freedesktop.Flatpak", "org.kde.KWin", "org.kde.krunner")
+hidden = [name for name in names if name != "org.freedesktop.portal.Desktop"]
 seen = call(ours, D, "/", D, "ListNames")[0]
 assert not set(hidden) & set(seen), seen
 for name in hidden:
@@ -122,8 +122,60 @@ for method in ("ScreenCast.CreateSession", "RemoteDesktop.CreateSession", "OpenU
                 "org.freedesktop.Flatpak",
                 "org.kde.KWin",
                 "org.kde.krunner",
+                # Each of these gives out every entry of an open wallet.
+                "org.freedesktop.secrets",
+                "org.kde.secretservicecompat",
+                "org.kde.kwalletd5",
+                "org.kde.kwalletd6",
+                "org.gnome.keyring",
                 "org.freedesktop.portal.Desktop",
             ),
+        )
+
+    def test_a_program_behind_an_allowed_name_shows_only_that_part(self):
+        # Plasma's shell shows the notifications. It also runs any script given to it.
+        objects = [(name.replace("*", "Test"), *rest) for name, *rest in bus.OBJECTS]
+        self.run_client(
+            f"objects = {objects!r}"
+            """
+seen = []
+ours.signal_subscribe(None, None, None, None, None, 0, lambda _, sender, *what: seen.append(what[:3]))
+standard = "org.freedesktop.DBus."
+def missing(answer):  # From the program itself, which has no objects here.
+    return answer in (D + ".Error.UnknownMethod", D + ".Error.UnknownObject")
+for name, interface, path in objects:
+    for other in (
+        ("/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript"),
+        ("/kded", "org.kde.kded6", "loadModule"),
+        ("/", standard + "Introspectable", "Introspect"),
+        ("/", interface, "Any"),
+        (path, "org.kde.Other", "Any"),
+        (path + "/other", interface, "Any"),
+    ):
+        assert missing(call(real, name, *other)) or "Introspect" in other
+        answer = call(ours, name, *other)
+        assert answer == D + ".Error.AccessDenied", (name, other, answer)
+    for part in (interface, standard + "Properties"):
+        answer = call(ours, name, path, part, "GetAll")
+        assert missing(answer), (name, part, answer)
+    assert "<node" in call(ours, name, path, standard + "Introspectable", "Introspect")[0]
+    for where in (path, "/elsewhere"):
+        real.emit_signal(None, where, interface, "Changed", None)
+    real.emit_signal(ours.get_unique_name(), path, interface, "OnlyForMatty", None)
+# The same programs call the application back, for its tray icon and its call controls.
+item = f"org.kde.StatusNotifierItem-{__import__('os').getpid()}-1"
+assert call(ours, D, "/", D, "RequestName", "(su)", item, 4) == (1,)
+loop = GLib.MainLoop()
+def answered(bus, result):
+    assert bus.call_finish(result).unpack() == ()
+    loop.quit()
+GLib.timeout_add_seconds(10, sys.exit, "not called back")
+real.call(item, "/", standard + "Peer", "Ping", None, None, 0, 5000, None, answered)
+loop.run()
+expected = {(path, interface, signal) for _, interface, path in objects for signal in ("Changed", "OnlyForMatty")}
+assert {what for what in seen if what[1] != D} == expected, seen
+""",
+            [name for name, *_ in objects],
         )
 
     def test_every_name_the_application_claims_is_allowed(self):
@@ -241,13 +293,19 @@ with patch.object(share, "SERVICE", "ceo.villa.MattyPlasma.Other"):
 
 class Restrict(unittest.TestCase):
     def test_a_missing_filter_never_leaves_the_real_bus(self):
+        address = "unix:path=/run/user/1/bus"
         env = {
-            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus",
+            "DBUS_SESSION_BUS_ADDRESS": address,
             "AT_SPI_BUS_ADDRESS": "unix:path=/x",
         }
         with (
             patch.dict(os.environ, env),
             patch.object(session_access, "HELPER", "/nonexistent"),
+            patch.object(
+                session_access.wallet,
+                "start_helper",
+                side_effect=lambda: self.assertEqual(os.environ["DBUS_SESSION_BUS_ADDRESS"], address),
+            ) as wallet,
             patch.object(session_access, "_name_programs") as namer,
             patch.object(
                 session_access, "limit_sockets", side_effect=lambda _: namer.assert_called_once()
@@ -257,6 +315,7 @@ class Restrict(unittest.TestCase):
             session_access.restrict()
             self.assertEqual(os.environ["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/matty-plasma-no-bus")
             self.assertNotIn("AT_SPI_BUS_ADDRESS", os.environ)
+            wallet.assert_called_once()
             limit.assert_called_once()
 
     def test_links_go_through_the_portal_only_with_the_filter(self):
