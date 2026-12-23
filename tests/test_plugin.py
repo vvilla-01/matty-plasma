@@ -10,11 +10,18 @@ import unittest
 from pathlib import Path
 
 from chosen import Chosen
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication as QCoreApplication
 
 from matty.formatting import decorate
+from matty.pictures import PreviewProvider
 from matty.plugin import BASE, BOARDS, CLIPS, PREFIX, Plugin, looks_like_token
 from matty.release import DIGESTS, PINS, _manifest_matches, _verify, verify_release
+
+if __package__:
+    from .test_banner import GIF
+else:
+    from test_banner import GIF
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -231,6 +238,47 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.p.sharedClip(ident)["state"], "gone")
         self.p.reset()
         self.assertFalse(self.p.player.replayId or self.api.calls)
+
+    def test_failed_moving_cover_is_tried_again_and_becomes_a_still(self):
+        ident, thumb = self.clips(), fixture("clip-top")["thumb"]
+        path = f"/clips/thumb?id={ident}&v={thumb}"
+        gallery = PreviewProvider()
+        self.addCleanup(gallery.clear)
+        self.p.show_pictures(gallery)
+        self.p.trackClip(ident, True)
+        self.p._shared.pump()
+        self.api.resolve("/clips/cards?ids=" + ident, {"cards": {ident: fixture("clip-top")}})
+        again = []
+        self.p.imagesChanged.connect(lambda: again.append(self.p.preview("clip", ident)))
+        self.assertFalse(self.p.preview("clip", ident))
+        self.api.resolve(path, None, "Unavailable", 503)
+        # The page asks at every change. A failure must not turn that into a stream of requests.
+        self.assertTrue(again)
+        self.assertFalse(self.api.calls)
+        self.p.refresh()
+        self.api.resolve("/access", dict(fixture("access"), access="linked"))
+        self.api.resolve(path, GIF)
+        until = time.monotonic() + 10
+        while not self.p.preview("clip", ident):
+            self.assertLess(time.monotonic(), until)
+            QTest.qWait(10)
+        shown = self.p.preview("clip", ident)
+        self.assertTrue(shown.startswith("image://"))
+        self.assertEqual(self.p.sharedPoster(ident), shown)
+
+    def test_reopening_a_profile_tries_a_failed_banner_again(self):
+        self.linked()
+        self.p._banners = {"version": "", "people": {"u-bob": {"v": "0" * 16}}}
+        path = "/banner?user=u-bob&v=" + "0" * 16
+        self.p._snapshot = dict(self.p._snapshot, banners={"version": ""})
+        self.p.profile("u-bob")
+        self.api.resolve(path, None, "Unavailable", 503)
+        self.p._notify()
+        self.assertNotIn(path, [call[1] for call in self.api.calls])
+        self.p.closeProfile()
+        self.p.profile("u-bob")
+        self.api.resolve(path, GIF)
+        self.assertTrue(self.p._banner().startswith("data:image/gif"))
 
     def test_vote_refresh_cannot_roll_back_local_result(self):
         self.linked()

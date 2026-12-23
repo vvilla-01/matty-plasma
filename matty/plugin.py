@@ -721,6 +721,7 @@ class Plugin(QObject):
 
     @Slot()
     def refresh(self):
+        self._retry_pictures()
         self._check(True)
 
     def _check(self, force):
@@ -1303,7 +1304,7 @@ class Plugin(QObject):
         if ident not in self._shared.visible:
             return ""
         thumb = self.sharedClip(ident).get("thumb")
-        return self._shown(_query("/clips/thumb", id=ident, v=thumb)) if thumb else ""
+        return self._shown(_query("/clips/thumb", id=ident, v=thumb), still=True) if thumb else ""
 
     @Slot(str)
     def retryClip(self, ident):
@@ -1552,27 +1553,39 @@ class Plugin(QObject):
         self._gallery = provider
         provider.ready.connect(self._decoded)
 
+    def _picture_key(self, path=""):
+        # Servers share the provider, and two of them can use the same path.
+        return f"panel:{self._share_owner}:{path}"
+
     def _forget_picture(self, path):
         if self._gallery:
-            self._gallery.drop("panel:" + path)
+            self._gallery.drop(self._picture_key(path))
 
     def _decoded(self, key, _):
-        if key.startswith("panel:"):
+        if key.startswith(self._picture_key()):
             self._notify()
             self.imagesChanged.emit()
 
-    def _shown(self, path, **kind):
+    def _retry_pictures(self):
+        """Ask again for pictures that failed. Only when somebody opens a page, or it would never stop."""
+        failed = [path for path, src in self._cache.items() if not src]
+        for path in failed:
+            del self._cache[path]
+        if failed:
+            self.imagesChanged.emit()
+
+    def _shown(self, path, still=False, **kind):
         src = self._picture(path, **kind)
         if not src or not self._gallery:
             return ""
-        return self._gallery.register("panel:" + path, src, PANEL_BOX, "panel")
+        return self._gallery.register(self._picture_key(path), src, PANEL_BOX, "panel", still)
 
     @Slot(str, str, result=str)
     def preview(self, kind, key):
         if kind == "clip":
             row = next((c for c in self._clips if c.get("id") == key), {})
             if row.get("thumb"):
-                return self._shown(_query("/clips/thumb", id=key, v=row["thumb"]))
+                return self._shown(_query("/clips/thumb", id=key, v=row["thumb"]), still=True)
         elif kind == "stream":
             row = next((s for s in self.streams if s.get("handle") == key), {})
             for prop, route in (
@@ -1582,7 +1595,7 @@ class Plugin(QObject):
                 ("pictureVersion", "/channel/picture"),
             ):
                 if row.get(prop):
-                    return self._shown(_query(route, handle=key, v=row[prop]))
+                    return self._shown(_query(route, handle=key, v=row[prop]), still=True)
         return ""
 
     def _banner_row(self):
@@ -1608,6 +1621,7 @@ class Plugin(QObject):
             self.lookChanged.emit()
         self._profile = uid
         self._seen = {}
+        self._retry_pictures()
         self._read_rank()
         self._read("boards")
         if not self._banners or self._banners.get("version") != _map(self._snapshot.get("banners")).get(

@@ -303,7 +303,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     # The push-to-talk key has to reach a call from behind the rest screen.
     burn_in = BurnIn(engine, passes=lambda key: key == Qt.Key_F8 and mumble.holdMode)
     engine.addImageProvider("matty-preview", media.previewProvider())
-    plugin.show_pictures(media.previews)
+    client.show_pictures(media.previews)
     for name, obj in dict(
         client=client,
         share=share,

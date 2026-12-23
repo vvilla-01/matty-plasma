@@ -31,7 +31,9 @@ Rectangle {
                 layer.effect: MultiEffect {
                     autoPaddingEnabled: false
                     blurEnabled: true
-                    blurMax: Math.max(2, Math.round(12 * ui.scale))
+                    // Soften the picture without hiding what it shows. Measured, this is a
+                    // standard deviation of about 1 px times the scale, as on Android and the web.
+                    blurMax: Math.max(2, Math.round(4 * ui.scale) - 2)
                     blur: 1
                 }
             }

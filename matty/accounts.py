@@ -291,6 +291,8 @@ class Account(QObject):
             self.voice.setParent(self)
             self.plugin.setParent(self)
             self.plugin.voice = self.voice
+            if self.client.pictures:
+                self.plugin.show_pictures(self.client.pictures)
             self.plugin.player.changed.connect(self.client._player_changed)
             self.plugin.player.opening.connect(self.client.pluginVideoRequested)
             self.plugin.notice.connect(self._notice)

@@ -3,7 +3,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Colours for the reader's own name. The server adjusts or refuses what can't be read.
+// Colours for the reader's own name. The server adjusts what can't be read. Before plugin 4.11.1
+// it refuses a background that no text can be read on.
 ExtraSheet {
     id: sheet
     objectName: "lookEditor"
@@ -20,7 +21,8 @@ ExtraSheet {
     function edit() {
         const now = look
         nameField.text = now.name || ""
-        backgroundField.text = now.background || ""
+        // The row is drawn in "background". Where the server had to move it, this is what was chosen.
+        backgroundField.text = now.chosenBackground || now.background || ""
         accentField.text = now.accent || ""
         saving = false
         open()
