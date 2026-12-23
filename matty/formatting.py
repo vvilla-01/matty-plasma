@@ -78,7 +78,7 @@ def markdown(text, custom=None, tables=None):
     text = TOKENS.sub(inline, (tables or Tables()).limit(text))
     # No raw HTML and no image sources. Even reference-style images must not cause
     # a request from a TextEdit, so remove all images from the parsed document.
-    text = re.sub(r"!\[([^\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
+    text = re.sub(r"!\[([^\[\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
     doc = QTextDocument()
     doc.setMarkdown(
         text,
