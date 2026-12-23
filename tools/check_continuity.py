@@ -182,19 +182,18 @@ def run(*_):
             ready(b)
             wait(lambda: player.position > 100 and player.sink and player.sink.videoFrame().isValid())
             assert qml("playback.player === client.playback && playback.expanded")
-            assert player.media.position() - player.position == 2300
+            assert player.media.position - player.position == 2300
             assert client.playbackSite == a.url and player.title == "Alpha clip"
-            assert player.output.isMuted() and not client.playback.protectOutput()
+            assert player.media.muted and not client.playback.protectOutput()
             assert client.settings["normalizeMedia"]
-            wait(lambda: 0 < player.output.volume() < 0.75)
+            wait(lambda: 0 < player.media.volume < 0.75)
             client.setting("normalizeMedia", False)
-            assert player.output.volume() == 1 and player.output.isMuted()
-            assert player.media.audioBufferOutput() is None
+            assert player.media.volume == 1 and player.media.muted
             client.setting("normalizeMedia", True)
-            wait(lambda: 0 < player.output.volume() < 0.75)
-            assert player.output.isMuted()
+            wait(lambda: 0 < player.media.volume < 0.75)
+            assert player.media.muted
             player.toggleMute()
-            assert not player.output.isMuted()
+            assert not player.media.muted
             sink, decoder, serial = player.sink, player.media, player.serial
             start = player.position
             client.chooseServers()
@@ -213,7 +212,7 @@ def run(*_):
                 qml("ui.showNav=false")
             wait(lambda: qml("chat.visible"))
             assert window.findChild(QObject, "composer").property("text") == "draft on Alpha"
-            assert client.playback.protectOutput() and player.output.isMuted()
+            assert client.playback.protectOutput() and player.media.muted
             player.togglePause()
             wait(lambda: player.paused)
             at = player.position
@@ -256,11 +255,11 @@ def run(*_):
             assert window.findChild(QObject, "clipEndPrompt").property("text") == "Replay"
             QTest.keyClick(window, Qt.Key_Select)
             wait(lambda: not p.ended and 0 < p.position < 3000)
-            assert p.media.position() - p.position == 2300
+            assert p.media.position - p.position == 2300
             QTest.keyClick(window, Qt.Key_Back)
             wait(lambda: not p.active and not qml("playback.visible || playback.expanded"))
             assert p.replayId == "same" and not owner.player.replayId
-            assert p.media is p.buffer is p.sink is None
+            assert p.media is p.sink is None
             print("PASS uncluttered clip, trim offset, replay, Back, server isolation and cleanup")
             # Start a live session without a WebRTC peer, then switch away
             # while full screen. Same handles on both servers are intentional.

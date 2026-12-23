@@ -223,6 +223,33 @@ def _video():
     _require(image.size() == size and 90 < image.pixelColor(4, 4).green() < 165, "Video conversion failed.")
 
 
+def _film():
+    """Play two seconds of plain gray through the separate process, up to its end."""
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtMultimedia import QVideoSink
+
+    from .decoder import sealed
+    from .film import Film
+
+    film, sink, loop = Film(), QVideoSink(), QEventLoop()
+    film.videoSink = sink
+    shown, problems = [], []
+    sink.videoFrameChanged.connect(lambda frame: shown.append(frame.size().toTuple()))
+    film.failed.connect(problems.append)
+    film.failed.connect(loop.quit)
+    film.finished.connect(loop.quit)
+    QTimer.singleShot(60000, loop.quit)
+    fd = sealed(b"YUV4MPEG2 W64 H48 F10:1 Ip A1:1 C420\n" + (b"FRAME\n" + bytes([128]) * 4608) * 20)
+    try:
+        film.open(fd)
+        film.play()
+        loop.exec()
+        _require(film.ended and (64, 48) in shown and not problems, "The video helper did not play.")
+    finally:
+        os.close(fd)
+        film.close()
+
+
 def _helpers():
     """Pictures and live streams must work through their own domains, and the session bus must not."""
     import socket
@@ -247,6 +274,7 @@ def _helpers():
     finally:
         peer.close()
     _require(heard and heard[0][0] == "offer", "The live video helper did not prepare an offer.")
+    _film()
     with socket.socket(socket.AF_UNIX) as bus:
         try:
             bus.connect(f"/run/user/{os.getuid()}/bus")
@@ -254,7 +282,7 @@ def _helpers():
             pass
         else:
             raise RuntimeError("Matty can still reach the whole session bus.")
-    print("PASS picture and live video helpers, session bus refused", flush=True)
+    print("PASS picture, video and live video helpers, session bus refused", flush=True)
 
 
 def _names(address):
