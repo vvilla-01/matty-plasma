@@ -4,7 +4,7 @@ import base64
 import os
 import unittest
 from unittest.mock import Mock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -120,6 +120,61 @@ class ChatGifs(unittest.TestCase):
         self.c.sessionEnded.emit()
         late(GIF, "", 200, {})
         self.assertFalse(self.m.cache)
+
+    def test_address_rewritten_to_the_image_proxy_of_this_server(self):
+        address = "https://media.example.org/image.gif?size=2&v=a%20b"
+        rewritten = SITE + "/api/v4/image?url=" + quote(address, safe="")
+        self.assertFalse(self.m.gifKey(rewritten))
+        self.c.imageProxyEnabled = True
+        row = decorate({"id": "p", "message": f"Hello ![wave]({rewritten})"}, {}, set())
+        # This address does not end in .gif. Mattermost says in the metadata that it is one.
+        self.assertFalse(row["inlineGifs"])
+        meta = {"images": {rewritten: {"format": "gif", "width": 2, "height": 2}}}
+        row = decorate({"id": "p", "message": f"Hello ![wave]({rewritten})", "metadata": meta}, {}, set())
+        self.assertEqual(row["inlineGifs"], [{"url": rewritten, "source": rewritten}])
+        for link in (rewritten, rewritten.removeprefix(SITE)):
+            self.assertEqual(self.m.gifKey(link), "proxy:" + address)
+        self.m.image(self.m.gifKey(rewritten))
+        method, path = self.c.req.call_args.args[:2]
+        self.assertEqual((method, urlsplit(path).path), ("GET", "/image"))
+        self.assertEqual(parse_qs(urlsplit(path).query), {"url": [address]})
+        inner = quote("https://media.example.org/image.gif", safe="")
+        for link in (
+            "https://other.example.org/api/v4/image?url=" + inner,
+            "http://chat.example.org/site/api/v4/image?url=" + inner,
+            SITE + ".example.net/api/v4/image?url=" + inner,
+        ):
+            # Another server's link is only ever a page of its own, fetched through this proxy.
+            self.assertIn(self.m.gifKey(link), ("", "proxy:" + link))
+        for path in (
+            "image?url=" + quote("http://media.example.org/image.gif", safe=""),
+            "image?url=" + quote("https://user@media.example.org/image.gif", safe=""),
+            "image?url=" + quote("https://media.example.org:8443/image.gif", safe=""),
+            "image?url=" + quote("https://127.0.0.1/image.gif", safe=""),
+            "image?url=" + quote("https://localhost/image.gif", safe=""),
+            "image?url=" + quote("file:///etc/passwd", safe=""),
+            "image?url=" + quote("/api/v4/users/me", safe=""),
+            "image?url=" + inner + "&url=" + inner,
+            "image?url=" + inner + "&x=1",
+            "image?url=" + inner + "%0a",
+            "image?url=%ff",
+            "image?url=",
+            "image?URL=" + inner,
+            "image/?url=" + inner,
+            "image/../users/me?url=" + inner,
+            "images?url=" + inner,
+            "users/me",
+        ):
+            self.assertEqual(self.m.gifKey(SITE + "/api/v4/" + path), "", path)
+        # A link inside a link never reaches this server's own files.
+        for own in ("/api/v4/files/abc", "/api/v4/image?url=" + inner):
+            self.c.req.reset_mock()
+            self.assertEqual(
+                self.m.image(self.m.gifKey(SITE + "/api/v4/image?url=" + quote(SITE + own))), ""
+            )
+            self.c.req.assert_not_called()
+        self.c.settings["remoteGifs"] = False
+        self.assertFalse(self.m.gifKey(rewritten))
 
     def test_authenticated_gif_stays_in_private_memory(self):
         self.c.settings["remoteGifs"] = False

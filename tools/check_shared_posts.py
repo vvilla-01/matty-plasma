@@ -113,6 +113,11 @@ def run(*_):
             shown = list(cards(window.contentItem()))
             assert len(shown) == 2, (shown, calls)
             assert plugin.sharedClip(ident)["title"] == "Last one standing", calls
+            # The first picture also starts the process that decodes it.
+            for _ in range(100):
+                if plugin.sharedPoster(ident):
+                    break
+                QTest.qWait(50)
             assert plugin.sharedPoster(ident)
             assert len(calls) == 2, calls
             if tv:

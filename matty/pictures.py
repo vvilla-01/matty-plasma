@@ -80,10 +80,13 @@ class PreviewProvider(QQuickImageProvider):
             self.groups[token] = group
         return self.tokens[key]
 
-    def register(self, key, src, box=PREVIEW_BOX, group="chat"):
-        """Return an address once the picture is decoded, or at once for a moving one."""
+    def register(self, key, src, box=PREVIEW_BOX, group="chat", still=False):
+        """Return an address once the picture is decoded, or at once for a moving one.
+
+        With still, a moving picture gives its first frame, for places where nothing plays.
+        """
         token = self._token(key, group)
-        if moving(src):
+        if not still and moving(src):
             self.reels[token] = src
             _owners[token] = self
             return MOVIE + token

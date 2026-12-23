@@ -4,7 +4,12 @@ import json
 import unittest
 from unittest.mock import patch
 
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
+
+from matty.media import Media
+from matty.plugin import BASE, CLIPS
 
 if __package__:
     from . import test_session as fixture
@@ -22,6 +27,33 @@ def post(server, pid, sender="Otto", **fields):
 def action(client, note, kind, text=""):
     session, _, _, channel, root, pid, team, timestamp = note
     client.serverAction(session, kind, channel, root, pid, text, team, timestamp)
+
+
+def serve_panel(server, color):
+    """Add a plugin with one stream and one clip. Both have a picture in one color."""
+    image = QImage(64, 36, QImage.Format_RGB32)
+    image.fill(QColor(color))
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    assert image.save(buffer, "PNG")
+    picture = bytes(buffer.data())
+    routes = {
+        "/access": dict(access="linked", contract=4, configured=True, version="4.11.0"),
+        "/streams": {"streams": [dict(handle="same", title="Live", stillVersion="1")]},
+        "/clips": {"clips": [dict(id="same", title="Clip", thumb="1")]},
+        "/accounts": {},
+        "/stills": picture,
+        "/clips/thumb": picture,
+    }
+    core = server._dispatch
+
+    def dispatch(method, path, body, headers):
+        if not path.startswith(BASE):
+            return core(method, path, body, headers)
+        route = path.removeprefix(BASE)
+        return (200, routes[route]) if route in routes else (404, {})
+
+    server._dispatch = dispatch
 
 
 class MultiServer(unittest.TestCase):
@@ -181,6 +213,34 @@ class MultiServer(unittest.TestCase):
         self.until(lambda: len(self.notes) > 1)
         self.assertEqual(self.notes[-1][3:6], ("direct", "", "dm"))
         c.window = None
+
+    def test_every_signed_in_panel_shows_its_own_pictures(self):
+        c = self.client
+        media = Media(c)
+        self.addCleanup(media.clear)
+        c.show_pictures(media.previewProvider())
+        serve_panel(self.server, "red")
+        serve_panel(self.other, "blue")
+        self.connect_both()
+        parked = c._accounts[self.server.url].plugin
+        heard = []
+        parked.imagesChanged.connect(lambda: heard.append(1))
+        # The same stream, clip and version on both servers. Come back to each once.
+        for server, color in ((self.other, "blue"), (self.server, "red"), (self.other, "blue")):
+            c.activateServer(server.url)
+            self.ready(server)
+            panel = c.plugin
+            self.assertIsNot(panel, c._idle_plugin)
+            self.until(lambda: panel.enabled and panel.streams)
+            panel.selectSection(CLIPS)
+            self.until(lambda: panel.clips)
+            heard.clear()
+            for kind in ("stream", "clip"):
+                self.until(lambda: panel.preview(kind, "same"))
+                token = panel.preview(kind, "same").removeprefix("image://matty-preview/")
+                shown = media.previews.requestImage(token, None, None)
+                self.assertEqual(shown.pixelColor(30, 20), QColor(color), kind)
+            self.assertEqual(bool(heard), panel is parked)
 
     def test_background_mute_and_remote_read_are_scoped_to_one_server(self):
         a, b = self.server, self.other
