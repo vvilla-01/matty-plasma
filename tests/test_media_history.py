@@ -1,6 +1,7 @@
 """Encrypted chat pictures, recent-post scope and late replies. No real accounts or network."""
 
 import base64
+import gc
 import json
 import os
 import shutil
@@ -80,6 +81,7 @@ class EncryptedMedia(unittest.TestCase):
         self.api = api = Transport()
         self.c = c = Client(cfg, api, Plugin(api), Voice(api), Extras(api))
         self.media = Media(c)
+        self.addCleanup(self.collect)
         self.addCleanup(c.disconnectServer)
         self.addCleanup(self.drain)
         c.req = Mock(return_value=None)
@@ -95,6 +97,12 @@ class EncryptedMedia(unittest.TestCase):
         self.c.setting("cache", True)
         self.assertIsNotNone(self.c.history)
         return self.c.history
+
+    def collect(self):
+        # The next test decodes pictures in a worker thread. If Python collected
+        # this client there, its running timers would crash the event loop.
+        self.api = self.c = self.media = None
+        gc.collect()
 
     def drain(self):
         self.assertTrue(self.media.writer.waitForDone(5000))
