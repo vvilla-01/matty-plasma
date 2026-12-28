@@ -219,7 +219,7 @@ FocusScope {
         schedulePosition()
     }
     function schedulePosition() {
-        if (restoring || !visible || !messages || motion.running || messages.interacting) return
+        if (restoring || !visible || !messages || motion.running || messages.interacting || turn.holding) return
         // Coalesce model notifications and use current state, never a captured
         // offset from the previously selected conversation.
         Qt.callLater(chat.positionTimeline)
@@ -231,7 +231,7 @@ FocusScope {
         onTriggered: chat.positionTimeline()
     }
     function positionTimeline() {
-        if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring) return
+        if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring || turn.holding) return
         restoring=true
         messages.forceLayout()
         if (messages.earlierFocused) {
@@ -242,6 +242,7 @@ FocusScope {
                 restoring=false
                 motion.shift=0
                 refreshUnread()
+                turn.placed()
                 return
             }
             focusMessages()
@@ -288,6 +289,7 @@ FocusScope {
         restoring=false
         motion.shift=0
         refreshUnread()
+        turn.placed()
     }
     function refreshUnread() {
         if (followingEnd || !messages.count) {
@@ -433,6 +435,7 @@ FocusScope {
             expressions.close()
             actions.close()
             remove.close()
+            turn.open()
             chat.jump()
         }
         function onFocusPost(id) {
@@ -477,6 +480,7 @@ FocusScope {
             messages.cancelOk()
             motion.stop()
             layoutPass.stop()
+            turn.cancel()
             chat.editing=chat.editReason=""
             chat.anchorPost=chat.selectedPost=""
             chat.followingEnd=true
@@ -593,6 +597,7 @@ FocusScope {
         Item {
             id: history
             Layout.fillHeight: true; Layout.fillWidth: true
+            clip: turn.covered
             ListView {
                 id: messages
                 objectName: "timeline"
@@ -714,6 +719,8 @@ FocusScope {
                 // the visual content for that frame, then reconcile contentY
                 // after Qt has finished recycling delegates.
                 contentItem.transform: Translate { y: motion.shift }
+                transform: Translate { y: turn.offset }
+                opacity: turn.shade
                 onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
@@ -842,6 +849,7 @@ FocusScope {
                 text: client.channelId ? qsTr("Start the conversation") : qsTr("Select a channel")
                 icon.name: "view-conversation-balloon"
             }
+            ChatTurn { id: turn; anchors.fill: parent; view: messages }
         }
         ColumnLayout {
             id: footer

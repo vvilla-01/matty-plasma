@@ -34,6 +34,7 @@ MouseArea {
     property real rest: 0
     property real speed: 0
     property bool thrown: false
+    property int settled: 0
     property var trail: []
 
     // Below the content, so that a list or text field inside this page moves
@@ -142,12 +143,7 @@ MouseArea {
         if (thrown || speed*distance<0) speed=0
         thrown=false
         pending=Math.sign(goal)*Math.min(Math.abs(goal),room(goal))
-        if (animated) {
-            if (!frames.running) frames.start()
-        } else {
-            travel(pending)
-            finish()
-        }
+        if (!frames.running) frames.start()
     }
     function drag(distance,now) {
         if (coasting) stop()
@@ -177,6 +173,17 @@ MouseArea {
     }
     function advance(time) {
         if (time<=0) return
+        if (!animated) {
+            // All of it at once. Rows that come into view may then take on
+            // their real height and push the others along for a few frames.
+            if (pending) {
+                travel(pending)
+                pending=0
+                settled=0
+            } else moveBy(0)
+            if (++settled>3) finish()
+            return
+        }
         time=Math.min(time,.1)
         let step
         if (thrown) step=pending*(1-Math.exp(-time/.28))

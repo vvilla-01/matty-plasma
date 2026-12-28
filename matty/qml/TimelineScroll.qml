@@ -38,13 +38,13 @@ WheelScroll {
     // Called inside ListView's layout pass. Only move the scene transform
     // here. Re-entering layout by setting contentY can recycle a live row.
     function tailMoved(bottom) {
-        if (chat.restoring || view.interacting || running) return
+        if (chat.restoring || turn.holding || view.interacting || running) return
         const offset=view.contentY+view.height-bottom
         if (view.contentHeight>view.height && Math.abs(offset)<view.height) shift=offset
         chat.schedulePosition()
     }
     function rowMoved(id,y) {
-        if (chat.restoring || view.interacting) return
+        if (chat.restoring || turn.holding || view.interacting) return
         if (running) {
             if (id===anchorPost) shift=anchorY+correction-y
         } else if (!chat.followingEnd && id===chat.anchorPost) {
