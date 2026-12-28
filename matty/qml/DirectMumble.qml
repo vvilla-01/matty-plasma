@@ -141,6 +141,8 @@ C.Dialog {
             id: form
             clip: true
             contentWidth: availableWidth
+            contentHeight: fields.implicitHeight
+            WheelScroll { area: form }
             ColumnLayout {
                 id: fields
                 width: form.availableWidth-14; spacing: 9*ui.scale
@@ -313,6 +315,7 @@ C.Dialog {
             visible: mumble.active && !pane.recovering
             Layout.fillHeight: true; Layout.fillWidth: true; clip: true
             C.ScrollBar.vertical: C.ScrollBar {}
+            WheelScroll { view: rooms }
             model: mumble.channels
             delegate: C.ItemDelegate {
                 id: room

@@ -708,7 +708,7 @@ FocusScope {
                 // Incubate a few rows ahead of the remote, off the critical
                 // path of the next key event. Post pauses buffered media.
                 cacheBuffer: visible ? Math.round(Math.min(height*.76,440*chat.u)) : 0
-                readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
+                readonly property bool interacting: moving || dragging || flicking || !!motion.bar?.pressed
                 highlightFollowsCurrentItem: false
                 // A late decode can move a row during ListView layout. Shift
                 // the visual content for that frame, then reconcile contentY
@@ -722,7 +722,6 @@ FocusScope {
                     chat.schedulePosition()
                 }
                 reuseItems: true
-                C.ScrollBar.vertical: C.ScrollBar { policy: chat.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
                 header: Item {
                     width: messages.width
                     height: older.visible ? older.implicitHeight+12 : 8
@@ -1002,6 +1001,7 @@ FocusScope {
                                 }
                             }
                         }
+                        WheelScroll { area: composeFrame }
                     }
                     ChatButton {
                         id: keysButton

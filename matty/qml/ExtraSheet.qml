@@ -93,6 +93,7 @@ Dialog {
                 color: Qt.alpha(ui.accent,.75)
             }
         }
+        WheelScroll { area: view }
         ColumnLayout {
             id: body
             spacing: Math.round(10 * ui.scale)

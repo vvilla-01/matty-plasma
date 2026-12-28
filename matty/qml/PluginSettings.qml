@@ -34,6 +34,7 @@ Item {
         function pick(next) { value = options[next].value; picked(value) }
         Layout.fillWidth: true
         ComboBox {
+            wheelEnabled: false
             visible: !client.bigscreen
             Layout.fillWidth: true
             Layout.minimumWidth: 0

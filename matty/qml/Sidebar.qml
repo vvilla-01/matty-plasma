@@ -284,6 +284,8 @@ Rectangle {
                     id: teamsView
                     Layout.fillHeight: true; Layout.fillWidth: true; clip: true
                     contentWidth: availableWidth
+                    contentHeight: teamsColumn.implicitHeight
+                    WheelScroll { area: teamsView }
                     Column {
                         id: teamsColumn
                         width: teamsView.availableWidth; spacing: 8*nav.u
@@ -456,7 +458,7 @@ Rectangle {
                     }
                     onModelChanged: if (nav.tv && activeFocus) Qt.callLater(restoreRow)
                     spacing: 2
-                    C.ScrollBar.vertical: C.ScrollBar { policy: nav.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+                    WheelScroll { view: channelList }
                     delegate: Column {
                         id: entry
                         required property int index
@@ -606,7 +608,7 @@ Rectangle {
                 clip: true
                 model: chooser.urls
                 readonly property bool nativeKeys: true
-                C.ScrollBar.vertical: C.ScrollBar { policy: nav.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+                WheelScroll { view: connected }
                 Keys.onPressed: event=>{
                     if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) {
                         if (currentItem) currentItem.click()

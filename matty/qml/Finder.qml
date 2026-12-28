@@ -356,6 +356,7 @@ C.Dialog {
             enabled: !finder.pending
             orientation: ListView.Horizontal
             clip: true; spacing: 6*ui.scale
+            WheelScroll { view: picks }
             model: finder.selected
             activeFocusOnTab: true
             highlightMoveDuration: 0
@@ -463,10 +464,7 @@ C.Dialog {
             spacing: finder.tv ? 6*ui.scale : 0
             highlightMoveDuration: 0
             model: finder.unread ? unreadModel : finder.grouping ? client.results.filter(person=>person.id!==client.myId) : client.results
-            C.ScrollBar.vertical: C.ScrollBar {
-                id: scrollbar
-                policy: finder.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
-            }
+            WheelScroll { view: results }
             C.BusyIndicator { anchors.centerIn: parent; running: !finder.unread && client.searching; visible: running }
             C.Label {
                 anchors.centerIn: parent
@@ -505,7 +503,7 @@ C.Dialog {
                         else row.author=client.resultAuthor(row.modelData.user_id)
                     }
                 }
-                width: Math.max(0,results.width-(finder.tv ? 0 : scrollbar.width+2))
+                width: Math.max(0,results.width-(finder.tv ? 0 : 14*ui.scale))
                 height: Math.ceil(Math.max((finder.inbox ? 76 : finder.unread ? finder.tv ? 80 : 60 : finder.tv ? 56 : 36)*ui.scale, details.implicitHeight+row.topPadding+row.bottomPadding))
                 leftPadding: (finder.inbox ? 82 : person ? 58 : 12)*ui.scale
                 rightPadding: indicator.visible ? indicator.implicitWidth+24*ui.scale : 12*ui.scale

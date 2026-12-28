@@ -1,27 +1,39 @@
 import QtQuick
 import org.kde.kirigami as K
 
-// Only discrete wheel and key steps use this animation. Continuous gestures,
-// drag selection and the scroll bar remain under Flickable's control.
-MouseArea {
+// On television only discrete wheel and key steps use the glide below, and
+// continuous gestures remain under Flickable's control. On the desktop the
+// wheel and touchpad follow WheelScroll, held to a real post in the same way.
+WheelScroll {
     id: motion
-    required property ListView view
     property int direction: 0
     property bool keyed: false
-    readonly property bool running: travel.running
+    readonly property bool running: travel.running || coasting || gesture
+    property double placed: 0
     property string anchorPost
     property int anchorIndex
     property real anchorY
     property real correction
     property real shift: 0
-    acceptedButtons: Qt.NoButton
-    scrollGestureEnabled: false
+    // Over the list rather than inside it, where its rows are recycled.
+    parent: view.parent
+    x: 0
+    y: 0
+    z: 0
+    enabled: true
+    scrollGestureEnabled: !client.bigscreen
 
     function stop() {
+        halt()
         travel.stop()
         anchorPost=""
         shift=0
         keyed=false
+    }
+    function finish() {
+        if (shift) view.contentY=bounded(view.contentY-shift)
+        stop()
+        chat.keepPlace()
     }
     // Called inside ListView's layout pass. Only move the scene transform
     // here. Re-entering layout by setting contentY can recycle a live row.
@@ -48,6 +60,23 @@ MouseArea {
             view.contentY=bounded(view.contentY-shift)
             shift=0
         } else chat.positionTimeline()
+    }
+    // A row above can take on its real height at any moment and push all the
+    // others along. Go on from where a post on screen is now.
+    function moveBy(distance) {
+        const row=view.itemAtIndex(anchorIndex)
+        const pushed=anchorPost && row?.modelData?.id===anchorPost ? row.y-anchorY : 0
+        shift=0
+        direction=Math.sign(distance)
+        view.contentY=bounded(view.contentY+pushed+distance)
+        holdOn()
+    }
+    function holdOn() {
+        const row=view.itemAt(2,view.contentY+view.height*(direction<0 ? .15 : .85))
+        anchorPost=row?.modelData?.id || ""
+        anchorIndex=row?.index ?? -1
+        anchorY=row?.y ?? 0
+        correction=0
     }
     function bounded(y) {
         // contentHeight and originY are estimates for mixed media and text.
@@ -156,7 +185,11 @@ MouseArea {
         glide(top,delta,true)
         return true
     }
-    onWheel: event=>{
+    function take(event) {
+        if (!chat.tv) {
+            wheelOrPad(event)
+            return
+        }
         const angle=event.angleDelta.y
         if (!angle || event.modifiers || event.pixelDelta.y || event.phase!==Qt.NoScrollPhase ||
                 !view.count || view.interacting) {
@@ -170,5 +203,25 @@ MouseArea {
         const limit=view.height*1.25
         glide(Math.max(view.contentY-limit,Math.min(view.contentY+limit,start+delta)),Math.sign(delta),false)
         event.accepted=true
+    }
+    function wheelOrPad(event) {
+        event.accepted=true
+        if (!view.count || bar?.pressed) return
+        const angle=event.angleDelta.y
+        if (angle && (!running || keyed)) {
+            // Settle a key step or a late row before the wheel takes over.
+            settleShift()
+            if (keyed || travel.running) stop()
+            direction=angle>0 ? -1 : 1
+            holdOn()
+        }
+        const used=scroll(event)
+        // Reading receipts and older messages follow at a steady pace, not at
+        // each of the many small steps of a touchpad.
+        const now=Date.now()
+        if (used && running && now-placed>60) {
+            placed=now
+            chat.keepPlace()
+        }
     }
 }

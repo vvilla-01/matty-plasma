@@ -21,7 +21,7 @@ ListView {
     clip: true
     // Keep delegates and active focus stable as progress and frames arrive.
     model: client.attachments.length
-    C.ScrollBar.horizontal: C.ScrollBar { policy: strip.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+    WheelScroll { view: strip }
     onActiveFocusChanged: {
         if (activeFocus) {
             hadFocus = true

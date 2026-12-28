@@ -90,6 +90,7 @@ Rectangle {
                 event.accepted = true
             }
             C.ScrollBar.vertical: C.ScrollBar {}
+            WheelScroll { view: roster }
             delegate: Column {
                 id: entry
                 readonly property bool nativeKeys: client.bigscreen
