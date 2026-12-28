@@ -119,7 +119,7 @@ C.Dialog {
             id: grid
             objectName: "soundboardGrid"
             readonly property bool handlesDpad: true
-            readonly property real room: width - (board.tv ? 0 : 16)  // Beside the scroll bar.
+            readonly property real room: width - (board.tv ? 0 : 8*board.u)  // Beside the scroll bar.
             readonly property int columns: Math.max(1, Math.floor(room/((board.tv ? 170 : 142)*board.u)))
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -141,7 +141,7 @@ C.Dialog {
                 if (count) go(index >= 0 ? index : Math.min(spot, count-1))
             }
             onModelChanged: Qt.callLater(comeBack)
-            C.ScrollBar.vertical: C.ScrollBar { policy: board.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+            WheelScroll { view: grid }
             Keys.onPressed: event => {
                 const index = currentIndex
                 if ([Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Space].includes(event.key)) {

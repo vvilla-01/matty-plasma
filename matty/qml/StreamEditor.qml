@@ -99,6 +99,7 @@ ExtraSheet {
     }
     ComboBox {
         objectName: "streamKind"
+        wheelEnabled: false
         visible: !client.bigscreen && sheet.stream.onKnown && !sheet.stream.loading
         Layout.fillWidth: true
         implicitHeight: Math.max(34*ui.scale, implicitContentHeight+8)
