@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as K
 
 Rectangle {
     id: people
@@ -53,7 +52,7 @@ Rectangle {
             C.Label {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true; font.weight: Font.DemiBold; font.pixelSize: 16*people.u; color: ui.fg
-                text: qsTr("Members") + "  " + people.users.length
+                text: qsTr("Members") + " · " + people.users.length
             }
             ActionIcon {
                 id: search
@@ -98,28 +97,26 @@ Rectangle {
                 required property var modelData
                 readonly property string group: people.group(modelData)
                 readonly property var detail: face.extra
-                readonly property var custom: {
-                    const clock = extraUI.clock
-                    return detail.badge === "live" ? ({}) : extras.customStatus(modelData)
-                }
-                readonly property bool inGame: !!custom.text && !!detail.activity
-                readonly property string summary: {
-                    const words = custom.text || detail.activity || (detail.live ? qsTr("Live now") : "")
-                    return [custom.glyph, words].filter(Boolean).join(" ") || face.voiceLabel
-                }
+                readonly property string summary: said.text
+                readonly property bool inGame: said.busy
                 readonly property bool selected: ListView.isCurrentItem && roster.activeFocus
                 readonly property var look: ui.lookOf(modelData.id)
                 readonly property bool dressed: !!look.text
                 readonly property color surface: dressed ? look.background || "#000000" : ui.panel
+                readonly property color ink: look.text || ui.muted
                 readonly property int level: ui.levelOf(modelData)
+                // People who are away from Mattermost step back. A row with its own background keeps
+                // the contrast its words were checked at.
+                readonly property real presence: group === "offline" && !selected && !member.activeFocus ? .55 : 1
                 function openProfile() { ui.profile(modelData) }
-                width: ListView.view.width
+                // A scroll bar must not cover the awards.
+                width: roster.width - (roster.contentHeight > roster.height ? 13 : 0)
                 C.Label {
                     textFormat: Text.PlainText
                     visible: entry.index === 0 || people.group(people.users[entry.index - 1]) !== entry.group
                     text: ({online:qsTr("Online"),away:qsTr("Away"),dnd:qsTr("Do not disturb"),offline:qsTr("Offline")})[entry.group]
-                        + "  " + people.totals[entry.group]
-                    font.pixelSize: 13*people.u; font.weight: Font.DemiBold; color: ui.muted
+                        + " · " + people.totals[entry.group]
+                    font.pixelSize: (client.bigscreen ? 13 : 12)*people.u; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; color: ui.muted
                     topPadding: 14*people.u; bottomPadding: 6*people.u; leftPadding: 8
                 }
                 C.ItemDelegate {
@@ -145,17 +142,20 @@ Rectangle {
                         }
                     }
                     width: parent.width
-                    height: (client.bigscreen ? 58 : 51)*people.u
+                    height: (client.bigscreen ? 58 : 52)*people.u
                     Accessible.name: [ui.fullname(entry.modelData), entry.modelData.is_bot ? qsTr("Bot") : "",
                                       entry.level >= 0 ? qsTr("Level %1").arg(entry.level) : "",
+                                      ...(entry.detail.badges || []).map(award => award.label),
                                       face.presenceLabel, entry.summary, entry.inGame ? entry.detail.activity : "",
-                                      face.voiceLabel !== entry.summary ? face.voiceLabel : ""].filter(Boolean).join(", ")
+                                      face.voiceLabel].filter(Boolean).join(", ")
                     onClicked: { roster.currentIndex = entry.index; entry.openProfile() }
                     contentItem: RowLayout {
                         spacing: 10*people.u
+                        opacity: entry.dressed ? 1 : entry.presence
                         Avatar {
                             id: face
-                            user: entry.modelData; status: entry.group; size: 33*people.u
+                            user: entry.modelData; status: entry.group; size: 36*people.u
+                            opacity: entry.dressed ? entry.presence : 1
                             // Initials are tinted for the plain panel. Keep that behind them on a look.
                             Rectangle { z: -1; anchors.fill: parent; radius: width/2; color: ui.panel; visible: entry.dressed }
                         }
@@ -163,46 +163,78 @@ Rectangle {
                             spacing: 2
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 4
+                            // The awards give way to the name, and the name to the level after it.
+                            Item {
+                                id: heading
+                                readonly property real gap: 6*people.u
+                                readonly property real fixed: (level.visible ? level.width + gap : 0) + (bot.visible ? bot.width + gap : 0)
+                                Layout.fillWidth: true
+                                implicitHeight: name.implicitHeight
                                 C.Label {
+                                    id: name
                                     objectName: "memberName"
-                                    Layout.fillWidth: true; elide: Text.ElideRight
-                                    color: ui.nameColor(entry.modelData.id, entry.surface, entry.look.text || ui.fg)
+                                    width: Math.min(Math.ceil(implicitWidth), Math.max(0, heading.width - heading.fixed - (awards.visible ? awards.width + heading.gap : 0)))
+                                    elide: Text.ElideRight
+                                    color: ui.nameColor(entry.modelData.id, entry.surface, entry.look.text ||
+                                                        (client.settings.colorNames ? ui.personColor(entry.modelData.id) : ui.fg))
                                     font.pixelSize: (client.bigscreen ? 16 : 14)*people.u
+                                    font.weight: Font.Medium
                                     text: ui.fullname(entry.modelData); textFormat: Text.PlainText
                                 }
-                                C.Label {
-                                    textFormat: Text.PlainText
-                                    objectName: "memberLevel"
-                                    visible: entry.level >= 0; color: entry.look.text || ui.muted
-                                    text: qsTr("Lv %1").arg(entry.level)
-                                    font.weight: Font.DemiBold; font.pixelSize: (client.bigscreen ? 13 : 11)*people.u
-                                }
-                                C.Label {
-                                    visible: !!entry.modelData.is_bot; color: entry.look.text || ui.muted; text: qsTr("BOT")
-                                    font.bold: true; font.pixelSize: 10*people.u
-                                }
-                                C.Label {
-                                    visible: !!entry.detail.live; color: "white"; text: qsTr("LIVE")
-                                    font.bold: true; font.pixelSize: 10*people.u
-                                    topPadding: 2*people.u; bottomPadding: topPadding; leftPadding: 4*people.u; rightPadding: leftPadding
-                                    background: Rectangle { radius: 4; color: "#bc2745" }
+                                Row {
+                                    x: name.width + heading.gap
+                                    height: parent.height
+                                    spacing: heading.gap
+                                    C.Label {
+                                        id: level
+                                        objectName: "memberLevel"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: entry.level >= 0
+                                        textFormat: Text.PlainText
+                                        color: entry.ink
+                                        text: qsTr("Lv %1").arg(entry.level)
+                                        font.weight: Font.Medium; font.pixelSize: (client.bigscreen ? 13 : 11)*people.u
+                                        leftPadding: 5*people.u; rightPadding: leftPadding
+                                        background: Rectangle {
+                                            radius: 6*people.u
+                                            color: "transparent"
+                                            border.color: Qt.alpha(entry.ink, .5)
+                                        }
+                                    }
+                                    AwardBadges {
+                                        id: awards
+                                        objectName: "memberAwards"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        awards: entry.detail.badges || []
+                                        size: Math.round((client.bigscreen ? 18 : 16)*people.u)
+                                        room: heading.width - heading.fixed - heading.gap - Math.min(name.implicitWidth, 96*people.u)
+                                    }
+                                    C.Label {
+                                        id: bot
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: !!entry.modelData.is_bot
+                                        textFormat: Text.PlainText
+                                        color: entry.look.text || (ui.accent.hslLightness > .56 ? "#111723" : "white")
+                                        text: qsTr("BOT")
+                                        font.bold: true; font.pixelSize: 10*people.u
+                                        leftPadding: 4*people.u; rightPadding: leftPadding
+                                        background: Rectangle {
+                                            radius: 4*people.u
+                                            color: entry.dressed ? "transparent" : ui.accent
+                                            border.color: entry.ink
+                                            border.width: entry.dressed ? 1 : 0
+                                        }
+                                    }
                                 }
                             }
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 4; visible: !!entry.summary
-                                C.Label {
-                                    Layout.fillWidth: true; elide: Text.ElideRight; color: entry.look.text || ui.muted
-                                    font.pixelSize: (client.bigscreen ? 14 : 12)*people.u; textFormat: Text.PlainText
-                                    text: entry.summary
-                                }
-                                K.Icon {
-                                    visible: entry.inGame
-                                    implicitWidth: 15*people.u; implicitHeight: implicitWidth
-                                    source: entry.detail.kind === "streaming" ? "video-television" : "applications-games"
-                                    color: entry.look.text || ui.muted; isMask: true
-                                }
+                            StatusLine {
+                                id: said
+                                Layout.fillWidth: true
+                                user: entry.modelData
+                                extra: entry.detail
+                                size: (client.bigscreen ? 14 : 12)*people.u
+                                ink: entry.ink
+                                liveInk: entry.look.text || (ui.dark ? "#ff96ac" : "#b82448")
                             }
                         }
                     }
