@@ -53,6 +53,7 @@ from .wallet import Wallet
 API = "/api/v4"
 MAP = "QVariantMap"
 LIST = "QVariantList"
+PRESENCE = ("online", "away", "dnd", "offline")
 
 
 def prop(key, t, signal):
@@ -190,6 +191,10 @@ class Client(QObject):
         return conv.grouped_channels(
             self._channels, self._categories, self._folds.get(self._teamId, {}), self._channelId
         )
+
+    @Property(LIST, notify=navigation)
+    def directRows(self):
+        return conv.direct_rows(self._channels, self._categories)
 
     @Property(int, notify=navigation)
     def directCount(self):
@@ -420,6 +425,7 @@ class Client(QObject):
         self.typingTimer.timeout.connect(self._clear_typing)
         self.refreshTimer = QTimer(self, interval=45000)
         self.refreshTimer.timeout.connect(self._sync)
+        self.refreshTimer.timeout.connect(self._presence)
 
     @Slot(str, result=str)
     def accountName(self, site):
@@ -1679,6 +1685,7 @@ class Client(QObject):
             self._rosters.clear()
             if self._channelId:
                 self._loadMembers(self._channelId)
+            self._presence(c.get("peer") for c in self._channels)
             self._sync(True)
         if online:
             self._synced = True
@@ -1898,6 +1905,8 @@ class Client(QObject):
                     peers.append(c["peer"])
             self._label_channels()
             self._fetchUsers(peers)
+            if select:
+                self._presence(peers)
             if self._destination:
                 destination = self._destination
                 self._destination = None
@@ -1907,18 +1916,27 @@ class Client(QObject):
                     return
                 self.feedback.emit("You no longer have access to that conversation.")
             if not self._channelId and self._channels:
-                chosen = self._last_channel.get(tid)
-                if chosen not in {c["id"] for c in self._channels}:
-                    chosen = next(
-                        (c["id"] for c in self._channels if c.get("name") == "town-square"),
-                        self._channels[0]["id"],
-                    )
-                self._open(chosen)
+                self._open(self._landing_channel())
             loaded_part("channels")
 
         self.req("GET", f"/users/me/teams/{tid}/channels?include_deleted=false", channels)
         self.req("GET", f"/users/me/teams/{tid}/channels/members", memberCounts)
         self._categoryEditor.refresh()
+
+    def _landing_channel(self):
+        """The channel last read in this team, or its Town Square."""
+        chosen = self._last_channel.get(self._teamId)
+        if any(c["id"] == chosen for c in self._channels):
+            return chosen
+        return next(
+            (c["id"] for c in self._channels if c.get("name") == "town-square"), self._channels[0]["id"]
+        )
+
+    @Slot()
+    def leaveDirect(self):
+        """Go back from a direct or group message to the team it was opened over."""
+        if self._channels and conv.is_direct(self._channel):
+            self._open(self._landing_channel())
 
     def _label_channels(self):
         for c in self._channels:
@@ -2006,11 +2024,50 @@ class Client(QObject):
             def accept(data, err, *_, batch=batch):
                 self._requestedUsers.difference_update(batch)
                 if not err:
-                    self.users.update({u["id"]: u for u in data or []})
+                    self._know(data or [])
                     self._note_names(data or [])
                     self._people()
+                    self._presence([u["id"] for u in data or [] if "status" not in self.users[u["id"]]])
 
             self.req("POST", "/users/ids", accept, batch)
+
+    def _know(self, users):
+        """Replace people's records. Presence comes separately, so keep what is known of it."""
+        for user in users:
+            known = self.users.get(user["id"], {}).get("status")
+            self.users[user["id"]] = {**user, "status": known} if known else user
+
+    @Slot()
+    def _presence(self, ids=None):
+        """Ask who is around.
+
+        Mattermost pushes a person's presence to that person only. Without this, everybody would
+        keep the dot they had when the conversation was opened.
+        """
+        if ids is None:
+            peers = [c["peer"] for c in self._channels if c.get("peer")]
+            ids = [*peers, *(u["id"] for u in self._members[:1000])]
+        ids = [uid for uid in dict.fromkeys(ids) if uid in self.users]
+        if not ids or self._demo or not self._signedIn:
+            return
+        people = self.users
+
+        def loaded(rows, error, *_):
+            # Another server, or a new sign-in, has its own people.
+            if error or not isinstance(rows, list) or people is not self.users:
+                return
+            changed = False
+            for row in rows:
+                uid = row.get("user_id") if isinstance(row, dict) else None
+                status = row.get("status") if conv.valid_id(uid) else None
+                if status in PRESENCE and uid in people and people[uid].get("status") != status:
+                    people[uid]["status"] = status
+                    changed = True
+            if changed:
+                self._people()
+
+        for start in range(0, len(ids), 200):
+            self.req("POST", "/users/status/ids", loaded, ids[start : start + 200])
 
     def _loadMembers(self, cid):
         self._member_fetch += 1
@@ -2019,14 +2076,6 @@ class Client(QObject):
 
         def current():
             return cid == self._channelId and request == self._member_fetch
-
-        def statuses(data, error, *_):
-            if not current() or error or not isinstance(data, list):
-                return
-            for entry in data or []:
-                if entry["user_id"] in self.users:
-                    self.users[entry["user_id"]].update(entry)
-            self._people()
 
         def page(index):
             def accepted(data, error, status=0, *_):
@@ -2051,7 +2100,7 @@ class Client(QObject):
                 self._note_names(self.users[uid] for uid in fresh)
                 self._people()
                 if fresh:
-                    self.req("POST", "/users/status/ids", statuses, fresh)
+                    self._presence(fresh)
                     if len(data) == 200 and index < 24:
                         page(index + 1)
                         return
@@ -2248,7 +2297,9 @@ class Client(QObject):
         self._channelInfo, self._channelBusy = {}, False
         self._unread_since = self._last_seen.get(cid, 0) if not root and self._channel.get("unread") else 0
         self._reading = ReadingPosition()
-        self._last_channel[self._teamId] = cid
+        # A direct message belongs to no team. Returning to a team shows the team.
+        if not conv.is_direct(self._channel):
+            self._last_channel[self._teamId] = cid
         different = cid != self._channelId
         self._channelId = self.api.channel_id = cid
         self._rootId = root
@@ -2758,6 +2809,7 @@ class Client(QObject):
                 # A WebSocket reconnect may replay the last event.
                 if duplicate(self._recent_events, p["id"]):
                     return
+                self._latest(p)
             self.updatePost(p)
             if event == "posted" and p.get("user_id") != self._myId:
                 self._alert(p, data)
@@ -2826,8 +2878,16 @@ class Client(QObject):
         elif event == "user_updated":
             user = decoded(data.get("user"))
             if user.get("id"):
-                self.users[user["id"]] = user
+                self._know([user])
                 self._people()
+
+    def _latest(self, post):
+        """Direct messages are listed by their last post, whoever wrote it and wherever we are."""
+        channel = next((c for c in self._channels if c["id"] == post["channel_id"]), None)
+        stamp = conv.number(post.get("create_at"))
+        if channel and conv.is_direct(channel) and stamp > conv.number(channel.get("last_post_at")):
+            channel["last_post_at"] = stamp
+            self.navigation.emit()
 
     def _alert(self, post, data, account=None):
         account = account or self._active
@@ -3478,7 +3538,7 @@ class Client(QObject):
                 uid = entry.get("user_id") if isinstance(entry, dict) else None
                 if not conv.valid_id(uid) or uid not in people or uid not in self.users:
                     continue
-                if entry.get("status") in ("online", "away", "dnd", "offline"):
+                if entry.get("status") in PRESENCE:
                     self.users[uid]["status"] = entry["status"]
             # Keep the focused recipient in place when presence arrives.
             self._sort_members()

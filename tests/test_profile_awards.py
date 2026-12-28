@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 from matty.network import Transport
 from matty.pictures import PreviewProvider
 from matty.plugin import Plugin
-from matty.profile_awards import COINS, MAX_ROWS, profile_awards
+from matty.profile_awards import COINS, MAX_BESIDE, MAX_ROWS, beside, profile_awards
 
 HERE = Path(__file__).parent
 ART = HERE.parent / "matty" / "awards"
@@ -73,6 +73,59 @@ class AwardRows(unittest.TestCase):
         self.assertEqual(len(rows[2]["title"]), 160)
         self.assertNotIn(mark, str(rows))
         self.assertEqual(profile_awards([], [dict(label="Summary")], {})[0]["title"], "Summary")
+
+
+class AwardsBesideNames(unittest.TestCase):
+    def test_each_kind_has_its_packaged_picture_in_the_servers_order(self):
+        rows = [
+            dict(kind="alltime", rank=1),
+            dict(kind="month", rank=2),
+            dict(kind="past", rank=3),
+            dict(kind="snooper", rank=1),
+            dict(kind="clipper", label=" Best Clipper, all time "),
+            dict(kind="fan"),
+            dict(kind="ach", family="thumbs", tier=6),
+            dict(kind="ach", family="snooped", tier=8),
+        ]
+        awards = beside(rows)
+        self.assertEqual(
+            [(a["art"], a["studs"]) for a in awards],
+            [
+                ("stream_alltime_1", 0),
+                ("stream_monthly_2", 0),
+                ("stream_past_3", 0),
+                ("snoop_alltime_1", 0),
+                ("clip_best", 0),
+                ("fan_biggest", 0),
+                ("ach_thumbs_6", 0),
+                ("ach_snooped_5", 3),
+            ],
+        )
+        self.assertEqual(awards[4]["label"], "Best Clipper, all time")
+        for award in awards:
+            self.assertFalse(QImage(str(ART / f"vn_{award['art']}.png")).isNull())
+        self.assertEqual(len(beside(rows * 9)), MAX_BESIDE)
+
+    def test_awards_without_a_picture_are_left_out(self):
+        mark = "https://example.invalid/icon"
+        for row in (
+            dict(kind="hologram", rank=1),
+            dict(kind=mark),
+            dict(kind=["clipper"]),
+            dict(label="Top Snooper"),
+            dict(kind="alltime"),
+            dict(kind="alltime", rank=4),
+            dict(kind="month", rank="1"),
+            dict(kind="past", rank=True),
+            dict(kind="ach", family="streamed"),
+            dict(kind="ach", family="", tier=2),
+            dict(kind="ach", family=["streamed"], tier=2),
+            "clipper",
+        ):
+            self.assertEqual(beside([row]), [], row)
+        self.assertEqual(beside(None), [])
+        # A new family of achievements is drawn with the channel's coin, as in Matty for Android.
+        self.assertEqual(beside([dict(kind="ach", family=mark, tier=99)])[0]["art"], "ach_channel_5")
 
 
 class AwardSheet(unittest.TestCase):
