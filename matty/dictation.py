@@ -140,6 +140,8 @@ class Dictation(QObject):
         env = QProcessEnvironment()
         env.insert("LC_ALL", "C.UTF-8")
         env.insert("OPENBLAS_NUM_THREADS", "1")
+        # For a build of ONNX Runtime that reports how it is used. Fedora 45's does not.
+        env.insert("ORT_DISABLE_TELEMETRY", "1")
         job.setProcessEnvironment(env)
         job.setStandardErrorFile(QProcess.nullDevice())
         job.readyReadStandardOutput.connect(self._read)

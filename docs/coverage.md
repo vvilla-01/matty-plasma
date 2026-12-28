@@ -1,9 +1,22 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.41.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.42.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.41.0
+## Changes in 0.42.0
 
+- **Direct messages** on the desktop lists all your direct and group messages, with a search field. Online, away and offline dots stay current and no longer disappear when somebody changes their profile.
+- The member list shows awards beside names, colors the names and says what people are doing. Offline people are dimmed.
+- New messages make a soft sound. **Settings → Notifications → Sound for** offers all messages, mentions or none. Muted chats, Do Not Disturb, deafening and dictation silence it.
+- The server's soundboard plays while you are in voice, from the call bar and the **Voice** tab. On the desktop a sound can have a shortcut that works in every program.
+- **Your stream** in the Matty panel changes your title, what is on and what others may do with clips of your stream, as far as the server's plugin supports each part.
+- In the picture viewer the mouse wheel zooms, a drag moves a large picture or turns the page, and the next picture slides in.
+- A right-click on a link offers **Open link** and **Copy link** for that link. YouTube and Spotify previews show their cover on servers without an image proxy too. See [Media and links](guide.md#chat-and-media).
+- Lists scroll in the same way everywhere, with the wheel, a touchpad and the scroll bar. The wheel no longer changes a setting it passes over.
+- Moving WebP pictures play as GIFs do.
+- On a server whose Matty Plugin keeps copies of pictures from other sites, posted pictures, GIFs and covers come from the server first.
+- The tray icon shows only while **Keep running in the system tray when closed** is on.
+- The Twitch player stays above Matty's own window on Wayland. The width you give a stream beside the chat is remembered.
+- A video keeps showing when you switch servers and enlarge it again. **Install** for a newer Matty Plugin first checks that the server's Mattermost is new enough for it.
 - Dictation understands more. A newer offline English model replaces the old one, writes punctuation and capitals, and copes better with fast speech, echo and a TV in the background. It knows the names of members and channels.
 - Dictation no longer loses sound while the interface is busy, and it hears the last word when you release the key early. Matty's own videos and streams stay silent while you dictate.
 - On Bigscreen, a picture that makes its post slightly taller than the chat becomes small enough to fit. One press moves on to the next post.

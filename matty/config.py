@@ -63,6 +63,9 @@ DEFAULTS = {
 # avifPhotos belongs to the server's AVIF test. streamShare is how much of the room beside the
 # channel list a live stream takes, in thousandths. 0 leaves it to Matty.
 PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "streamShare": 0}
+# Newer than Matty 0.41.0, which refuses a whole file, with its list of servers, for one
+# setting it does not know. Written only where they say something, for a step back to it.
+NEWER = ("messageSounds",)
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
@@ -317,6 +320,8 @@ class Config:
         if not template:
             paths.append(self.path)
         for file in paths:
+            # What the last of them, the one that is saved, is laid over.
+            self.inherited = self.settings.copy()
             try:
                 self.load(read(file, private=file == self.path))
             except FileNotFoundError:
@@ -387,6 +392,9 @@ class Config:
         settings = self.settings.copy()
         for key, default in PERSONAL.items():
             if not personal or settings[key] == default:
+                del settings[key]
+        for key in NEWER:
+            if settings[key] == DEFAULTS[key] == self.inherited[key]:
                 del settings[key]
         data = {"version": 1, "servers": self.servers, "default": self.default, "settings": settings}
         if personal and self.account_reactions:

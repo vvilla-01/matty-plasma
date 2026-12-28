@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from . import policy
+from . import plugin_bundle, policy
 from .plugin_settings import PluginSettings
 
 MM = "/api/v4"
@@ -409,7 +409,7 @@ class Admin(QObject):
         ):
             return
         self._change(installing="Getting the verified bundle from this server…", updateError="")
-        epoch = self._epoch
+        epoch, allowed = self._epoch, self._update_epoch
 
         def failed(reason):
             self._change(installing="", updateError=reason)
@@ -427,6 +427,29 @@ class Admin(QObject):
             ):
                 failed("The bundle or its version changed. Check for updates again.")
                 return
+            # Mattermost takes the running plugin away before it refuses one that needs a newer Mattermost.
+            minimum = plugin_bundle.minimum(data)
+            if minimum:
+                self._request(
+                    "GET",
+                    MM + "/config/client?format=old",
+                    lambda *answer: server(data, minimum, answer[0]),
+                )
+            else:
+                upload(data)
+
+        def server(data, minimum, config):
+            if allowed != self._update_epoch or self._update_blocked():
+                return
+            has = plugin_bundle.version(config.get("Version") if isinstance(config, dict) else None)
+            if has and has < plugin_bundle.version(minimum):
+                failed(
+                    f"Matty Plugin {version} needs Mattermost {minimum} or newer. Update Mattermost first."
+                )
+            else:
+                upload(data)
+
+        def upload(data):
             body, content_type = multipart(
                 "plugin", f"ceo.villa.matty-{version}.tar.gz", "application/gzip", data, force=True
             )
