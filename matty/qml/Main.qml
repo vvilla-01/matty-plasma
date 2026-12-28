@@ -432,7 +432,7 @@ C.ApplicationWindow {
             ui.voiceSelection = -1
             ui.showNav = true
             ui.showingPlugin = false
-            sidebar.closeMenus()
+            sidebar.endSession()
             finder.clearSession()
             preferences.restoreItem = null
             directPane.returnTo = null
@@ -648,7 +648,7 @@ C.ApplicationWindow {
                 }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: ui.showPeople }
-            People { Layout.preferredWidth: 228*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
+            People { Layout.preferredWidth: 276*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
         }
     }
     Extras { id: extraUI; anchors.fill: parent }
