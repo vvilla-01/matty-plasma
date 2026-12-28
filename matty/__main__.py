@@ -237,6 +237,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .keypad import Keypad, translated
     from .lock_controls import CallControls
     from .media import Media
+    from .message_sound import MessageSound
     from .microphones import Microphones
     from .mumble import Mumble
     from .network import Transport
@@ -245,6 +246,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .push import Push
     from .routing import PanelVoice
     from .share import Share
+    from .shortcuts import Shortcuts
     from .tv_pointer import TvPointer
     from .ui_sounds import UiSounds
     from .verification import BuildCheck
@@ -299,9 +301,11 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     routes = AudioRoutes(client, routing, inactive=demo or probe is not None)
     controls = CallControls(client, routing, inactive=demo or probe is not None)
     routing.changed.connect(client._schedule_trim)
+    shortcuts = Shortcuts(client, inactive=demo or probe is not None)
     keep_interface_offline()
     engine = QQmlApplicationEngine()
     cues = UiSounds(engine)
+    message_sound = MessageSound(engine)
     # The push-to-talk key has to reach a call from behind the rest screen.
     burn_in = BurnIn(engine, passes=lambda key: key == Qt.Key_F8 and mumble.holdMode)
     engine.addImageProvider("matty-preview", media.previewProvider())
@@ -324,6 +328,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         dictation=dictation,
         microphones=microphones,
         navigationCues=cues,
+        messageSound=message_sound,
+        shortcuts=shortcuts,
         burnIn=burn_in,
     ).items():
         engine.rootContext().setContextProperty(name, obj)
@@ -662,6 +668,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         mumble.leave()
         client.twitch.stop()
         cues.stop()
+        message_sound.stop()
+        shortcuts.close()
         media.detachPlayback()
         # Stop players while QML still owns their sinks. Suppress the normal
         # account-switch UI refresh, which could start new thumbnail jobs.

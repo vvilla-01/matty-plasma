@@ -26,7 +26,7 @@ session_access.HELPER = {helper!r}
 real = Gio.DBusConnection.new_for_address_sync(
     __import__("os").environ["DBUS_SESSION_BUS_ADDRESS"], Gio.DBusConnectionFlags(9), None, None)
 os_environ = __import__("os").environ
-os_environ["DBUS_SYSTEM_BUS_ADDRESS"] = os_environ["DBUS_SESSION_BUS_ADDRESS"]
+login = os_environ["DBUS_SYSTEM_BUS_ADDRESS"] = os_environ["DBUS_SESSION_BUS_ADDRESS"]
 names = {names!r}
 for name in names:
     Gio.bus_own_name_on_connection(real, name, Gio.BusNameOwnerFlags.NONE, None, None)
@@ -209,6 +209,59 @@ assert owned(f"org.mpris.MediaPlayer2.MattyCall.instance{os.getpid()}_1")
 for number in range(1, 5):
     name = f"org.kde.StatusNotifierItem-{os.getpid()}-{number}"
     assert call(ours, D, "/", D, "RequestName", "(su)", name, 4) == (1,), name
+"""
+        )
+
+    def test_keys_for_sounds(self):
+        # The answers and each press come as signals to Matty alone.
+        self.run_client(
+            f"""
+import json, os, subprocess, time
+sys.path.insert(0, {str(ROOT / "tests")!r})
+from PySide6.QtWidgets import QApplication
+from matty import shortcuts
+from test_shortcuts import Desk
+shortcuts._named = lambda: True
+app = QApplication([])
+portal = subprocess.Popen(
+    [sys.executable, "-B", {str(ROOT / "tests/fake_shortcuts.py")!r}, "{{}}"],
+    env=os_environ | dict(DBUS_SESSION_BUS_ADDRESS=login), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def until(done):
+    end = time.monotonic() + 8
+    while not done():
+        assert time.monotonic() < end and not keys.trouble, keys.trouble
+        app.processEvents()
+        time.sleep(0.005)
+def person(*does):
+    print(json.dumps(does), file=portal.stdin, flush=True)
+try:
+    assert "ready" in portal.stdout.readline()
+    desk = Desk()
+    keys = shortcuts.Shortcuts(desk)
+    board = desk._active.plugin.soundboard
+    desk.board(desk._active, offered=True)
+    until(lambda: keys.offered)
+    keys.assign("horn", "Horn")
+    until(lambda: keys._busy)
+    while "dialog" not in portal.stdout.readline():
+        pass
+    person("choose", "Meta+1")
+    until(lambda: keys.keys == {{"horn": "Meta+1"}})
+    person("press", keys._here() + "horn")
+    until(lambda: board.played)
+    keys.configure()
+    while "settings" not in (line := portal.stdout.readline()):
+        assert line
+    # With the last one, Matty could take the name of another program, and its keys.
+    for method in ("portal.ScreenCast.CreateSession", "portal.GlobalShortcuts.Other", "host.portal.Registry.Register"):
+        part, _, method = method.rpartition(".")
+        answer = call(ours, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                      "org.freedesktop." + part, method)
+        assert answer == D + ".Error.AccessDenied", answer
+    keys.close()
+finally:
+    portal.kill()
+    portal.communicate()
 """
         )
 

@@ -7,6 +7,7 @@ accounts keep channel routing and mute information, not a second chat UI.
 
 import secrets
 import weakref
+from time import monotonic
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -79,6 +80,7 @@ class Account(QObject):
         self.alerts = {}
         self.unreads, self.team_names = {}, {}
         self.read_revision = {}
+        self._mutes = {}
         # A panel is created only after this account has been opened. Its
         # transport is never rebound to a different Mattermost login.
         self.plugin = self.voice = None
@@ -202,6 +204,33 @@ class Account(QObject):
             if not conv.is_direct(row):
                 self.channels[row["id"]]["team_id"] = row.get("team_id") or self.client.teamId
 
+    def hear(self, cid, important, muted):
+        """Let a new message be heard, unless its conversation is muted."""
+
+        def tell(muted):
+            if not muted:
+                self.client.incoming.emit(important)
+
+        if muted is not None:
+            tell(muted)
+            return
+        # A team that was not opened yet says nothing about its channels.
+        asked = self._mutes.get(cid)
+        if asked and monotonic() - asked[0] < 300:
+            if asked[1] is not None:
+                tell(asked[1])
+            return
+        self._mutes[cid] = (monotonic(), None)
+
+        def answered(data, error, *_):
+            if error or not isinstance(data, dict):
+                self._mutes.pop(cid, None)
+            elif not self.closed:
+                self._mutes[cid] = (monotonic(), conv.muted(data))
+                tell(conv.muted(data))
+
+        self.request("GET", f"/channels/{cid}/members/me", answered)
+
     def note_unread(self, pid, event):
         # This small index survives native notification expiry and server switches.
         self.unreads[pid] = event
@@ -297,6 +326,10 @@ class Account(QObject):
             self.plugin.player.opening.connect(self.client.pluginVideoRequested)
             self.plugin.notice.connect(self._notice)
             self.voice.changed.connect(self.client._schedule_trim)
+            board = self.plugin.soundboard
+            board.told.connect(self.client.feedback)
+            board.changed.connect(self.client._schedule_trim)
+            board.changed.connect(self.client.boardChanged)
         self.api.allow_webrtc = self.client.settings["allowWebRTC"]
         self.voice.sounds = self.client.settings["voiceSounds"]
         self.plugin.player.set_normalization(self.client.settings["normalizeMedia"])
@@ -433,6 +466,8 @@ class Account(QObject):
             or (event == "user_removed" and data.get("user_id") == self.api.my_id)
         ):
             self.client.channelLost.emit(self.serial, cid)
+        if event == "channel_member_updated":
+            self._mutes.clear()
         if not self.active and self.panel_running and event.startswith("custom_ceo.villa.matty_"):
             self.plugin.event(event, data)
         if self.active:

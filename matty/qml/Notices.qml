@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import org.kde.notification as KN
 Item {
     id: notices
@@ -8,6 +9,15 @@ Item {
         function onServerNotification(session,title,body,channel,thread,post,team,shownAt) {
             let item = factory.createObject(notices,{title:title,text:body,channel:channel,thread:thread,post:post,team:team,shownAt:shownAt,serial:session})
             if (item) { notices.pending.push(item); item.sendEvent() }
+        }
+        function onIncoming(important) {
+            const chosen=client.settings.messageSounds
+            if (!client.settings.notifications || chosen==="Off" || ui.quitting || ui.launching) return
+            // As with the banner, only something for you interrupts a full-window video.
+            if (!important && (chosen!=="All" || ui.mediaSurface)) return
+            if (dictation.capturing || (ui.inCall && ui.call.deafened)) return
+            // Plasma is also quiet behind a full-screen window, which can be Matty itself.
+            messageSound.play(!(ui.active && ui.visibility===Window.FullScreen))
         }
         function onAccountEnded(session) {
             for (const n of notices.pending.slice()) if (n && n.serial===session) n.close()

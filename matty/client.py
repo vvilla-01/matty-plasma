@@ -95,8 +95,10 @@ class Client(QObject):
     accountChanged = Signal()
     unreadChanged = Signal()
     unreadArrived = Signal(str)
+    incoming = Signal(bool)  # A new message in any server. True for a mention or a direct message.
     panelChanged = Signal()
     playbackChanged = Signal()
+    boardChanged = Signal()  # A soundboard of any signed-in server.
     channelLost = Signal(str, str)
     mediaRemoved = Signal(str, str, str)
     pluginVideoRequested = Signal()
@@ -494,6 +496,8 @@ class Client(QObject):
                 and account is not self._playing
                 and not account.plugin.in_call
                 and not account.plugin.downloading
+                # The keys of its sounds work whenever the reader is in voice there, also after a break.
+                and not account.plugin.soundboard.awaited
             ):
                 account.stop_panel()
 
@@ -2919,9 +2923,8 @@ class Client(QObject):
         ):
             return
         mention = conv.mentioned(data.get("mentions"), account.api.my_id)
-        channel = account.channels.get(cid, {})
-        if account.active:
-            channel = next((c for c in self._channels if c["id"] == cid), channel)
+        listed = next((c for c in self._channels if c["id"] == cid), None) if account.active else None
+        channel = listed or account.channels.get(cid, {})
         team = (
             data.get("team_id")
             or channel.get("team_id")
@@ -2950,6 +2953,8 @@ class Client(QObject):
             )
             if not direct or mention or self._settings["notifyAllDms"]:
                 self._pending_unread.add(unreads.key(account, cid, thread))
+        # Every direct message mentions its reader, also in a muted conversation.
+        account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None))
         if channel and not thread:
             channel["unread"] = True
             channel["unreadCount"] = conv.number(channel.get("unreadCount")) + 1

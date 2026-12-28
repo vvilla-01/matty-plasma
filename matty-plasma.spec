@@ -93,7 +93,8 @@ mkdir -p "$speech"
 tar -xjf "%{SOURCE1}" -C "$speech" --strip-components=2 --no-same-owner ./%{speech}/{model.int8.onnx,tokens.txt}
 chmod 0644 "$speech"/*
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
-install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
+# The same name as in the menu. The systemd unit takes it over, and the desktop portal knows Matty by that.
+install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
 install -Dm0644 data/ceo.villa.MattyPlasma.VacuumTube.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
 install -Dm0644 data/ceo.villa.MattyPlasma.Qubes.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Qubes.service
@@ -151,7 +152,7 @@ fi
 %files
 %license LICENSE data/speech-model-NOTICE.md
 %doc README.md docs
-%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
+%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.desktop
 %{_bindir}/matty-plasma
 %{_libexecdir}/matty-plasma-sso
 %{_libexecdir}/matty-plasma-bus

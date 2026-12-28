@@ -29,7 +29,7 @@ def action(client, note, kind, text=""):
     client.serverAction(session, kind, channel, root, pid, text, team, timestamp)
 
 
-def serve_panel(server, color):
+def serve_panel(server, color, **more):
     """Add a plugin with one stream and one clip. Both have a picture in one color."""
     image = QImage(64, 36, QImage.Format_RGB32)
     image.fill(QColor(color))
@@ -39,7 +39,7 @@ def serve_panel(server, color):
     picture = bytes(buffer.data())
     routes = {
         "/access": dict(access="linked", contract=4, configured=True, version="4.11.0"),
-        "/streams": {"streams": [dict(handle="same", title="Live", stillVersion="1")]},
+        "/streams": {"streams": [dict(handle="same", title="Live", stillVersion="1")], **more},
         "/clips": {"clips": [dict(id="same", title="Clip", thumb="1")]},
         "/accounts": {},
         "/stills": picture,
@@ -142,6 +142,8 @@ class MultiServer(unittest.TestCase):
 
     def test_parked_server_alerts_and_drafts_are_isolated_across_switches(self):
         c = self.client
+        heard = []
+        c.incoming.connect(heard.append)
         fixture.SessionTests.login(self)
         c.draft("Alpha draft")
         c.chooseServers()
@@ -161,6 +163,7 @@ class MultiServer(unittest.TestCase):
         self.assertTrue(all(n[1:3] == ("Matty", "New message") for n in self.notes))
         self.assertGreater(c.alertCount, 0)
         self.assertNotIn("next", c.raw)
+        self.assertEqual(heard, [True] * 3)  # A replayed message makes no second sound.
         for server, label in ((self.server, "Alpha"), (self.other, "Beta")):
             c.activateServer(server.url)
             self.ready(server)
@@ -241,6 +244,41 @@ class MultiServer(unittest.TestCase):
                 shown = media.previews.requestImage(token, None, None)
                 self.assertEqual(shown.pixelColor(30, 20), QColor(color), kind)
             self.assertEqual(bool(heard), panel is parked)
+
+    def test_soundboard_waits_for_a_reader_who_was_in_voice_on_another_server(self):
+        c = self.client
+        people = [{"userId": "iris", "name": "Iris", "channel": 0}]
+        serve_panel(self.server, "red", soundboard={"v": "1"}, voice={"channels": [], "people": people})
+        serve_panel(self.other, "blue", soundboard={"v": "1"}, voice={"channels": [], "people": []})
+        self.connect_both()
+        changes, said = [], []
+        c.boardChanged.connect(lambda: changes.append(1))
+        c.feedback.connect(said.append)
+        a, b = (c._accounts[server.url] for server in (self.server, self.other))
+        for server in (self.server, self.other):
+            c.activateServer(server.url)
+            self.ready(server)
+            self.until(lambda: c.plugin.enabled and c.plugin.streams)
+        self.assertTrue(changes and a.plugin.soundboard.offered)
+        self.assertFalse(b.plugin.soundboard.available and b.plugin.soundboard.offered)
+        c._trim_panels()
+        self.assertTrue(a.panel_running)
+        # A key of the other server's sound was pressed. That server has the answer.
+        a.plugin.soundboard.play("horn")
+        self.until(lambda: said)
+        calls = [path for _, path, *_ in self.server.calls]
+        self.assertTrue(any(path.endswith("/sounds/play") for path in calls), calls)
+        # Somebody who leaves can come back, and then the keys have to work again.
+        voice = a.plugin._snapshot["voice"]
+        a.plugin._update(dict(a.plugin._snapshot, voice={"channels": [], "people": []}))
+        c._trim_panels()
+        self.assertTrue(a.panel_running)
+        self.assertFalse(a.plugin.soundboard.offered)
+        a.plugin._update(dict(a.plugin._snapshot, voice=voice))
+        self.assertTrue(a.plugin.soundboard.offered)
+        a.plugin._drop()
+        c._trim_panels()
+        self.assertFalse(a.panel_running)
 
     def test_background_mute_and_remote_read_are_scoped_to_one_server(self):
         a, b = self.server, self.other
