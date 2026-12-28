@@ -88,11 +88,50 @@ C.Popup {
         else overlayOpacity=0
     }
     property int priorVisibility: Window.Windowed
+    // 1 fits the window. The shown values glide to these three.
     property real zoom: 1
     property real offsetX: 0
     property real offsetY: 0
+    property var from: ({zoom:1,x:0,y:0})
+    property real glide: 1
+    readonly property real shownZoom: glide<1 ? from.zoom+(zoom-from.zoom)*glide : zoom
+    readonly property real shownX: glide<1 ? from.x+(offsetX-from.x)*glide : offsetX
+    readonly property real shownY: glide<1 ? from.y+(offsetY-from.y)*glide : offsetY
+    NumberAnimation {
+        id: glider
+        target: gallery
+        property: "glide"
+        from: 0
+        to: 1
+        duration: Math.min(140,K.Units.longDuration)
+        easing.type: Easing.OutCubic
+    }
+    // Pages stand side by side and move together. The page that was left keeps
+    // its look until it is out of sight, also after a jump over many others.
+    property int leaving: -1
+    property var left: ({zoom:1,x:0,y:0})
+    property int rest: 0
+    property real slide: 0
+    readonly property real step: stage.width+24*u
+    readonly property Item page: pages.count>position ? pages.itemAt(position)?.item ?? null : null
+    NumberAnimation {
+        id: turn
+        target: gallery
+        property: "slide"
+        to: 0
+        easing.type: Easing.OutCubic
+        onFinished: gallery.arrive()
+    }
     property real progress: -1
-    readonly property bool loaded: movie ? player.ready : photo.status===Image.Ready
+    readonly property bool loaded: movie ? player.ready : page?.status===Image.Ready
+    readonly property real maxZoom: page?.maxZoom ?? 6
+    // How far the picture reaches beyond the window on each side.
+    readonly property real spillX: page ? beyond(page.fitWidth*zoom, stage.width) : 0
+    readonly property real spillY: page ? beyond(page.fitHeight*zoom, stage.height) : 0
+    function beyond(size, room) { return size-room<1 ? 0 : (size-room)/2 }
+    readonly property bool roams: zoom>1 && (client.bigscreen || spillX>0 || spillY>0)
+    onSpillXChanged: pan(offsetX, offsetY)
+    onSpillYChanged: pan(offsetX, offsetY)
     readonly property real u: ui.scale
     readonly property bool watching: visible && movie && !problem && player.playing
     readonly property bool canHide: visible && movie && chrome && !problem && activeFocus
@@ -135,29 +174,73 @@ C.Popup {
         chrome=!immersive
         if (!visible) priorVisibility=ui.visibility
         if (immersive && ui.visibility!==Window.FullScreen) ui.showFullScreen()
+        release()
         files=list.slice()
         open()
         show(index)
     }
     function show(index) {
-        if (!ownWorkspace || index<0 || index>=files.length) return
-        release()
+        if (!ownWorkspace || index===position || index<0 || index>=files.length) return
+        const before=position
+        turn.stop()
+        if (before>=0) {
+            const way=index>before ? 1 : -1
+            left={zoom:shownZoom, x:shownX, y:shownY}
+            leaving=before
+            // Fast paging starts each turn at the page itself, never at a gap.
+            slide=Math.max(-step, Math.min(step, slide+way*step))
+        }
+        position=-1
+        quiet()
         position=index
         surface.forceActiveFocus()
         if (movie) media.play(current.id, current.size || 0, postId)
-        else photo.path=current.inlineKey || "files/"+current.id
+        settle()
     }
-    function release() {
+    // Let the pages come to rest.
+    function settle() {
+        const time=K.Units.longDuration
+        if (!slide || time<=0) { arrive(); return }
+        turn.duration=Math.min(260, time*1.3)*Math.min(1, .4+.6*Math.abs(slide)/step)
+        turn.restart()
+    }
+    function arrive() {
+        turn.stop()
+        slide=0
+        leaving=-1
+        rest=Math.max(0,position)
+    }
+    // The page to the left (-1) or right (1), or -1 at the end.
+    function beside(way) {
+        if (leaving>=0 && (leaving>position)===(way>0)) return leaving
+        const index=position+way
+        return index>=0 && index<files.length ? index : -1
+    }
+    // Let go of the pages after a swipe with this speed in pixels per second.
+    function land(speed) {
+        const way=slide<0 ? 1 : -1
+        const next=beside(way)
+        const along=-speed*way
+        if (visible && next>=0 && along>-500 &&
+            (Math.abs(slide)>stage.width*.2 || (along>500 && Math.abs(slide)>20*u))) show(next)
+        else settle()
+    }
+    function quiet() {
         fade.stop()
         overlayOpacity=chrome ? 1 : 0
-        position=-1
         player.close()
         media.closeVideo()
-        photo.path=""
+        glider.stop()
+        glide=1
         zoom=1
         offsetX=offsetY=0
         progress=-1
         problem=""
+    }
+    function release() {
+        position=-1
+        quiet()
+        arrive()
     }
     function reset() {
         docked=false
@@ -185,17 +268,43 @@ C.Popup {
         return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")
     }
     function pan(x, y) {
-        const maxX=Math.max(0, (photo.paintedWidth*zoom-stage.width)/2)
-        const maxY=Math.max(0, (photo.paintedHeight*zoom-stage.height)/2)
-        offsetX=Math.max(-maxX, Math.min(maxX, x))
-        offsetY=Math.max(-maxY, Math.min(maxY, y))
+        offsetX=Math.max(-spillX, Math.min(spillX, x))
+        offsetY=Math.max(-spillY, Math.min(spillY, y))
     }
-    function magnify(value, x=stage.width/2, y=stage.height/2) {
+    // Change the view at once for a finger, and smoothly for keys and wheels.
+    function look(change, smooth) {
+        const start={zoom:shownZoom, x:shownX, y:shownY}
+        glider.stop()
+        glide=1
+        change()
+        if (!smooth || K.Units.longDuration<=0) return
+        from=start
+        glide=0
+        glider.restart()
+    }
+    // Follow the hand, also while the view still glides to a new size.
+    function drift(x, y) {
+        const wasX=offsetX, wasY=offsetY
+        pan(wasX+x, wasY+y)
+        if (glide<1) from={zoom:from.zoom, x:from.x+offsetX-wasX, y:from.y+offsetY-wasY}
+    }
+    // Stop a running glide where it is.
+    function hold() {
+        const now={zoom:shownZoom, x:shownX, y:shownY}
+        glider.stop()
+        glide=1
+        zoom=now.zoom
+        pan(now.x, now.y)
+    }
+    // The spot at x and y stays where it is.
+    function magnify(value, x=stage.width/2, y=stage.height/2, smooth=true) {
         if (movie || !loaded) return
-        const old=zoom
-        zoom=Math.min(6, Math.max(1, value))
-        pan(offsetX+(x-stage.width/2-offsetX)*(1-zoom/old),
-            offsetY+(y-stage.height/2-offsetY)*(1-zoom/old))
+        look(()=>{
+            const old=zoom, wasX=offsetX, wasY=offsetY
+            zoom=Math.min(maxZoom, Math.max(1, value))
+            pan(wasX+(x-stage.width/2-wasX)*(1-zoom/old),
+                wasY+(y-stage.height/2-wasY)*(1-zoom/old))
+        }, smooth)
     }
     function toggle() {
         if (!loaded || problem) return
@@ -232,12 +341,12 @@ C.Popup {
         else if (key===Qt.Key_AudioForward && movie) skip(10)
         else if (key===Qt.Key_AudioRewind && movie) skip(-10)
         else if (key===Qt.Key_Left || right) {
-            if (zoom>1 && surface.activeFocus) pan(offsetX+(right ? -1 : 1)*stage.width/6, offsetY)
+            if (roams && surface.activeFocus) look(()=>pan(offsetX+(right ? -1 : 1)*stage.width/6, offsetY), true)
             else if (movie && surface.activeFocus && (files.length===1 || (event.modifiers & Qt.ShiftModifier)))
                 skip(right ? 10 : -10)
             else show(position+(right ? 1 : -1))
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
-            if (zoom>1 && surface.activeFocus) pan(offsetX, offsetY+(key===Qt.Key_Down ? -1 : 1)*stage.height/6)
+            if (roams && surface.activeFocus) look(()=>pan(offsetX, offsetY+(key===Qt.Key_Down ? -1 : 1)*stage.height/6), true)
             else controls(key===Qt.Key_Down)
         } else if ([Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select,Qt.Key_Space,Qt.Key_MediaTogglePlayPause].includes(key))
             toggle()
@@ -257,7 +366,7 @@ C.Popup {
         function onVideoEnded() { if (gallery.movie) gallery.reset() }
         function onVideoFailed(reason) { if (gallery.movie) gallery.problem=reason }
         function onVideoProgress(fraction) { if (gallery.movie) gallery.progress=fraction }
-        function onImageFailed(path, reason) { if (path===photo.path) gallery.problem=reason }
+        function onImageFailed(path, reason) { if (!gallery.movie && path===gallery.page?.key) gallery.problem=reason }
     }
     component Control : ActionIcon {
         readonly property bool nativeKeys: true
@@ -268,6 +377,7 @@ C.Popup {
         implicitHeight: implicitWidth
         opacity: enabled ? 1 : .35
         ink: "white"
+        HoverHandler { cursorShape: Qt.ArrowCursor }
         Keys.onPressed: event=>{
             if ([Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
                 click()
@@ -308,22 +418,40 @@ C.Popup {
             clip: true
             onWidthChanged: gallery.pan(gallery.offsetX, gallery.offsetY)
             onHeightChanged: gallery.pan(gallery.offsetX, gallery.offsetY)
-            Picture {
-                id: photo
-                objectName: "galleryPhoto"
-                x: gallery.offsetX+drag.slide
-                y: gallery.offsetY
-                width: stage.width
-                height: stage.height
-                scale: gallery.zoom
-                visible: !gallery.movie
-                onStatusChanged: if (status===Image.Error) gallery.problem=qsTr("Could not display this picture.")
+            Repeater {
+                id: pages
+                model: gallery.files.length
+                delegate: Loader {
+                    id: holder
+                    required property int index
+                    readonly property bool current: index===gallery.position
+                    readonly property bool leaving: !current && index===gallery.leaving
+                    readonly property bool whole: index===gallery.position || index===gallery.leaving
+                    // -1 and 1 are the places beside the window. A page that
+                    // left by a jump takes the place of the real neighbour.
+                    readonly property int slot: current ? 0 : leaving ? (index<gallery.position ? -1 : 1) : index-gallery.position
+                    active: whole || Math.abs(index-gallery.rest)<=1
+                    visible: current || (Math.abs(slot)===1 && gallery.slide*slot<0 &&
+                                         (leaving || gallery.beside(slot)===index))
+                    width: stage.width
+                    height: stage.height
+                    x: slot*gallery.step+gallery.slide
+                    sourceComponent: GalleryPage {
+                        file: gallery.files[holder.index] || ({})
+                        full: holder.whole
+                        current: holder.current
+                        zoom: holder.current ? gallery.shownZoom : holder.leaving ? gallery.left.zoom : 1
+                        panX: holder.current ? gallery.shownX : holder.leaving ? gallery.left.x : 0
+                        panY: holder.current ? gallery.shownY : holder.leaving ? gallery.left.y : 0
+                        onStatusChanged: if (current && status===Image.Error) gallery.problem=qsTr("Could not display this picture.")
+                    }
+                }
             }
             Item {
                 parent: gallery.docked && gallery.previewHost ? gallery.previewHost : stage
                 anchors.fill: parent
                 visible: gallery.movie
-                transform: Translate { x: gallery.docked ? 0 : drag.slide }
+                transform: Translate { x: gallery.docked ? 0 : gallery.slide }
                 VideoOutput { id: display; anchors.fill: parent }
                 PlayerFallback { anchors.fill: parent; sink: display.videoSink }
             }
@@ -337,26 +465,36 @@ C.Popup {
             PinchHandler {
                 enabled: !gallery.movie
                 target: null
-                onActiveChanged: if (active) drag.swipe=false
+                onActiveChanged: if (active) { gallery.hold(); drag.swipe=false; gallery.settle() }
                 onScaleChanged: delta=>{
-                    if (active) gallery.magnify(gallery.zoom*delta, centroid.position.x, centroid.position.y)
+                    if (active) gallery.magnify(gallery.zoom*delta, centroid.position.x, centroid.position.y, false)
                 }
             }
             WheelHandler {
                 enabled: !gallery.movie
                 target: null
-                onWheel: event=>gallery.magnify(gallery.zoom*Math.pow(1.2,event.angleDelta.y/120),event.x,event.y)
+                // Wayland reports some mouse wheels as a touchpad.
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event=>{
+                    const turned=event.angleDelta.y
+                    // The many small steps of a touchpad are smooth already.
+                    if (turned) gallery.magnify(gallery.zoom*Math.pow(1.2,turned/120), event.x, event.y, Math.abs(turned)>=60)
+                }
             }
             TapHandler {
                 exclusiveSignals: TapHandler.SingleTap | TapHandler.DoubleTap
                 onSingleTapped: gallery.toggleChrome()
-                onDoubleTapped: point=>{
+                // onDoubleTapped would wait for a third click.
+                onTapped: point=>{
+                    if (tapCount!==2) return
                     if (gallery.movie) gallery.toggle()
-                    else gallery.magnify(gallery.zoom>1 ? 1 : 2, point.position.x, point.position.y)
+                    else gallery.magnify(client.bigscreen && gallery.zoom===1 ? 2 : 1, point.position.x, point.position.y)
                 }
             }
             HoverHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                cursorShape: drag.active ? Qt.ClosedHandCursor :
+                    !gallery.movie && (gallery.files.length>1 || gallery.spillX || gallery.spillY) ? Qt.OpenHandCursor : Qt.ArrowCursor
                 // Qt can re-send a stationary hover during remote paging.
                 property point lastHover: Qt.point(-1,-1)
                 onPointChanged: {
@@ -370,50 +508,54 @@ C.Popup {
                 id: drag
                 target: null
                 property bool swipe: false
-                property real dx: 0
-                property real dy: 0
-                readonly property int targetPage: gallery.position+(dx<0 ? 1 : -1)
-                readonly property bool available: targetPage>=0 && targetPage<gallery.files.length
-                property real slide: 0
-                Behavior on slide {
-                    enabled: !drag.active
-                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-                }
+                property real base: 0
+                property real moved: 0
+                property real speed: 0
+                property real told: 0
                 onActiveChanged: {
                     if (active) {
-                        swipe=gallery.zoom===1
-                        dx=dy=0
-                    } else {
-                        if (gallery.visible && swipe && available && Math.abs(dx)>Math.max(45*gallery.u, Math.abs(dy)*1.5))
-                            gallery.show(targetPage)
-                        slide=0
+                        const way=centroid.scenePosition.x-centroid.scenePressPosition.x
+                        const across=Math.abs(way)>Math.abs(centroid.scenePosition.y-centroid.scenePressPosition.y)
+                        // Move a large picture inside the window first. From
+                        // its edge, or without anything to move, turn the page.
+                        const room=gallery.spillX-(way>0 ? gallery.offsetX : -gallery.offsetX)
+                        swipe=gallery.files.length>1 && (gallery.slide!==0 ||
+                              (across ? room<1 : !gallery.spillX && !gallery.spillY))
+                        if (swipe) turn.stop()
+                        base=gallery.slide
+                        moved=speed=0
+                    } else if (swipe) {
+                        swipe=false
+                        // A hand that rested before it let go does not throw.
+                        gallery.land(Date.now()-told<80 ? speed : 0)
                     }
                 }
                 onTranslationChanged: delta=>{
                     if (!active) return
-                    dx+=delta.x
-                    dy+=delta.y
-                    if (!swipe) gallery.pan(gallery.offsetX+delta.x, gallery.offsetY+delta.y)
-                    else if (Math.abs(dx)>Math.abs(dy))
-                        slide=Math.max(-stage.width*.36,Math.min(stage.width*.36,dx*(available ? 1 : .15)))
+                    if (!swipe) { gallery.drift(delta.x, delta.y); return }
+                    moved+=delta.x
+                    speed=centroid.velocity.x
+                    told=Date.now()
+                    const place=base+moved
+                    const free=gallery.beside(place<0 ? 1 : -1)>=0
+                    gallery.slide=Math.max(-gallery.step, Math.min(gallery.step, place*(free ? 1 : .2)))
                 }
-            }
-            // Preview the destination using only its name. A drag must not
-            // start another authenticated request, movie or audio output.
-            PageLabel {
-                visible: drag.active && drag.swipe && drag.available && Math.abs(drag.slide)>32*gallery.u
-                page: drag.targetPage
-                anchors.verticalCenter: parent.verticalCenter
             }
         }
         Column {
             anchors.centerIn: parent
             width: parent.width*.74
             spacing: 10*gallery.u
+            transform: Translate { x: gallery.slide }
             C.BusyIndicator {
                 anchors.horizontalCenter: parent.horizontalCenter
-                running: gallery.visible && !gallery.loaded && !gallery.problem
+                readonly property bool waiting: gallery.visible && !gallery.loaded && !gallery.problem
+                running: waiting && !patience.running
                 visible: running
+                // Most pictures arrive before anybody would miss them.
+                Timer { id: patience; interval: 250 }
+                onWaitingChanged: if (waiting) patience.restart()
+                Component.onCompleted: if (waiting) patience.restart()
             }
             C.Label {
                 width: parent.width
@@ -574,7 +716,7 @@ C.Popup {
             id: actionStrip
             objectName: "galleryActionStrip"
             opacity: gallery.overlayOpacity
-            visible: opacity>0 && gallery.loaded && !gallery.problem
+            visible: opacity>0 && (gallery.loaded || !gallery.movie) && !gallery.problem
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16*gallery.u }
             height: (client.bigscreen ? 68 : 52)*gallery.u
             width: gallery.movie ? Math.min(parent.width-24,650*gallery.u) : (client.bigscreen ? 188 : 164)*gallery.u
@@ -586,7 +728,7 @@ C.Popup {
                 spacing: (client.bigscreen ? 8 : 5)*gallery.u
                 Control { id: minus; visible: !gallery.movie; enabled: gallery.zoom>1; glyph: "zoom-out"; tip: qsTr("Zoom out"); onClicked: gallery.magnify(gallery.zoom/1.5) }
                 Control { id: fit; visible: !gallery.movie; glyph: "zoom-fit-best"; tip: qsTr("Fit image"); onClicked: gallery.magnify(1) }
-                Control { id: plus; visible: !gallery.movie; enabled: gallery.zoom<6; glyph: "zoom-in"; tip: qsTr("Zoom in"); onClicked: gallery.magnify(gallery.zoom*1.5) }
+                Control { id: plus; visible: !gallery.movie; enabled: gallery.zoom<gallery.maxZoom; glyph: "zoom-in"; tip: qsTr("Zoom in"); onClicked: gallery.magnify(gallery.zoom*1.5) }
                 Control {
                     id: pause
                     visible: gallery.movie

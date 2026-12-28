@@ -314,6 +314,8 @@ class Media(QObject):
                     preview=path,
                     hasDimensions=bool(known) or has_dimensions,
                     aspect=known or (w / h if has_dimensions else 16 / 9),
+                    width=w if has_dimensions else 0,
+                    height=h if has_dimensions else 0,
                     size=size if type(size) is int and 0 < size < 2**53 else 0,
                     miniature=self._miniature(key, f.get("mini_preview")),
                 )
@@ -556,6 +558,11 @@ class Media(QObject):
         src = self.cache[key]
         whole = key.startswith("files/") and not key.endswith(("/preview", "/thumbnail", "/still"))
         return self._provider().register(key, src, None if whole else PREVIEW_BOX)
+
+    @Slot(str, result=bool)
+    def holds(self, key):
+        """Whether showing this picture needs no request."""
+        return key in self.cache or key in self.miniatures
 
     def _drop(self, key):
         self.cache.pop(key, None)
