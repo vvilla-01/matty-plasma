@@ -19,7 +19,7 @@ Enter your Mattermost site URL, including any deployment subpath. **Save server*
 
 Matty runs one window per user profile. Opening it again, including with **Desktop** or **Bigscreen**, raises the current window and keeps its layout, calls and drafts. Quit first to switch launch modes or open the offline template editor. A repeated login launch leaves your window where it is.
 
-**Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing Matty from Bigscreen **Tasks** also quits. Use **Home** or minimize to keep listening. On desktop, **Keep running in the system tray when closed** lets you hide the window instead of quitting. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
+**Ctrl+Q** or **Quit Matty** ends calls, playback and server connections while preserving saved sign-ins. Closing Matty from Bigscreen **Tasks** also quits. Use **Home** or minimize to keep listening. On desktop, closing the window quits too. Turn on **Keep running in the system tray when closed** to hide it instead. Matty's tray icon shows only while that setting is on. If you enabled UnifiedPush, an incoming notification can still start a short-lived receiver while the window is closed.
 
 When Matty starts, its logo turns while it restores your session and chooses the first conversation. Press **Back** to see the connection controls sooner. The logo follows KDE’s animation setting. Plasma Bigscreen can show its own launcher indicator before the Matty window appears.
 
@@ -111,6 +111,8 @@ Press **Down** from **Earlier messages** to resume reading the oldest loaded pos
 
 Open **Home → Messages** for direct and group messages. The channel list omits the automatic Direct Messages dropdown. Favorites and conversations you place in a custom category stay there.
 
+On desktop, the **Direct messages** button at the top left shows all direct and group messages in place of the channels. The latest come first, below your favorites. Rows show who is around, what they are doing and what is unread. Type in **Find a conversation** to narrow the list. The open conversation stays until you choose another. Choose a team's icon to return to its channels.
+
 On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Unread** in the sidebar. The tabs group unread chats across servers, personal mentions in this team, followed threads and saved posts. Unread updates automatically. Open a result to read it in context.
 
 Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
@@ -198,7 +200,7 @@ Matty clips open full screen with focus on the picture. **OK** pauses or resumes
 
 On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. After changing the layout to Bigscreen in Settings, restart Matty so that Save goes straight to Downloads. Until then it asks where to save. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
-The tray menu lets you mute the microphone, leave a call, mute playback or stop the player while another workspace is open. When you minimize or hide Matty or lock Plasma, live WHEP audio can continue with video decoding paused. A live WHEP stream muted in the background for five uninterrupted minutes stops. Showing Matty or unmuting the stream resets the timer. Clips are exempt.
+While the tray icon shows, its menu lets you mute the microphone, leave a call, mute playback or stop the player while another workspace is open. When you minimize or hide Matty or lock Plasma, live WHEP audio can continue with video decoding paused. A live WHEP stream muted in the background for five uninterrupted minutes stops. Showing Matty or unmuting the stream resets the timer. Clips are exempt.
 
 **Settings → Chat** controls compact spacing, link cards, incoming and outgoing typing indicators, Enter-to-send, immediate GIF sending and the double-click reaction. Ctrl+Enter sends even with Enter-to-send disabled. Shift+Enter inserts a line break. Choosing a GIF adds it to the draft by default. With immediate sending enabled, selecting a GIF sends a separate post and keeps the existing draft and uploads.
 
@@ -273,7 +275,7 @@ Matty loads the latest 100 posts in a conversation. During an uninterrupted sess
 
 Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings. The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
 
-The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. A voice icon on someone's picture shows their call state when the plugin supplies it.
+The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. Beside a name are the person's level and the awards they show, as many as fit. Hover over an award to read what it is for. Below the name is their status, the game they play or stream, or that they are live. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
 GIFs play automatically. Once the image loads, Matty hides the redundant address and keeps the original message available for copy and edit. If a GIF cannot load, its link remains visible. Settings has separate controls for animation and remote GIFs. Remote GIFs use your Mattermost image proxy when available. Without it, Matty permits direct HTTPS media requests to Giphy and Tenor without Mattermost credentials. Search uses Giphy when your server provides a key. Qubes defaults block remote GIFs.
 
@@ -312,7 +314,7 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 | Player controls | Ctrl+J focuses the player or the Twitch bar. F shows a live stream full screen. Back leaves full screen or stops a clip. M toggles mute |
 | Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
 | Paste a screenshot or files | Ctrl+V in the composer |
-| Settings | Ctrl+, |
+| Settings | Ctrl+, to open. Escape or a click beside the window closes them on desktop |
 | Send or insert a line break | Enter or Shift+Enter |
 | Message actions | Right click, long press, or Enter on a selected TV message |
 | Favorite reaction | Double-click a message |

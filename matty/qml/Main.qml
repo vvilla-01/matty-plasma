@@ -448,7 +448,7 @@ C.ApplicationWindow {
             ui.voiceSelection = -1
             ui.showNav = true
             ui.showingPlugin = false
-            sidebar.closeMenus()
+            sidebar.endSession()
             finder.clearSession()
             preferences.restoreItem = null
             directPane.returnTo = null
@@ -712,7 +712,7 @@ C.ApplicationWindow {
                 id: beside
                 visible: ui.streamBeside || ui.showPeople
                 Layout.fillHeight: true
-                Layout.preferredWidth: ui.streamBeside ? ui.streamWidth : 228*ui.scale
+                Layout.preferredWidth: ui.streamBeside ? ui.streamWidth : 276*ui.scale
                 Layout.maximumWidth: Layout.preferredWidth
                 spacing: 0
                 Item {

@@ -67,37 +67,13 @@ Column {
             }
             TapHandler { enabled: row.paged; onTapped: row.turn(1) }
 
-            Item {
+            AwardArt {
                 id: mark
                 x: Math.round((row.compact ? 20 : 10) * list.unit)
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round((row.compact ? 28 : 38) * list.unit)
-                height: width
-                Image {
-                    id: artwork
-                    objectName: "awardArtwork"
-                    anchors.fill: parent
-                    // The backend translates known kinds to packaged basenames only.
-                    source: row.modelData.art ? Qt.resolvedUrl("../awards/vn_" + row.modelData.art + ".png") :
-                                               Qt.resolvedUrl("../awards/medal.svg")
-                    fillMode: Image.PreserveAspectFit
-                    mipmap: true
-                }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    spacing: Math.round(list.unit)
-                    Repeater {
-                        model: row.modelData.studs
-                        Rectangle {
-                            width: Math.round(6 * list.unit)
-                            height: width
-                            radius: width / 2
-                            color: "#f6ca52"
-                            border.color: "#493014"
-                        }
-                    }
-                }
+                art: row.modelData.art
+                studs: row.modelData.studs
             }
 
             Column {
