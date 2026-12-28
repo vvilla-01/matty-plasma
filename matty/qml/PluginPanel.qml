@@ -83,6 +83,7 @@ FocusScope {
             cards.selectedKey=""
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
+            ui.dismissForSwitch(streamEditor)
             share.title = share.kind = share.key = share.channelId = ""
             unlock.clear()
             order.popup.close()
@@ -106,7 +107,7 @@ FocusScope {
                    event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const item = root.Window.window.activeFocusItem
             const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Down
-            const header = [close, unreadButton, refresh, settings].filter(x => x.visible && x.enabled)
+            const header = [close, unreadButton, yours, refresh, settings].filter(x => x.visible && x.enabled)
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
@@ -184,6 +185,15 @@ FocusScope {
                 hint: qsTr("Unread chats on all servers")
                 onClicked: ui.search("unread")
                 onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
+            }
+            Tool {
+                id: yours
+                objectName: "panelYourStream"
+                visible: root.linked && !plugin.demoMode && !plugin.appBlocked
+                icon.name: "document-edit"
+                text: root.narrow ? "" : qsTr("Your stream")
+                hint: qsTr("Edit your stream")
+                onClicked: streamEditor.edit()
             }
             Tool {
                 id: refresh
@@ -922,6 +932,7 @@ FocusScope {
             close()
         }
     }
+    StreamEditor { id: streamEditor }
     ExtraSheet {
         id: unlink
         title: qsTr("Unlink your stream account?")

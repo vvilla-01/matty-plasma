@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Exercise the soundboard, the keys of its sounds and the stream form in the real window, offline.
+
+Give a folder to also keep pictures of each step there. --bigscreen checks the remote.
+"""
+
+import argparse
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtQml import QQmlEngine
+from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty.__main__ import main
+
+execute = QApplication.exec
+failed = []
+NAMES = (
+    ("Airhorn", "loudspeaker", 1400, "Mara"),
+    ("Sad trombone", "trumpet", 3100, "Finn"),
+    ("Rimshot", "drum_with_drumsticks", 900, "Iris"),
+    ("Doorbell", "bell", 260, "Mara"),
+    ("Crickets", "cricket", 4200, "Sofia"),
+    ("Applause", "clap", 5200, "Sofia"),
+    ("Level up", "arrow_up", 1100, "Zara"),
+    ("Quack", "duck", 400, "Finn"),
+    ("Dramatic reveal", "scream", 2600, "Mara"),
+    ("Wrong answer", "x", 800, "Zara"),
+    ("Cash register", "moneybag", 1300, "Iris"),
+)
+
+
+class Server:
+    """Answers at once, as the plugin would."""
+
+    def __init__(self):
+        self.calls = []
+        self.waiting = 0
+        self.on = {"category": "game", "title": "Hades II", "media": {"ref": "igdb:113112"}}
+
+    def request(self, method, path, callback, body=None, **options):
+        route = path.partition("?")[0]
+        self.calls.append((method, path, body))
+        now = time.time() * 1000
+        if path == "/sounds":
+            doc = {
+                "voice": {"in": True, "channel": "Game night", "can": True, "why": ""},
+                "bot": {"ok": True},
+                "cooldownUntil": self.waiting,
+                "busyUntil": 0,
+                "v": "1",
+                "sounds": [
+                    dict(id=f"s{i}", name=name, emoji=dict(kind="system", name=emoji), ms=ms, owner=owner)
+                    for i, (name, emoji, ms, owner) in enumerate(NAMES)
+                ],
+                "limits": {"left": 5, "cooldownMs": 10000},
+            }
+        elif route == "/sounds/play":
+            doc = {"startedAt": now, "endsAt": now + 1400, "cooldownUntil": now + 11400}
+        elif path == "/me/profile":
+            title = body["motd"] if body else "A first trip to the surface"
+            doc = {"available": True, "motd": title, "isPublic": True}
+        elif path == "/nowplaying":
+            if method != "GET":
+                self.on = body and dict(body, media={"ref": body.get("media", "")})
+            doc = {"nowPlaying": self.on}
+        elif path == "/me?key=no":
+            doc = {
+                "media": {"movies": True, "games": True},
+                "clipsStreamer": {"allowed": True, "downloads": True},
+            }
+        elif path == "/media/search":
+            rows = [("igdb:113112", "Hades II", "2025"), ("igdb:113111", "Hades", "2020")]
+            doc = {"results": [dict(ref=r, title=t, year=y, label="Game") for r, t, y in rows]}
+        elif path == "/clips/streamer":
+            doc = {"allowed": body.get("allow", True), "downloads": body.get("downloads", True)}
+        else:
+            return
+        QTimer.singleShot(20, lambda: callback(doc, "", 200, {}))
+
+
+class Keys:
+    """In place of the connection to Plasma's portal."""
+
+    def __init__(self, shortcuts):
+        self.shortcuts = shortcuts
+        self.configured = 0
+
+    def bind(self, wanted, done):
+        rows = [
+            (name, {"description": about, "trigger_description": f"Meta+{i + 1}"})
+            for i, (name, about) in enumerate(wanted.items())
+        ]
+        QTimer.singleShot(300, lambda: done(0, {"shortcuts": rows}))
+
+    def configure(self):
+        self.configured += 1
+
+    def close(self):
+        pass
+
+
+def run(*_):
+    window = next(w for w in QApplication.topLevelWindows() if isinstance(w, QQuickWindow))
+    context = QQmlEngine.contextForObject(window)
+    client, plugin, shortcuts = map(context.contextProperty, ("client", "plugin", "shortcuts"))
+    server = Server()
+    tv = options.bigscreen
+
+    def find(name):
+        found = [
+            i for i in window.contentItem().findChildren(QQuickItem, name) + everywhere(name) if i.isVisible()
+        ]
+        assert found, f"{name} is not shown"
+        return found[0]
+
+    def everywhere(name):
+        def below(item):
+            for child in item.childItems():
+                if child.objectName() == name:
+                    yield child
+                yield from below(child)
+
+        return list(below(window.contentItem().parentItem() or window.contentItem()))
+
+    def shot(name):
+        if options.folder:
+            QTest.qWait(150)
+            assert window.grabWindow().save(str(options.folder / f"{name}-{'tv' if tv else 'desktop'}.png"))
+
+    def focus():
+        item = window.activeFocusItem()
+        return item.objectName() if item else ""
+
+    def press(key, name=None):
+        QTest.keyClick(window, key)
+        QTest.qWait(90)
+        assert name is None or focus() == name, f"Expected focus on {name}, not {focus()!r}"
+
+    def click(item, button=Qt.LeftButton):
+        at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+        QTest.mouseMove(window, at - QPoint(3, 3))
+        QTest.qWait(30)
+        QTest.mouseMove(window, at)
+        QTest.qWait(30)
+        QTest.mouseClick(window, button, Qt.NoModifier, at)
+        QTest.qWait(90)
+
+    def until(done, what):
+        for _ in range(150):
+            if done():
+                return
+            QTest.qWait(20)
+        raise AssertionError(what)
+
+    def soundboard():
+        opener = find("panelSoundboard")
+        if tv:
+            opener.forceActiveFocus(Qt.TabFocusReason)
+            press(Qt.Key_Return)
+        else:
+            click(opener)
+        until(lambda: plugin.soundboard.loaded, "The soundboard was not read")
+        QTest.qWait(200)
+        assert focus() == "sound0", focus()
+        grid = find("soundboardGrid")
+        assert grid.property("count") == len(NAMES)
+        shot("soundboard")
+        if tv:
+            press(Qt.Key_Up, "soundboardSearch")
+            press(Qt.Key_Down, "sound0")
+            press(Qt.Key_Right, "sound1")
+            columns = grid.property("columns")
+            press(Qt.Key_Down, f"sound{1 + columns}")
+            press(Qt.Key_Return)
+            assert ("POST", f"/sounds/play?id=s{1 + columns}", None) in server.calls, server.calls
+        else:
+            click(find("sound1"))
+            assert ("POST", "/sounds/play?id=s1", None) in server.calls, server.calls
+        until(lambda: plugin.soundboard.phase["state"] == "playing", "The sound did not start")
+        QTest.qWait(500)
+        shot("playing")
+        until(lambda: plugin.soundboard.phase["state"] == "waiting", "There is no wait after a sound")
+        count = len(server.calls)
+        press(Qt.Key_Return)
+        assert len(server.calls) == count and plugin.soundboard.said, plugin.soundboard.said
+        shot("waiting")
+        if not tv:
+            keys(grid)
+        find("soundboardSearch").setProperty("text", "horn")
+        QTest.qWait(100)
+        assert grid.property("count") == 1
+        press(Qt.Key_Escape)
+        QTest.qWait(200)
+        assert focus() == "panelSoundboard", focus()
+        print("PASS — open, move, play, wait, search and close the soundboard")
+
+    def keys(grid):
+        click(find("sound0"), Qt.RightButton)
+        QTest.qWait(150)
+        shot("menu")
+        click(find("soundKeySet"))
+        assert shortcuts.asking == "s0", shortcuts.asking
+        until(lambda: shortcuts.keys == {"s0": "Meta+1"}, "The key was not set")
+        grid.setProperty("currentIndex", 2)
+        QTest.mouseMove(window, find("sound2").mapToScene(QPointF(20, 60)).toPoint())
+        QTest.qWait(100)
+        click(find("soundKey2"))
+        until(lambda: len(shortcuts.keys) == 2, "The second key was not set")
+        shot("keys")
+        click(find("soundKeysAll"))
+        assert portal.configured == 1
+        click(find("sound0"), Qt.RightButton)
+        QTest.qWait(150)
+        click(find("soundKeyRemove"))
+        assert shortcuts.keys == {"s2": "Meta+2"}, shortcuts.keys
+        grid.forceActiveFocus(Qt.TabFocusReason)
+        print("PASS — set, change and remove a key")
+
+    def stream():
+        opener = find("panelYourStream")
+        if tv:
+            opener.forceActiveFocus(Qt.TabFocusReason)
+            press(Qt.Key_Return)
+        else:
+            click(opener)
+        until(lambda: plugin.myStream.titleKnown and not plugin.myStream.loading, "Nothing was read")
+        QTest.qWait(200)
+        title, playing = find("streamTitle"), find("streamPlaying")
+        assert title.property("text") == "A first trip to the surface"
+        assert playing.property("text") == "Hades II"
+        shot("stream")
+        title.setProperty("text", "Second try")
+        playing.forceActiveFocus(Qt.TabFocusReason)
+        if tv:
+            playing.setProperty("text", "Hade")
+            plugin.myStream.search("game", "Hade")
+        else:
+            press(Qt.Key_Backspace)
+        until(lambda: plugin.myStream.suggestions, "There are no suggestions")
+        QTest.qWait(100)
+        shot("suggestions")
+        if tv:
+            press(Qt.Key_Down, "streamSuggestion0")
+            press(Qt.Key_Down, "streamSuggestion1")
+            press(Qt.Key_Return, "streamPlaying")
+        else:
+            click(find("streamSuggestion1"))
+        assert playing.property("text") == "Hades"
+        server.calls.clear()
+        window.findChild(QObject, "streamEditor").metaObject()
+        sheet = window.findChild(QObject, "streamEditor")
+        sheet.submitted.emit()
+        until(lambda: not sheet.property("visible"), "The form did not close")
+        assert server.calls[:2] == [
+            ("POST", "/me/profile", {"motd": "Second try", "isPublic": True}),
+            ("POST", "/nowplaying", {"category": "game", "title": "Hades", "media": "igdb:113111"}),
+        ], server.calls
+        print("PASS — read, look up and save the stream's details")
+
+    def test():
+        nonlocal portal
+        try:
+            window.requestActivate()
+            QTest.qWait(250)
+            plugin._preview = False
+            plugin._request = server.request
+            snapshot = dict(plugin._snapshot, soundboard={"v": "1"})
+            here = {"name": "You", "session": 9, "channel": 2, "userId": plugin.api.my_id}
+            voice = snapshot["voice"]
+            snapshot["voice"] = dict(voice, people=[*voice["people"], here])
+            plugin._access["version"] = "4.11.1"
+            plugin._update(snapshot)
+            portal = Keys(shortcuts)
+            shortcuts._session, shortcuts._ready = portal, True
+            shortcuts._here = lambda: "sound-0123456789ab-"
+            shortcuts.changed.emit()
+            window.showPlugin("", "")
+            QTest.qWait(100)
+            plugin.selectSection(3)
+            QTest.qWait(300)
+            shot("voice")
+            soundboard()
+            stream()
+        except Exception as error:
+            failed.append(error)
+        finally:
+            QApplication.quit()
+
+    portal = None
+    QTimer.singleShot(300, test)
+    return execute()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", nargs="?", type=Path)
+    parser.add_argument("--bigscreen", action="store_true")
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, XDG_CONFIG_HOME=config):
+        sys.argv[1:] = ["--demo", "--bigscreen" if options.bigscreen else "--desktop"]
+        QApplication.exec = run
+        status = main()
+        if failed:
+            raise failed[0]
+        sys.exit(status)

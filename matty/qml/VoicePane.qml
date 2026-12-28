@@ -16,7 +16,7 @@ Item {
     signal headerRequested()
 
     function controls() {
-        return [leave, route, settings, mic, audio, hold, output].filter(x => x.visible && x.enabled)
+        return [leave, route, settings, sounds, mic, audio, hold, output].filter(x => x.visible && x.enabled)
     }
     // A roster update can recreate the delegates while focus is in the
     // controls column. Remember a room by its number, including channel 0.
@@ -191,6 +191,15 @@ Item {
                         visible: !root.ownCall && !client.isDemo
                         text: routing.mismatch ? qsTr("Current call") : qsTr("Mumble settings")
                         onClicked: ui.directVoice()
+                    }
+                    // Also for a reader who is in voice with another program.
+                    VoiceButton {
+                        id: sounds
+                        objectName: "panelSoundboard"
+                        visible: plugin.soundboard.offered
+                        text: qsTr("Soundboard")
+                        icon.name: "music-note-16th"
+                        onClicked: ui.showSounds(sounds)
                     }
                 }
                 Flow {

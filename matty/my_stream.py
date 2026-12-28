@@ -9,7 +9,6 @@ KINDS = ("movie", "game")
 TITLE_MOST, PLAYING_MOST = 200, 80
 KEYLESS = (4, 11)  # From this version the server leaves the stream key out when asked.
 SECRET = "That looks like your stream token. Everybody would see it, so it was not saved."
-HIDDEN = "Your stream is hidden from the list. Saving shows it again."
 
 
 def _map(value):
