@@ -104,9 +104,8 @@ ExtraSheet {
         implicitHeight: Math.max(34*ui.scale, implicitContentHeight+8)
         font.pixelSize: Math.round(14*ui.scale)
         Accessible.name: qsTr("What’s on")
-        textRole: "text"
         enabled: !sheet.busy
-        model: sheet.kinds
+        model: sheet.kinds.map(k => ui.plain(k.text))
         currentIndex: sheet.kind
         onActivated: index => sheet.choose(index)
     }
