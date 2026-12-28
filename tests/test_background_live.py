@@ -75,6 +75,27 @@ class BackgroundLiveTests(unittest.TestCase):
         self.player.stop()
         self.assertIsNone(self.player.sink)
 
+    def test_dictation_leaves_the_own_mute_choice_alone(self):
+        p = self.player
+        p._open("First", handle="channel")
+        p.audio = audio = Mock()
+        changed = Mock()
+        p.changed.connect(changed)
+        p.hush(True)
+        audio.set_property.assert_called_once_with("mute", True)
+        self.assertFalse(p.muted)
+        # The headphones are unplugged in the meantime.
+        self.assertTrue(p.protectOutput())
+        p.hush(False)
+        audio.set_property.assert_called_with("mute", True)
+        p.toggleMute()
+        audio.set_property.assert_called_with("mute", False)
+        self.assertEqual(changed.call_count, 2)
+        p.hush(True)
+        p.toggleMute()
+        p.toggleMute()
+        audio.set_property.assert_called_with("mute", True)
+
     def test_only_muted_and_hidden_live_session_expires(self):
         p = self.player
         p._open("First", handle="channel")

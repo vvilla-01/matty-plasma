@@ -5,9 +5,10 @@ Name:           matty-plasma
 Version:        0.41.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
-License:        Unlicense AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0
+License:        Unlicense AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0 AND CC-BY-4.0
 Source0:        %{name}-%{version}.tar.gz
-Source1:        https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+%global speech sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8
+Source1:        https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/%{speech}.tar.bz2
 %if 0%{?matty_signed}
 Source2:        %{name}-%{version}.manifest.txt
 Source3:        %{name}-%{version}.manifest.rsa.sig
@@ -46,7 +47,8 @@ Requires:       xdg-desktop-portal
 Requires:       xdg-desktop-portal-kde
 Requires:       openssl >= 3.5
 Requires:       opus
-Requires:       vosk-api-devel
+Requires:       python3-onnxruntime
+Requires:       python3-numpy
 Requires:       pulseaudio-utils
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
@@ -76,7 +78,7 @@ Confine the packaged Matty Plasma client in a dedicated application domain.
 Install this module in the same transaction as the application on Fedora.
 
 %prep
-echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  %{SOURCE1}" | sha256sum --check -
+echo "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b  %{SOURCE1}" | sha256sum --check -
 %setup -q
 
 %build
@@ -86,7 +88,10 @@ bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 
 %install
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
-python3 -IB -m zipfile -e "%{SOURCE1}" "%{buildroot}%{_datadir}/matty-plasma-speech"
+speech="%{buildroot}%{_datadir}/matty-plasma-speech/parakeet-tdt_ctc-110m-en"
+mkdir -p "$speech"
+tar -xjf "%{SOURCE1}" -C "$speech" --strip-components=2 --no-same-owner ./%{speech}/{model.int8.onnx,tokens.txt}
+chmod 0644 "$speech"/*
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
 install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 install -Dm0644 data/ceo.villa.MattyPlasma.Push.service %{buildroot}%{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.Push.service
@@ -144,7 +149,7 @@ fi
 %{_datadir}/selinux/packages/matty_plasma.pp.bz2
 
 %files
-%license LICENSE data/vosk-model-LICENSE
+%license LICENSE data/speech-model-NOTICE.md
 %doc README.md docs
 %{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop
 %{_bindir}/matty-plasma
