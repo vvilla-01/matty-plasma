@@ -3,13 +3,14 @@
 import base64
 import os
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.parse import parse_qs, quote, urlsplit
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QNetworkRequest
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.formatting import beside_gifs, decorate
@@ -218,7 +219,6 @@ class ChatGifs(unittest.TestCase):
         for answer in (
             (None, "Not found", 404, {}),
             (None, "Busy", 503, {}),
-            (None, "Offline", 0, {}),
             (b"<html>", "", 200, {}),
             (b"RIFF....WEBP", "", 200, {"x-matty-picture": "copy"}),
             (b"", "", 304, {"x-matty-picture": "copy"}),
@@ -248,6 +248,69 @@ class ChatGifs(unittest.TestCase):
         self.m.image(self.m.gifKey(address))
         ask.call_args.args[2](None, "Not found", 404, {})
         self.assertFalse(self.m.pending or self.c.req.called or self.m.http.get.called)
+
+    def test_no_answer_is_no_reason_to_ask_the_site(self):
+        ask = self.keeping()
+        self.m.http = Mock()
+        failed = Mock()
+        self.m.imageFailed.connect(failed)
+        copy = {"x-matty-picture": "copy"}
+        for proxy in (True, False):
+            self.c.imageProxyEnabled = proxy
+            for answer in (
+                (None, "Operation canceled", 0, {}),
+                (None, "Response exceeds the size limit.", 200, copy),
+                (None, "Operation canceled", 200, copy),
+            ):
+                failed.reset_mock()
+                self.m.image(self.m.gifKey(URL))
+                ask.call_args.args[2](*answer)
+                failed.assert_called_once()
+                self.assertFalse(self.m.pending or self.c.req.called or self.m.http.get.called)
+
+    def test_a_search_is_nothing_anybody_posted(self):
+        ask = self.keeping()
+        thumb = "https://media3.giphy.com/media/xyz123/100.gif?cid=abc"
+        key = self.m.searchKey(thumb)
+        self.assertEqual(key, "search:" + thumb)
+        # Through Mattermost's image proxy while it is on, and otherwise from GIPHY.
+        self.c.imageProxyEnabled = True
+        self.m.image(key)
+        self.assertEqual(self.c.req.call_args.args[:2], ("GET", "/image?url=" + quote(thumb, safe="")))
+        self.c.req.call_args.args[2](GIF, "", 200, {})
+        self.assertIn(key, self.m.cache)
+        self.m.clear()
+        self.c.req.reset_mock()
+        self.c.imageProxyEnabled = False
+        self.m.http = Mock()
+        self.m.http.get.return_value.header.return_value = 0
+        self.m.image(key)
+        self.assertEqual(self.m.http.get.call_args.args[0].url().toString(), thumb)
+        self.assertIn(key, self.m.pending)
+        ask.assert_not_called()
+        self.c.req.assert_not_called()
+        # Nothing but GIPHY's, and nothing at all once remote GIFs are off.
+        for address in (
+            "",
+            "https://media.example.org/a.gif",
+            SITE + "/api/v4/files/abc",
+            "https://media.tenor.com/abcd/a.gif",
+        ):
+            self.assertEqual(self.m.searchKey(address), "")
+            self.assertEqual(self.m.image("search:" + address), "")
+        self.c.settings["remoteGifs"] = False
+        self.c.prefs.emit()
+        self.assertFalse(self.m.searchKey(thumb) or self.m.image(key) or self.m.pending)
+        self.assertEqual(self.m.http.get.call_count, 1)
+
+    def test_only_a_public_key_is_loaded_from_its_site(self):
+        self.m.http = Mock()
+        got = Mock()
+        for key in ("copy:" + URL, "files/abc:" + URL, "search:https://media.example.org/a.gif"):
+            self.assertIsNone(self.m._remote_gif(key, got))
+        QTest.qWait(1)
+        self.assertEqual(got.call_args_list, [call(None, "GIF unavailable.")] * 3)
+        self.m.http.get.assert_not_called()
 
     def test_nobody_else_is_asked_after_opting_out_or_leaving(self):
         ask = self.keeping()

@@ -208,6 +208,14 @@ class CoverArt(unittest.TestCase):
                     m._cancel_covers()
                     elsewhere.reset_mock()
 
+            # No answer, or one that broke off, is no reason to ask the site.
+            for status, headers in ((0, {}), (200, copy)):
+                self.assertFalse(m.image(key))
+                c.plugin.picture.call_args.args[1](None, "Operation canceled", status, headers)
+                self.assertNotIn(key, m.pending)
+            c.req.assert_not_called()
+            anonymous.assert_not_called()
+
             # Opting out while the server is asked: nobody else is.
             self.assertFalse(m.image(key))
             answered = c.plugin.picture.call_args.args[1]

@@ -71,8 +71,9 @@ INDEX_LIMIT = MIB // 2
 IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
 MINIATURES = 1024
 # Moving pictures of other sites: loaded from there, through Mattermost's image
-# proxy, or only as the copy that Matty Plugin keeps.
-EXTERNAL = ("public:", "proxy:", "copy:")
+# proxy, or only as the copy that Matty Plugin keeps. A result of the GIF search
+# comes the first or the second way.
+EXTERNAL = ("public:", "proxy:", "copy:", "search:")
 _still_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-still")
 
 
@@ -373,6 +374,16 @@ class Media(QObject):
             return "public:" + url
         return "copy:" + url if self._keeps_copy(url) else ""
 
+    @Slot(str, result=str)
+    def searchKey(self, url):
+        """The same for a result of the GIF search, which nobody has posted: no copy is kept of it."""
+        return "search:" + url if giphy_asset(url) and self.gifKey(url) else ""
+
+    def _external_key(self, key):
+        """What the key of another site's picture would be now, empty when it may not be loaded."""
+        kind, url = key.split(":", 1)
+        return (self.searchKey if kind == "search" else self.gifKey)(url)
+
     def _keeps_copy(self, url):
         """Whether Matty Plugin offers this server's own copies of pictures from that site."""
         plugin = getattr(self.client, "plugin", None)
@@ -462,7 +473,7 @@ class Media(QObject):
                 return
             if self._copied(data, error, status, headers, (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
                 got(data, "", status, headers)
-            elif self.coverKey(url) == key:
+            elif self.coverKey(url) == key and self._has_none(error, status):
                 load()
             else:
                 self.pending.discard(key)
@@ -501,6 +512,14 @@ class Media(QObject):
             and isinstance(data, bytes)
             and data.startswith(kinds)
         )
+
+    @staticmethod
+    def _has_none(error, status):
+        """Whether the server has said that there is no copy, so that the site may be asked.
+
+        Not when its answer never came or broke off, as over a picture that is too large to show.
+        """
+        return status not in (0, 200) or not error
 
     def _anonymous(self, url, got):
         reply = self.http.get(anonymous_request(url))
@@ -549,7 +568,7 @@ class Media(QObject):
     def _external_gif(self, key, got):
         """The server's own copy first, if it keeps any. Without one, the way it was before."""
         kind, url = key.split(":", 1)
-        if not self._keeps_copy(url):
+        if kind == "search" or not self._keeps_copy(url):
             return self._remote_gif(key, got)
         session, epoch = self.session, self.external_epoch
 
@@ -559,7 +578,7 @@ class Media(QObject):
             if session != self.session or epoch != self.external_epoch:
                 return
             copied = self._copied(data, error, status, headers, (b"GIF87a", b"GIF89a"))
-            if copied or kind == "copy" or self.gifKey(url) != key:
+            if copied or kind == "copy" or not self._has_none(error, status) or self.gifKey(url) != key:
                 got(data if copied else None, "" if copied else "GIF unavailable.", status, headers)
             else:
                 bound_reply(self._remote_gif(key, got), IMAGE_LIMIT)
@@ -573,9 +592,14 @@ class Media(QObject):
         return reply
 
     def _remote_gif(self, key, got):
-        url = key.split(":", 1)[1]
-        if key.startswith("proxy:"):
+        kind, url = key.split(":", 1)
+        if kind == "search":
+            kind = self.gifKey(url).partition(":")[0]
+        if kind == "proxy":
             reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        elif kind != "public":
+            # Nothing else may be loaded from its site.
+            return QTimer.singleShot(0, lambda: got(None, "GIF unavailable."))
         else:
             request = anonymous_request(url)
             reply = self.http.get(request)
@@ -709,7 +733,7 @@ class Media(QObject):
         if cover and self.coverKey(key.removeprefix("cover:")) != key:
             return ""
         external = key.startswith(EXTERNAL)
-        if external and self.gifKey(key.split(":", 1)[1]) != key:
+        if external and self._external_key(key) != key:
             return ""
         if key in self.cache:
             return self._cached_source(key)

@@ -18,6 +18,9 @@ _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
 # Another site's picture, through Matty Plugin's copies or Mattermost's image proxy.
 FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?")
 
+# The longest answer to a failed request that is read for what went wrong.
+ERROR_LIMIT = 64 * 1024
+
 
 # Routes the plugin answers before it has verified this session.
 BOOTSTRAP = ("access", "release", "app/challenge", "app/attest")
@@ -160,6 +163,8 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         fetched = path.startswith(FETCHED)
+        # Mattermost passes on what the other site answered, status and all.
+        foreign = path.startswith(FETCHED[1])
         req.setTransferTimeout(160000 if (raw and not fetched) or method == "POST" else 30000)
         # Matty Plugin uses the Matty/ prefix for both version and session checks.
         plugin = path.startswith(_PLUGIN_API)
@@ -261,8 +266,9 @@ class Transport(QObject):
             good = (
                 200 <= status < 300 or status == 304
             ) and reply.error() == QNetworkReply.NetworkError.NoError
+            silent = not good and (foreign or len(buf) > ERROR_LIMIT)
             try:
-                data = buf if raw and good else loads(buf) if buf else {}
+                data = buf if raw and good else loads(buf) if buf and not silent else {}
             except ValueError:
                 data = None
                 error = "Unexpected response. Check the server address and path."
@@ -281,6 +287,7 @@ class Transport(QObject):
                 and status == 401
                 and self.my_id
                 and path.startswith("/api/v4/")
+                and not foreign
                 and path != "/api/v4/users/logout"
             ):
                 self.expired.emit()
