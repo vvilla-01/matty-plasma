@@ -82,9 +82,8 @@ class PluginSettingsTests(unittest.TestCase):
         self.assertNotIn("leaked", json.dumps(parse(data)[1]))
 
     def test_unknown_types_and_other_shapes(self):
-        data = form()
+        data = form(PollIntervalSeconds="ten")
         data["sections"][0]["settings"][0]["type"] = "colour wheel"
-        data["sections"][0]["settings"][2]["value"] = "ten"
         self.assertEqual([i["key"] for i in parse(data)[1][0]["items"]], ["BasicAuthPassword"])
         for bad in (None, [], {}, {"revision": "x"}, {"revision": "x", "sections": [1]}):
             self.page.open()
