@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 import weakref
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from PySide6.QtCore import (
     Property,
@@ -569,6 +569,10 @@ class Plugin(QObject):
         )
 
     contract = Property(int, lambda self: self._access.get("contract", 0), notify=changed)
+    # Whether the server keeps copies of pictures from other sites. See keeps_copy.
+    keepsPictures = Property(
+        bool, lambda self: isinstance(self._access.get("pictures"), dict), notify=changed
+    )
     liveCount = Property(
         int,
         lambda self: sum(not x.get("paused") and not x.get("alwaysOn") for x in self.streams),
@@ -1412,6 +1416,23 @@ class Plugin(QObject):
             callback(data, error, status, headers)
 
         return self._request("GET", path, loaded, raw=True, media=True)
+
+    def keeps_copy(self, url):
+        """Whether the server answers with its own copies of pictures from that site."""
+        word = self._access.get("pictures")
+        if not isinstance(word, dict) or self._preview or self._blocked() or not self.api.token:
+            return False
+        try:
+            host = (urlsplit(url).hostname or "").rstrip(".")
+        except ValueError:
+            return False
+        left = word.get("except")
+        left = [site for site in left if isinstance(site, str) and site] if isinstance(left, list) else []
+        return bool(host) and not any(host == site or host.endswith("." + site) for site in left)
+
+    def picture(self, url, callback):
+        """Another site's picture as this server keeps it. Any error means that there is no copy."""
+        return self.api.request("GET", BASE + _query("/picture", url=url), callback, raw=True, media=True)
 
     def offer(self, body, handle, callback):
         if self.enabled and self.api.allow_webrtc:

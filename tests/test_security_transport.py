@@ -6,14 +6,15 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QUrl
-from PySide6.QtNetwork import QNetworkCookie, QNetworkReply
+from PySide6.QtNetwork import QHostAddress, QNetworkCookie, QNetworkReply, QTcpServer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
 from matty.network import Transport
-from matty.plugin import Plugin
+from matty.plugin import BASE, Plugin
 from matty.sso_process import SignIn as SignInProcess
 from matty.voice import Voice
 
@@ -136,6 +137,46 @@ class TransportTests(unittest.TestCase):
             self.assertTrue(self.api.waiting)
             done.assert_not_called()
             self.api.http.clearAccessCache.assert_called_once()
+
+    def test_pictures_that_a_slow_site_holds_up_do_not_hold_up_the_chat(self):
+        server = QTcpServer()
+        self.assertTrue(server.listen(QHostAddress.LocalHost))
+        self.addCleanup(server.close)
+        waiting = []
+
+        def accepted():
+            while server.hasPendingConnections():
+                peer = server.nextPendingConnection()
+
+                def read(peer=peer):
+                    if b" /api/v4/users/me " not in bytes(peer.readAll()):
+                        waiting.append(peer)
+                        return
+                    peer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                    peer.disconnectFromHost()
+
+                peer.readyRead.connect(read)
+                if peer.bytesAvailable():
+                    read()
+
+        server.newConnection.connect(accepted)
+        api = Transport()
+        self.addCleanup(api.reset)
+        api.base, api.token = f"http://127.0.0.1:{server.serverPort()}", "synthetic"
+        # Qt makes six connections to one server. These would have used up every one.
+        for path in (BASE + "/picture?url=", "/api/v4/image?url="):
+            for number in range(6):
+                reply = api.request("GET", f"{path}{number}", Mock(), raw=True, media=True)
+                self.assertIs(reply.manager(), api.fetched)
+                self.assertEqual(reply.request().transferTimeout(), 30000)
+        done = Mock()
+        self.assertIs(api.request("GET", "/api/v4/users/me", done).manager(), api.http)
+        for _ in range(200):
+            QTest.qWait(10)
+            if done.called and waiting:
+                break
+        self.assertEqual(done.call_args.args[:2], ({}, ""))
+        self.assertTrue(waiting)
 
     def test_wrong_websocket_target_receives_no_credentials(self):
         self.api.my_id, self.api.token = "iris", "synthetic"

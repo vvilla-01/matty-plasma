@@ -15,9 +15,11 @@ from PySide6.QtWidgets import QApplication
 from matty.formatting import beside_gifs, decorate
 from matty.media import Media, anonymous_request, giphy_asset, image_source
 from matty.network import Transport
+from matty.plugin import BASE, Plugin
 
 URL = "https://media3.giphy.com/media/xyz123/200.gif?cid=abc"
 SITE = "https://chat.example.org/site"
+PICTURE = BASE + "/picture"
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
 
 
@@ -176,6 +178,136 @@ class ChatGifs(unittest.TestCase):
             self.c.req.assert_not_called()
         self.c.settings["remoteGifs"] = False
         self.assertFalse(self.m.gifKey(rewritten))
+
+    def keeping(self, *left):
+        """A Matty Plugin that keeps copies of the pictures of every site but those left alone."""
+        self.c.api.request = Mock(return_value=None)
+        self.c.plugin = Plugin(self.c.api)
+        self.addCleanup(self.c.plugin.reset)
+        self.c.plugin._access = {"access": "letIn", "contract": 4, "pictures": {"except": list(left)}}
+        return self.c.api.request
+
+    def test_the_servers_own_copy_comes_first(self):
+        ask = self.keeping("giphy.com")
+        address = "https://media.example.org/image.gif?size=2&v=a%20b"
+        for proxy, key in ((True, "proxy:" + address), (False, "copy:" + address)):
+            self.c.imageProxyEnabled = proxy
+            self.assertEqual(self.m.gifKey(address), key)
+            self.assertEqual(self.m.image(key), "")
+            method, path, answer = ask.call_args.args
+            self.assertEqual((method, urlsplit(path).path), ("GET", PICTURE))
+            self.assertEqual(parse_qs(urlsplit(path).query), {"url": [address]})
+            # Never the header of a request that the app itself decided to make.
+            self.assertEqual(ask.call_args.kwargs, {"raw": True, "media": True})
+            answer(GIF, "", 200, {"x-matty-picture": "copy"})
+            self.assertEqual(self.m.cache[key], image_source(GIF))
+            self.m.clear()
+        self.c.req.assert_not_called()
+        # A copy counts only as the moving picture it should be.
+        failed = Mock()
+        self.m.imageFailed.connect(failed)
+        self.m.image("copy:" + address)
+        ask.call_args.args[2](b"<svg/>", "", 200, {"x-matty-picture": "copy"})
+        failed.assert_called_once()
+        self.assertFalse(self.m.cache or self.m.pending)
+
+    def test_without_a_copy_the_gif_loads_as_before(self):
+        ask = self.keeping()
+        self.c.imageProxyEnabled = True
+        address = "https://media.example.org/image.gif"
+        for answer in (
+            (None, "Not found", 404, {}),
+            (None, "Busy", 503, {}),
+            (None, "Offline", 0, {}),
+            (b"<html>", "", 200, {}),
+            (b"RIFF....WEBP", "", 200, {"x-matty-picture": "copy"}),
+            (b"", "", 304, {"x-matty-picture": "copy"}),
+        ):
+            self.c.req.reset_mock()
+            self.m.image(self.m.gifKey(address))
+            self.c.req.assert_not_called()
+            ask.call_args.args[2](*answer)
+            method, path, got = self.c.req.call_args.args
+            self.assertEqual((method, path), ("GET", "/image?url=" + quote(address, safe="")))
+            got(GIF, "", 200, {})
+            self.assertIn("proxy:" + address, self.m.cache)
+            self.m.clear()
+        # GIPHY's own servers, without a sign-in, when there is no proxy.
+        self.c.imageProxyEnabled = False
+        self.m.http = Mock()
+        self.m.http.get.return_value.header.return_value = 0
+        self.m.image(self.m.gifKey(URL))
+        self.m.http.get.assert_not_called()
+        ask.call_args.args[2](None, "Not found", 404, {})
+        self.assertEqual(self.m.http.get.call_args.args[0].url().toString(), URL)
+        self.assertFalse(self.m.http.get.call_args.args[0].hasRawHeader("Authorization"))
+        self.m.clear()
+        # With only the copy to show, a missing one is a missing GIF.
+        self.c.req.reset_mock()
+        self.m.http.get.reset_mock()
+        self.m.image(self.m.gifKey(address))
+        ask.call_args.args[2](None, "Not found", 404, {})
+        self.assertFalse(self.m.pending or self.c.req.called or self.m.http.get.called)
+
+    def test_nobody_else_is_asked_after_opting_out_or_leaving(self):
+        ask = self.keeping()
+        self.c.imageProxyEnabled = True
+        key = self.m.gifKey("https://media.example.org/image.gif")
+        for leave in ("optOut", "session"):
+            self.m.image(key)
+            answer = ask.call_args.args[2]
+            if leave == "optOut":
+                self.c.settings["remoteGifs"] = False
+                self.c.prefs.emit()
+                self.assertFalse(self.m.image(key))
+                self.c.settings["remoteGifs"] = True
+            else:
+                self.c.sessionEnded.emit()
+            answer(None, "Canceled", 0, {})
+            self.assertFalse(self.m.pending or self.m.cache)
+        # The proxy was switched off meanwhile: that address is no longer asked for through it.
+        self.m.image(key)
+        self.c.imageProxyEnabled = False
+        ask.call_args.args[2](None, "Not found", 404, {})
+        self.assertFalse(self.m.pending)
+        self.c.req.assert_not_called()
+
+    def test_which_sites_have_copies(self):
+        self.keeping("giphy.com", "example.net", "", 7)
+        plugin = self.c.plugin
+        self.assertTrue(plugin.keepsPictures)
+        for address, kept in {
+            "https://notgiphy.com/a.gif": True,
+            "https://giphy.com.example.org/a.gif": True,
+            "https://media1.giphy.com/a.gif": False,
+            "https://GIPHY.com/a.gif": False,
+            "https://media.giphy.com./a.gif": False,
+            "https://a.b.example.net/a.gif": False,
+            "https://[::1/a.gif": False,
+            "/a.gif": False,
+        }.items():
+            self.assertEqual(plugin.keeps_copy(address), kept, address)
+        # GIPHY is left alone, so its GIFs come from there as they always did.
+        self.assertEqual(self.m.gifKey(URL), "public:" + URL)
+        # What is not a plain https picture is not asked for here either.
+        for address in (
+            "http://media.example.org/a.gif",
+            "https://127.0.0.1/a.gif",
+            "https://media.example.org:8443/a.gif",
+        ):
+            self.assertFalse(self.m.gifKey(address))
+        self.c.settings["remoteGifs"] = False
+        self.assertFalse(self.m.gifKey("https://media.example.org/image.gif"))
+        self.c.settings["remoteGifs"] = True
+        for word in (None, True, [], "yes"):
+            plugin._access["pictures"] = word
+            self.assertFalse(plugin.keepsPictures)
+            self.assertFalse(self.m.gifKey("https://media.example.org/image.gif"))
+        plugin._access["pictures"] = {"except": None}
+        self.assertTrue(plugin.keeps_copy("https://media.example.org/image.gif"))
+        # A server that refuses this copy of Matty is not asked.
+        plugin._refusal = "app_unverified"
+        self.assertFalse(plugin.keeps_copy("https://media.example.org/image.gif"))
 
     def test_authenticated_gif_stays_in_private_memory(self):
         self.c.settings["remoteGifs"] = False

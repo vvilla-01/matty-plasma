@@ -70,6 +70,9 @@ STILL_LIMIT = 2 * MIB
 INDEX_LIMIT = MIB // 2
 IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
 MINIATURES = 1024
+# Moving pictures of other sites: loaded from there, through Mattermost's image
+# proxy, or only as the copy that Matty Plugin keeps.
+EXTERNAL = ("public:", "proxy:", "copy:")
 _still_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-still")
 
 
@@ -368,7 +371,12 @@ class Media(QObject):
             r"https://media[0-9]*\.tenor\.com/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.~-]+\.gif(?:\?[^\s\\<>#()]*)?", url
         ):
             return "public:" + url
-        return ""
+        return "copy:" + url if self._keeps_copy(url) else ""
+
+    def _keeps_copy(self, url):
+        """Whether Matty Plugin offers this server's own copies of pictures from that site."""
+        plugin = getattr(self.client, "plugin", None)
+        return bool(plugin and plugin.keeps_copy(url))
 
     def _proxied(self, path):
         """The address inside a link to this server's image proxy. It must pass every check of its own."""
@@ -383,7 +391,7 @@ class Media(QObject):
 
     def _cancel_external(self):
         self.external_epoch += 1
-        self.pending = {key for key in self.pending if not key.startswith(("public:", "proxy:"))}
+        self.pending = {key for key in self.pending if not key.startswith(EXTERNAL)}
         for reply in list(self.external):
             if reply.isRunning():
                 reply.abort()
@@ -447,16 +455,52 @@ class Media(QObject):
             if shown:
                 self.ready.emit(key, shown)
 
+        def answered(data, error, status=0, headers=None):
+            # Opting out or leaving the server also ends this request. Nobody
+            # else may be asked then.
+            if epoch != self.cover_epoch:
+                return
+            if self._copied(data, error, status, headers, (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+                got(data, "", status, headers)
+            elif self.coverKey(url) == key:
+                load()
+            else:
+                self.pending.discard(key)
+
         # Never the encrypted attachment store. Without an image proxy the
         # site gets a request of its own, with nothing from the signed-in server.
-        if getattr(self.client, "imageProxyEnabled", False):
-            reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        def load():
+            if getattr(self.client, "imageProxyEnabled", False):
+                self._watch_cover(
+                    self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+                )
+            else:
+                self._watch_cover(self._anonymous(url, got))
+
+        if self._keeps_copy(url):
+            self._watch_cover(self.client.plugin.picture(url, answered))
         else:
-            reply = self._anonymous(url, got)
+            load()
+
+    def _watch_cover(self, reply):
         if reply is not None:
             self.cover_replies.add(reply)
             reply.finished.connect(lambda: self.cover_replies.discard(reply))
             bound_reply(reply, COVER_LIMIT)
+
+    @staticmethod
+    def _copied(data, error, status, headers, kinds):
+        """Only what says it is a copy is one, not a page that some proxy answers with.
+
+        A site can also give the server a WebP where it gives others what the address says.
+        """
+        return (
+            not error
+            and status == 200
+            and (headers or {}).get("x-matty-picture") == "copy"
+            and isinstance(data, bytes)
+            and data.startswith(kinds)
+        )
 
     def _anonymous(self, url, got):
         reply = self.http.get(anonymous_request(url))
@@ -498,11 +542,37 @@ class Media(QObject):
             self._cancel_external()
             # Drop remote URLs and seekable animation handles on opt-out.
             for key in list(self.cache):
-                if key.startswith(("public:", "proxy:")):
+                if key.startswith(EXTERNAL):
                     self._drop(key)
             self.gifs.emit([])
 
     def _external_gif(self, key, got):
+        """The server's own copy first, if it keeps any. Without one, the way it was before."""
+        kind, url = key.split(":", 1)
+        if not self._keeps_copy(url):
+            return self._remote_gif(key, got)
+        session, epoch = self.session, self.external_epoch
+
+        def answered(data, error, status=0, headers=None):
+            # Turning remote GIFs off or leaving the server also ends this request.
+            # Nobody else may be asked then.
+            if session != self.session or epoch != self.external_epoch:
+                return
+            copied = self._copied(data, error, status, headers, (b"GIF87a", b"GIF89a"))
+            if copied or kind == "copy" or self.gifKey(url) != key:
+                got(data if copied else None, "" if copied else "GIF unavailable.", status, headers)
+            else:
+                bound_reply(self._remote_gif(key, got), IMAGE_LIMIT)
+
+        return self._watch_external(self.client.plugin.picture(url, answered))
+
+    def _watch_external(self, reply):
+        if reply is not None:
+            self.external.add(reply)
+            reply.finished.connect(lambda: self.external.discard(reply))
+        return reply
+
+    def _remote_gif(self, key, got):
         url = key.split(":", 1)[1]
         if key.startswith("proxy:"):
             reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
@@ -517,10 +587,7 @@ class Media(QObject):
                 reply.deleteLater()
 
             reply.finished.connect(done)
-        if reply is not None:
-            self.external.add(reply)
-            reply.finished.connect(lambda: self.external.discard(reply))
-        return reply
+        return self._watch_external(reply)
 
     def previewProvider(self):
         self.previews = PreviewProvider()
@@ -641,7 +708,7 @@ class Media(QObject):
         cover = key.startswith("cover:")
         if cover and self.coverKey(key.removeprefix("cover:")) != key:
             return ""
-        external = key.startswith(("public:", "proxy:"))
+        external = key.startswith(EXTERNAL)
         if external and self.gifKey(key.split(":", 1)[1]) != key:
             return ""
         if key in self.cache:
