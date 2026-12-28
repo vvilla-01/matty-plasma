@@ -142,6 +142,8 @@ class MultiServer(unittest.TestCase):
 
     def test_parked_server_alerts_and_drafts_are_isolated_across_switches(self):
         c = self.client
+        heard = []
+        c.incoming.connect(heard.append)
         fixture.SessionTests.login(self)
         c.draft("Alpha draft")
         c.chooseServers()
@@ -161,6 +163,7 @@ class MultiServer(unittest.TestCase):
         self.assertTrue(all(n[1:3] == ("Matty", "New message") for n in self.notes))
         self.assertGreater(c.alertCount, 0)
         self.assertNotIn("next", c.raw)
+        self.assertEqual(heard, [True] * 3)  # A replayed message makes no second sound.
         for server, label in ((self.server, "Alpha"), (self.other, "Beta")):
             c.activateServer(server.url)
             self.ready(server)

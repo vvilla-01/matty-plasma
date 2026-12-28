@@ -25,12 +25,14 @@ from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .computer_key import Key, fingerprint
 from .files import desktop_files
+from .my_stream import MyStream
 from .network import BOOTSTRAP
 from .picture_info import probe
 from .profile_awards import profile_awards
 from .release import check_release
 from .selfcheck import installed_release
 from .server_json import loads
+from .soundboard import Soundboard
 from .wallet import Wallet
 from .whep import Player
 
@@ -232,6 +234,8 @@ class Plugin(QObject):
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
         self._row_editor = BannerEditor(self, ROW)
+        self._soundboard = Soundboard(self)
+        self._my_stream = MyStream(self, looks_like_token)
         self._cache = collections.OrderedDict()
         self._gallery = None
         self._profile_awards = []
@@ -273,6 +277,7 @@ class Plugin(QObject):
     def voice(self, val):
         self._voice = val
         val.refreshRequested.connect(self.refreshAccess)
+        val.changed.connect(self._soundboard.follow)
         self._roster()
 
     def _roster(self):
@@ -285,6 +290,7 @@ class Plugin(QObject):
                 self._deafened[uid] = self._deafened.get(uid, True) and person.get("deaf") is True
         if self.voice is not None:
             self.voice.roster(self._access, self._snapshot)
+        self._soundboard.follow()
 
     def reset(self):
         self._epoch += 1
@@ -343,6 +349,8 @@ class Plugin(QObject):
         self._profile = ""
         self._seen = {}
         self._roster()
+        self._soundboard.clear()
+        self._my_stream.clear()
         self.shareChanged.emit()
         self.cardsChanged.emit()
         self.imagesChanged.emit()
@@ -353,6 +361,8 @@ class Plugin(QObject):
         self.panelVisible(False)
         self._banner_editor.cancel()
         self._row_editor.cancel()
+        self._soundboard.show(False)
+        self._my_stream.clear()
         self.closeProfile()
         self._target = ""
 
@@ -572,6 +582,8 @@ class Plugin(QObject):
     selectedId = Property(str, lambda self: self._target, notify=cardsChanged)
     player = Property(QObject, lambda self: self._player, constant=True)
     bannerEditor = Property(QObject, lambda self: self._banner_editor, constant=True)
+    soundboard = Property(QObject, lambda self: self._soundboard, constant=True)
+    myStream = Property(QObject, lambda self: self._my_stream, constant=True)
     # Profile banners are available independently of streaming setup and link status.
     bannersAvailable = Property(
         bool,
@@ -1235,6 +1247,8 @@ class Plugin(QObject):
             self.refreshAccess()
         elif kind == "accounts":
             self._read("accounts")
+        elif kind == "sound":
+            self._soundboard.heard(data)
         elif kind == "streams" and self.enabled:
             try:
                 payload = loads(data.get("payload", ""))

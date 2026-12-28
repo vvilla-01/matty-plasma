@@ -297,6 +297,10 @@ class Account(QObject):
             self.plugin.player.opening.connect(self.client.pluginVideoRequested)
             self.plugin.notice.connect(self._notice)
             self.voice.changed.connect(self.client._schedule_trim)
+            board = self.plugin.soundboard
+            board.told.connect(self.client.feedback)
+            board.changed.connect(self.client._schedule_trim)
+            board.changed.connect(self.client.boardChanged)
         self.api.allow_webrtc = self.client.settings["allowWebRTC"]
         self.voice.sounds = self.client.settings["voiceSounds"]
         self.plugin.player.set_normalization(self.client.settings["normalizeMedia"])

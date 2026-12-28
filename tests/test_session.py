@@ -855,6 +855,36 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(set(c._active.alerts), {"sibling"})
         c.window = None
 
+    def test_which_new_messages_are_heard(self):
+        self.login()
+        c, heard = self.client, []
+        c.incoming.connect(heard.append)
+        c._settings["notifyAllDms"] = False
+        post = dict(HELLO, id="new1", create_at=1797000100450)
+        mention = {"mentions": '["iris"]'}
+
+        def arrives(expected, data=None, **changes):
+            heard.clear()
+            c._alert(dict(post, **changes), data or {})
+            self.assertEqual(heard, expected, changes)
+
+        arrives([False])
+        arrives([True], mention)
+        arrives([True], channel_id="direct")
+        arrives([], mention, user_id="iris")
+        arrives([], type="system_join_channel")
+        arrives([], delete_at=5)
+        for channel in c._channels:
+            channel["muted"] = True
+        arrives([])
+        arrives([], channel_id="direct")
+        arrives([True], mention)
+        # The chat that is being read stays quiet.
+        c.window = type("Active", (), {"isActive": lambda _: True})()
+        c.visibleChat = c.atEnd = True
+        arrives([], mention)
+        c.window = None
+
     def test_inline_notification_opens_channel_and_replies_in_thread(self):
         self.login()
         c = self.client
