@@ -501,7 +501,7 @@ Rectangle {
                         readonly property var room: modelData.room || ({})
                         readonly property var call: routing.direct ? mumble : voice
                         readonly property bool here: audio && !routing.mismatch && call.connected && call.channel===room.number
-                        width: channelList.width-(channelList.contentHeight>channelList.height ? 13 : 0)
+                        width: channelList.width-(channelList.contentHeight>channelList.height ? nav.tv ? 13 : 8 : 0)
                         function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
                         // Qt can focus a container after a popup or model reset.
                         // Wait for the list to settle before restoring the last
