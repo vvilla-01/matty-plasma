@@ -287,7 +287,8 @@ def run(*_):
             client.updatePost(post("lounge", 84))
             same("mouse wheel reading position", wheel)
             client.selectChannel("gaming")
-            if qml("K.Units.shortDuration>0 && K.Units.longDuration>0", timeline):
+            # The desktop scrolls the next chat in, see tests/test_scrolling.py.
+            if tv and qml("K.Units.shortDuration>0 && K.Units.longDuration>0", timeline):
                 assert qml("chatMotion.running"), "channel did not animate"
             latest("switch from older messages")
             # A headless software renderer may not present a frame until

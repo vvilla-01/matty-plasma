@@ -119,7 +119,7 @@ ColumnLayout {
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
         activeFocusOnTab: count > 0
-        C.ScrollBar.vertical: C.ScrollBar {}
+        WheelScroll { view: list }
         onCurrentIndexChanged: if (activeFocus) positionViewAtIndex(currentIndex, ListView.Contain)
         onActiveFocusChanged: if (activeFocus && !inbox.rows[inbox.keys[currentIndex]]) inbox.move(1)
         Keys.onPressed: event => {
@@ -154,7 +154,7 @@ ColumnLayout {
             readonly property int mentions: row?.mentions || 0
             readonly property int count: !group && unread ? Math.max(1, mentions) : mentions
             readonly property bool chosen: !heading && client.channelId === modelData && !ui.showingPlugin
-            width: ListView.view.width - (list.contentHeight > list.height ? 13 : 0)
+            width: ListView.view.width - (list.contentHeight > list.height ? 8 : 0)
             C.Label {
                 visible: entry.heading
                 textFormat: Text.PlainText

@@ -410,7 +410,7 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: true
             highlightMoveDuration: 120
-            QQC.ScrollBar.vertical: QQC.ScrollBar { policy: root.tv ? QQC.ScrollBar.AlwaysOff : QQC.ScrollBar.AsNeeded }
+            WheelScroll { view: cards }
             readonly property var board: plugin.boards[order.board] || []
             model: {
                 if (root.section === 0) return plugin.streams
@@ -821,8 +821,11 @@ FocusScope {
             Layout.fillHeight: true
             clip: true
             contentWidth: availableWidth
+            contentHeight: accountPage.implicitHeight
             QQC.ScrollBar.horizontal.policy: QQC.ScrollBar.AlwaysOff
+            WheelScroll { area: account }
             ColumnLayout {
+                id: accountPage
                 width: account.availableWidth - 14
                 spacing: 12 * root.u
                 Caption {

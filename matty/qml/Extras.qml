@@ -577,6 +577,7 @@ Item {
                 enabled: !hub.state.saving
                 ComboBox {
                     visible: !client.bigscreen
+                    wheelEnabled: false
                     Accessible.name: qsTr("Presence")
                     font.pixelSize: Math.round(14 * ui.scale)
                     height: statusButton.height
@@ -787,6 +788,7 @@ Item {
         ExtraText { text: qsTr("Clear after") }
         ComboBox {
             id: expire
+            wheelEnabled: false
             Layout.fillWidth: true
             model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
         }

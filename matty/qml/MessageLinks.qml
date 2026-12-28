@@ -102,6 +102,7 @@ C.Popup {
                 event.accepted=true
             }
             C.ScrollBar.vertical: C.ScrollBar {}
+            WheelScroll { view: choices }
             delegate: C.AbstractButton {
                 id: choice
                 required property string modelData

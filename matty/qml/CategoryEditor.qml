@@ -261,7 +261,7 @@ C.Popup {
             clip: true
             spacing: Math.round(5*sheet.u)
             highlightMoveDuration: 85
-            C.ScrollBar.vertical: C.ScrollBar { policy: sheet.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+            WheelScroll { view: choices }
             Keys.onPressed: event=>{
                 if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space].includes(event.key)) {
                     if (!event.isAutoRepeat) sheet.choose(sheet.entries[currentIndex])

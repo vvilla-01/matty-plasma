@@ -676,7 +676,7 @@ C.ApplicationWindow {
                 }
                 Chat {
                     id: chat
-                    transform: ViewMotion { id: chatMotion; page: chat; scene: client.channelId+"/"+client.rootId }
+                    transform: ViewMotion { id: chatMotion; page: chat; scene: ui.tv ? client.channelId+"/"+client.rootId : "" }
                     Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin
                 }
                 PluginPanel {

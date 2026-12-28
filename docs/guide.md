@@ -279,7 +279,11 @@ Channels and threads open at the latest message. Up and Down move through posts,
 
 Matty loads the latest 100 posts in a conversation. During an uninterrupted session, up to six recently visited conversations can reuse [bounded in-memory pages](cache.md) during refresh. Encrypted history remains optional. Matty preserves your reading position as late previews change size and honors JPEG rotation and mirroring in the viewer.
 
-Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings. The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
+Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings.
+
+On the desktop the mouse wheel moves every list, page and dialog by the same distance, which follows the lines per click in Plasma's mouse settings. Quick clicks add up, and lists stop at their ends without a bounce. Scroll bars appear while you scroll or when the pointer is at the right edge. Holding the mouse button and dragging doesn't push a list around as on a touch screen. When you open another chat or a thread, it scrolls in from below while the last one leaves at the top. Turning off animations in Plasma turns off these movements too.
+
+The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. Beside a name are the person's level and the awards they show, as many as fit. Hover over an award to read what it is for. Below the name is their status, the game they play or stream, or that they are live. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
