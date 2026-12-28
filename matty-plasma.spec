@@ -30,6 +30,8 @@ Requires:       python3-protobuf >= 6.33.5
 Requires:       python3-gobject
 Requires:       qt6-qtdeclarative
 Requires:       qt6-qtsvg
+# Reads and writes WebP.
+Requires:       qt6-qtimageformats
 Requires:       qt6-qtwebsockets
 Requires:       qt6-qtmultimedia
 Requires:       /usr/bin/ffmpeg
@@ -57,6 +59,10 @@ Requires:       gstreamer1-plugins-bad-free-libs
 Requires:       libnice-gstreamer1
 Recommends:     qt6-qtwebengine
 Recommends:     pulseaudio-daemon
+# Software H.264 for videos, from Fedora's Cisco repository. Without it they become VP9.
+Recommends:     openh264
+# Only for the AVIF test of Matty Plugin.
+Recommends:     kf6-kimageformats
 Suggests:       plasma-bigscreen
 Suggests:       gstreamer1-plugin-openh264
 

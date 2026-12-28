@@ -13,7 +13,7 @@ from .config import normalize
 from .offline import direct
 from .server_json import loads
 
-REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
+REQUEST_HEADERS = {"accept", "content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
 # Another site's picture, through Matty Plugin's copies or Mattermost's image proxy.
 FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?")

@@ -36,6 +36,7 @@ from .paste import (
     prepare,
     reviewed,
 )
+from .picture_encoding import avif_ready
 from .plugin import looks_like_token
 from .preload import LoadAhead, merge_changes, watermark
 from .qubes import QubeOpener
@@ -361,6 +362,9 @@ class Client(QObject):
                     break
         return items
 
+    # For the server's AVIF test. See _avif_photos.
+    avifReady = Property(bool, lambda self: avif_ready(), constant=True)
+    avifResult = prop("avifResult", str, prefs)
     canGif = prop("canGif", bool, prefs)
     imageProxyEnabled = prop("imageProxyEnabled", bool, prefs)
     loading = prop("loading", bool, changed)
@@ -372,6 +376,7 @@ class Client(QObject):
         self._template = config.template
         self._player_status = {vacuumtube: "", spotify: ""}
         self._error = config.warning
+        self._avifResult = ""
         self.window = None
         self.sso = None
         self._accounts = {}
@@ -4247,6 +4252,22 @@ class Client(QObject):
             files, error = [], str(exc)
         self._attach(files, error, self._paste_context())
 
+    def _avif_photos(self):
+        """The person's switch counts only while this server tests AVIF and this computer can write it."""
+        return self._settings["avifPhotos"] and self.plugin.avifPhotos and avif_ready()
+
+    def _avif_sent(self, webp, avif, seconds):
+        change = abs(round(100 * (1 - avif / webp)))
+        if avif < webp:
+            difference = f"{change}% smaller" if change else "hardly smaller"
+        else:
+            difference = (f"{change}% larger" if change else "no smaller") + ", so the WebP was sent"
+        self._avifResult = (
+            f"Last photo made both ways: {webp / 1024:.0f} KiB as WebP, {avif / 1024:.0f} KiB as AVIF ({difference}), "
+            f"{abs(seconds):.1f} s {'less' if seconds < 0 else 'longer'} to make."
+        )
+        self.prefs.emit()
+
     def _upload_bytes(self, name, file):
         items = self._attachments
         disk = isinstance(file, Attachment)
@@ -4257,17 +4278,16 @@ class Client(QObject):
             raise ValueError(LIMIT_MESSAGE)
         item = {"name": name, "pending": secrets.token_hex(16), "size": size, "progress": -1}
         limit = effective_limit(getattr(self, "_server_file_limit", None))
-        if (
-            disk
-            or size >= WORKER_THRESHOLD
-            or (recording_type(file[:16]) and hasattr(self, "_upload_previews"))
-        ):
+        previews = hasattr(self, "_upload_previews")
+        webp = previews and self.plugin.takes("image/webp", "photos")
+        avif = previews and self._avif_photos()
+        if disk or size >= WORKER_THRESHOLD or avif or (recording_type(file[:16]) and previews):
             item["preparing"] = True
             items.append(item)
-            self._upload_previews.prepare(items, item, file, limit)
+            self._upload_previews.prepare(items, item, file, limit, webp, avif)
             self.changed.emit()
             return
-        name, mime, file = prepare_upload(name, file, Event(), limit)
+        name, mime, file = prepare_upload(name, file, Event(), limit, webp=webp)
         items.append(item)
         Client._post_upload(self, self._channelId, items, item, name, mime, file)
 
@@ -4322,6 +4342,8 @@ class Client(QObject):
                 )
             else:
                 item.update(id=info["id"], progress=100)
+                if sizes := item.pop("avif", None):
+                    self._avif_sent(*sizes)
                 if previews:
                     previews.completed(boundary)
             self.changed.emit()

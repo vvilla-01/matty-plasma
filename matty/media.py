@@ -7,6 +7,7 @@ import re
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from fcntl import F_ADD_SEALS, fcntl
+from functools import partial
 from threading import Event, Lock
 from urllib.parse import parse_qsl, urlencode
 from weakref import WeakMethod
@@ -27,6 +28,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from .decoder import SEALS, video_frame
 from .formatting import _web, beside_gifs, markdown
 from .offline import direct
+from .picture_encoding import avif_ready
 from .picture_info import probe
 from .pictures import PREVIEW_BOX, PreviewProvider, moving
 from .storage import IMAGE_LIMIT
@@ -92,6 +94,13 @@ def image_source(data, pixels=40_000_000):
     if width * height > (min(pixels, 12_000_000) if kind == "gif" else pixels):
         return ""
     return f"data:image/{kind};base64," + base64.b64encode(data).decode()
+
+
+def _drawable(mime):
+    """Whether the picture helper can show a file that the server made no preview of."""
+    return mime in ("image/png", "image/jpeg", "image/webp", "image/bmp") or (
+        mime == "image/avif" and avif_ready()
+    )
 
 
 def miniature(value):
@@ -165,7 +174,7 @@ def _probe_file(data, tail, size):
     return handle
 
 
-def _poster_jpeg(frame):
+def _frame_poster(frame):
     if not frame.isValid() or not 0 < frame.width() * frame.height() <= 16_777_216:
         return b""
     return _poster(frame.toImage())
@@ -178,7 +187,7 @@ def _poster(image):
         image = image.scaled(720, 720, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)
-    return bytes(buffer.data()) if image.save(buffer, "JPEG", 82) else b""
+    return bytes(buffer.data()) if image.save(buffer, "WEBP", 82) else b""
 
 
 def bound_reply(reply, limit):
@@ -224,6 +233,7 @@ class Media(QObject):
         if hasattr(client, "_ahead"):
             client._ahead.writer = WeakMethod(self._enqueue)
         self.pending = set()
+        self.unpreviewed = set()
         self.external = set()
         self.external_epoch = 0
         self.cover_replies = set()
@@ -278,6 +288,7 @@ class Media(QObject):
             index.clear()
         self._usage = [0, 0]
         self.pending.clear()
+        self.unpreviewed.clear()
         self.stills.clear()
         self.no_still.clear()
         self.still_key = ""
@@ -305,10 +316,13 @@ class Media(QObject):
                 path += "/still"
             elif mime != "image/gif":
                 path += "/preview"
+            size = f.get("size")
+            size = size if type(size) is int and 0 < size < 2**53 else 0
+            if not video and not f.get("has_preview_image") and 0 < size <= IMAGE_LIMIT and _drawable(mime):
+                self.unpreviewed.add(path)
             w, h = f.get("width"), f.get("height")
             has_dimensions = all(type(n) is int and 0 < n <= 100000 for n in (w, h))
             known = self.previews.aspect(path) if self.previews else None
-            size = f.get("size")
             result.append(
                 dict(
                     id=key,
@@ -767,8 +781,16 @@ class Media(QObject):
         session = self.session
         epoch = self.external_epoch
 
-        def got(data, error, status=0, headers=None):
+        def fetch(path, whole=False):
+            callback = partial(got, whole=whole)
+            return self.client.req("GET", "/" + path, callback, raw=True, media=True)
+
+        def got(data, error, status=0, headers=None, whole=False):
             if session != self.session or (external and epoch != self.external_epoch):
+                return
+            if status == 400 and key in self.unpreviewed and not whole:
+                # Mattermost can't draw some pictures, such as AVIF. Shrink the file itself for the tile.
+                bound_reply(fetch(key.removesuffix("/preview"), True), IMAGE_LIMIT)
                 return
             self.pending.discard(key)
             if external and (
@@ -788,12 +810,7 @@ class Media(QObject):
                     key, error or "Picture unavailable or too large. Try saving the file."
                 )
 
-        reply = (
-            self._external_gif(key, got)
-            if external
-            else self.client.req("GET", "/" + key, got, raw=True, media=True)
-        )
-        bound_reply(reply, IMAGE_LIMIT)
+        bound_reply(self._external_gif(key, got) if external else fetch(key), IMAGE_LIMIT)
         return ""
 
     def _next_still(self):
@@ -917,7 +934,7 @@ class Media(QObject):
         # The process that plays it may still be starting.
         frame = sink.videoFrame() if sink and player.ready else None
         if frame and frame.isValid():
-            data = _poster_jpeg(frame)
+            data = _frame_poster(frame)
             src = image_source(data)
             if src:
                 self.no_still.pop(key, None)

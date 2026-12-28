@@ -24,7 +24,8 @@ from .files import desktop_files
 from .picture_info import probe
 
 MIB = 1024**2
-BAD_IMAGE = "Choose a readable JPEG, PNG or GIF."
+BAD_IMAGE = "Choose a readable JPEG, PNG, WebP, AVIF or GIF."
+JPEG_QUALITY = 88
 BAD_CROP = "This selection cannot be saved. Reset the frame and try again."
 
 
@@ -55,6 +56,7 @@ class Shape:
     still_height: tuple
     still_bytes: int
     alpha: bool
+    webp_quality: int
 
 
 BANNER = Shape(
@@ -69,8 +71,9 @@ BANNER = Shape(
     (64, 500),
     2 * MIB,
     True,
+    88,
 )
-# The picture behind a name in the member list. The server takes no PNG here.
+# The picture behind a name in the member list. The server takes no transparency here.
 ROW = Shape(
     "/me/look/picture",
     "picture",
@@ -83,6 +86,7 @@ ROW = Shape(
     (16, 100),
     256 * 1024,
     False,
+    82,
 )
 
 
@@ -181,8 +185,11 @@ def _encode(image, fmt, quality=-1):
     return bytes(output.data())
 
 
-def still_banner(image, rect, shape=BANNER):
-    """Crop upright pixels to the shape. Rendering to a fresh image drops EXIF and text fields."""
+def still_banner(image, rect, shape=BANNER, webp=False):
+    """Crop upright pixels to the shape. Rendering to a fresh image drops EXIF and text fields.
+
+    webp is for a server that says it takes it. Older ones get a JPEG, or a PNG with transparency.
+    """
     width, height = image.width(), image.height()
     x, y, w, h = rect or [0, 0, 1, 1]
     if not all(type(v) in (float, int) and 0 <= v <= 1 for v in (x, y, w, h)) or min(w, h) <= 0:
@@ -199,18 +206,18 @@ def still_banner(image, rect, shape=BANNER):
         painter.drawImage(target.rect(), image, QRect(left, top, cut_width, cut_height))
     if image.hasAlphaChannel() and bytes(target.constBits())[3::4].count(255) < target.width() * out_height:
         if shape.alpha:
-            data = _encode(target, "PNG")
+            data = _encode(target, "WEBP", shape.webp_quality) if webp else _encode(target, "PNG")
             if len(data) <= shape.still_bytes:
-                return data, "image/png"
+                return data, "image/webp" if webp else "image/png"
         flat = QImage(target.size(), QImage.Format_RGB32)
         flat.fill(0xFF2E2E2E)
         with QPainter(flat) as painter:
             painter.drawImage(0, 0, target)
         target = flat
-    data = _encode(target, "JPEG", 88)
+    data = _encode(target, "WEBP", shape.webp_quality) if webp else _encode(target, "JPEG", JPEG_QUALITY)
     if len(data) > shape.still_bytes:
         raise ValueError(f"This {shape.noun} is too large. Choose a simpler picture.")
-    return data, "image/jpeg"
+    return data, "image/webp" if webp else "image/jpeg"
 
 
 @dataclass
@@ -227,6 +234,7 @@ class Draft:
 def prepare(file, shape=BANNER):
     """Read the selected file once, so a later change cannot change the image sent."""
     raw = file.read(32 * MIB)
+    found = probe(raw)
     gif = raw.startswith((b"GIF87a", b"GIF89a"))
     if gif and len(raw) > shape.gif_bytes:
         raise ValueError(
@@ -234,10 +242,9 @@ def prepare(file, shape=BANNER):
         )
     if gif:
         raw = clean_gif(raw, shape=shape)
-    elif not raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8")):
+    elif not found or found[0] not in ("png", "jpeg", "webp", "avif"):
         raise ValueError(BAD_IMAGE)
     image = decoder.uploads.convert(raw, 16_000_000)
-    found = probe(raw)
     if image.isNull() or not found:
         raise ValueError(BAD_IMAGE)
     if gif:
@@ -353,7 +360,7 @@ class BannerEditor(QObject):
                 self.started.emit()
                 self._work(lambda: prepare(picked[0], self.shape))
 
-        desktop_files.choose("picture", chosen)
+        desktop_files.choose("banner", chosen)
 
     @Slot()
     def adjust(self):
@@ -405,7 +412,8 @@ class BannerEditor(QObject):
         self._busy = True
         self.changed.emit()
         if item.image is not None:
-            self._work(lambda: still_banner(item.image, rect, self.shape))
+            webp = self.parent().takes("image/webp")
+            self._work(lambda: still_banner(item.image, rect, self.shape, webp))
             return
         try:
             crop = gif_crop(rect, item.width, item.height, self.shape)

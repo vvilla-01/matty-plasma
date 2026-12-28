@@ -649,7 +649,8 @@ class Extras(Admin):
             data = file.read(10 * 1024 * 1024)
             if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
                 raise ValueError
-            _, mime, data = compress_image(*sanitize(file.name, data))
+            # Mattermost makes its own small PNG of an avatar. Nothing is gained by another format.
+            _, mime, data = compress_image(*sanitize(file.name, data), webp=False)
             if len(data) > 10 * 1024 * 1024:
                 raise ValueError
         except (OSError, ValueError):

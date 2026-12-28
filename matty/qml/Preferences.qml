@@ -25,7 +25,7 @@ C.Dialog {
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
-        {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,favorite,quickReactions]},
+        {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,avifPhotos,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]},
         {title: qsTr("Verification"), icon: "security-medium", controls: [recheck,prove,copyComputer]}
     ]
@@ -102,7 +102,7 @@ C.Dialog {
                 return
             }
             const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===useVacuumTube ? tubeHint :
-                item===useSpotify ? spotifyHint : controllers.activeFocus ? controllers : item
+                item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -784,6 +784,25 @@ C.Dialog {
                     Option { id: sendTyping; visible: !prefs.tv || prefs.section===5; key: "sendTyping"; text: qsTr("Let others see when I’m typing") }
                     Option { id: enterSends; visible: !prefs.tv || prefs.section===5; key: "enterToSend"; text: qsTr("Press Enter to send") }
                     Option { id: gifSend; visible: !prefs.tv || prefs.section===5; key: "sendGifsImmediately"; text: qsTr("Send a picked GIF immediately as a separate post") }
+                    // Only there while the server's administrators try out AVIF.
+                    Option {
+                        id: avifPhotos
+                        visible: (!prefs.tv || prefs.section===5) && plugin.avifPhotos && !client.template
+                        enabled: client.avifReady
+                        key: "avifPhotos"
+                        text: qsTr("Send photos as AVIF (test)")
+                        Accessible.description: avifHint.text
+                        // The test can end while somebody is on this row.
+                        onVisibleChanged: if (!visible && activeFocus && favorite.visible) favorite.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    Hint {
+                        id: avifHint
+                        objectName: "avifHint"
+                        visible: avifPhotos.visible
+                        onHeightChanged: if (avifPhotos.activeFocus) Qt.callLater(prefs.reveal)
+                        text: !client.avifReady ? qsTr("This computer can’t make AVIF. Install the package kf6-kimageformats and restart Matty.") :
+                              [qsTr("Mattermost’s website shows these photos as files without a picture."), client.avifResult].filter(Boolean).join(" ")
+                    }
                     SettingAction {
                         id: favorite
                         objectName: "chooseReaction"

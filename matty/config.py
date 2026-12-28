@@ -59,9 +59,10 @@ DEFAULTS = {
     "remember": not QUBES,
     "autoConnect": not QUBES,
 }
-# streamShare is how much of the room beside the channel list a live stream takes, in
-# thousandths. 0 leaves it to Matty.
-PERSONAL = {"startMinimized": False, "microphone": "", "streamShare": 0}
+# Saved only where they differ, and never exported.
+# avifPhotos belongs to the server's AVIF test. streamShare is how much of the room beside the
+# channel list a live stream takes, in thousandths. 0 leaves it to Matty.
+PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "streamShare": 0}
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),

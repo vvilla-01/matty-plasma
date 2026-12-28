@@ -30,7 +30,7 @@ def look(entry):
     picture = entry.get("picture")
     if (
         isinstance(picture, dict)
-        and picture.get("type") in ("jpeg", "gif")
+        and picture.get("type") in ("webp", "jpeg", "gif")
         and isinstance(picture.get("v"), str)
         and VERSION.fullmatch(picture["v"])
     ):

@@ -7,6 +7,11 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - Dictation understands more. A newer offline English model replaces the old one, writes punctuation and capitals, and copes better with fast speech, echo and a TV in the background. It knows the names of members and channels.
 - Dictation no longer loses sound while the interface is busy, and it hears the last word when you release the key early. Matty's own videos and streams stay silent while you dictate.
 - On Bigscreen, a picture that makes its post slightly taller than the chat becomes small enough to fit. One press moves on to the next post.
+- Screenshots are sent as lossless WebP where that is clearly smaller, and photos as WebP on servers whose Matty Plugin keeps their previews right. Elsewhere photos stay JPEG. Profile banners and pictures behind names are WebP on servers whose Matty Plugin takes it, and otherwise JPEG or PNG as before.
+- Videos are sent as H.264 in MP4 also without a graphics card for it, if a software encoder such as Fedora’s `openh264` package is installed. Otherwise they still become VP9 in WebM. See [Media uploads](guide.md#media-uploads).
+- Profile banners can come from a WebP or AVIF file.
+- AVIF pictures show in the chat instead of an empty tile.
+- While a server tests AVIF with Matty Plugin, a switch in the chat settings also makes photos in that format, sends the smaller file and compares the two.
 
 ## Changes in 0.41.0
 

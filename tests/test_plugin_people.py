@@ -101,6 +101,12 @@ class PeopleTests(unittest.TestCase):
         self.p._people_timer.timeout.emit()
         self.assertIn("/looks", self.paths())
 
+    def test_a_look_picture_may_be_webp(self):
+        entry = fixture("looks")["people"]["davelook000000000000000000"]
+        for kind, known in (("webp", True), ("jpeg", True), ("avif", False), ("png", False)):
+            picture = {"v": entry["picture"]["v"], "type": kind}
+            self.assertEqual("picture" in looks.look(dict(entry, picture=picture)), known, kind)
+
     def test_save_look_sends_colors_and_keeps_the_servers_sentence(self):
         self.open(dict(fixture("access"), access="linked"), fixture("snapshot"))
         self.api.resolve("/looks", fixture("looks"))

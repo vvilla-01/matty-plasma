@@ -111,6 +111,44 @@ def run(*_):
         assert client.settings["qubesMedia"] == "player"
         print("PASS — TV Qubes destinations, inheritance, validation, Save and Back")
 
+    def avif_switch():
+        """The row that is only there while the server tries out AVIF, between two others."""
+        plugin = client.plugin
+        assert not window.findChild(QObject, "option_avifPhotos").isVisible()
+
+        def pictures(avif):
+            plugin._snapshot = dict(plugin._snapshot, pictures={"types": ["image/webp"], "avif": avif})
+            plugin.cardsChanged.emit()
+            QTest.qWait(150)
+
+        pictures(True)
+        focused("chooseReaction")
+        hint = window.findChild(QObject, "avifHint")
+        assert hint.isVisible()
+        key(Qt.Key_Up)
+        if client.avifReady:
+            focused("option_avifPhotos")
+            key(Qt.Key_Select)
+            assert client.settings["avifPhotos"]
+            client._avif_sent(900 * 1024, 600 * 1024, 1.24)
+            assert "600 KiB as AVIF (33% smaller), 1.2 s longer to make." in hint.property("text")
+            key(Qt.Key_Up)
+        else:
+            assert "kf6-kimageformats" in hint.property("text")
+        focused("option_sendGifsImmediately")
+        key(Qt.Key_Down)
+        if client.avifReady:
+            focused("option_avifPhotos")
+        # The test can end at any moment, also while somebody is on its row.
+        pictures(False)
+        assert not hint.isVisible()
+        focused("chooseReaction")
+        key(Qt.Key_Up)
+        focused("option_sendGifsImmediately")
+        key(Qt.Key_Down)
+        focused("chooseReaction")
+        print("PASS — the AVIF switch comes and goes with the server's test")
+
     def execute():
         try:
             window.requestActivate()
@@ -218,6 +256,7 @@ def run(*_):
             key(Qt.Key_Select, 300)
             key(Qt.Key_Back, 300)
             focused("chooseReaction")
+            avif_switch()
             key(Qt.Key_Back, 350)
             focused("settingsButton")
             key(Qt.Key_Up)

@@ -17,8 +17,10 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.banner import clean_gif, crop_rect, gif_crop, still_banner
+from matty.banner import BANNER, ROW, Draft, clean_gif, crop_rect, gif_crop, prepare, still_banner
 from matty.network import Transport
+from matty.picture_encoding import avif_ready
+from matty.picture_info import probe
 from matty.pictures import PreviewProvider, content
 from matty.plugin import BASE, Plugin
 
@@ -100,6 +102,44 @@ class Banners(unittest.TestCase):
         result = QImage.fromData(still_banner(image, [0, 0, 1, 0.85])[0])
         self.assertEqual((result.width(), result.height()), (1500, 500))
 
+    def test_webp_for_a_server_that_takes_it(self):
+        clear = QImage(400, 200, QImage.Format_ARGB32)
+        clear.fill(Qt.transparent)
+        with QPainter(clear) as painter:
+            painter.fillRect(0, 0, 200, 200, Qt.red)
+        clear.setText("Comment", "Private")
+        solid = QImage(400, 200, QImage.Format_ARGB32)
+        solid.fill(Qt.red)
+        solid.setText("Comment", "Private")
+        # The server refuses transparency behind a name in the member list.
+        cases = ((clear, BANNER, True), (solid, BANNER, False), (clear, ROW, False), (solid, ROW, False))
+        for image, shape, alpha in cases:
+            with self.subTest(noun=shape.noun, alpha=alpha):
+                data, mime = still_banner(image, [], shape, True)
+                self.assertEqual(mime, "image/webp")
+                self.assertEqual(probe(data)[0], "webp")
+                self.assertNotIn(b"Private", data)
+                self.assertNotIn(b"EXIF", data)
+                result = QImage.fromData(data)
+                self.assertEqual(result.hasAlphaChannel(), alpha)
+                self.assertEqual(result.width(), result.height() * shape.aspect)
+                self.assertGreater(result.pixelColor(10, result.height() // 2).red(), 240)
+        self.assertEqual(still_banner(solid, [], ROW)[1], "image/jpeg")
+
+    def test_banner_from_webp_or_avif(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for kind in ["webp"] + ["avif"] * avif_ready():
+                path = Path(folder) / f"photo.{kind}"
+                image = QImage(300, 100, QImage.Format_RGB32)
+                image.fill(Qt.blue)
+                self.assertTrue(image.save(str(path)))
+                with path.open("rb") as file:
+                    draft = prepare(file)
+                self.assertGreater(draft.image.pixelColor(150, 50).blue(), 240)
+            path.write_bytes(b"BM" + bytes(100))
+            with path.open("rb") as file, self.assertRaisesRegex(ValueError, "WebP, AVIF or GIF"):
+                prepare(file)
+
     def test_still_upload_uses_chosen_pixels_only_after_save(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "banner.png"
@@ -125,6 +165,28 @@ class Banners(unittest.TestCase):
         self.reply({"v": VERSION}, status=201)
         self.assertFalse(self.editor.draft)
         self.assertEqual(self.api.request.call_args.args[1], BASE + "/banners")
+
+    def test_still_goes_as_the_newest_type_the_server_names(self):
+        picture = QImage(300, 100, QImage.Format_RGB32)
+        picture.fill(Qt.red)
+        cases = (
+            ({}, "image/jpeg"),
+            ({"pictures": {"avif": True}}, "image/jpeg"),
+            ({"pictures": {"types": "image/webp"}}, "image/jpeg"),
+            ({"pictures": {"types": ["image/webp"], "avif": True}}, "image/webp"),
+        )
+        for snapshot, mime in cases:
+            with self.subTest(snapshot=snapshot):
+                self.p._snapshot = snapshot
+                self.editor._draft = Draft(BANNER, 300, 100, image=picture)
+                self.api.request.reset_mock()
+                self.editor.save([], True)
+                self.wait(lambda: self.api.request.called)
+                req = self.api.request.call_args
+                self.assertEqual(req.args[:2], ("POST", BASE + "/me/banner"))
+                self.assertEqual(req.kwargs["headers"]["Content-Type"], mime)
+                self.assertEqual("image/" + probe(req.args[3])[0], mime)
+                self.reply({"v": VERSION}, status=201)
 
     def test_gif_metadata_budget_and_post(self):
         private = GIF[:-1] + b"!\xfe\x07Private\x00;Trailing"

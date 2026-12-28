@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -25,6 +25,7 @@ from matty.extras import Extras
 from matty.network import Transport
 from matty.outbox import Outbox
 from matty.paste import encode_png
+from matty.picture_encoding import avif_ready
 from matty.plugin import Plugin
 from matty.storage import History
 from matty.upload_previews import picture
@@ -86,7 +87,7 @@ class UploadTiles(unittest.TestCase):
         c._upload_bytes("picture.png", self.image)
         c._upload_bytes("notes.txt", b"sample")
         photo, document = c.attachments
-        self.assertTrue(photo["preview"].startswith("data:image/jpeg;base64,"))
+        self.assertTrue(photo["preview"].startswith("data:image/webp;base64,"))
         raw = base64.b64decode(photo["preview"].split(",")[1])
         self.assertNotIn(b"Synthetic private tag", raw)
         image = QImage.fromData(raw)
@@ -118,6 +119,46 @@ class UploadTiles(unittest.TestCase):
         self.assertTrue(self.replies[1].aborted)
         self.replies[1].complete("stale")
         self.assertFalse(c.attachments or c._upload_previews.jobs or errors)
+
+    @unittest.skipUnless(avif_ready(), "KDE's optional image formats are not installed")
+    def test_photo_goes_as_avif_only_while_the_server_tests_it(self):
+        c = self.client
+        pixels = bytes(i % 256 for i in range(1600 * 3)) * 900
+        image = QImage(pixels, 1600, 900, 1600 * 3, QImage.Format_RGB888)
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        self.assertTrue(image.save(buffer, "JPEG", 100))
+        photo = bytes(buffer.data())
+
+        def upload(raw=photo, name="camera.jpg"):
+            c._upload_bytes(name, raw)
+            self.assertTrue(c._upload_previews.worker.waitForDone(20000))
+            self.app.processEvents()
+            return c.attachments[-1]
+
+        for switch, pictures, suffix in (
+            (True, {}, ".jpg"),
+            (True, {"types": ["image/webp"]}, ".jpg"),
+            # The plugin has the test on, but it can't reach Mattermost's previews.
+            (True, {"types": ["image/webp"], "avif": True}, ".jpg"),
+            (True, {"photos": ["image/webp"]}, ".webp"),
+            (False, {"photos": ["image/webp"], "avif": True}, ".webp"),
+            (True, {"photos": ["image/webp"], "avif": True}, ".avif"),
+        ):
+            with self.subTest(switch=switch, pictures=pictures):
+                c.config.settings["avifPhotos"] = switch
+                c.plugin._snapshot = {"pictures": pictures}
+                self.assertTrue(upload()["name"].endswith(suffix))
+                self.assertFalse(c.avifResult)
+        # The sizes appear once the server has the photo.
+        self.replies[-1].complete("photo")
+        self.assertRegex(
+            c.avifResult,
+            r"^Last photo made both ways: \d+ KiB as WebP, \d+ KiB as AVIF \(\d+% (smaller|larger)\), "
+            r"\d+\.\d s (longer|less) to make\.$",
+        )
+        self.assertNotIn("avif", c.attachments[-1])
+        self.assertTrue(upload(self.image, "screen.png")["name"].endswith(".png"))
 
     def test_document_and_playlist_never_enter_a_decoder(self):
         c = self.client
