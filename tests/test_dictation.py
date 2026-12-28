@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QApplication
 from matty.dictation import Dictation, Hush, spoken_names
 
 RECOGNIZER = """
-import json, sys, time
+import json, os, sys, time
+assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
 names = json.loads(sys.stdin.buffer.readline())
 sound = sys.stdin.buffer.read()
 time.sleep(len(sound) / 1000)
