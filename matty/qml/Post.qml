@@ -26,6 +26,8 @@ Item {
         return group ? chip : '<a href="matty:'+name+'">'+chip+'</a>'
     }
     signal menuRequested(var button)
+    // The same menu where the pointer or finger is, with the link below it.
+    signal contextRequested(point at, string link)
     signal reactionRequested()
     signal saveRequested(var file)
     // With cross-qube viewing enabled, offer an explicit transfer instead
@@ -127,11 +129,26 @@ Item {
         }
         return sum + Math.max(0, count-1)*Math.ceil(column.spacing)
     }
+    // The address behind the text, card or picture at this point, or "".
+    // childAt() would stop at a background that was added after its content.
+    function linkBelow(at, item=row) {
+        const link=item.sentLink || item.linkAt?.(at.x,at.y) || ""
+        if (link) return link.startsWith("matty") ? "" : link
+        for (const child of Array.from(item.children).reverse()) {
+            const place=item.mapToItem(child,at)
+            const found=child.visible && child.contains(place) ? linkBelow(place,child) : ""
+            if (found) return found
+        }
+        return ""
+    }
     HoverHandler { id: hover }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menuRequested(more) }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: point=>row.contextRequested(point.position,row.linkBelow(point.position))
+    }
     TapHandler {
         onDoubleTapped: if (!row.post.localOnly) client.quickReact(row.post.id)
-        onLongPressed: if (!linkPreview.item?.pressed) row.menuRequested(more)
+        onLongPressed: if (!linkPreview.item?.pressed) row.contextRequested(point.position,row.linkBelow(point.position))
     }
     Rectangle {
         anchors.fill: parent
@@ -278,6 +295,7 @@ Item {
                     onCountChanged: row.scheduleGifUpdate()
                     delegate: Picture {
                         required property var modelData
+                        readonly property string sentLink: modelData.url
                         readonly property string key: {
                             const settings = client.settings
                             const proxy = client.imageProxyEnabled
@@ -322,7 +340,7 @@ Item {
                         Math.max(270,Math.min(540,row.post.linkCard.embedWidth || 540)) : 490)*row.u
                     sourceComponent: LinkCard {
                         card: row.post.linkCard
-                        onMenuRequested: row.menuRequested(more)
+                        onMenuRequested: at=>row.contextRequested(mapToItem(row,at),sentLink)
                     }
                 }
                 Repeater {

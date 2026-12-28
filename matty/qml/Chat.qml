@@ -180,6 +180,7 @@ FocusScope {
     property string editing: ""
     property string editReason: ""
     property var target: ({})
+    property string targetLink: ""
     readonly property alias viewer: galleryView
     readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
@@ -221,7 +222,7 @@ FocusScope {
         schedulePosition()
     }
     function schedulePosition() {
-        if (restoring || !visible || !messages || motion.running || messages.interacting) return
+        if (restoring || !visible || !messages || motion.running || messages.interacting || turn.holding) return
         // Coalesce model notifications and use current state, never a captured
         // offset from the previously selected conversation.
         Qt.callLater(chat.positionTimeline)
@@ -233,7 +234,7 @@ FocusScope {
         onTriggered: chat.positionTimeline()
     }
     function positionTimeline() {
-        if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring) return
+        if (!visible || !messages.count || messages.height<=0 || motion.running || messages.interacting || restoring || turn.holding) return
         restoring=true
         messages.forceLayout()
         if (messages.earlierFocused) {
@@ -244,6 +245,7 @@ FocusScope {
                 restoring=false
                 motion.shift=0
                 refreshUnread()
+                turn.placed()
                 return
             }
             focusMessages()
@@ -290,6 +292,7 @@ FocusScope {
         restoring=false
         motion.shift=0
         refreshUnread()
+        turn.placed()
     }
     function refreshUnread() {
         if (followingEnd || !messages.count) {
@@ -333,8 +336,9 @@ FocusScope {
         if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
             client.nearStart()
     }
-    function menu(post,item) {
+    function menu(post,item,at=null,link="") {
         chat.target = post
+        chat.targetLink = link
         if (post.localOnly) {
             if (post.sendError) delivery.open()
             return
@@ -343,6 +347,11 @@ FocusScope {
         if (tv) {
             const overlay=C.Overlay.overlay
             actions.popup(overlay, (overlay.width-actions.width)/2, Math.max(12,(overlay.height-actions.height)/2))
+        } else if (at) {
+            // Beside the pointer, wherever the message moves meanwhile.
+            const overlay=C.Overlay.overlay
+            const place=item.mapToItem(overlay,at)
+            actions.popup(overlay,place.x,place.y)
         } else actions.popup(item,0,item.height)
     }
     function chooseAttachment(post) {
@@ -435,6 +444,7 @@ FocusScope {
             expressions.close()
             actions.close()
             remove.close()
+            turn.open()
             chat.jump()
         }
         function onFocusPost(id) {
@@ -479,6 +489,7 @@ FocusScope {
             messages.cancelOk()
             motion.stop()
             layoutPass.stop()
+            turn.cancel()
             chat.editing=chat.editReason=""
             chat.anchorPost=chat.selectedPost=""
             chat.followingEnd=true
@@ -595,6 +606,7 @@ FocusScope {
         Item {
             id: history
             Layout.fillHeight: true; Layout.fillWidth: true
+            clip: turn.covered
             ListView {
                 id: messages
                 objectName: "timeline"
@@ -710,12 +722,14 @@ FocusScope {
                 // Incubate a few rows ahead of the remote, off the critical
                 // path of the next key event. Post pauses buffered media.
                 cacheBuffer: visible ? Math.round(Math.min(height*.76,440*chat.u)) : 0
-                readonly property bool interacting: moving || dragging || flicking || C.ScrollBar.vertical.pressed
+                readonly property bool interacting: moving || dragging || flicking || !!motion.bar?.pressed
                 highlightFollowsCurrentItem: false
                 // A late decode can move a row during ListView layout. Shift
                 // the visual content for that frame, then reconcile contentY
                 // after Qt has finished recycling delegates.
                 contentItem.transform: Translate { y: motion.shift }
+                transform: Translate { y: turn.offset }
+                opacity: turn.shade
                 // The height that a post can have on a TV without a second press to
                 // leave it: this list with an empty message box below and the line
                 // that says who is typing. Longer drafts, uploads, dictation and lost
@@ -736,7 +750,6 @@ FocusScope {
                     chat.schedulePosition()
                 }
                 reuseItems: true
-                C.ScrollBar.vertical: C.ScrollBar { policy: chat.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
                 header: Item {
                     width: messages.width
                     height: older.visible ? older.implicitHeight+12 : 8
@@ -783,6 +796,7 @@ FocusScope {
                     selected: chat.linkedPost===modelData?.id ||
                               (chat.onTimeline && messages.currentIndex===index && (client.bigscreen || motion.keyed || messages.vimFocused))
                     onMenuRequested: button=>chat.menu(modelData,button)
+                    onContextRequested: (at,link)=>chat.menu(modelData,this,at,link)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id, !!files[position]?.video || chat.tv)
@@ -857,6 +871,7 @@ FocusScope {
                 text: client.channelId ? qsTr("Start the conversation") : qsTr("Select a channel")
                 icon.name: "view-conversation-balloon"
             }
+            ChatTurn { id: turn; anchors.fill: parent; view: messages }
         }
         ColumnLayout {
             id: footer
@@ -1017,6 +1032,7 @@ FocusScope {
                                 }
                             }
                         }
+                        WheelScroll { area: composeFrame }
                     }
                     ChatButton {
                         id: keysButton
@@ -1127,6 +1143,28 @@ FocusScope {
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
                       !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+        WorkspaceAction {
+            objectName: "openTargetLink"
+            text: qsTr("Open link")
+            icon.name: "document-open"
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: client.openPostLink(chat.targetLink)
+        }
+        WorkspaceAction {
+            objectName: "copyTargetLink"
+            text: qsTr("Copy link")
+            icon.name: "edit-copy"
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: client.copyLink(chat.targetLink)
+        }
+        C.MenuSeparator {
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+        }
         SharedPostAction { id: sharedOpen; post: chat.target }
         SharedPostAction { post: chat.target; secondary: true }
         WorkspaceAction {
@@ -1161,7 +1199,7 @@ FocusScope {
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
         WorkspaceAction { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
         WorkspaceAction { text: qsTr("Copy text"); onTriggered: client.postAction(chat.target.id,"copy") }
-        WorkspaceAction { text: qsTr("Copy link"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
+        WorkspaceAction { objectName: "copyMessageLink"; text: qsTr("Copy link to message"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
         WorkspaceAction {
             text: chat.editReason && chat.target.user_id===client.myId ? qsTr("Edit window closed") : qsTr("Edit")
             enabled: !chat.editReason

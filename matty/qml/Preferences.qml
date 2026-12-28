@@ -319,6 +319,8 @@ C.Dialog {
     }
     component Choice: C.ComboBox {
         id: choice
+        // The wheel moves the page. It must not change a setting on the way.
+        wheelEnabled: false
         Binding { target: choice.background; property: "visible"; value: false; when: prefs.tv }
         Binding { target: choice.indicator; property: "visible"; value: false; when: prefs.tv }
         Binding { target: choice.contentItem; property: "visible"; value: false; when: prefs.tv }
@@ -480,6 +482,7 @@ C.Dialog {
                 contentHeight: options.implicitHeight
                 C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
                 C.ScrollBar.vertical.policy: prefs.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
+                WheelScroll { area: viewport }
                 ColumnLayout {
                     id: options
                     // Focus can arrive before the newly visible rows are laid out.

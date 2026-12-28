@@ -156,6 +156,7 @@ C.Dialog {
                 contentWidth: width
                 contentHeight: copy.implicitHeight
                 C.ScrollBar.vertical: C.ScrollBar { policy: description.canScroll ? C.ScrollBar.AlwaysOn : C.ScrollBar.AlwaysOff }
+                WheelScroll { view: description }
                 Keys.onPressed: event=>{
                     if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) {
                         const up=event.key===Qt.Key_Up

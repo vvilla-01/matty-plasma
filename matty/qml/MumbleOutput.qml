@@ -65,6 +65,7 @@ C.Dialog {
             onModelChanged: if (picker.visible) Qt.callLater(picker.selectCurrent)
             spacing: Math.round(4*picker.unit)
             C.ScrollBar.vertical: C.ScrollBar {}
+            WheelScroll { view: list }
             Keys.onPressed: event=>{
                 if ([Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return].includes(event.key)) currentItem?.click()
                 else if (event.key===Qt.Key_Down && currentIndex===count-1) back.forceActiveFocus(Qt.TabFocusReason)

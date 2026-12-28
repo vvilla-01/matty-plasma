@@ -232,6 +232,7 @@ Rectangle {
                 highlightMoveDuration: 0
                 spacing: 5*bar.u
                 C.ScrollBar.vertical: C.ScrollBar {}
+                WheelScroll { view: options }
                 delegate: C.AbstractButton {
                     id: option
                     readonly property bool nativeKeys: true
@@ -275,6 +276,7 @@ Rectangle {
                 contentHeight: previewText.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 C.ScrollBar.vertical: C.ScrollBar {}
+                WheelScroll { view: words }
                 C.Label {
                     id: previewText
                     objectName: "shareText"
@@ -308,6 +310,7 @@ Rectangle {
                 spacing: 3*bar.u
                 highlightMoveDuration: 0
                 C.ScrollBar.vertical: C.ScrollBar {}
+                WheelScroll { view: files }
                 delegate: Rectangle {
                     id: doc
                     readonly property bool nativeKeys: true

@@ -182,7 +182,9 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 **Spotify.** Press OK on a supported Spotify post or click a card to open the [Spotify Flatpak](https://flathub.org/apps/com.spotify.Client). Choose **Settings → Voice and video → Open Spotify links directly in Spotify** to change this. An absent app falls back to the usual browser flow. Qubes routing takes priority. Short links requiring a network redirect follow the regular link settings.
 
-**Card appearance.** When **Settings → Chat → Show link preview cards** is on, a shared YouTube or Spotify link gets a native preview. Matty uses metadata attached to the post. It can obtain cover art from the Mattermost server or its enabled image proxy. An illustration stands in when artwork is missing. To share Spotify’s size and color selections, copy the [Spotify embed code](https://developer.spotify.com/business/documentation/embeds/tutorials/creating-an-embed) and paste the complete snippet as its own message. Matty reads supported compact heights, dark theme and preferred width within the available space. It displays any supplied starting time. Opening the desktop app sends the resource ID and type only. A plain link cannot convey choices omitted by Spotify. Matty never runs pasted HTML. Other clients can see the original text.
+**Card appearance.** When **Settings → Chat → Show link preview cards** is on, a shared YouTube or Spotify link gets a native preview. Matty uses metadata attached to the post. It gets the cover art from the Mattermost server or its image proxy. A server without an image proxy cannot pass the picture on, so Matty then asks YouTube or Spotify for it directly over HTTPS, without Mattermost credentials. Those services see your network address in that case. An illustration stands in when artwork is missing. The Qubes setting for other qubes stops these requests. To share Spotify’s size and color selections, copy the [Spotify embed code](https://developer.spotify.com/business/documentation/embeds/tutorials/creating-an-embed) and paste the complete snippet as its own message. Matty reads supported compact heights, dark theme and preferred width within the available space. It displays any supplied starting time. Opening the desktop app sends the resource ID and type only. A plain link cannot convey choices omitted by Spotify. Matty never runs pasted HTML. Other clients can see the original text.
+
+On desktop, right-click a message for its menu. Over a link, a link card or a picture from a link, the menu starts with **Open link** and **Copy link** for exactly that address. **Copy link to message** gives the address of the message on your server.
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and Qubes settings.
 
@@ -273,7 +275,11 @@ Channels and threads open at the latest message. Up and Down move through posts,
 
 Matty loads the latest 100 posts in a conversation. During an uninterrupted session, up to six recently visited conversations can reuse [bounded in-memory pages](cache.md) during refresh. Encrypted history remains optional. Matty preserves your reading position as late previews change size and honors JPEG rotation and mirroring in the viewer.
 
-Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings. The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
+Matty prepares a few nearby posts while you read. Buffered GIFs pause offscreen. Page transitions and wheel and remote scrolling follow Plasma's animation settings.
+
+On the desktop the mouse wheel moves every list, page and dialog by the same distance, which follows the lines per click in Plasma's mouse settings. Quick clicks add up, and lists stop at their ends without a bounce. Scroll bars appear while you scroll or when the pointer is at the right edge. Holding the mouse button and dragging doesn't push a list around as on a touch screen. When you open another chat or a thread, it scrolls in from below while the last one leaves at the top. Turning off animations in Plasma turns off these movements too.
+
+The TV keypad still offers local word suggestions. Matty turns off KDE's automatic spellchecking in multiline fields to avoid a Flatpak dictionary scan under confinement.
 
 The Threads list can show unread conversations only. Reply counts, participant pictures and a new-message divider help you catch up. The member list groups people by presence. Beside a name are the person's level and the awards they show, as many as fit. Hover over an award to read what it is for. Below the name is their status, the game they play or stream, or that they are live. A voice icon on someone's picture shows their call state when the plugin supplies it.
 
@@ -297,7 +303,9 @@ From Dolphin choose **Share with Matty…** for up to ten local files. Select a 
 
 [Watch Twitch in Matty](twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority. On the desktop its window floats over Matty, which you can keep using below it. **Back** leaves the stream playing in a bar inside Matty, where **Return to the stream** opens it again.
 
-Photos and videos from one post open in a shared gallery. During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+Photos and videos from one post open in a shared gallery. With a mouse, turn the wheel to zoom in and out at the pointer and drag to look around in an enlarged picture. Double-click to fit the picture in the window. That only ever makes it smaller, so a small picture keeps its own size. Drag left or right to swipe to the next picture of the post. In an enlarged picture, start the swipe at its edge. On TV a picture fills the screen, and a double click or **OK** switches between that and twice the size.
+
+During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
@@ -312,7 +320,7 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
 | Player controls | Ctrl+J focuses the player or the Twitch bar. F shows a live stream full screen. Back leaves full screen or stops a clip. M toggles mute |
-| Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
+| Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save. Mouse wheel to zoom, drag to move or swipe, double-click to fit |
 | Paste a screenshot or files | Ctrl+V in the composer |
 | Settings | Ctrl+, to open. Escape or a click beside the window closes them on desktop |
 | Send or insert a line break | Enter or Shift+Enter |

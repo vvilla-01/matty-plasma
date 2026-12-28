@@ -64,3 +64,35 @@ class TimelineTests(unittest.TestCase):
         self.source.show([])
         self.assertEqual(self.model.rowCount(), 0)
         self.assertEqual(self.model.locate("2"), -1)
+
+    def test_closing_rows_stay_until_released(self):
+        leaving = []
+        self.model.leaving.connect(lambda: leaving.append(self.model.rowCount()))
+        self.model.linger = True
+        self.source.show([])
+        self.assertEqual(leaving, [4])
+        self.assertEqual(self.model.rowCount(), 4)
+        # Nothing moves under the picture, and the newest state wins.
+        self.source.show([dict(id="next", create_at=1)])
+        self.source.show([dict(id="next", create_at=1), dict(id="last", create_at=2)])
+        self.assertEqual(leaving, [4])
+        self.assertEqual(self.model.locate("next"), -1)
+        self.model.release()
+        self.assertEqual(self.model.rowCount(), 2)
+        self.assertEqual(self.model.locate("last"), 1)
+
+        # A chat without posts has nothing to keep.
+        self.source.show([])
+        self.model.release()
+        self.assertEqual(self.model.rowCount(), 0)
+        self.source.show([])
+        self.assertEqual(len(leaving), 2)
+
+        self.source.show(self.rows)
+        self.source.show([])
+        self.model.linger = False
+        self.assertEqual(self.model.rowCount(), 0)
+        self.source.show(self.rows)
+        self.source.show([])
+        self.assertEqual(self.model.rowCount(), 0)
+        self.assertEqual(len(leaving), 3)

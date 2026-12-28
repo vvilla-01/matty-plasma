@@ -1,15 +1,17 @@
 """Incremental Qt view of the current conversation's decorated posts."""
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Slot
+from PySide6.QtCore import Property, QAbstractListModel, QModelIndex, Qt, Signal, Slot
 
 
 class TimelineModel(QAbstractListModel):
     POST = int(Qt.UserRole) + 1
+    leaving = Signal()
 
     def __init__(self, client):
         super().__init__(client)
         self._rows = []
         self._indices = {}
+        self._linger = self._held = False
         client.timeline.connect(self.sync)
 
     def roleNames(self):
@@ -31,9 +33,33 @@ class TimelineModel(QAbstractListModel):
     def locate(self, post_id):
         return self._indices.get(post_id, -1)
 
+    # With `linger` on, the rows of a conversation that closes stay until
+    # `release`, so that the window can take a picture of them.
+    def _set_linger(self, on):
+        self._linger = on
+        if not on:
+            self.release()
+
+    linger = Property(bool, lambda self: self._linger, _set_linger)
+
+    @Slot()
+    def release(self):
+        if self._held:
+            self._held = False
+            self._show(self.parent().posts)
+
     @Slot()
     def sync(self):
+        if self._held:
+            return
         rows = self.parent().posts
+        if self._linger and self._rows and not rows:
+            self._held = True
+            self.leaving.emit()
+        else:
+            self._show(rows)
+
+    def _show(self, rows):
         old = self._rows
         indices = {row["id"]: i for i, row in enumerate(rows)}
         # Preserve the selected row while paging in history or appending

@@ -102,7 +102,6 @@ class GalleryTests(unittest.TestCase):
         )
 
     def test_gallery_honors_all_exif_orientations_on_original_jpeg(self):
-        image = self.win.findChild(QQuickItem, "galleryPhoto")
         # The encoded raster has a red left half and a blue right half.
         # Verify which half is painted at the top left after each transform.
         for orientation in range(1, 9):
@@ -113,7 +112,9 @@ class GalleryTests(unittest.TestCase):
                 self.assertEqual(path, f"/files/a{index}")
                 reply(oriented_jpeg(orientation), "", 200, {})
                 self.until(lambda: self.gallery.property("loaded"))
-                QTest.qWait(55)
+                QTest.qWait(300)
+                page = self.gallery.property("page")
+                image = page.findChild(QQuickItem, "galleryPhoto")
                 width = image.property("paintedWidth")
                 height = image.property("paintedHeight")
                 self.assertAlmostEqual(width / height, 2 if orientation <= 4 else 0.5, places=2)

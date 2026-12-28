@@ -139,7 +139,7 @@ def message_links(parts):
                     rf"#{TAG_NAME}|[@~][\w.-]{{1,128}}", name
                 ):
                     continue
-            elif not _INTERNAL.fullmatch(url) and not _web(url):
+            elif not is_link(url):
                 continue
             links[url] = None
     return list(links), sorted(mentions)
@@ -214,6 +214,11 @@ def _web(value):
     except ValueError:
         pass
     return None
+
+
+def is_link(value):
+    """A web address or a link within this server, as a post may show it."""
+    return bool(_INTERNAL.fullmatch(value) or _web(value))
 
 
 def _start_at(value):
@@ -302,26 +307,41 @@ def _line(value, limit):
     return " ".join(re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", value[:limit]).split())
 
 
+_SPOTIFY_COVER = re.compile(r"https://i\.scdn\.co/image/[a-fA-F0-9]{40}")
+_YOUTUBE_COVER = re.compile(
+    r"https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/(?:mqdefault|hqdefault|sddefault|maxresdefault|default)\.jpg"
+)
+_YOUTUBE_PICTURE = re.compile(
+    r"https://i[0-9]*\.ytimg\.com/vi(?:_webp)?/([A-Za-z0-9_-]{11})/[a-z0-9_]+\.(?:jpg|webp)(?:\?[^\s]*)?"
+)
+# Every video has this picture. Others exist only for some videos, or with a signature.
+_YOUTUBE_STILL = "https://i.ytimg.com/vi/{}/hqdefault.jpg"
+
+
+def _unproxied(address):
+    """The address of another site, also when the server rewrote it to its own image proxy."""
+    site, proxied, query = address.partition("/api/v4/image?")
+    return parse_qs(query).get("url", [""])[0] if proxied else address
+
+
 def _cover(images, provider, url):
-    """Return one candidate for the authenticated Mattermost proxy. Never fetch here."""
-    if provider == "Spotify":
-        pattern = r"https://i\.scdn\.co/image/[a-fA-F0-9]{40}"
-    else:
-        video = re.search(r"/(?:watch\?v=|shorts/)([A-Za-z0-9_-]{11})(?:&|$)", url)
-        if not video:
-            return ""
-        pattern = (
-            r"https://i\.ytimg\.com/vi/"
-            + re.escape(video[1])
-            + r"/(?:mqdefault|hqdefault|sddefault|maxresdefault|default)\.jpg"
-        )
+    """One picture for the media loader, which applies the network policy. Never fetch here."""
+    found = []
     for image in images[:4] if isinstance(images, list) else []:
         if isinstance(image, dict):
             for key in ("secure_url", "url"):
                 value = image.get(key)
-                if isinstance(value, str) and len(value) < 128 and re.fullmatch(pattern, value):
-                    return value
-    return ""
+                if isinstance(value, str) and len(value) <= 4096:
+                    found.append(_unproxied(value))
+    if provider == "Spotify":
+        return next((address for address in found if _SPOTIFY_COVER.fullmatch(address)), "")
+    video = re.search(r"/(?:watch\?v=|shorts/)([A-Za-z0-9_-]{11})(?:&|$)", url)
+    for address in found:
+        match = _YOUTUBE_PICTURE.fullmatch(address)
+        if match and (not video or match[1] == video[1]):
+            return address if _YOUTUBE_COVER.fullmatch(address) else _YOUTUBE_STILL.format(match[1])
+    # Also when the server could not read the page or keeps no previews.
+    return _YOUTUBE_STILL.format(video[1]) if video else ""
 
 
 def _spotify_layout(card, options):
@@ -356,6 +376,7 @@ def _media_card(media, parts, og=None, title="", description=""):
         description=description,
         url=url,
         domain=urlsplit(url).hostname,
+        link=next(part for part in reversed(parts) if part).geturl(),
         provider=provider,
         kind=kind,
         artwork=_artwork(og.get("images")),
@@ -382,17 +403,20 @@ def link_card(embeds, source=None):
     original = _media_link(source)
     fallback = {}
     for embed in embeds if isinstance(embeds, list) else []:
-        if not isinstance(embed, dict) or embed.get("type") not in (None, "", "opengraph"):
+        if not isinstance(embed, dict) or embed.get("type") not in (None, "", "opengraph", "link"):
             continue
-        og = embed.get("data")
+        og = embed.get("data") if embed.get("type") != "link" else {}
         parts = _web(embed.get("url"))
         if not parts or not isinstance(og, dict):
             continue
         title = _line(og.get("title"), 300)
-        if not title and not original:
-            continue
         description = _line(og.get("description"), 512)
         media = _media_link(parts)
+        if not title and not original:
+            # A video still has its picture when the server found no words for it.
+            if media and media[0] == "YouTube" and not fallback:
+                fallback = _media_card(media, (parts,), og)
+            continue
         if original:
             if not media or media[2].partition("&t=")[0] != original[2].partition("&t=")[0]:
                 continue
@@ -403,6 +427,7 @@ def link_card(embeds, source=None):
                     title=title,
                     description=description,
                     url=parts.geturl(),
+                    link=parts.geturl(),
                     domain=parts.hostname,
                     provider="",
                     kind="",
@@ -498,6 +523,7 @@ def _preview(message, embeds):
             return {}, message
         source, attrs = parsed
         card = link_card(embeds, source)
+        card["link"] = card["url"]
         _spotify_layout(card, attrs)
         return card, ""
     address = text[1:-1] if text.startswith("<") and text.endswith(">") else text
