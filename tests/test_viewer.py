@@ -71,6 +71,19 @@ class ViewerTests(unittest.TestCase):
                 property color tint: "#224488"
                 property color fg: "white"
                 width: 800; height: 500; visible: true
+                property int touched: 0
+                ListView {
+                    objectName: "behind"
+                    anchors.fill: parent
+                    model: 60
+                    delegate: Item {
+                        width: 800; height: 100
+                        TapHandler {
+                            acceptedButtons: Qt.AllButtons
+                            onTapped: ui.touched++
+                        }
+                    }
+                }
                 Gallery { id: gallery; workspace: "example" }
                 function present(files, index) { gallery.present(media.galleryFiles(files), index) }
             }
@@ -217,6 +230,25 @@ class ViewerTests(unittest.TestCase):
         self.still()
         self.assertEqual(self.get("position"), 1)
         self.assertEqual(self.get("zoom"), 1)
+
+    def test_the_chat_behind_does_not_notice_the_mouse(self):
+        chat = self.win.findChild(QQuickItem, "behind")
+        self.until(lambda: chat.property("contentHeight") >= 6000)
+        chat.setProperty("contentY", 1000)
+        QTest.qWait(50)
+        QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(400, 250))
+        self.assertEqual(self.win.property("touched"), 1)
+        self.present()
+        for button in (Qt.LeftButton, Qt.RightButton, Qt.MiddleButton):
+            QTest.mouseClick(self.win, button, Qt.NoModifier, QPoint(400, 250))
+        self.double()
+        self.wheel(4)
+        before = self.shown()
+        # Along the list, which would take the drag over.
+        self.drag((400, 300), (400, 200))
+        self.assertAlmostEqual(self.shown().y() - before.y(), -100, delta=1)
+        self.assertEqual(self.win.property("touched"), 1)
+        self.assertEqual(chat.property("contentY"), 1000)
 
     def test_drag_follows_the_hand_while_the_zoom_still_glides(self):
         self.present()

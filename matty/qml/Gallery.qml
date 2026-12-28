@@ -17,7 +17,17 @@ C.Popup {
     closePolicy: C.Popup.CloseOnEscape
     enter: Transition {}
     exit: Transition {}
-    background: Rectangle { color: "#07090c" }
+    background: Rectangle {
+        color: "#07090c"
+        // The handlers in front only watch a press, and Qt then offers it to
+        // the handlers behind this popup as well: a double click would react
+        // to a message there, and the timeline would take over a drag. This
+        // one holds the press. The drag handler in front may take it from it.
+        TapHandler {
+            acceptedButtons: Qt.AllButtons
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+        }
+    }
 
     signal saveRequested(var file)
     signal switchRequested()
