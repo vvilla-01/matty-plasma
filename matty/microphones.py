@@ -57,11 +57,11 @@ class Microphones(QObject):
 
     def _stop(self, reason):
         call = self.routing.call
-        listening = self.dictation.listening
-        if listening:
+        capturing = self.dictation.capturing
+        if capturing:
             self.dictation.cancel()
         muted = call.active and call.muteMicrophone()
-        if listening or muted:
+        if capturing or muted:
             self.client.feedback.emit(reason)
 
     def _settings(self):

@@ -68,9 +68,7 @@ FocusScope {
         function onCommitted(text) {
             if (!chat.dictationReady || chat.openMic) return
             const at=compose.cursorPosition
-            const before=compose.text.slice(0,at)
-            const after=compose.text.slice(at)
-            const value=(/\S$/.test(before) ? " " : "") + text + (/^[^\s.,!?;:]/.test(after) ? " " : "")
+            const value=dictation.fitted(compose.text.slice(0,at),text,compose.text.slice(at))
             chat.append(value)
             compose.cursorPosition=at+value.length
         }
@@ -714,7 +712,18 @@ FocusScope {
                 // the visual content for that frame, then reconcile contentY
                 // after Qt has finished recycling delegates.
                 contentItem.transform: Translate { y: motion.shift }
-                onHeightChanged: chat.schedulePosition()
+                // The height that a post can have on a TV without a second press to
+                // leave it. Always leave room for the line that says who is typing,
+                // and ignore what comes and goes while someone writes or dictates.
+                // Pictures would change their size every time otherwise.
+                property real postRoom: 0
+                function measureRoom() {
+                    const writing=dictation.busy || !activeFocus && (chat.activeFocus || ui.tvEditing(compose))
+                    if (!chat.tv || height<=0 || (writing && postRoom)) return
+                    postRoom=height-(typingLine.visible ? 0 : typingLine.implicitHeight+footer.spacing)
+                }
+                onActiveFocusChanged: if (activeFocus) measureRoom()
+                onHeightChanged: { measureRoom(); chat.schedulePosition() }
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
                 onCountChanged: {
@@ -848,7 +857,7 @@ FocusScope {
             id: footer
             Layout.fillWidth: true; Layout.margins: chat.tv ? 0 : 12*chat.u; Layout.topMargin: 12*chat.u; spacing: 4
             visible: !!client.channelId
-            C.Label { text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
+            C.Label { id: typingLine; text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
             RowLayout {
                 visible: !!chat.editing
                 C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
@@ -882,16 +891,17 @@ FocusScope {
                     spacing: 10*chat.u
                     Rectangle {
                         implicitWidth: 12*chat.u; implicitHeight: implicitWidth; radius: width/2
-                        color: dictation.listening ? "#ef5350" : ui.accent
+                        color: dictation.listening && dictation.hearing ? "#ef5350" : ui.accent
                     }
                     C.Label {
                         textFormat: Text.PlainText
-                        text: dictation.listening ? qsTr("Listening…") : qsTr("Finishing…")
+                        text: !dictation.listening ? qsTr("Finishing…") : dictation.hearing ? qsTr("Listening…") : qsTr("Starting…")
                         color: ui.fg; font.bold: true; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
                     }
                     C.Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: dictation.preview || (dictation.listening ? qsTr("Release to add to your draft") : "")
+                        text: dictation.preview || (!dictation.listening ? "" : dictation.hearing ?
+                              qsTr("Release to add to your draft") : qsTr("Wait for the red light, then speak"))
                         textFormat: Text.PlainText; elide: Text.ElideLeft
                         color: dictation.preview ? ui.fg : ui.muted; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
                     }

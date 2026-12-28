@@ -132,9 +132,9 @@ Open a channel, message or thread. Hold **● Record** on the HP MCE or TV remot
 
 Under **Settings → Voice and video → Microphone**, leave **System default** selected to follow KDE, or choose a specific input for Matty. On TV press **OK**, browse with **Left** and **Right**, then press **OK** to save. **Back** cancels. The choice applies to dictation, direct Mumble and bridge calls. Changing it stops capture and mutes your call. If the selected device is unavailable, reconnect it or pick another. Matty keeps the choice on this device and omits it from exported settings and Qubes templates.
 
-The listening bar shows provisional words. Release to stop the microphone and add the final text at the cursor. Review it before sending. A hold ends automatically after two minutes. Leaving the conversation, changing the draft or switching away cancels unfinished speech. Mute an active Mumble call first.
+Speak at your normal pace once the dot in the listening bar turns red. The bar shows provisional words. Release to add the final text at the cursor, with punctuation. Review it before sending. Names of members and channels help Matty to spell them. Its own videos and streams stay silent while you hold the key. Turn down other programs, or the TV drowns your voice. A hold ends automatically after two minutes. Leaving the conversation, changing the draft or switching away cancels unfinished speech. Mute an active Mumble call first.
 
-The Fedora RPM includes a small [US English Vosk model](https://alphacephei.com/vosk/models). Matty processes microphone audio in memory on this device. It does not save or upload the audio. The resulting text follows the same draft and typing indicator settings as typed text. In Qubes, attach a microphone to the AppVM only when you want to dictate. Template setup needs no microphone or model download.
+The Fedora RPM includes an [English speech model by NVIDIA and Suno.ai](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m). Matty processes microphone audio in memory on this device. It does not save or upload the audio. The resulting text follows the same draft and typing indicator settings as typed text. In Qubes, attach a microphone to the AppVM only when you want to dictate. Template setup needs no microphone or model download.
 
 ### HP Media Center number pad
 
@@ -225,7 +225,7 @@ You can attach up to ten files. Supported local recording files can be up to 1 G
 
 Each media upload gets a fresh 128-bit random name with the final format’s extension. Matty removes source tags, camera details, timestamps, location data, attached cover art, chapters and embedded thumbnails from supported media. It can refuse files it cannot clean safely, including videos with separate subtitle tracks. It does not redact faces, visible text or sound. Technical details needed for playback, such as dimensions, duration, rotation, codec and animation timing, remain. Removing color profiles may change how wide-gamut colors appear. Remuxing may remove embedded captions or HDR enhancement data.
 
-Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly.
+Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly. On Bigscreen, a picture that makes its post slightly taller than the chat is shown smaller, so that one press moves on to the next post. Press **OK** to see it in full.
 
 ### Organize conversations
 
@@ -348,4 +348,4 @@ The dedicated domains apply to the RPM launchers. With SELinux enabled, Matty re
 
 ## License
 
-Matty Plasma’s original code is dedicated to the public domain under [The Unlicense](../LICENSE). Bundled material retains its own terms. See the notices for [Mumble](../matty/Mumble-LICENSE), [emoji data](../matty/emoji-NOTICE.txt), [number-pad data](../matty/keypad-NOTICE.md), [word frequencies](../matty/wordfreq-NOTICE.md), [awards](../matty/awards/README.md) and the [speech model](../data/vosk-model-LICENSE).
+Matty Plasma’s original code is dedicated to the public domain under [The Unlicense](../LICENSE). Bundled material retains its own terms. See the notices for [Mumble](../matty/Mumble-LICENSE), [emoji data](../matty/emoji-NOTICE.txt), [number-pad data](../matty/keypad-NOTICE.md), [word frequencies](../matty/wordfreq-NOTICE.md), [awards](../matty/awards/README.md) and the [speech model](../data/speech-model-NOTICE.md).

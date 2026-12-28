@@ -9,6 +9,15 @@ Column {
     signal openRequested(int position)
     signal saveRequested(var file)
     signal gifStateChanged()
+    // One for the full size. The rows and their tiles shrink, the gaps do not.
+    property real shrink: 1
+    property real fullHeight: 0
+    readonly property real gaps: Math.max(0, pairs.count-1)*spacing
+    function measure() {
+        let sum = 0
+        for (let i=0; i<pairs.count; ++i) sum += pairs.itemAt(i)?.fullHeight ?? 0
+        fullHeight = sum
+    }
     spacing: 6*ui.scale
 
     function itemAt(index) {
@@ -19,6 +28,8 @@ Column {
     Repeater {
         id: pairs
         model: Math.ceil(strip.files.length/2)
+        onItemAdded: strip.measure()
+        onItemRemoved: strip.measure()
         Row {
             id: pair
             required property int index
@@ -27,8 +38,10 @@ Column {
             spacing: 8*ui.scale
             readonly property real available: strip.width - (rightTile ? spacing : 0)
             readonly property real combined: (leftTile?.aspect || 0) + (rightTile?.aspect || 0)
-            readonly property real frameHeight: combined ?
-                Math.max(0, Math.min(300*ui.scale, available / combined)) : 0
+            readonly property real fullHeight: combined ?
+                Math.max(1, Math.min(300*ui.scale, available / combined)) : 1
+            readonly property real frameHeight: Math.max(1, fullHeight*strip.shrink)
+            onFullHeightChanged: strip.measure()
 
             Repeater {
                 // A reaction, avatar update or history refresh can replace
@@ -47,7 +60,7 @@ Column {
                     required property int index
                     file: strip.files[2*pair.index + index] || ({})
                     inView: strip.inView
-                    height: Math.max(1, pair.frameHeight)
+                    height: pair.frameHeight
                     width: Math.max(1, pair.frameHeight*aspect)
                     onGifReadyChanged: strip.gifStateChanged()
                     onOpenRequested: strip.openRequested(2*pair.index + index)

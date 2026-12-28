@@ -106,7 +106,7 @@ class Twitch(QObject):
         self.client = weakref.proxy(client)
         self._owner = self._browser = None
         self._login = ""
-        self._muted = self._aside = False
+        self._muted = self._aside = self._hushed = False
         self._still = ""
         self._serial = 0
         self._timeout = QTimer(self, singleShot=True, interval=20000)
@@ -207,11 +207,22 @@ class Twitch(QObject):
 
     @Slot()
     def toggleMute(self):
+        self._hushed = False
         if self._browser:
             self._browser.unmute() if self._muted else self._browser.protectOutput()
 
+    def hush(self, on):
+        """Silent while someone dictates. A mute from elsewhere in the meantime stays."""
+        if on and self._browser and not self._muted:
+            self._browser.protectOutput()
+            self._hushed = True
+        elif not on and self._hushed:
+            self._hushed = False
+            self._browser.unmute()
+
     @Slot(result=bool)
     def protectOutput(self):
+        self._hushed = False
         if not self.active:
             return False
         if self._browser:
@@ -233,7 +244,7 @@ class Twitch(QObject):
             plugin.imagesChanged.disconnect(self.detailsChanged)
         self._owner = None
         self._login = ""
-        self._muted = self._aside = False
+        self._muted = self._aside = self._hushed = False
         self._still = ""
         browser, self._browser = self._browser, None
         if browser:

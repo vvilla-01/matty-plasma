@@ -10,7 +10,7 @@ Use the distribution's Qt bindings so Kirigami, KDE controls and Plasma Bigscree
 sudo dnf install python3-pyside6 python3-gobject python3-cryptography python3-protobuf \
   qt6-qtdeclarative qt6-qtsvg qt6-qtwebsockets qt6-qtmultimedia qt6-qtwebengine \
   kf6-kirigami kf6-syntax-highlighting kf6-qqc2-desktop-style kf6-knotifications breeze-icon-theme \
-  libsecret libseccomp xdg-dbus-proxy openssl opus vosk-api-devel /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
+  libsecret libseccomp xdg-dbus-proxy openssl opus python3-onnxruntime python3-numpy /usr/bin/ffmpeg /usr/bin/ffprobe gstreamer1-plugins-base gstreamer1-plugins-good \
   gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-libs libnice-gstreamer1
 ./matty-plasma --demo
 ```
@@ -89,6 +89,7 @@ python3 tools/check_profile.py --bigscreen
 python3 tools/check_tv.py
 python3 tools/check_tv.py --desktop
 python3 tools/check_tv_setup.py
+python3 tools/check_tv_pictures.py
 python3 tools/check_remote.py
 python3 tools/check_people.py
 python3 tools/check_servers.py --desktop
@@ -113,21 +114,36 @@ The category and channel administration tests use sample workspaces and loopback
 
 ## Offline dictation
 
-Fedora 45 ships `/usr/lib64/libvosk.so` in [vosk-api-devel](https://packages.fedoraproject.org/pkgs/vosk-api/vosk-api-devel/fedora-45.html). DNF also installs OpenFst. The Matty RPM supplies [Alpha Cephei’s US English model](https://alphacephei.com/vosk/models), `vosk-model-small-en-us-0.15`, under `/usr/share/matty-plasma-speech/`. The upstream README remains in the model directory. The copyright notice and Apache 2.0 license ship as `data/vosk-model-LICENSE` in the source tree and as an RPM license file.
+The RPM supplies [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m), an English model by NVIDIA and Suno.ai with punctuation and capitals, under `/usr/share/matty-plasma-speech/`. It is the 8-bit ONNX export of the [sherpa-onnx project](https://github.com/k2-fsa/sherpa-onnx). Fedora's `python3-onnxruntime` runs it. Matty needs nothing else of sherpa-onnx. The attribution is in [data/speech-model-NOTICE.md](../data/speech-model-NOTICE.md), which is also an RPM license file.
 
-The standalone `matty/dictation_worker.py` process reads 16 kHz mono signed 16-bit little-endian PCM from standard input. It emits one JSON object per line with a `partial` draft or a `final` transcript. Recognition runs locally without a network connection. A source checkout or per-user install uses the same system library and model paths. Install the system RPM to provide both before testing dictation from the checkout.
+`matty/dictation.py` owns the microphone and one session. The standalone `matty/dictation_worker.py` process owns recognition, without a network connection. It reads one line of JSON with names to expect from standard input, then 16 kHz mono signed 16-bit little-endian PCM until the end. It emits one JSON object per line with a `partial` draft or the `final` transcript. A source checkout or per-user install uses the same system library and model paths. Install the system RPM to provide both before testing dictation from the checkout.
+
+- The model hears whole sentences. The worker therefore repeats the part since the last longer pause for each draft and once more after the release. Drafts take at most half of its time, so a slow computer shows fewer of them and still gets the same final text.
+- `Speller` turns the model's letters into words. It prefers words of `keypad-en.txt` and the names of members and channels when the sound allows several readings.
+- Qt keeps only 250 ms of microphone sound by default. It drops the rest without an error whenever the interface is busy for longer. `microphone()` asks for four seconds.
+- Capture goes on for 350 ms after the release, because people let go during the last word.
+- `Hush` silences Matty's own video, live stream and Twitch sound while the microphone is open. It leaves the mute buttons, other programs and calls alone.
+
+To compare models, use recordings with transcripts and add an echo and a second voice before counting wrong words. On 120 read sentences from [FLEURS](https://huggingface.co/datasets/google/fleurs) the word error rate was as follows on 28 December 2026. The room is a simulated echo of 0.45 seconds.
+
+| Model | Clear | Room and TV 12 dB below the voice | Room, 1.4 times as fast |
+| --- | --- | --- | --- |
+| Vosk small US English 0.15, up to 0.41.0 | 21.8% | 48.0% | 42.4% |
+| Parakeet TDT-CTC 110M with `Speller` | 6.6% | 16.9% | 13.1% |
+
+These numbers come from recordings, not from a television, its microphone or a remote.
 
 ## Build the local RPM
 
 Use a Fedora build environment with `rpm-build`, `desktop-file-utils`, `appstream`, `python3`, `coreutils`, `bzip2`, `make`, `systemd-devel` and `selinux-policy-devel`. Start in the extracted source tree with the project archive in its parent directory. For a new archive, run `tools/archive.sh` from a clean checkout. It writes the archive there and excludes developer caches, local dependencies and repository metadata.
 
-The build takes the project archive as `Source0` and the unmodified model ZIP as `Source1`. Fetch the model once on a connected machine and check its SHA-256 digest.
+The build takes the project archive as `Source0` and the unmodified model archive as `Source1`. Fetch the model once on a connected machine and check its SHA-256 digest.
 
 ```sh
-curl --fail --location --proto '=https' \
-  --output ../vosk-model-small-en-us-0.15.zip \
-  https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  ../vosk-model-small-en-us-0.15.zip' | sha256sum --check -
+name=sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2
+curl --fail --location --proto '=https' --output "../$name" \
+  "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name"
+echo "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b  ../$name" | sha256sum --check -
 ```
 
 For an offline builder, copy both archives into the parent directory before continuing. The spec repeats the checksum verification during `%prep` and extracts the verified model during `%install`. No download takes place during the build or on first launch.

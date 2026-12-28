@@ -1,121 +1,243 @@
 """The offline transcript protocol does not need a microphone or a Qt session."""
 
+import importlib.util
 import io
-import itertools
 import json
+import math
+import queue
 import subprocess
 import sys
+import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from matty import dictation_worker as worker
 
+TOKENS = ["<unk>", "▁hey", "▁fin", "▁thin", "▁Kai", "n", "to", "do", ".", "▁", "▁The", "▁the", "<blk>"]
+ENGINE = importlib.util.find_spec("onnxruntime") is not None
+if ENGINE:
+    import numpy as np
 
-class DictationWorkerTests(unittest.TestCase):
+
+def heard(*rows):
+    """Rows of the model's answer. Each names its letters and their chances, and the gap gets the rest."""
+    table = np.full((len(rows), len(TOKENS)), 1e-9)
+    for line, row in zip(table, rows, strict=True):
+        for token, chance in row.items():
+            line[TOKENS.index(token)] = chance
+        line[-1] = max(1e-9, 1 - sum(row.values()))
+    return np.log(table).astype("f4")
+
+
+GAP = {}
+
+
+@unittest.skipUnless(ENGINE, "ONNX Runtime required")
+class SpellerTests(unittest.TestCase):
     def setUp(self):
-        self.lib = Mock()
-        self.lib.vosk_model_new.return_value = 31
-        self.lib.vosk_recognizer_new.return_value = 72
-        self.accept = self.lib.vosk_recognizer_accept_waveform
-        self.accept.return_value = 0
-        self.partial = self.lib.vosk_recognizer_partial_result
-        self.partial.return_value = b'{"partial":""}'
-        self.final = self.lib.vosk_recognizer_final_result
-        self.final.return_value = b'{"text":""}'
-        self.output = io.StringIO()
+        self.words = {"hey", "fin", "thin", "do", "the"}
 
-    def run_audio(self, data, clock=None):
-        with patch.object(worker, "_library", return_value=self.lib), patch.object(worker, "time") as timer:
-            timer.monotonic.side_effect = itertools.count() if clock is None else clock
-            worker.transcribe(io.BytesIO(data), self.output)
+    def text(self, rows, *names):
+        return worker.Speller(TOKENS, self.words, names).text(heard(*rows))
+
+    def test_a_letter_counts_once_until_a_gap(self):
+        self.assertEqual(self.text([{"▁fin": 1}, {"▁fin": 1}, GAP, {"n": 1}, {"n": 1}]), "finn")
+        self.assertEqual(self.text([{"▁fin": 1}, {"n": 1}, GAP, {"n": 1}]), "finnn")
+        self.assertEqual(self.text([GAP] * 3), "")
+        self.assertEqual(self.text([]), "")
+
+    def test_real_words_win_a_close_call(self):
+        rows = [{"▁hey": 1}, GAP, {"▁the": 0.9}, {"do": 0.6}]
+        # "thedo" is no word, so the gap that was almost as likely is taken.
+        self.assertEqual(self.text(rows), "hey the")
+        self.assertEqual(self.text([{"▁hey": 1}, GAP, {"▁the": 0.9}, {"do": 0.999}]), "hey thedo")
+
+    def test_names_from_the_server_win_and_keep_their_spelling(self):
+        rows = [{"▁Kai": 1}, {"to": 0.3, "do": 0.6}]
+        self.assertEqual(self.text(rows), "Kaido")
+        self.assertEqual(self.text(rows, "KaiTo"), "KaiTo")
+        self.assertEqual(self.text([{"▁hey": 1}, {"▁thin": 0.8, "▁fin": 0.2}], "Fin"), "hey fin")
+
+    def test_marks_follow_their_word_without_a_space(self):
+        self.assertEqual(self.text([{"▁hey": 1}, {"▁": 1}, {".": 1}, {"▁The": 1}]), "hey. The")
+        self.assertEqual(self.text([{"▁hey": 1}, {".": 1}, {"▁": 1}, {".": 1}]), "hey.")
+
+    def test_equal_spellings_add_up(self):
+        # Neither way to say "hey" is the single likeliest path, but together they are.
+        rows = [{"▁hey": 0.55}, {"▁hey": 0.55}]
+        best = worker.Speller(TOKENS, self.words)
+        self.assertEqual(best.text(heard(*rows)), "hey")
+        self.assertAlmostEqual(worker._either(math.log(0.25), math.log(0.5)), math.log(0.75))
+        self.assertEqual(worker._either(-math.inf, -2.0), -2.0)
+        self.assertEqual(worker._either(-math.inf, -math.inf), -math.inf)
+
+
+class JoinedTests(unittest.TestCase):
+    def test_a_sentence_goes_on_in_lower_case(self):
+        for before, text, result in (
+            ("", "See you there.", "See you there."),
+            ("on my way.", "See you there.", "See you there."),
+            ("on my way", "And I'm early.", "and I'm early."),
+            ("I think ", "I'll go.", "I'll go."),
+            ("ask", "Taylor.", "Taylor."),
+            ("really? ", "The best", "The best"),
+            ("", ". The best", "The best"),
+            ("> ", "The best", "The best"),
+        ):
+            with self.subTest(before=before, text=text):
+                self.assertEqual(worker.joined(before, text), result)
+
+
+class Slow(io.RawIOBase):
+    """A pipe that delivers one part at a time, when the test says so."""
+
+    def __init__(self, *names):
+        self.parts = queue.Queue()
+        self.line = json.dumps(names).encode() + b"\n"
+
+    def readline(self, limit=-1):
+        return self.line
+
+    def read1(self, size):
+        return self.parts.get(timeout=5)
+
+
+@unittest.skipUnless(ENGINE, "ONNX Runtime required")
+class ProtocolTests(unittest.TestCase):
+    def setUp(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        (folder / "tokens.txt").write_text("".join(f"{t} {i}\n" for i, t in enumerate(TOKENS)), "utf-8")
+        words = folder / "words.txt"
+        words.write_text("439 hey\n346 fin\n843 the\n", "utf-8")
+        self.enterContext(patch.multiple(worker, MODEL=folder, WORDS=words))
+        self.output = io.StringIO()
+        self.asked = []
+
+    def answer(self, rows):
+        """An engine that gives each of these in turn, and the last one from then on."""
+        rows, test = list(rows), self
+
+        class Engine:
+            def rows(self, pcm, recording=None):
+                test.asked.append((len(pcm), recording is not None))
+                return rows.pop(0) if len(rows) > 1 else rows[0]
+
+        return Engine
+
+    def lines(self):
         return [json.loads(line) for line in self.output.getvalue().splitlines()]
 
-    def test_endpoints_keep_previous_words_but_replace_partial_words(self):
-        self.accept.side_effect = [0, 0, 1, 0, 0]
-        self.partial.side_effect = [
-            b'{"partial":"meet"}',
-            b'{"partial":"meet"}',
-            b'{"partial":"at too"}',
-            b'{"partial":"at two"}',
-        ]
-        self.lib.vosk_recognizer_result.return_value = b'{"text":" meet  me "}'
-        self.final.return_value = b'{"text":"at two"}'
-        block = bytes(worker.CHUNK)
-        result = self.run_audio(block * 4 + b"\x00\x01")
+    def test_drafts_while_speaking_and_the_final_text_from_all_of_it(self):
+        source = Slow("Finn")
+        hey, both = heard({"▁hey": 1}), heard({"▁hey": 1}, GAP, {"▁fin": 1}, {"n": 0.4})
+        engine = self.answer([hey, hey, both, both])
+        thread = threading.Thread(target=worker.transcribe, args=(source, self.output, engine))
+        thread.start()
+        for turn in range(1, 4):
+            source.parts.put(bytes(worker.STEP))
+            for _ in range(500):
+                if len(self.asked) >= turn:
+                    break
+                threading.Event().wait(0.01)
+        source.parts.put(bytes(100))
+        source.parts.put(b"")
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        # A draft that did not change is not sent again.
+        self.assertEqual(self.lines(), [{"partial": "hey"}, {"partial": "hey Finn"}, {"final": "hey Finn"}])
         self.assertEqual(
-            result,
-            [
-                {"partial": "meet"},
-                {"partial": "meet me"},
-                {"partial": "meet me at too"},
-                {"partial": "meet me at two"},
-                {"final": "meet me at two"},
-            ],
-        )
-        self.accept.assert_called_with(72, b"\x00\x01", 2)
-        self.lib.vosk_recognizer_new.assert_called_once_with(31, 16_000)
-        self.assertEqual(
-            self.lib.mock_calls[-2:], [call.vosk_recognizer_free(72), call.vosk_model_free(31)]
+            self.asked, [(worker.STEP * n, True) for n in (1, 2, 3)] + [(3 * worker.STEP + 100, False)]
         )
 
-    def test_throttle_queued_audio_without_losing_the_last_word(self):
-        self.partial.return_value = b'{"partial":"how"}'
-        self.final.return_value = b'{"text":"how soon"}'
-        result = self.run_audio(bytes(worker.CHUNK * 4), itertools.repeat(5.0))
-        self.assertEqual(result, [{"partial": "how"}, {"final": "how soon"}])
-        self.assertEqual(self.accept.call_count, 4)
-        self.partial.assert_called_once()
+    def test_a_short_recording_needs_no_draft(self):
+        source = io.BytesIO(b"[]\n" + bytes(3200))
+        worker.transcribe(source, self.output, self.answer([heard({"▁hey": 1})]))
+        self.assertEqual(self.lines(), [{"final": "hey"}])
 
-    def test_silence_has_no_interim_and_one_empty_final(self):
-        self.assertEqual(worker.LIMIT, 125 * 16_000 * 2)
-        self.assertEqual(self.run_audio(bytes(worker.LIMIT)), [{"final": ""}])
+    def test_a_long_recording_is_divided_at_a_pause(self):
+        speaker = heard(*[{"▁hey": 1}, GAP] * 80, *[GAP] * 10, {".": 1}, {"▁The": 1})
+        source = Slow()
+        engine = self.answer([speaker, heard({"▁the": 1})])
+        thread = threading.Thread(target=worker.transcribe, args=(source, self.output, engine))
+        thread.start()
+        source.parts.put(bytes(len(speaker) * worker.FRAME * 2))
+        for _ in range(500):
+            if self.output.getvalue():
+                break
+            threading.Event().wait(0.01)
+        source.parts.put(b"")
+        thread.join(5)
+        # The full stop came only after the pause, and still belongs before it.
+        text = " ".join(["hey"] * 80) + ". "
+        self.assertEqual(self.lines(), [{"partial": text + "The"}, {"final": text + "the"}])
+        middle = (159 + 170) // 2
+        self.assertEqual(self.asked[-1], ((len(speaker) - middle) * worker.FRAME * 2, False))
 
-    def test_odd_trailing_byte_and_oversize_stream_are_rejected(self):
-        for size in (worker.CHUNK + 1, worker.LIMIT + 2):
-            with self.subTest(size=size), self.assertRaises(ValueError):
-                self.run_audio(bytes(size))
-        self.final.assert_not_called()
+    def test_where_to_divide(self):
+        blank = len(TOKENS) - 1
+        said, gap = heard({"▁hey": 1}), heard(GAP)
+
+        def rows(*lengths):
+            return np.concatenate([said if n % 2 == 0 else gap for n, size in enumerate(lengths) for _ in range(size)])
+
+        self.assertEqual(worker._pause(rows(100, 20), blank), 0)
+        self.assertEqual(worker._pause(rows(160, 4), blank), 0)
+        self.assertEqual(worker._pause(rows(100, 20, 40), blank), 110)
+        self.assertEqual(worker._pause(rows(10, 40, 200), blank), 0)
+        # Without any pause, the longest gap has to do.
+        self.assertEqual(worker._pause(rows(100, 2, 50, 4, 100, 1, 50), blank), 154)
+        self.assertEqual(worker._pause(rows(worker.LONGEST), blank), worker.LONGEST)
+
+    def test_invalid_sound_and_names_leave_no_text(self):
+        engine = self.answer([heard({"▁hey": 1})])
+        for data in (
+            b"[]\n" + bytes(worker.STEP + 1),
+            b"[]\n" + bytes(worker.LIMIT + 2),
+            b"{}\n",
+            b'["a b"]\n',
+            b"[3]\n",
+            b"",
+        ):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                worker.transcribe(io.BytesIO(data), self.output, engine)
+        self.assertNotIn("final", self.output.getvalue())
+
+    def test_a_failed_model_never_commits_a_draft(self):
+        class Engine:
+            def rows(self, pcm, recording=None):
+                raise RuntimeError
+
+        with self.assertRaises(RuntimeError):
+            worker.transcribe(io.BytesIO(b"[]\n" + bytes(worker.STEP)), self.output, Engine)
         self.assertEqual(self.output.getvalue(), "")
 
-    def test_decoder_failure_never_commits_partial_as_final(self):
-        self.partial.return_value = b'{"partial":"not done"}'
-        self.accept.side_effect = [0, -1]
-        with self.assertRaises(RuntimeError):
-            self.run_audio(bytes(worker.CHUNK * 2))
-        self.assertEqual(json.loads(self.output.getvalue()), {"partial": "not done"})
-        self.final.assert_not_called()
-        self.lib.vosk_recognizer_free.assert_called_once_with(72)
-        self.lib.vosk_model_free.assert_called_once_with(31)
-
-    def test_missing_model_never_calls_native_recognizer_with_null(self):
-        self.lib.vosk_model_new.return_value = None
-        with self.assertRaises(RuntimeError):
-            self.run_audio(b"")
-        self.lib.vosk_recognizer_new.assert_not_called()
-        self.lib.vosk_model_free.assert_not_called()
-        self.assertEqual(self.output.getvalue(), "")
-
-    def test_failed_recognizer_releases_model_and_emits_nothing(self):
-        self.lib.vosk_recognizer_new.return_value = None
-        with self.assertRaises(RuntimeError):
-            self.run_audio(b"")
-        self.lib.vosk_model_free.assert_called_once_with(31)
-        self.lib.vosk_recognizer_free.assert_not_called()
-        self.assertEqual(self.output.getvalue(), "")
+    def test_the_end_of_the_recording_stops_a_draft(self):
+        source, options = Slow(), type("Options", (), {"terminate": False})()
+        recording = worker.Recording(source)
+        self.assertTrue(recording.begin(options))
+        source.parts.put(bytes(2))
+        self.assertTrue(recording.grown(2))
+        self.assertFalse(options.terminate)
+        source.parts.put(b"")
+        self.assertFalse(recording.grown(4))
+        self.assertTrue(options.terminate)
+        self.assertFalse(recording.begin(options))
 
     @unittest.skipUnless(
-        Path(worker.LIBRARY).is_file() and Path(worker.MODEL.decode()).is_dir(),
-        "Optional Fedora Vosk library and Matty speech model required",
+        (Path("/usr/share/matty-plasma-speech/parakeet-tdt_ctc-110m-en") / "model.int8.onnx").is_file(),
+        "Matty speech model required",
     )
     def test_installed_engine_keeps_silence_and_errors_private(self):
-        for pcm, ok in ((bytes(32_000), True), (b"x", False)):
-            with self.subTest(valid=ok):
+        noise = np.random.default_rng(4).normal(0, 300, 24_000).astype("<i2").tobytes()
+        for pcm, ok in ((bytes(32_000), True), (noise, True), (b"", True), (bytes(300), True), (b"x", False)):
+            with self.subTest(size=len(pcm)):
                 result = subprocess.run(
                     [sys.executable, "-IB", worker.__file__],
-                    input=pcm,
+                    input=b'["Finn"]\n' + pcm,
                     capture_output=True,
-                    timeout=30,
+                    timeout=60,
                 )
                 self.assertEqual(result.returncode == 0, ok)
                 self.assertEqual(result.stderr, b"")

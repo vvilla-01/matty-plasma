@@ -390,6 +390,33 @@ class TwitchTests(unittest.TestCase):
         self.t.stop()
         self.assertFalse(self.t.muted)
 
+    def test_dictation_unmutes_only_what_it_muted(self):
+        self.t.hush(True)
+        self.t.hush(False)
+        self.watch()(ANSWER, "", 200, {})
+        browser, told = self.process.return_value, self.process.call_args.args[2]
+        self.t.hush(True)
+        browser.protectOutput.assert_called_once_with()
+        told("M")
+        self.t.hush(False)
+        browser.unmute.assert_called_once_with()
+        told("U")
+        # Headphones unplugged, or muted by hand, while someone dictates.
+        for other in (self.t.protectOutput, self.t.toggleMute):
+            self.t.hush(True)
+            told("M")
+            browser.unmute.reset_mock()
+            other()
+            browser.unmute.reset_mock()
+            self.t.hush(False)
+            browser.unmute.assert_not_called()
+            told("U")
+        # Already muted before.
+        told("M")
+        self.t.hush(True)
+        self.t.hush(False)
+        browser.unmute.assert_not_called()
+
     def test_bar_shows_the_owner_stream_and_keeps_its_last_picture(self):
         row = self.p._snapshot["streams"][0]
         row.update(handle="tw1", title="Dave plays")

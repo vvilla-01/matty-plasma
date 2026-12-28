@@ -73,7 +73,44 @@ Item {
             readyGifs = ready
     }
     signal viewRequested(var files, int position)
-    implicitHeight: items.implicitHeight+(compact ? (grouped ? 3 : 7) : grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
+    readonly property real edges: (compact ? (grouped ? 3 : 7) : grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
+    implicitHeight: items.implicitHeight+edges
+
+    // A picture that makes its post slightly taller than the timeline on a TV
+    // costs an extra press on the remote. Make it just small enough to fit,
+    // down to half its size. Pictures of much taller posts stay as they are.
+    readonly property real smallest: .5
+    property real shrink: 1
+    readonly property real wantedShrink: {
+        // Hidden children do not count, so ignore a hidden post altogether.
+        if (!visible || pooled) return 0
+        const room = tv && ListView.view ? ListView.view.postRoom || 0 : 0
+        if (!room) return 1
+        let pictures = galleryTiles.item?.fullHeight ?? 0
+        for (let i=0; i<inlineImages.count; ++i) {
+            const image = inlineImages.itemAt(i)
+            if (image?.visible) pictures += image.fullHeight
+        }
+        if (!pictures) return 1
+        // Add up the others here. The height of the whole post would make the
+        // size of the pictures depend on itself.
+        const rest = edges + stacked(items) + stacked(body) + (first ? dateLine.Layout.bottomMargin : 0) +
+            (galleryTiles.item?.gaps ?? 0)
+        const fit = (room-rest)/pictures
+        return fit >= 1 || fit < smallest ? 1 : fit
+    }
+    onWantedShrinkChanged: if (wantedShrink) shrink=wantedShrink
+    // The height of a column without its pictures or a further column.
+    function stacked(column) {
+        let sum = 0, count = 0
+        for (const child of column.children) {
+            if (!child.visible || child instanceof Repeater) continue
+            ++count
+            if (child !== galleryTiles && child !== main && child.fullHeight === undefined)
+                sum += Math.ceil(child.implicitHeight)
+        }
+        return sum + Math.max(0, count-1)*Math.ceil(column.spacing)
+    }
     HoverHandler { id: hover }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menuRequested(more) }
     TapHandler {
@@ -100,6 +137,7 @@ Item {
         anchors { left: parent.left; right: parent.right; leftMargin: 17*row.u; rightMargin: 17*row.u; verticalCenter: parent.verticalCenter }
         spacing: (row.compact ? 2 : 5)*row.u
         RowLayout {
+            id: dateLine
             visible: row.first
             Layout.fillWidth: true
             Layout.bottomMargin: 10*row.u
@@ -119,6 +157,7 @@ Item {
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.accent }
         }
         RowLayout {
+            id: main
             spacing: 12*row.u; Layout.fillWidth: true
             Item {
                 Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
@@ -127,6 +166,7 @@ Item {
                 TapHandler { onTapped: ui.profile(row.post.author) }
             }
             ColumnLayout {
+                id: body
                 Layout.fillWidth: true; spacing: (row.compact ? 1 : 4)*row.u
                 RowLayout {
                     visible: !row.grouped
@@ -236,8 +276,10 @@ Item {
                         playing: decoded && client.settings.autoplayGifs !== false
                         paused: decoded && !row.inView
                         readonly property real aspect: Math.max(1, sourceSize.width) / Math.max(1, sourceSize.height)
-                        Layout.preferredHeight: Math.max(1, Math.min(290 * row.u, width / aspect))
-                        Layout.maximumWidth: Math.max(1, Math.min(380, 290 * aspect) * row.u)
+                        readonly property real fullHeight:
+                            Math.max(1, Math.min(290 * row.u, Math.min(380 * row.u, body.width) / aspect))
+                        Layout.preferredHeight: Math.max(1, Math.min(fullHeight * row.shrink, width / aspect))
+                        Layout.maximumWidth: Math.max(1, Math.min(380, 290 * aspect) * row.u * row.shrink)
                         Layout.minimumWidth: 0
                         Layout.fillWidth: true
                         horizontalAlignment: Image.AlignLeft
@@ -283,6 +325,7 @@ Item {
                     sourceComponent: GalleryStrip {
                         files: row.galleryFiles
                         inView: row.inView
+                        shrink: row.shrink
                         onGifStateChanged: row.scheduleGifUpdate()
                         onOpenRequested: position => row.viewRequested(row.galleryFiles, position)
                         onSaveRequested: file => row.saveRequested(file)
