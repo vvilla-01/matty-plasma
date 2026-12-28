@@ -20,6 +20,7 @@ else:
 
 class LoadAhead(unittest.TestCase):
     setUp = fixture.EncryptedMedia.setUp
+    collect = fixture.EncryptedMedia.collect
     drain = fixture.EncryptedMedia.drain
     enable = fixture.EncryptedMedia.enable
 

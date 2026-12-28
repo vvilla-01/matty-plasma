@@ -90,6 +90,7 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(bob["live"])
         self.assertTrue(self.p.person("u-dave")["live"])
         self.assertIn("Best Clipper, all time", bob["awards"])
+        self.assertIn(dict(art="clip_best", studs=0, label="Best Clipper, all time"), bob["badges"])
         self.assertTrue(self.p.plans[0]["attending"])
         self.assertEqual(self.p.person("acboss00000000000000000000")["activity"], "Playing Factorio")
         self.p.selectSection(BOARDS)
