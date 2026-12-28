@@ -23,8 +23,13 @@ SCORE = {
 }
 
 
-def render(name):
-    peak, duration, notes = SCORE[name]
+# A new message has to be heard from behind other windows, so it is a little louder
+# than the call sounds. Two notes, a fourth apart, in the timbre of the other cues.
+MESSAGE = {"new": (0.19, 460, [(0, 890, 880, 0.75), (96, 1185, 1174.66, 1)])}
+
+
+def render(name, score=SCORE):
+    peak, duration, notes = score[name]
     samples = [0.0] * (duration * RATE // 1000)
     for onset, start, end, gain in notes:
         first = onset * RATE // 1000
@@ -55,6 +60,8 @@ if __name__ == "__main__":
     cues = {key: render(key) for key in SCORE}
     for key, pcm in cues.items():
         write(DEST / f"ui_{key}.wav", pcm)
+    cues["message"] = render("new", MESSAGE)
+    write(DEST / "message_new.wav", cues["message"])
     if args.demo:
         pause = bytes(RATE * 2 * 420 // 1000)
         write(args.demo, pause.join(cues.values()) + pause)

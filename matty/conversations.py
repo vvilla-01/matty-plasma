@@ -16,6 +16,11 @@ def is_direct(channel):
     return channel.get("type") in ("D", "G")
 
 
+def muted(member):
+    props = member.get("notify_props")
+    return isinstance(props, dict) and props.get("mark_unread") == "mention"
+
+
 def unread(channel, member, collapsed):
     """Older servers may omit the separate top-level counters."""
     roots = collapsed and "msg_count_root" in member and "total_msg_count_root" in channel
@@ -23,9 +28,9 @@ def unread(channel, member, collapsed):
     total = number(channel.get("total_msg_count" + suffix))
     read = number(member.get("msg_count" + suffix))
     mentions = number(member.get("mention_count" + suffix, member.get("mention_count")))
-    props = member.get("notify_props")
-    muted = isinstance(props, dict) and props.get("mark_unread") == "mention"
-    return dict(unread=total > read, mentions=mentions, muted=muted, unreadCount=max(0, total - read))
+    return dict(
+        unread=total > read, mentions=mentions, muted=muted(member), unreadCount=max(0, total - read)
+    )
 
 
 def categories(payload):

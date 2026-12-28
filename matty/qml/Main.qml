@@ -73,6 +73,7 @@ C.ApplicationWindow {
     }
     // Top to bottom: the call, one live player, a chat video.
     readonly property Item liveBar: playback.visible ? playback : twitchPlayback.visible ? twitchPlayback : null
+    function showSounds(item) { soundboard.openFrom(item) }
     function aboveLive() { if (inCall) callBar.enter() }
     function aboveAttachment() {
         if (liveBar) liveBar.focusControls()
@@ -452,7 +453,7 @@ C.ApplicationWindow {
             finder.clearSession()
             preferences.restoreItem = null
             directPane.returnTo = null
-            for (const popup of [preferences,directPane,voiceLogin,quitTv,restore,openLink])
+            for (const popup of [preferences,directPane,voiceLogin,quitTv,restore,openLink,soundboard])
                 ui.dismissForSwitch(popup)
             openLink.message = ""
             setup.reset()
@@ -463,6 +464,7 @@ C.ApplicationWindow {
             openLink.open()
         }
     }
+    Soundboard { id: soundboard }
     TvQuit { id: quitTv }
     TvKeyboard { id: keyboard }
     TvKeypad { id: remoteTyping }
@@ -496,7 +498,7 @@ C.ApplicationWindow {
             readonly property string micStatus: !ui.inCall ? "" : micOn ? qsTr("Mic on") : ui.call.deafened ? qsTr("Deafened") :
                 mumble.active && mumble.holdMode ? qsTr("Hold F8 to talk") : qsTr("Mic off")
             function controls() {
-                return [callOwner,channels,microphone,leave].filter(item=>item.visible && item.enabled)
+                return [callOwner,channels,sounds,microphone,leave].filter(item=>item.visible && item.enabled)
             }
             function enter() {
                 const first=controls()[0]
@@ -548,6 +550,14 @@ C.ApplicationWindow {
                 text: qsTr("Channels")
                 icon.name: "audio-headphones"
                 onClicked: ui.directVoice()
+            }
+            CallButton {
+                id: sounds
+                objectName: "callSounds"
+                visible: !ui.awayFromCall && plugin.soundboard.offered
+                text: qsTr("Soundboard")
+                icon.name: "music-note-16th"
+                onClicked: ui.showSounds(sounds)
             }
             CallButton {
                 id: microphone

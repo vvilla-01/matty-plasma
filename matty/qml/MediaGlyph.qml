@@ -44,6 +44,7 @@ Loader {
         case "like-liked": return "M12 20.5 C9 18 2.5 13.5 2.5 8.7 C2.5 3.2 9 1.8 12 6.8 C15 1.8 21.5 3.2 21.5 8.7 C21.5 13.5 15 18 12 20.5 Z"
         case "media-playback-start": return "M6 4 Q6 2 8 3 L21 11 Q22.5 12 21 13 L8 21 Q6 22 6 20 Z"
         case "media-playback-pause": return "M5 4 H9 V20 H5 Z M15 4 H19 V20 H15 Z"
+        case "music-note-16th": return "M9 18 V4 L20 2 V15.5 M9 9 L20 7 M9 18 A3 3 0 1 1 3 18 A3 3 0 1 1 9 18 M20 15.5 A3 3 0 1 1 14 15.5 A3 3 0 1 1 20 15.5"
         case "audio-volume-high": return "M3 9 H7 L12 5 V19 L7 15 H3 Z M16 8 Q20 12 16 16 M19 5 Q26 12 19 19"
         case "audio-volume-muted": return "M3 9 H7 L12 5 V19 L7 15 H3 Z M16 9 L22 15 M16 15 L22 9"
         case "view-refresh": return "M20 10 A8.2 8.2 0 1 0 19 17 M20 4 V10 H14"

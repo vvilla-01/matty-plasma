@@ -83,6 +83,7 @@ FocusScope {
             cards.selectedKey=""
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
+            ui.dismissForSwitch(streamEditor)
             share.title = share.kind = share.key = share.channelId = ""
             unlock.clear()
             order.popup.close()
@@ -106,7 +107,7 @@ FocusScope {
                    event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const item = root.Window.window.activeFocusItem
             const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Down
-            const header = [close, unreadButton, refresh, settings].filter(x => x.visible && x.enabled)
+            const header = [close, unreadButton, yours, refresh, settings].filter(x => x.visible && x.enabled)
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
@@ -183,6 +184,16 @@ FocusScope {
                       root.narrow ? String(client.unreadRows.length) : qsTr("%1 unread").arg(client.unreadRows.length)
                 hint: qsTr("Unread chats on all servers")
                 onClicked: ui.search("unread")
+                onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
+            }
+            Tool {
+                id: yours
+                objectName: "panelYourStream"
+                visible: root.linked && !plugin.demoMode && !plugin.appBlocked
+                icon.name: "document-edit"
+                text: root.narrow ? "" : qsTr("Your stream")
+                hint: qsTr("Edit your stream")
+                onClicked: streamEditor.edit()
                 onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
             }
             Tool {
@@ -924,6 +935,11 @@ FocusScope {
             plugin.share(kind, key, channelId)
             close()
         }
+    }
+    StreamEditor {
+        id: streamEditor
+        // What opened it may be gone by now.
+        onClosed: if (root.visible && !yours.visible) Qt.callLater(root.firstFocus)
     }
     ExtraSheet {
         id: unlink

@@ -15,7 +15,7 @@ except ImportError:
     raise SystemExit("Missing python3-libselinux. Use Fedora's /usr/bin/python3.") from None
 
 APP = "ceo.villa.MattyPlasma"
-AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".Autostart.desktop")
+AUTOSTART = Path("/etc/xdg/autostart") / (APP + ".desktop")
 NAME = "matty-plasma"
 HELPERS = {
     name: Path("/usr/libexec/matty-plasma-" + name)

@@ -26,6 +26,7 @@ DEFAULTS = {
     "notifications": True,
     "notifyAllDms": True,
     "activityBanners": True,
+    "messageSounds": "All",
     "previews": not QUBES,
     "stayOpen": False,
     "confirmLinks": True,
@@ -67,6 +68,7 @@ CHOICES = {
     "mode": ("Auto", "Desktop", "Bigscreen"),
     "theme": ("System", "Light", "Dim", "OLED"),
     "accent": ("System", "Blue", "Red"),
+    "messageSounds": ("All", "Mentions", "Off"),
 }
 
 

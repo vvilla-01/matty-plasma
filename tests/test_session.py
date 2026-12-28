@@ -185,6 +185,8 @@ class Mattermost:
             "/users/status/ids": [{"user_id": "otto", "status": "online"}],
             "/channels/town/posts": {"order": list(self.messages)[::-1], "posts": self.messages},
             "/channels/direct/posts": {"order": [], "posts": {}},
+            "/channels/town/members/me": {"channel_id": "town", "notify_props": {}},
+            "/channels/direct/members/me": {"channel_id": "direct", "notify_props": {}},
             "/users/logout": {"status": "OK"},
         }
         if path not in table:
@@ -932,6 +934,71 @@ class SessionTests(unittest.TestCase):
         self.assertIn(("PUT", path), [row[:2] for row in self.server.calls])
         self.assertEqual(set(c._active.alerts), {"sibling"})
         c.window = None
+
+    def test_which_new_messages_are_heard(self):
+        self.login()
+        c, heard = self.client, []
+        c.incoming.connect(heard.append)
+        c._settings["notifyAllDms"] = False
+        post = dict(HELLO, id="new1", create_at=1797000100450)
+        mention = {"mentions": '["iris"]'}
+
+        def arrives(expected, data=None, **changes):
+            heard.clear()
+            c._alert(dict(post, **changes), data or {})
+            self.assertEqual(heard, expected, changes)
+
+        arrives([False])
+        arrives([True], mention)
+        arrives([True], channel_id="direct")
+        arrives([], mention, user_id="iris")
+        arrives([], type="system_join_channel")
+        arrives([], delete_at=5)
+        for channel in c._channels:
+            channel["muted"] = True
+        arrives([])
+        arrives([], mention)
+        # A server lists the reader as mentioned in each direct message.
+        arrives([], mention, channel_id="direct")
+        for channel in c._channels:
+            channel["muted"] = False
+        # The chat that is being read stays quiet.
+        c.window = type("Active", (), {"isActive": lambda _: True})()
+        c.visibleChat = c.atEnd = True
+        arrives([], mention)
+        c.window = None
+
+    def test_a_team_that_was_not_opened_keeps_its_muted_channels_quiet(self):
+        self.login()
+        c, heard, asked = self.client, [], []
+        c.incoming.connect(heard.append)
+        account = c._active
+        request = account.request
+
+        def note(method, path, done, body=None):
+            if path.startswith("/channels/alerts"):
+                asked.append(done)
+                self.assertEqual((method, path), ("GET", "/channels/alerts/members/me"))
+            else:
+                request(method, path, done, body)
+
+        self.enterContext(patch.object(account, "request", note))
+        post = dict(HELLO, id="new1", channel_id="alerts", create_at=1797000100450)
+        elsewhere = {"team_id": "lab"}
+        quiet, loud = ({"notify_props": {"mark_unread": mark}} for mark in ("mention", "all"))
+        c._alert(post, elsewhere)
+        c._alert(dict(post, id="new2"), elsewhere)
+        self.assertEqual((heard, len(asked)), ([], 1))
+        asked[0](quiet, "")
+        c._alert(dict(post, id="new3"), elsewhere)
+        self.assertEqual((heard, len(asked)), ([], 1))
+        account._event("channel_member_updated", {"channelMember": "{}"})
+        c._alert(dict(post, id="new4"), elsewhere)
+        asked[1]({}, "Offline")
+        c._alert(dict(post, id="new5"), dict(elsewhere, mentions='["iris"]'))
+        asked[2](loud, "")
+        c._alert(dict(post, id="new6"), elsewhere)
+        self.assertEqual((heard, len(asked)), ([True, False], 3))
 
     def test_inline_notification_opens_channel_and_replies_in_thread(self):
         self.login()

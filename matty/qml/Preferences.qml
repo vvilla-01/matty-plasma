@@ -21,7 +21,7 @@ C.Dialog {
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
         {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,burnInProtection,members,colorNames]},
-        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
+        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,messageSounds,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
@@ -530,6 +530,24 @@ C.Dialog {
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
                     Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
                     Option { id: activityBanners; visible: !prefs.tv || prefs.section===1; key: "activityBanners"; enabled: client.settings.notifications; text: qsTr("Show new message banners inside Matty") }
+                    GridLayout {
+                        visible: !prefs.tv || prefs.section===1
+                        columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Sound for") }
+                        Choice {
+                            id: messageSounds
+                            readonly property var values: ["All","Mentions","Off"]
+                            key: "messageSounds"
+                            enabled: client.settings.notifications
+                            Accessible.name: qsTr("Sound for new messages")
+                            model: [qsTr("All new messages"),qsTr("Mentions and direct messages"),qsTr("No messages")]
+                            saved: values.indexOf(client.settings.messageSounds)
+                            chosen: index=>{
+                                client.setting("messageSounds",values[index])
+                                if (values[index]!=="Off" && !client.template) messageSound.play(false)
+                            }
+                        }
+                    }
                     Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
                     Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
                     Hint { visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
