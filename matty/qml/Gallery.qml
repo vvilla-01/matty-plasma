@@ -106,19 +106,23 @@ C.Popup {
         duration: Math.min(140,K.Units.longDuration)
         easing.type: Easing.OutCubic
     }
-    // Pages stand side by side and move together. The page that was left keeps
-    // its look until it is out of sight, also after a jump over many others.
+    // Pages stand side by side. This one is in the middle of the window, with
+    // a fraction on the way from one to the next.
+    property real place: 0
+    readonly property real step: stage.width+24*u
+    readonly property real slide: position<0 ? 0 : (position-place)*step
+    // The page that was left keeps its look until the next one has arrived.
     property int leaving: -1
     property var left: ({zoom:1,x:0,y:0})
+    // After a jump it stands where the neighbour of the new page would be.
+    property int stand: -1
+    // Pages beside this one are made ready while nothing moves.
     property int rest: 0
-    property real slide: 0
-    readonly property real step: stage.width+24*u
     readonly property Item page: pages.count>position ? pages.itemAt(position)?.item ?? null : null
     NumberAnimation {
         id: turn
         target: gallery
-        property: "slide"
-        to: 0
+        property: "place"
         easing.type: Easing.OutCubic
         onFinished: gallery.arrive()
     }
@@ -183,12 +187,15 @@ C.Popup {
         if (!ownWorkspace || index===position || index<0 || index>=files.length) return
         const before=position
         turn.stop()
-        if (before>=0) {
-            const way=index>before ? 1 : -1
+        if (before<0) place=index
+        else {
             left={zoom:shownZoom, x:shownX, y:shownY}
             leaving=before
-            // Fast paging starts each turn at the page itself, never at a gap.
-            slide=Math.max(-step, Math.min(step, slide+way*step))
+            stand=-1
+            if (Math.abs(index-before)>1 && Math.abs(index-place)>1.5) {
+                stand=index>before ? index-1 : index+1
+                place=stand+Math.max(-1, Math.min(1, place-before))
+            } else place=Math.max(index-2, Math.min(index+2, place))
         }
         position=-1
         quiet()
@@ -200,29 +207,30 @@ C.Popup {
     // Let the pages come to rest.
     function settle() {
         const time=K.Units.longDuration
-        if (!slide || time<=0) { arrive(); return }
-        turn.duration=Math.min(260, time*1.3)*Math.min(1, .4+.6*Math.abs(slide)/step)
+        const way=Math.abs(place-position)
+        if (!way || time<=0) { arrive(); return }
+        turn.to=position
+        turn.duration=Math.min(260, time*1.3)*Math.min(1, .4+.6*way)
         turn.restart()
     }
     function arrive() {
         turn.stop()
-        slide=0
-        leaving=-1
-        rest=Math.max(0,position)
+        rest=place=Math.max(0,position)
+        leaving=stand=-1
     }
-    // The page to the left (-1) or right (1), or -1 at the end.
-    function beside(way) {
-        if (leaving>=0 && (leaving>position)===(way>0)) return leaving
-        const index=position+way
-        return index>=0 && index<files.length ? index : -1
-    }
-    // Let go of the pages after a swipe with this speed in pixels per second.
-    function land(speed) {
-        const way=slide<0 ? 1 : -1
-        const next=beside(way)
-        const along=-speed*way
-        if (visible && next>=0 && along>-500 &&
-            (Math.abs(slide)>stage.width*.2 || (along>500 && Math.abs(slide)>20*u))) show(next)
+    // Let go of the pages after a drag from one place, with this movement and
+    // speed in pixels.
+    function land(from, moved, speed) {
+        const near=Math.round(from)
+        let to=near
+        if (Math.abs(speed)>500 && Math.abs(moved)>20*u) {
+            // A flick turns one page, or takes the movement back.
+            if (speed<0 && moved<0) to=near+1
+            else if (speed>0 && moved>0) to=near-1
+        } else if (from!==position) to=Math.round(place)
+        else if (Math.abs(place-from)>.2) to=place>from ? near+1 : near-1
+        to=Math.max(0, Math.min(files.length-1, to))
+        if (visible && to!==position) show(to)
         else settle()
     }
     function quiet() {
@@ -427,15 +435,12 @@ C.Popup {
                     readonly property bool current: index===gallery.position
                     readonly property bool leaving: !current && index===gallery.leaving
                     readonly property bool whole: index===gallery.position || index===gallery.leaving
-                    // -1 and 1 are the places beside the window. A page that
-                    // left by a jump takes the place of the real neighbour.
-                    readonly property int slot: current ? 0 : leaving ? (index<gallery.position ? -1 : 1) : index-gallery.position
-                    active: whole || Math.abs(index-gallery.rest)<=1
-                    visible: current || (Math.abs(slot)===1 && gallery.slide*slot<0 &&
-                                         (leaving || gallery.beside(slot)===index))
+                    readonly property int spot: leaving && gallery.stand>=0 ? gallery.stand : index
+                    active: whole || visible || Math.abs(index-gallery.rest)<=1
+                    visible: Math.abs(spot-gallery.place)<1 && (whole || index!==gallery.stand)
                     width: stage.width
                     height: stage.height
-                    x: slot*gallery.step+gallery.slide
+                    x: (spot-gallery.place)*gallery.step
                     sourceComponent: GalleryPage {
                         file: gallery.files[holder.index] || ({})
                         full: holder.whole
@@ -519,15 +524,16 @@ C.Popup {
                         // Move a large picture inside the window first. From
                         // its edge, or without anything to move, turn the page.
                         const room=gallery.spillX-(way>0 ? gallery.offsetX : -gallery.offsetX)
-                        swipe=gallery.files.length>1 && (gallery.slide!==0 ||
+                        swipe=gallery.files.length>1 && (gallery.slide ||
                               (across ? room<1 : !gallery.spillX && !gallery.spillY))
-                        if (swipe) turn.stop()
-                        base=gallery.slide
+                        if (swipe && gallery.stand>=0) gallery.arrive()
+                        else if (swipe) turn.stop()
+                        base=gallery.place
                         moved=speed=0
                     } else if (swipe) {
                         swipe=false
                         // A hand that rested before it let go does not throw.
-                        gallery.land(Date.now()-told<80 ? speed : 0)
+                        gallery.land(base, moved, Date.now()-told<80 ? speed : 0)
                     }
                 }
                 onTranslationChanged: delta=>{
@@ -536,9 +542,10 @@ C.Popup {
                     moved+=delta.x
                     speed=centroid.velocity.x
                     told=Date.now()
-                    const place=base+moved
-                    const free=gallery.beside(place<0 ? 1 : -1)>=0
-                    gallery.slide=Math.max(-gallery.step, Math.min(gallery.step, place*(free ? 1 : .2)))
+                    const to=base-moved/gallery.step
+                    const kept=Math.max(0, Math.min(gallery.files.length-1, to))
+                    // Give a little beyond the first and the last page.
+                    gallery.place=kept+(to-kept)*.2
                 }
             }
         }

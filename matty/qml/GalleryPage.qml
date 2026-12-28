@@ -12,7 +12,9 @@ Item {
     property real zoom: 1
     property real panX: 0
     property real panY: 0
-    readonly property string key: file.id ? file.inlineKey || "files/"+file.id : ""
+    readonly property string key: file.inlineKey || (file.id ? "files/"+file.id : "")
+    // Where its smaller copy may be, best first.
+    readonly property var copies: [file.preview || file.inlineKey, file.video ? "files/"+file.id+"/still" : "", file.miniature]
     readonly property int status: photo.status
     readonly property real density: Window.window?.devicePixelRatio || 1
     // Pixels of the original. The small copies are at most 1080 wide or high.
@@ -52,19 +54,19 @@ Item {
             fillMode: Image.Stretch
             playing: false
             function pick() {
-                const file=sheet.file
-                path=[file.preview, file.video ? "files/"+file.id+"/still" : "", file.miniature]
-                    .find(key=>key && media.holds(key)) || ""
+                const best=sheet.copies.find(key=>key && media.holds(key)) || ""
+                // A GIF has no smaller copy. Do not open the same one twice.
+                if (!sheet.full || best!==sheet.key) path=best
             }
             Component.onCompleted: pick()
             Connections {
                 target: sheet
-                function onFileChanged() { under.pick() }
+                function onCopiesChanged() { under.pick() }
             }
             Connections {
                 target: media
                 enabled: !under.exact
-                function onReady(key) { if (key===sheet.file.preview || key==="files/"+sheet.file.id+"/still") under.pick() }
+                function onReady(key) { if (sheet.copies.includes(key)) under.pick() }
             }
             visible: photo.status!==Image.Ready
         }

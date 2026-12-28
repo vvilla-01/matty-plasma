@@ -8,6 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import (
+    Q_ARG,
     Property,
     QBuffer,
     QCoreApplication,
@@ -235,6 +236,7 @@ class ViewerTests(unittest.TestCase):
             QTest.mouseMove(self.win, QPoint(x, 250), 4)
         QTest.qWait(60)
         self.assertAlmostEqual(self.get("slide"), -400, delta=1)
+        self.assertAlmostEqual(self.get("place"), 400 / self.get("step"), places=2)
         frame = self.win.grabWindow()
         ratio = frame.devicePixelRatio()
         # The first picture is red. The next one waits in the middle of its page.
@@ -274,6 +276,37 @@ class ViewerTests(unittest.TestCase):
         self.still()
         self.assertEqual(self.get("position"), 1)
 
+    def test_two_quick_flicks_turn_two_pages(self):
+        self.present()
+        for n in (1, 2):
+            QTest.mousePress(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(500, 250))
+            for x in range(480, 379, -20):
+                QTest.mouseMove(self.win, QPoint(x, 250), 8)
+            QTest.mouseRelease(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(380, 250))
+            self.assertEqual(self.get("position"), n)
+            self.assertGreater(self.get("slide"), 0)
+            QTest.qWait(90)
+        self.still()
+        # A movement that goes back before the hand lets go turns nothing.
+        QTest.mousePress(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(300, 250))
+        for x in [*range(320, 561, 20), *range(540, 459, -20)]:
+            QTest.mouseMove(self.win, QPoint(x, 250), 8)
+        QTest.mouseRelease(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(460, 250))
+        self.still()
+        self.assertEqual(self.get("position"), 2)
+
+    def test_jump_passes_no_page_in_between(self):
+        self.present(sizes=SIZES * 4)
+        self.gallery.metaObject().invokeMethod(self.gallery, "show", Q_ARG("QVariant", 9))
+        self.assertEqual((self.get("position"), self.get("leaving"), self.get("stand")), (9, 0, 8))
+        self.assertAlmostEqual(self.get("place"), 8, delta=0.3)
+        self.until(lambda: self.get("place") > 8.2)
+        QTest.keyClick(self.win, Qt.Key_Left)
+        self.assertEqual((self.get("position"), self.get("leaving"), self.get("stand")), (8, 9, -1))
+        self.still()
+        self.assertEqual((self.get("place"), self.get("rest")), (8, 8))
+        self.assertEqual([p[0] for p in self.client.pending], ["/files/p0", "/files/p9", "/files/p8"])
+
     def test_a_single_picture_does_not_swipe(self):
         self.present(sizes=SIZES[:1])
         self.drag((600, 250), (100, 250))
@@ -285,7 +318,7 @@ class ViewerTests(unittest.TestCase):
         for n in range(1, 12):
             QTest.keyClick(self.win, Qt.Key_Right)
             self.assertEqual(self.get("position"), n)
-            self.assertLessEqual(abs(self.get("slide")), self.get("step"))
+            self.assertLessEqual(abs(self.get("place") - n), 2)
             QTest.qWait(15)
         self.still()
         for n in range(10, -1, -1):
