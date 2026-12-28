@@ -180,6 +180,7 @@ C.Popup {
                 event.accepted=true
             }
             C.ScrollBar.vertical: C.ScrollBar {}
+            WheelScroll { view: names }
             delegate: C.AbstractButton {
                 id: who
                 objectName: "reactionUser"

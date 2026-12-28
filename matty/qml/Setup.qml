@@ -278,6 +278,7 @@ Rectangle {
                 clip: true
                 C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
                 C.ScrollBar.vertical.policy: setup.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded
+                WheelScroll { area: scroll }
                 onAvailableHeightChanged: Qt.callLater(setup.reveal)
                 ColumnLayout {
                     id: form
@@ -418,6 +419,7 @@ Rectangle {
                     Field { id: voiceAddress; objectName: "voiceAddress"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Mumble address, e.g. voice.example.org:64738") }
                     Field { id: voicePin; objectName: "voicePin"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Server certificate SHA-256 (optional)") }
                     C.ComboBox {
+                        wheelEnabled: false
                         id: kind; objectName: "loginMethod"; Layout.fillWidth: true; visible: setup.auth
                         Binding { target: kind.background; property: "visible"; value: false; when: setup.tv }
                         Binding { target: kind.indicator; property: "visible"; value: false; when: setup.tv }

@@ -447,7 +447,7 @@ Popup {
                     readonly property Item emojiSearch: query
                     readonly property int columns: Math.max(1, Math.floor(width / ((picker.gifMode ? 150 : picker.tileSize) * ui.scale)))
                     anchors.fill: parent
-                    anchors.rightMargin: picker.tv ? 5*picker.u : 16
+                    anchors.rightMargin: picker.tv ? 5*picker.u : 8
                     activeFocusOnTab: activeFocus || count > 0
                     clip: true
                     cellWidth: Math.floor(width / columns)
@@ -456,12 +456,7 @@ Popup {
                     reuseItems: true
                     cacheBuffer: 0
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {
-                        parent: grid.parent
-                        anchors.right: parent.right
-                        height: parent.height
-                        policy: picker.tv ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
-                    }
+                    WheelScroll { view: grid }
                     readonly property int pageRows: Math.max(1,Math.floor((height+2*picker.u)/cellHeight))
                     function move(key) {
                         const i=currentIndex

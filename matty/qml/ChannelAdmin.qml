@@ -264,6 +264,7 @@ C.Popup {
                 color: ui.muted
             }
             C.ScrollView {
+                id: editorFrame
                 Layout.fillWidth: true; Layout.fillHeight: true
                 Layout.minimumHeight: 55*sheet.u
                 clip: true
@@ -284,6 +285,7 @@ C.Popup {
                         border.width: editor.activeFocus ? 2 : 1; radius: 10*sheet.u
                     }
                 }
+                WheelScroll { area: editorFrame }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -347,6 +349,7 @@ C.Popup {
                 boundsBehavior: Flickable.StopAtBounds
                 model: sheet.service.rows
                 C.ScrollBar.vertical: C.ScrollBar {}
+                WheelScroll { view: list }
                 onCountChanged: {
                     if (count && currentIndex<0) currentIndex=0
                     if (count && sheet.people && back.activeFocus) sheet.focusList()

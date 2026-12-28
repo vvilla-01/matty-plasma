@@ -121,8 +121,10 @@ Item {
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
+        contentHeight: body.implicitHeight
         QQC.ScrollBar.horizontal.policy: QQC.ScrollBar.AlwaysOff
         QQC.ScrollBar.vertical.policy: root.tv ? QQC.ScrollBar.AlwaysOff : QQC.ScrollBar.AsNeeded
+        WheelScroll { area: scroller }
 
         GridLayout {
             id: body
