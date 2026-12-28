@@ -44,8 +44,14 @@ def moving(src):
     prefix = "data:image/webp;base64,"
     if not src.startswith(prefix):
         return False
-    header = base64.b64decode(src[len(prefix) : len(prefix) + 28])
-    return len(header) == 21 and header[12:16] == b"VP8X" and bool(header[20] & 2)
+    return moving_webp(base64.b64decode(src[len(prefix) : len(prefix) + 28]))
+
+
+def moving_webp(header):
+    """Whether these first bytes are of a WebP that announces animation."""
+    return (
+        len(header) >= 21 and header[:4] == b"RIFF" and header[8:16] == b"WEBPVP8X" and bool(header[20] & 2)
+    )
 
 
 def _decode_preview(src, box):

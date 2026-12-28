@@ -30,7 +30,7 @@ from .formatting import _web, beside_gifs, markdown
 from .offline import direct
 from .picture_encoding import avif_ready
 from .picture_info import probe
-from .pictures import PREVIEW_BOX, PreviewProvider, moving
+from .pictures import PREVIEW_BOX, PreviewProvider, moving, moving_webp
 from .storage import IMAGE_LIMIT
 
 
@@ -94,6 +94,11 @@ def image_source(data, pixels=40_000_000):
     if width * height > (min(pixels, 12_000_000) if kind == "gif" else pixels):
         return ""
     return f"data:image/{kind};base64," + base64.b64encode(data).decode()
+
+
+def gif_like(data):
+    """A GIF, or a WebP that moves: a site or the server can give one for the other."""
+    return data.startswith((b"GIF87a", b"GIF89a")) or moving_webp(data[:21])
 
 
 def _drawable(mime):
@@ -514,7 +519,7 @@ class Media(QObject):
             bound_reply(reply, COVER_LIMIT)
 
     @staticmethod
-    def _copied(data, error, status, headers, kinds):
+    def _copied(data, error, status, headers, kinds=b""):
         """Only what says it is a copy is one, not a page that some proxy answers with.
 
         A site can also give the server a WebP where it gives others what the address says.
@@ -591,7 +596,7 @@ class Media(QObject):
             # Nobody else may be asked then.
             if session != self.session or epoch != self.external_epoch:
                 return
-            copied = self._copied(data, error, status, headers, (b"GIF87a", b"GIF89a"))
+            copied = self._copied(data, error, status, headers) and gif_like(data)
             if copied or kind == "copy" or not self._has_none(error, status) or self.gifKey(url) != key:
                 got(data if copied else None, "" if copied else "GIF unavailable.", status, headers)
             else:
@@ -796,7 +801,7 @@ class Media(QObject):
             if external and (
                 not self.client.settings.get("remoteGifs")
                 or not isinstance(data, bytes)
-                or not data.startswith((b"GIF87a", b"GIF89a"))
+                or not gif_like(data)
             ):
                 error = "GIF unavailable."
             src = image_source(data) if not error else ""
