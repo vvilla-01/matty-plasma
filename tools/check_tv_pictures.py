@@ -115,6 +115,18 @@ def run(*_):
         if "/image?" in path and "url=" in path:
             QTimer.singleShot(20, lambda: callback(GIF, "", 200, {}))
 
+    def press_up():
+        QTest.keyClick(window, Qt.Key.Key_Up)
+        # A busy computer draws the glide late.
+        still = 0
+        for _ in range(100):
+            before = qml("contentY")
+            QTest.qWait(30)
+            still = still + 1 if not qml("motion.running") and qml("contentY") == before else 0
+            if still == 3:
+                return
+        raise AssertionError("The timeline does not come to rest")
+
     def browse(size):
         """Up from the newest post to the oldest. Returns each post when it was reached."""
         resize(*size)
@@ -139,8 +151,7 @@ def run(*_):
             if now["id"] == "start":
                 break
             presses[now["id"]] = presses.get(now["id"], 0) + 1
-            QTest.keyClick(window, Qt.Key.Key_Up)
-            QTest.qWait(230)
+            press_up()
         assert now["id"] == "start", (size, now)
         for name, *_, fits in POSTS:
             now = seen[name]
@@ -164,6 +175,7 @@ def run(*_):
             client._site = client.api.base = "https://chat.example.org"
             client.config.settings["remoteGifs"] = True
             client._preferences()
+            client._online = True
             client.changed.emit()
             show()
             for size in ((1920, 1080), (1280, 720), (3840, 2160)):
@@ -179,29 +191,28 @@ def run(*_):
             for _ in range(60):
                 if state()["id"] == "portrait":
                     break
-                QTest.keyClick(window, Qt.Key.Key_Up)
-                QTest.qWait(200)
+                press_up()
             before = state()
             assert before["id"] == "portrait" and before["shrink"] < 1, before
+            spare = before["room"] - qml("postRoom")
+            assert abs(spare - qml("typingLine.implicitHeight+footer.spacing")) <= 1, (before, spare)
             qml("typingLine.visible=true")
             QTest.qWait(200)
             now = state()
-            assert now["room"] < before["room"] and now["height"] == before["height"] <= now["room"], (
-                before,
-                now,
-            )
+            assert now["room"] < before["room"], (before, now)
+            assert now["height"] == before["height"] <= now["room"], (before, now)
+            qml("typingLine.visible=false")
+            client._online = False
+            client.changed.emit()
             qml("compose.forceActiveFocus()")
             qml("compose.text='one\\ntwo\\nthree\\nfour'")
             QTest.qWait(200)
             now = state()
             assert now["room"] < now["height"] == before["height"], (before, now)
-            qml("typingLine.visible=false")
-            qml("compose.clear()")
             qml("chat.focusMessages()")
             QTest.qWait(200)
-            now = state()
-            assert (now["room"], now["height"]) == (before["room"], before["height"]), (before, now)
-            print("PASS pictures keep their size while someone writes")
+            assert state()["height"] == before["height"], (before, state())
+            print("PASS pictures keep their size while someone writes and without a connection")
         except Exception as exc:
             traceback.print_exc()
             errors.append(exc)

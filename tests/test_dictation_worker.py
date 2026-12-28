@@ -59,6 +59,9 @@ class SpellerTests(unittest.TestCase):
         self.assertEqual(self.text(rows), "Kaido")
         self.assertEqual(self.text(rows, "KaiTo"), "KaiTo")
         self.assertEqual(self.text([{"▁hey": 1}, {"▁thin": 0.8, "▁fin": 0.2}], "Fin"), "hey fin")
+        # A user name says nothing about capitals, and a room called "The Lounge" nothing about "the".
+        self.assertEqual(self.text(rows, "kaito"), "Kaito")
+        self.assertEqual(self.text([{"▁hey": 1}, {"▁fin": 0.6, "▁the": 0.4}], "The"), "hey fin")
 
     def test_marks_follow_their_word_without_a_space(self):
         self.assertEqual(self.text([{"▁hey": 1}, {"▁": 1}, {".": 1}, {"▁The": 1}]), "hey. The")
@@ -74,6 +77,25 @@ class SpellerTests(unittest.TestCase):
         self.assertEqual(worker._either(-math.inf, -math.inf), -math.inf)
 
 
+@unittest.skipUnless(ENGINE, "ONNX Runtime required")
+class FeatureTests(unittest.TestCase):
+    def test_tones_reach_their_bands_at_any_volume(self):
+        engine = object.__new__(worker.Engine)
+        engine.prepare(np)
+        time = np.arange(worker.RATE // 2) / worker.RATE
+        tones = np.concatenate([np.sin(2 * np.pi * hertz * time) for hertz in (300, 1000, 4000)])
+        noise = np.random.default_rng(1).normal(0, 0.001, tones.size)
+        loud, quiet = (
+            engine.features(((tones + noise) * volume).astype("<i2").tobytes()) for volume in (16_000, 160)
+        )
+        self.assertEqual(loud.shape[:2], (1, 80))
+        for bands in (loud, quiet):
+            parts = [part.mean(1) for part in np.array_split(bands[0], 3, axis=1)]
+            # The bands of the Slaney scale around 300, 1000 and 4000 Hz.
+            for part, band in enumerate((7, 26, 62)):
+                self.assertEqual(int(np.argmax([p[band] for p in parts])), part, band)
+
+
 class JoinedTests(unittest.TestCase):
     def test_a_sentence_goes_on_in_lower_case(self):
         for before, text, result in (
@@ -85,6 +107,8 @@ class JoinedTests(unittest.TestCase):
             ("really? ", "The best", "The best"),
             ("", ". The best", "The best"),
             ("> ", "The best", "The best"),
+            ("One\n", "The best", "The best"),
+            ("One\nand ", "The best", "the best"),
         ):
             with self.subTest(before=before, text=text):
                 self.assertEqual(worker.joined(before, text), result)
@@ -157,7 +181,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(self.lines(), [{"final": "hey"}])
 
     def test_a_long_recording_is_divided_at_a_pause(self):
-        speaker = heard(*[{"▁hey": 1}, GAP] * 80, *[GAP] * 10, {".": 1}, {"▁The": 1})
+        # The gap at the end is no pause: the next word may have begun.
+        speaker = heard(*[{"▁hey": 1}, GAP] * 80, *[GAP] * 10, {".": 1}, {"▁The": 1}, *[GAP] * 12)
         source = Slow()
         engine = self.answer([speaker, heard({"▁the": 1})])
         thread = threading.Thread(target=worker.transcribe, args=(source, self.output, engine))

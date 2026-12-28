@@ -70,6 +70,15 @@ def microphone(parent):
     return source
 
 
+class _Take:
+    """One press of the key, with a recognizer of its own."""
+
+    def __init__(self, job):
+        self.job, self.preview, self.result = job, "", None
+        self.loudest = 0
+        self.over = False
+
+
 class Dictation(QObject):
     changed = Signal()
     committed = Signal(str)
@@ -80,11 +89,11 @@ class Dictation(QObject):
         self.input_device = QMediaDevices.defaultAudioInput
         self.names = list  # Asked for words that the recognizer should expect.
         self.hush = lambda on: None  # Told when Matty's own playback should be silent.
-        self._job = self._mic = self._input = None
-        self._preview = ""
-        self._result = None
+        # Oldest first. Only the last one can still have the microphone. Who
+        # presses again while an earlier text is being finished loses nothing.
+        self._takes = []
+        self._mic = self._input = None
         self._hearing = False
-        self._loudest = 0
         # People let go of the button while they still say the last word.
         self._tail = QTimer(self, singleShot=True, interval=350)
         self._tail.timeout.connect(self._finish)
@@ -97,12 +106,18 @@ class Dictation(QObject):
     capturing = Property(bool, lambda self: self._mic is not None, notify=changed)
     # The first sound can take a moment, above all from a Bluetooth microphone.
     hearing = Property(bool, lambda self: self._hearing, notify=changed)
-    busy = Property(bool, lambda self: self._job is not None, notify=changed)
-    preview = Property(str, lambda self: self._preview, notify=changed)
+    busy = Property(bool, lambda self: bool(self._takes), notify=changed)
+    preview = Property(
+        str, lambda self: " ".join(take.preview for take in self._takes if take.preview), notify=changed
+    )
 
     @Slot()
     def start(self):
-        if self.busy:
+        if self.capturing:
+            # Pressed again before the microphone closed, so the recording goes on.
+            if self._tail.isActive():
+                self._tail.stop()
+                self.changed.emit()
             return
         if not Path(MODEL, "model.int8.onnx").is_file() or find_spec("onnxruntime") is None:
             self.notice.emit(
@@ -116,9 +131,11 @@ class Dictation(QObject):
         except (RuntimeError, OSError):
             self._input = None
         if self._input is None or self._mic.state() == QtAudio.State.StoppedState:
-            self._fail(_MIC_ERROR)
+            self._stop_mic()
+            self.notice.emit(_MIC_ERROR)
             return
-        job = self._job = QProcess(self)
+        job = QProcess(self)
+        self._takes.append(_Take(job))
         # No model downloads, user configuration, credentials or session bus in the recognizer.
         env = QProcessEnvironment()
         env.insert("LC_ALL", "C.UTF-8")
@@ -147,15 +164,16 @@ class Dictation(QObject):
             self._fail(_MIC_ERROR)
 
     def _capture(self):
-        if self._input is None or self._job is None:
+        if self._input is None or not self._takes:
             return
+        take = self._takes[-1]
         audio = self._input.readAll()
         if not audio.size():
             return
-        if self._loudest <= _SILENT and audio.size() % 2 == 0:
+        if take.loudest <= _SILENT and audio.size() % 2 == 0:
             samples = array.array("h", audio.data())
-            self._loudest = max(self._loudest, max(samples), -min(samples))
-        if self._job.write(audio) != audio.size():
+            take.loudest = max(take.loudest, max(samples), -min(samples))
+        if take.job.write(audio) != audio.size():
             self._fail(_ENGINE_ERROR)
         elif not self._hearing:
             self._hearing = True
@@ -190,61 +208,68 @@ class Dictation(QObject):
             return
         self._capture()
         self._stop_mic()
-        if self._job is not None:
+        if self._takes:
             # Flush pending PCM through the process pipe, then let the
             # recognizer finalize its last word.
-            self._job.closeWriteChannel()
+            self._takes[-1].job.closeWriteChannel()
             self._deadline.start()
             self.changed.emit()
 
-    def _read(self):
+    def _sender(self):
         job = self.sender()
-        if job is not self._job or job is None:
-            return
-        while job.canReadLine():
+        return next((take for take in self._takes if take.job is job), None)
+
+    def _read(self):
+        self._listen(self._sender())
+
+    def _listen(self, take):
+        while take in self._takes and take.job.canReadLine():
             try:
-                reply = json.loads(bytes(job.readLine(65536)))
+                reply = json.loads(bytes(take.job.readLine(65536)))
                 if not isinstance(reply, dict) or len(reply) != 1:
                     raise ValueError
                 key, value = next(iter(reply.items()))
-                if not isinstance(value, str) or self._result is not None:
+                if not isinstance(value, str) or take.result is not None:
                     raise ValueError
-                if key == "final" and self._mic is None:
-                    self._result = value.strip()
+                if key == "final" and (self._mic is None or take is not self._takes[-1]):
+                    take.result = take.preview = value.strip()
                 elif key == "partial":
-                    self._preview = value
-                    self.changed.emit()
-                    if self._job is not job:
-                        return
+                    take.preview = value
                 else:
                     raise ValueError
             except (ValueError, UnicodeError):
                 self._fail(_ENGINE_ERROR)
                 return
+            self.changed.emit()
 
     def _error(self, *_):
-        if self._job is not None and self.sender() is self._job:
+        if self._sender() is not None:
             self._fail(_ENGINE_ERROR)
 
     def _finished(self, code, status):
-        job = self.sender()
-        if job is not self._job:
+        take = self._sender()
+        self._listen(take)
+        if take not in self._takes:
             return
-        self._read()
-        if job is not self._job:
-            return
-        if code or status != QProcess.NormalExit or self._result is None:
+        if code or status != QProcess.NormalExit or take.result is None:
             self._fail(_ENGINE_ERROR)
             return
-        result = self._result
-        silent = self._loudest <= _SILENT
-        self.cancel()
-        if result:
-            self.committed.emit(result)
-        elif silent:
-            self.notice.emit("The microphone is silent. Choose another under Settings → Voice and video.")
-        else:
-            self.notice.emit("No speech detected. Hold Record or F9 while speaking.")
+        take.over = True
+        # In the order in which they were spoken.
+        while self._takes and self._takes[0].over:
+            take = self._takes.pop(0)
+            take.job.deleteLater()
+            if len(self._takes) == (1 if self.capturing else 0):
+                self._deadline.stop()
+            self.changed.emit()
+            if take.result:
+                self.committed.emit(take.result)
+            elif take.loudest <= _SILENT:
+                self.notice.emit(
+                    "The microphone is silent. Choose another under Settings → Voice and video."
+                )
+            else:
+                self.notice.emit("No speech detected. Hold Record or F9 while speaking.")
 
     def _fail(self, message):
         self.cancel()
@@ -252,23 +277,23 @@ class Dictation(QObject):
 
     @Slot()
     def cancel(self):
-        job, self._job = self._job, None
+        takes, self._takes = self._takes, []
         self._stop_mic()
         self._deadline.stop()
-        self._result = None
-        self._preview = ""
-        self._loudest = 0
-        if job is not None:
-            if job.state() != QProcess.NotRunning:
-                job.finished.connect(job.deleteLater)
-                job.kill()
+        for take in takes:
+            if take.job.state() != QProcess.NotRunning:
+                take.job.finished.connect(take.job.deleteLater)
+                take.job.kill()
             else:
-                job.deleteLater()
+                take.job.deleteLater()
+        if takes:
             self.changed.emit()
 
     @Slot(str, str, str, result=str)
     def fitted(self, before, text, after):
         """The transcript as it belongs between the parts of a draft that surround the cursor."""
+        # Other lines are not part of the sentence.
+        before, after = before.rpartition("\n")[2], after.partition("\n")[0]
         text = joined(before, text)
         if re.match(r"\s*[a-z.,!?;:]", after):
             text = text.rstrip(".,")  # The sentence goes on.

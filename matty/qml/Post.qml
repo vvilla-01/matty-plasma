@@ -48,7 +48,17 @@ Item {
     // viewport for animated content, and pause when pooled or minimized.
     property bool pooled: false
     ListView.onPooled: pooled=true
-    ListView.onReused: pooled=false
+    ListView.onReused: {
+        pooled=false
+        settle()
+    }
+    // Layouts work out their height shortly before they are drawn. The list
+    // needs it now. With the height of the previous post in this delegate it
+    // can move, drop and reuse the rows around the view for ever.
+    function settle() {
+        items.ensurePolished()
+        items.ensurePolished()
+    }
     readonly property bool inView: !!(post.inlineGifs?.length || post.files?.length || post.clip || post.plan) &&
         !pooled && visible && ui.visible && ui.visibility!==Window.Minimized &&
         !!ListView.view && (y+height>ListView.view.contentY && y<ListView.view.contentY+ListView.view.height)
@@ -59,7 +69,10 @@ Item {
     function scheduleGifUpdate() {
         if (gifUpdate && (post?.inlineGifs?.length || readyGifs?.length)) gifUpdate.restart()
     }
-    Component.onCompleted: scheduleGifUpdate()
+    Component.onCompleted: {
+        scheduleGifUpdate()
+        settle()
+    }
     function refreshGifText() {
         if (!inlineImages || !galleryTiles || !readyGifs) return
         const ready = []
@@ -79,6 +92,8 @@ Item {
     // A picture that makes its post slightly taller than the timeline on a TV
     // costs an extra press on the remote. Make it just small enough to fit,
     // down to half its size. Pictures of much taller posts stay as they are.
+    // Between the two they grow back little by little, or a single reaction
+    // could double a picture.
     readonly property real smallest: .5
     property real shrink: 1
     readonly property real wantedShrink: {
@@ -96,8 +111,9 @@ Item {
         // size of the pictures depend on itself.
         const rest = edges + stacked(items) + stacked(body) + (first ? dateLine.Layout.bottomMargin : 0) +
             (galleryTiles.item?.gaps ?? 0)
-        const fit = (room-rest)/pictures
-        return fit >= 1 || fit < smallest ? 1 : fit
+        // Layouts round to whole pixels.
+        const fit = (room-1-rest)/pictures
+        return Math.min(1, fit >= smallest ? fit : smallest+3*(smallest-fit))
     }
     onWantedShrinkChanged: if (wantedShrink) shrink=wantedShrink
     // The height of a column without its pictures or a further column.

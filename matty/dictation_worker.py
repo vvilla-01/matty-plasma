@@ -20,13 +20,14 @@ WORDS = Path(__file__).with_name("keypad-en.txt")
 RATE = 16_000
 LIMIT = 125 * RATE * 2
 NAMES_LIMIT = 65_536
-STEP = RATE * 2 // 5  # New sound for a new draft, 0.4 s.
+STEP = RATE * 4 // 5  # New sound for a new draft, 0.4 s.
 HOP, WINDOW, SPECTRUM, BANDS = 160, 400, 512, 80
 FRAME = 8 * HOP  # One row of the answer stands for 80 ms.
 # A long recording is written down in parts, at pauses. The model reads each
 # part as a whole, so its time and memory would grow with every new draft.
 LONG, LONGEST = 12 * RATE // FRAME, 24 * RATE // FRAME
 PAUSE = 8  # Rows without a letter. Ordinary speech has shorter gaps.
+LATE = 8  # The model writes down a word only when it has heard enough of it.
 WIDTH = 12  # Spellings kept while reading.
 NEAR = 7.0  # Letters less likely than this are not tried.
 UNKNOWN = -3.0  # For a word that is not in the list, which is often no word at all.
@@ -84,7 +85,8 @@ class Speller:
         self.opens = [token.startswith("▁") for token in tokens]
         # Punctuation ends a word like a space does.
         self.marks = [not re.search(r"[\w'▁<]", token) for token in tokens]
-        self.names = {name.lower(): name for name in (*names, *OURS)}
+        # A room called "The Lounge" must not put "the" into every sentence.
+        self.names = {name.lower(): name for name in (*names, *OURS) if name.lower() not in _PLAIN}
 
     def judge(self, word):
         word = word.lower().strip("'")
@@ -147,7 +149,9 @@ class Speller:
     def _written(self, match):
         """A rare name the way its owner writes it. Others can also be ordinary words."""
         name = self.names.get(match[0].lower(), match[0])
-        return name if name in OURS or name.lower() not in self.words else match[0]
+        # User names have no capitals, which says nothing about the real name.
+        rare = name.lower() not in self.words and not name.islower()
+        return name if name in OURS or rare else match[0]
 
 
 def _either(a, b):
@@ -171,8 +175,9 @@ _PLAIN = frozenset(
 
 
 def joined(before, text):
-    """The text as it continues an earlier one, which may have stopped within a sentence."""
+    """The text as it continues an earlier line, which may have stopped within a sentence."""
     text = text.lstrip(" .,?!")
+    before = before.rpartition("\n")[2]
     word = re.match(r"[A-Za-z']+", text)
     if word and re.search(r"[^\s.!?:\"“”()\[\]*_>-]\s*$", before) and word[0].lower() in _PLAIN:
         return text[0].lower() + text[1:]
@@ -198,7 +203,8 @@ class Engine:
         import numpy as np
         import onnxruntime as ort
 
-        self.np, self.ort = np, ort
+        self.prepare(np)
+        self.ort = ort
         ort.set_default_logger_severity(4)
         options = ort.SessionOptions()
         # Leave room for the interface and a playing video.
@@ -208,7 +214,9 @@ class Engine:
         self.model = ort.InferenceSession(
             str(MODEL / "model.int8.onnx"), options, providers=["CPUExecutionProvider"]
         )
-        self.bands = _bands(np)
+
+    def prepare(self, np):
+        self.np, self.bands = np, _bands(np)
         self.window = np.pad(np.hanning(WINDOW), (SPECTRUM - WINDOW) // 2).astype("f4")
 
     def features(self, pcm):
@@ -248,7 +256,8 @@ def _pause(rows, blank):
     if len(rows) < LONG:
         return 0
     runs, start = [], None
-    for i, silent in enumerate([*(rows.argmax(1) == blank), False]):
+    # The last rows look silent even if a word has just begun.
+    for i, silent in enumerate([*(rows[: len(rows) - LATE].argmax(1) == blank), False]):
         if silent and start is None:
             start = i
         elif not silent and start is not None:
@@ -305,7 +314,7 @@ def transcribe(source, output, engine=Engine):
             _send(output, "partial", draft)
             shown = draft
         # A slow computer writes fewer drafts, and is free at least half of the time.
-        pause = max(STEP, int((time.monotonic() - began) * RATE) * 2)
+        pause = max(STEP, int((time.monotonic() - began) * RATE) * 4)
     recording.grown(LIMIT + 1)
     _send(output, "final", together(speller.text(model.rows(bytes(recording.sound[start:])))))
 

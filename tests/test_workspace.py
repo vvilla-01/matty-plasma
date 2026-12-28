@@ -432,6 +432,20 @@ class Workspace(unittest.TestCase):
             self.assertEqual(client.currentDraft(), "see you tomorrow morning!")
             self.assertEqual(editor.property("cursorPosition"), 24)
             self.focus("composer")
+            # Pressed again at once: the first text arrives during the second recording.
+            for turn in range(2):
+                QTest.keyPress(win, Qt.Key_F9)
+                self.assertTrue(speech.listening)
+                if not turn:
+                    QTest.keyRelease(win, Qt.Key_F9)
+                    speech._tail.stop()
+                    speech._finish()
+            self.assertTrue(commits.wait(3000))
+            self.assertEqual(client.currentDraft(), "see you tomorrow morning tomorrow morning!")
+            self.assertTrue(speech.listening)
+            editor.setProperty("text", "see you tomorrow morning!")
+            self.assertFalse(speech.busy)
+            QTest.keyRelease(win, Qt.Key_F9)
             QTest.keyPress(win, Qt.Key_F9)
             self.assertTrue(speech.listening)
             client.selectChannel("lounge" if client.channelId != "lounge" else "announcements")
@@ -439,7 +453,7 @@ class Workspace(unittest.TestCase):
             self.assertFalse(speech.busy)
             QTest.keyRelease(win, Qt.Key_F9)
             QTest.qWait(120)
-            self.assertEqual(commits.count(), 1)
+            self.assertEqual(commits.count(), 2)
             self.assertEqual(posted.count(), 0)
             self.assertFalse(client.currentDraft())
 
@@ -461,10 +475,10 @@ class Workspace(unittest.TestCase):
             client.voice._requested_state = None
             client.voice._number = -1
             client.voice.changed.emit()
-            self.assertEqual(commits.count(), 1)
+            self.assertEqual(commits.count(), 2)
             # A quit can follow device loss before the worker sends finished.
             speech.start()
-            child = speech._job
+            child = speech._takes[-1].job
             self.assertTrue(child.waitForStarted(2000))
             speech.cancel()
             speech.close()

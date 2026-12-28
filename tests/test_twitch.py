@@ -423,24 +423,31 @@ class TwitchTests(unittest.TestCase):
         self.t.hush(True)
         browser.protectOutput.assert_called_once_with()
         told("M")
+        # The button still shows their own choice.
+        self.assertFalse(self.t.muted)
         self.t.hush(False)
         browser.unmute.assert_called_once_with()
         told("U")
         # Headphones unplugged, or muted by hand, while someone dictates.
         for other in (self.t.protectOutput, self.t.toggleMute):
+            browser.unmute.reset_mock()
             self.t.hush(True)
             told("M")
-            browser.unmute.reset_mock()
             other()
-            browser.unmute.reset_mock()
+            self.assertTrue(self.t.muted)
             self.t.hush(False)
             browser.unmute.assert_not_called()
             told("U")
-        # Already muted before.
+        # Already muted before, and unmuted by hand meanwhile.
         told("M")
         self.t.hush(True)
         self.t.hush(False)
         browser.unmute.assert_not_called()
+        self.t.hush(True)
+        self.t.toggleMute()
+        browser.unmute.assert_not_called()
+        self.t.hush(False)
+        browser.unmute.assert_called_once_with()
 
     def test_bar_shows_the_owner_stream_and_keeps_its_last_picture(self):
         row = self.p._snapshot["streams"][0]

@@ -55,21 +55,25 @@ FocusScope {
         if (action==="press") {
             if (!dictationReady) return false
             if (openMic) ui.toast(qsTr("Mute your call before dictating."))
-            else if (!dictation.busy) {
-                remoteTyping.finish()
+            else {
+                if (!dictation.busy) remoteTyping.finish()
                 dictation.start()
             }
         } else if (action==="release" && dictationReady && !openMic) dictation.finish()
         else dictation.cancel()
         return true
     }
+    property bool dictated: false
     Connections {
         target: dictation
         function onCommitted(text) {
             if (!chat.dictationReady || chat.openMic) return
             const at=compose.cursorPosition
             const value=dictation.fitted(compose.text.slice(0,at),text,compose.text.slice(at))
+            // The next recording can already be running. Only typing ends it.
+            chat.dictated=true
             chat.append(value)
+            chat.dictated=false
             compose.cursorPosition=at+value.length
         }
     }
@@ -713,17 +717,18 @@ FocusScope {
                 // after Qt has finished recycling delegates.
                 contentItem.transform: Translate { y: motion.shift }
                 // The height that a post can have on a TV without a second press to
-                // leave it. Always leave room for the line that says who is typing,
-                // and ignore what comes and goes while someone writes or dictates.
-                // Pictures would change their size every time otherwise.
-                property real postRoom: 0
-                function measureRoom() {
-                    const writing=dictation.busy || !activeFocus && (chat.activeFocus || ui.tvEditing(compose))
-                    if (!chat.tv || height<=0 || (writing && postRoom)) return
-                    postRoom=height-(typingLine.visible ? 0 : typingLine.implicitHeight+footer.spacing)
+                // leave it: this list with an empty message box below and the line
+                // that says who is typing. Longer drafts, uploads, dictation and lost
+                // connections come and go. They must not change the size of pictures.
+                readonly property real postRoom: {
+                    if (!chat.tv) return 0
+                    const lost=connectionBar.visible ? connectionBar.height+(ui.inCall ? 0 : 1) : 0
+                    const hints=ui.hasActivity || chat.height+lost<=435*chat.u ? 0 :
+                        tvHints.implicitHeight+tvHints.Layout.topMargin+footer.spacing
+                    return history.parent.height+lost-history.y-footer.Layout.topMargin-typingLine.implicitHeight-
+                        footer.spacing-Math.max(38*chat.u,attachButton.implicitHeight)-12-hints
                 }
-                onActiveFocusChanged: if (activeFocus) measureRoom()
-                onHeightChanged: { measureRoom(); chat.schedulePosition() }
+                onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
                 onCountChanged: {
@@ -956,7 +961,7 @@ FocusScope {
                                 else if (remoteEntry) Qt.inputMethod.hide()
                             }
                             onTextChanged: {
-                                if (dictation.busy) dictation.cancel()
+                                if (dictation.busy && !chat.dictated) dictation.cancel()
                                 t9Space=false
                                 emojiEditor.schedule()
                                 if ((activeFocus || ui.tvEditing(compose)) && !chat.editing) {
@@ -1036,6 +1041,7 @@ FocusScope {
                 }
             }
             RowLayout {
+                id: tvHints
                 visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
                 Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
                 spacing: 17*chat.u

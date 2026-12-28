@@ -13,9 +13,10 @@ from PySide6.QtWidgets import QApplication
 from matty.dictation import Dictation, Hush, spoken_names
 
 RECOGNIZER = """
-import json, sys
+import json, sys, time
 names = json.loads(sys.stdin.buffer.readline())
 sound = sys.stdin.buffer.read()
+time.sleep(len(sound) / 1000)
 print(json.dumps({"final": " ".join([*names, str(len(sound))]) if any(sound) else ""}))
 """
 
@@ -91,6 +92,51 @@ class Session(unittest.TestCase):
         self.assertEqual([c.args for c in self.hush.call_args_list], [(True,), (False,)])
         self.assertFalse(self.speech.busy or self.speech.capturing or self.speech.hearing)
 
+    def test_pressed_again_during_the_last_moment(self):
+        self.speech.start()
+        self.say(b"\x00\x10" * 100)
+        self.speech.finish()
+        self.speech.start()
+        self.assertTrue(self.speech.listening)
+        QTest.qWait(400)
+        self.assertTrue(self.speech.listening)
+        self.say(b"\x00\x10" * 50)
+        self.speech.finish()
+        self.assertTrue(self.commits.wait(5000))
+        self.mic.start.assert_called_once_with()
+        self.assertEqual(self.commits.at(0), ["Finn 300"])
+
+    def test_pressed_again_while_the_text_is_finished(self):
+        def press(size):
+            self.speech.start()
+            self.assertTrue(self.speech.listening)
+            self.say(b"\x00\x10" * size)
+
+        def release():
+            self.speech.finish()
+            self.speech._tail.stop()
+            self.speech._finish()
+            self.assertTrue(self.speech.busy)
+            self.assertFalse(self.speech.capturing)
+
+        press(400)
+        release()
+        press(50)
+        self.assertTrue(self.commits.wait(5000))
+        # The first text is there, and the second recording still runs.
+        self.assertTrue(self.speech.listening)
+        self.assertFalse(self.speech._deadline.isActive())
+        self.say(b"\x00\x10" * 250)
+        release()
+        press(10)
+        release()
+        # The short one is ready first and waits for its turn.
+        while self.speech.busy:
+            self.assertTrue(self.commits.wait(5000))
+        self.assertEqual([self.commits.at(n)[0] for n in range(3)], ["Finn 800", "Finn 600", "Finn 20"])
+        self.assertFalse(self.speech._deadline.isActive())
+        self.assertEqual(self.notices.count(), 0)
+
     def test_a_silent_microphone_is_named_as_the_reason(self):
         for data, words in ((bytes(200), "silent"), (b"", "silent"), (b"\x00\x10" + bytes(200), None)):
             with self.subTest(size=len(data)):
@@ -123,6 +169,9 @@ class Session(unittest.TestCase):
             ("ask ", "Will Smith.", "at nine", "Will Smith "),
             ("and ", "We are there.", " at nine", "we are there"),
             ("Hi! ", "Really?", " Yes", "Really?"),
+            ("First\n", "The second.", "", "The second."),
+            ("Hello all\n\n", "We are live.", "", "We are live."),
+            ("see ", "The film.", "\nregards", "the film."),
         ):
             with self.subTest(before=before, after=after):
                 self.assertEqual(self.speech.fitted(before, text, after), result)
