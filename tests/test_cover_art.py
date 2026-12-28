@@ -1,4 +1,4 @@
-"""Verify proxy-only music and video artwork using a loopback Mattermost stand-in."""
+"""Verify music and video artwork, through a server's image proxy and without one."""
 
 import os
 import unittest
@@ -14,7 +14,7 @@ from PySide6.QtNetwork import QHostAddress, QTcpServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from matty.media import COVER_LIMIT, Media
+from matty.media import COVER_LIMIT, Media, anonymous_request
 from matty.network import Transport
 
 SPOTIFY = "https://i.scdn.co/image/" + "ab31" * 10
@@ -45,7 +45,7 @@ class CoverArt(unittest.TestCase):
         c.settings = dict(
             linkPreviews=True, disposableLinks=False, remoteGifs=False, remember=True, cache=True
         )
-        c.online = c.imageProxyEnabled = True
+        c.online = c.imageProxyEnabled = c.serverConfigured = True
         c.req = Mock(return_value=None)
         c.api = Transport()
         c.api.my_id, c.api.token = "alice", "session"
@@ -62,7 +62,7 @@ class CoverArt(unittest.TestCase):
         self.assertFalse(self.media.image(key))
         return self.client.req.call_args.args[2]
 
-    def test_only_exact_artwork_paths_and_online_proxy_opt_in(self):
+    def test_only_exact_artwork_paths_and_online_opt_in(self):
         m, c = self.media, self.client
         for variant in ["default", "hqdefault", "mqdefault", "sddefault", "maxresdefault"]:
             self.assertTrue(m.coverKey(YOUTUBE.replace("hqdefault", variant)))
@@ -83,7 +83,7 @@ class CoverArt(unittest.TestCase):
             self.assertFalse(m.image("cover:" + url))
         for obj, attr, value in [
             (c, "online", False),
-            (c, "imageProxyEnabled", False),
+            (c, "serverConfigured", False),
             (c.api, "my_id", ""),
             (c.api, "token", ""),
             (c.api, "offline", True),
@@ -183,3 +183,71 @@ class CoverArt(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertIn(b"authorization: bearer session", requests[0])
         self.assertTrue(requests[0].startswith(b"get /api/v4/image?url="))
+
+    def test_without_a_proxy_the_site_is_asked_without_the_session(self):
+        c, m = self.client, self.media
+        c.imageProxyEnabled = False
+        server = QTcpServer()
+        self.assertTrue(server.listen(QHostAddress.LocalHost))
+        self.addCleanup(server.close)
+        requests, answers = [], []
+
+        def accepted():
+            peer = server.nextPendingConnection()
+
+            def answer():
+                if b"\r\n\r\n" not in bytes(peer.peek(peer.bytesAvailable())):
+                    return
+                requests.append(bytes(peer.readAll()).lower())
+                status, body = answers.pop(0)
+                head = f"HTTP/1.1 {status}\r\nLocation: /other\r\nContent-Length: {len(body)}\r\n"
+                peer.write(head.encode() + b"Connection: close\r\n\r\n" + body)
+                peer.disconnectFromHost()
+
+            peer.readyRead.connect(answer)
+            answer()
+
+        server.newConnection.connect(accepted)
+        asked = []
+
+        def local(url):
+            asked.append(url)
+            return anonymous_request(f"http://127.0.0.1:{server.serverPort()}/{len(asked)}")
+
+        key = m.coverKey(YOUTUBE)
+        self.enterContext(patch("matty.media.anonymous_request", local))
+        # A redirect, a missing video and an oversized answer all leave the drawn stand-in.
+        for reply in (
+            ("302 Found", b""),
+            ("404 Not Found", image("JPEG")),
+            ("200 OK", image("JPEG") + bytes(COVER_LIMIT)),
+        ):
+            answers.append(reply)
+            self.assertFalse(m.image(key))
+            self.until(lambda: not m.pending)
+            self.assertFalse(m.cache or m.cover_replies or self.received)
+        answers.append(("200 OK", image("JPEG")))
+        self.assertFalse(m.image(key))
+        self.until(lambda: self.received)
+        self.assertEqual(self.received.pop(), (key, m.image(key)))
+        self.assertEqual((asked, len(requests)), ([YOUTUBE] * 4, 4))
+        for request in requests:
+            self.assertNotIn(b"authorization", request)
+            self.assertNotIn(b"cookie", request)
+            self.assertNotIn(b"referer", request)
+        c.req.assert_not_called()
+        # Turning link previews off also stops a request on its way.
+        m.clear()
+        self.assertFalse(m.image(key))
+        self.assertEqual(len(m.cover_replies), 1)
+        with patch.dict(c.settings, linkPreviews=False):
+            c.prefs.emit()
+        self.until(lambda: not m.cover_replies)
+        self.assertFalse(m.pending or m.cache or self.received)
+
+    def until(self, condition):
+        for _ in range(200):
+            if condition():
+                return
+            QTest.qWait(15)
+        self.fail("Timed out")

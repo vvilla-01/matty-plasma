@@ -7,15 +7,17 @@ import org.kde.kirigami as K
 C.ItemDelegate {
     id: tile
     required property var card
-    signal menuRequested()
+    // The address as it was sent. Opening uses the plain one without share parameters.
+    readonly property string sentLink: card.link || card.url
+    signal menuRequested(point at)
     readonly property bool music: card.provider === "Spotify"
     readonly property bool video: card.provider === "YouTube"
     readonly property bool player: music || video
     readonly property string artPath: {
         for (const candidate of card.artwork || [])
             if (!candidate.site || candidate.site === client.site) return candidate.path
-        return card.coverUrl && client.online && client.imageProxyEnabled &&
-               client.settings.linkPreviews && !client.settings.disposableLinks ? media.coverKey(card.coverUrl) : ""
+        return card.coverUrl && client.online && client.settings.linkPreviews &&
+               !client.settings.disposableLinks ? media.coverKey(card.coverUrl) : ""
     }
     property bool held: false
     padding: player ? 0 : Math.round(11 * ui.scale)
@@ -23,7 +25,7 @@ C.ItemDelegate {
     implicitHeight: implicitContentHeight + topPadding + bottomPadding
     Accessible.name: [card.title, card.kind, card.domain].filter(Boolean).join(" · ")
     onPressed: held = false
-    onPressAndHold: { held = true; menuRequested() }
+    onPressAndHold: { held = true; menuRequested(Qt.point(pressX,pressY)) }
     onClicked: if (!held) client.openPostLink(card.url)
     Keys.onReturnPressed: client.openPostLink(card.url)
     Keys.onEnterPressed: client.openPostLink(card.url)
