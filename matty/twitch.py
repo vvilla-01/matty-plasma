@@ -7,11 +7,13 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
 from .config import normalize
+from .window_tie import lower
 
 LOGIN = re.compile(r"[a-z0-9_]{1,25}")
 PLAYER = "/plugins/ceo.villa.matty/api/v1/twitch/player?t="
 TICKET = re.compile(r"([a-z0-9_]{1,25})\.[0-9]{1,15}\.[a-f0-9]{32}")
 SITE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+WINDOW = re.compile(r"[A-Za-z0-9-]{1,64}")
 VERSION = re.compile(r"(\d{1,8})\.(\d{1,8})\.(\d{1,8})(?:\+[a-zA-Z0-9.-]+)?", re.ASCII)
 
 
@@ -57,11 +59,18 @@ def player_url(base, login, answer):
     return base + path if ticket and ticket[1] == login else ""
 
 
-def player_line(url, tv):
-    """Revalidate both ends of the pipe. A ticket must never become a browser argument."""
+def player_line(url, tv, below=""):
+    """Revalidate both ends of the pipe. A ticket must never become a browser argument.
+
+    below names Matty's window for the compositor, so that the player stays above it.
+    """
     base, _, value = url.partition(PLAYER)
     if not site_host(base) or not TICKET.fullmatch(value):
         raise ValueError("Invalid Twitch player address.")
+    if below:
+        if tv or not WINDOW.fullmatch(below):
+            raise ValueError("Invalid window name.")
+        return b"PlayerOver " + f"{below} {url}\n".encode("ascii")
     # The first word names this exchange. Its helper answers and can be put away.
     return (b"PlayerTV " if tv else b"Player ") + url.encode("ascii") + b"\n"
 
@@ -104,7 +113,7 @@ class Twitch(QObject):
     def __init__(self, client):
         super().__init__(client)
         self.client = weakref.proxy(client)
-        self._owner = self._browser = None
+        self._owner = self._browser = self._tie = None
         self._login = ""
         self._muted = self._aside = False
         self._still = ""
@@ -238,6 +247,9 @@ class Twitch(QObject):
         browser, self._browser = self._browser, None
         if browser:
             browser.close()
+        tie, self._tie = self._tie, None
+        if tie:
+            tie.close()
         self.changed.emit()
         self.detailsChanged.emit()
         self.client._schedule_trim()
@@ -322,7 +334,10 @@ class Twitch(QObject):
             c.pluginVideoRequested.emit()
             from .sso_process import PlayerProcess
 
-            self._browser = PlayerProcess(player_line(url, c.bigscreen), finished, self._told)
+            # On the desktop the player floats over Matty, which stays in use below it.
+            self._tie = None if c.bigscreen else lower(getattr(c, "window", None))
+            line = player_line(url, c.bigscreen, self._tie.name if self._tie else "")
+            self._browser = PlayerProcess(line, finished, self._told)
             self._browser.show()
             self.changed.emit()
             self.detailsChanged.emit()

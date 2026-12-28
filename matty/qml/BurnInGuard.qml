@@ -43,13 +43,32 @@ Item {
         C.Overlay.overlay.transform=[shift]
     }
 
+    // A dialog or picture in front of a stream is as still as the page. It keeps its own focus flag
+    // while another application is in use, where activeFocusItem is null.
+    readonly property bool covered: C.Overlay.overlay?.children.some(item=>item.visible && item.focus) ?? false
+    // A stream that plays beside the chat moves all the time. Only the page around it is still.
+    readonly property rect moving: {
+        const item=ui.moving
+        if (!item || !burnIn.dimmed || covered) return Qt.rect(0,0,0,0)
+        // Follow everything that can move it. mapFromItem() alone is only read once.
+        const at=[shift.x,shift.y]
+        for (let part=item; part; part=part.parent) at.push(part.x,part.y)
+        return guard.mapFromItem(item,0,0,item.width,item.height)
+    }
+
+    component Part: Rectangle { color: "black" }
     // Fade in, but answer the first key or movement at once.
-    component Cover: Rectangle {
+    component Cover: Item {
         id: cover
         required property bool shown
         required property real strength
+        // Stays uncovered.
+        property rect gap: Qt.rect(0,0,0,0)
         anchors.fill: parent
-        color: "black"
+        Part { width: cover.width; height: cover.gap.y }
+        Part { y: cover.gap.y; width: cover.gap.x; height: cover.gap.height }
+        Part { x: cover.gap.right; y: cover.gap.y; width: cover.width-x; height: cover.gap.height }
+        Part { y: cover.gap.bottom; width: cover.width; height: cover.height-y }
         opacity: 0
         visible: opacity>0
         onShownChanged: {
@@ -59,7 +78,7 @@ Item {
         }
         NumberAnimation { id: fade; target: cover; property: "opacity"; to: cover.strength; duration: 900; easing.type: Easing.InOutQuad }
     }
-    Cover { objectName: "burnInDim"; shown: burnIn.dimmed; strength: .5 }
+    Cover { objectName: "burnInDim"; shown: burnIn.dimmed; strength: .5; gap: guard.moving }
     Cover {
         id: rest
         objectName: "burnInRest"
