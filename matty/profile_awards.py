@@ -4,6 +4,7 @@ from datetime import datetime
 
 COINS = ("streamed", "snooped", "podium", "thumbs", "channel")
 MAX_ROWS = 64
+MAX_BESIDE = 8
 
 
 def _text(value):
@@ -37,6 +38,34 @@ def _months(values):
                 result.append(datetime.strptime(value, "%Y-%m").strftime("%b %Y"))
             except ValueError:
                 continue
+    return result
+
+
+def _coin(family, tier):
+    """The coin of an achievement, and the studs that mark the tiers past the last picture."""
+    tier = min(8, max(1, tier))
+    studs = tier - 5 if tier >= 7 else 0
+    return f"ach_{family if family in COINS else 'channel'}_{5 if studs else tier}", studs
+
+
+def beside(rows):
+    """The awards somebody shows next to their name, in the server's order.
+
+    One without a picture here, such as a kind from a newer plugin, is left out.
+    It is never drawn as another award.
+    """
+    result = []
+    for row in _items(rows, MAX_BESIDE):
+        kind, rank, studs = row.get("kind"), _number(row.get("rank")), 0
+        art = {"snooper": "snoop_alltime_1", "clipper": "clip_best", "fan": "fan_biggest"}.get(
+            kind if isinstance(kind, str) else "", ""
+        )
+        if kind in ("alltime", "month", "past") and rank in (1, 2, 3):
+            art = f"stream_{'monthly' if kind == 'month' else kind}_{rank}"
+        elif kind == "ach" and _text(row.get("family")) and _number(row.get("tier")):
+            art, studs = _coin(row["family"], row["tier"])
+        if art:
+            result.append(dict(art=art, studs=studs, label=_text(row.get("label"))))
     return result
 
 
@@ -88,15 +117,8 @@ def profile_awards(rows, labels, fan):
         elif kind == "achievements":
             add(title)
             for step in _items(row.get("steps"), 12):
-                glyph = step.get("id") if step.get("id") in COINS else "channel"
-                tier = min(8, max(1, _number(step.get("tier"))))
-                studs = tier - 5 if tier >= 7 else 0
-                add(
-                    _text(step.get("name")),
-                    f"ach_{glyph}_{5 if studs else tier}",
-                    compact=True,
-                    studs=studs,
-                )
+                art, studs = _coin(step.get("id"), _number(step.get("tier")))
+                add(_text(step.get("name")), art, compact=True, studs=studs)
         elif kind == "months":
             add(title, f"stream_monthly_{place}", rank=rank, dates=_months(row.get("gold")))
             for tally in _items(row.get("tallies"), 2):

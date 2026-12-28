@@ -97,6 +97,16 @@ def grouped_channels(channels, groups, folds, current):
     return rows + list(rest.values())
 
 
+def direct_rows(channels, groups):
+    """Every direct and group message, the latest first. Favorites lead."""
+    chosen = {
+        i for g in groups if g.get("type") == "favorites" for i in g["channel_ids"] if isinstance(i, str)
+    }
+    rows = [dict(c, favorite=c["id"] in chosen) for c in channels if is_direct(c)]
+    rows.sort(key=lambda c: number(c.get("last_post_at")), reverse=True)
+    return sorted(rows, key=lambda c: not c["favorite"])
+
+
 def mentioned(value, uid):
     if isinstance(value, str):
         try:

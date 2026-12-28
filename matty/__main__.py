@@ -430,12 +430,15 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
         if client.unreadMentions:
             tooltip += f" · @ {client.unreadMentions}"
         tray.setToolTip(tooltip)
+        # The icon means "closing keeps Matty here". Without that setting, closing quits.
         tray.setVisible(
-            bool(client.accounts) and not client.isDemo and QSystemTrayIcon.isSystemTrayAvailable()
+            client.settings["stayOpen"]
+            and not client.bigscreen
+            and bool(client.accounts)
+            and not client.isDemo
+            and QSystemTrayIcon.isSystemTrayAvailable()
         )
-        win.setProperty(
-            "canHide", not client.bigscreen and tray.isVisible() and client.settings["stayOpen"]
-        )
+        win.setProperty("canHide", tray.isVisible())
 
     client.changed.connect(sync)
     client.prefs.connect(sync)

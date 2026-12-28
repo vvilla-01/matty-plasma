@@ -28,7 +28,7 @@ from .files import desktop_files
 from .my_stream import MyStream
 from .network import BOOTSTRAP
 from .picture_info import probe
-from .profile_awards import profile_awards
+from .profile_awards import beside, profile_awards
 from .release import check_release
 from .selfcheck import installed_release
 from .server_json import loads
@@ -385,9 +385,23 @@ class Plugin(QObject):
         self._snapshot = {
             "configured": True,
             "people": {
-                "mara": {"live": "a", "voice": "open", "awards": [{"label": "Top Snooper"}]},
-                "finn": {"voice": "muted"},
-                "sofia": {"live": "b"},
+                "mara": {
+                    "live": "a",
+                    "voice": "open",
+                    "awards": [
+                        dict(kind="snooper", rank=1, label="Top Snooper"),
+                        dict(kind="alltime", rank=1, label="1st for airtime, all time"),
+                        dict(kind="ach", family="streamed", tier=7, label="Streamed 500 hours"),
+                    ],
+                },
+                "finn": {
+                    "voice": "muted",
+                    "awards": [
+                        dict(kind="clipper", rank=1, label="Best Clipper, all time"),
+                        dict(kind="ach", family="thumbs", tier=3, label="50 upvotes on their clips"),
+                    ],
+                },
+                "sofia": {"live": "b", "awards": [dict(kind="month", rank=2, label="2nd this month")]},
             },
             "streams": [
                 dict(
@@ -1727,6 +1741,7 @@ class Plugin(QObject):
             if in_game and re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", steam_url)
             else "",
             "awards": [str(x["label"]) for x in _rows(record.get("awards")) if x.get("label")],
+            "badges": beside(record.get("awards")) if self.enabled else [],
             "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),
             "fan": str(fan.get("fan") or ""),
             "fanHours": fan.get("hours", 0),

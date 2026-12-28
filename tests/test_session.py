@@ -306,6 +306,84 @@ class SessionTests(unittest.TestCase):
                 render.assert_not_called()
             self.assertFalse(c.history)
 
+    def test_presence_of_other_people_is_asked_for_and_survives_a_changed_profile(self):
+        asked = self.server.overrides
+        asked["POST", "/users/status/ids"] = (
+            200,
+            [dict(user_id="otto", status="away"), None, {"user_id": 7}],
+        )
+        self.login()
+        c = self.client
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.users["otto"]["status"], "away")
+        # Mattermost tells nobody else about a change. The regular refresh has to notice it.
+        seen = []
+        c.navigation.connect(lambda: seen.append(c.directRows[0]["person"].get("status")))
+        asked["POST", "/users/status/ids"] = (200, [dict(user_id="otto", status="dnd")])
+        c.refreshTimer.timeout.emit()
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.users["otto"]["status"], "dnd")
+        self.assertEqual(seen[-1], "dnd")
+        self.assertEqual([u.get("status") for u in c.memberRows() if u["id"] == "otto"], ["dnd"])
+        changed = dict(PEER, nickname="Ottoline", props={"customStatus": '{"text": "Lunch"}'})
+        self.server.broadcast("user_updated", user=changed)
+        self.until(lambda: c.users["otto"].get("nickname") == "Ottoline")
+        self.assertEqual(c.users["otto"]["status"], "dnd")
+        self.assertEqual(c.directRows[0]["person"]["status"], "dnd")
+        # A status this app does not know, or an answer for another account, changes nothing.
+        asked["POST", "/users/status/ids"] = (200, [dict(user_id="otto", status="ooo")])
+        c.refreshTimer.timeout.emit()
+        self.until(lambda: not c.api.replies)
+        self.assertEqual(c.users["otto"]["status"], "dnd")
+        with patch.object(c, "req") as fetch:
+            c._presence(["otto"])
+            c.users = {"otto": dict(PEER)}
+            fetch.call_args.args[2]([dict(user_id="otto", status="online")], "")
+        self.assertNotIn("status", c.users["otto"])
+
+    def test_presence_is_asked_for_in_batches_and_only_of_people_shown(self):
+        self.login()
+        c = self.client
+        people = [f"p{i}" for i in range(450)]
+        c.users.update({uid: dict(id=uid) for uid in people})
+        with patch.object(c, "req") as fetch:
+            c._presence([*people, "p0", "stranger", None])
+            self.assertEqual([len(call.args[3]) for call in fetch.call_args_list], [200, 200, 50])
+            fetch.reset_mock()
+            c._presence([])
+            fetch.assert_not_called()
+
+    def test_a_team_reopens_at_its_own_channel_after_a_direct_message(self):
+        self.login()
+        c = self.client
+        self.assertEqual(c.channelId, "town")
+        c.leaveDirect()
+        self.assertEqual(c.channelId, "town")
+        c.selectChannel("direct")
+        c.leaveDirect()
+        self.assertEqual(c.channelId, "town")
+        c.selectChannel("direct")
+        c.selectTeam("dev")
+        self.until(lambda: c.channelId and not c.api.replies)
+        self.assertEqual(c.channelId, "town")
+
+    def test_direct_messages_are_ordered_by_their_last_post(self):
+        group = dict(id="group", type="G", name="g" * 40, display_name="iris, otto, pia", last_post_at=2000)
+        self.server.channels = [dict(CHANNELS[0]), dict(CHANNELS[1], last_post_at=1000), group]
+        self.login()
+        c = self.client
+        self.assertEqual([r["id"] for r in c.directRows], ["group", "direct"])
+        for cid, author, stamp, first in (
+            ("direct", "otto", 3000, "direct"),
+            ("group", "iris", 4000, "group"),
+            ("direct", "otto", 3500, "group"),
+            ("town", "otto", 9000, "group"),
+        ):
+            post = dict(id=f"n{stamp}", channel_id=cid, user_id=author, message="Hi", create_at=stamp)
+            self.server.broadcast("posted", post=json.dumps(post))
+            self.until(lambda pid=post["id"]: pid in c._recent_events)
+            self.assertEqual(c.directRows[0]["id"], first)
+
     def test_thread_event_invalidates_recent_parent_channel(self):
         self.login()
         c = self.client
