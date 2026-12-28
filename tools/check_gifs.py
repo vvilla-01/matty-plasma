@@ -157,9 +157,8 @@ def run(*_):
                 timeline.setProperty("currentIndex", 2)
                 timeline.forceActiveFocus()
                 QTest.keyClick(win, Qt.Key_Select)
-                QTest.qWait(500)
                 gallery = win.findChild(QObject, "attachmentGallery")
-                assert gallery.property("visible") and gallery.property("loaded")
+                assert settled(lambda: gallery.property("visible") and gallery.property("loaded"))
                 assert not gallery.property("chrome") and gallery.property("postId") == "2"
                 assert len([x for x in calls if "url=" in x]) == 1
                 QTest.keyClick(win, Qt.Key_Back)

@@ -8,6 +8,7 @@ Item {
     property int horizontalAlignment: Image.AlignHCenter
     property bool playing: visible
     property bool paused: false
+    property bool mipmap: false
     property string source: ""
     property bool warm: false
     property bool failed: false
@@ -44,6 +45,7 @@ Item {
         asynchronous: !root.warm
         fillMode: root.fillMode
         horizontalAlignment: root.horizontalAlignment
+        mipmap: root.mipmap
     }
     Loader {
         id: animation

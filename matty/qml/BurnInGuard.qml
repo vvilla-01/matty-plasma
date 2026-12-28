@@ -15,6 +15,9 @@ Item {
     parent: C.Overlay.overlay.parent
     anchors.fill: parent
     z: 10000000
+    // Nothing here takes input. Qt drops the wheel when the topmost enabled
+    // item under the pointer is outside an open dialog, even an unseen one.
+    enabled: false
 
     Binding { target: burnIn; property: "on"; value: ui.sparePanel && ui.visible && ui.visibility!==Window.Minimized }
     Binding { target: burnIn; property: "rests"; value: ui.tv }

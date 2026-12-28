@@ -32,6 +32,7 @@ Control {
     }
     component Section: ExtraText {
         property string link: ""
+        readonly property string sentLink: link
         visible: text.length > 0
         color: link ? ui.accent : ui.fg
         font.underline: hovered.hovered
@@ -71,10 +72,11 @@ Control {
             }
         }
         Button {
-            visible: !!(card.attachment.image_url || card.attachment.thumb_url)
+            readonly property string sentLink: card.attachment.image_url || card.attachment.thumb_url || ""
+            visible: !!sentLink
             icon.name: "image-x-generic"
             text: qsTr("Open image")
-            onClicked: client.openLink(card.attachment.image_url || card.attachment.thumb_url)
+            onClicked: client.openLink(sentLink)
         }
         Section { text: card.attachment.footer || ""; color: ui.muted }
         Flow {

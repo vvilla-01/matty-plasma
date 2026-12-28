@@ -22,7 +22,7 @@ from .config import PERSONAL, normalize, read, valid_qube_target, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .files import desktop_files
-from .formatting import BROADCASTS, decorate, decorate_people, display, unreadable
+from .formatting import BROADCASTS, decorate, decorate_people, display, is_link, unreadable
 from .media import filename
 from .media_privacy import recording_type
 from .network import valid_token
@@ -590,7 +590,7 @@ class Client(QObject):
         self._retry_step = 0
         self.flagged = set()
         self._giphy = ""
-        self._canGif = self._imageProxyEnabled = False
+        self._canGif = self._imageProxyEnabled = self.serverConfigured = False
         self._last_type = 0
         self._memberIds = []
         # Membership stays in this workspace's memory only. Reuse user
@@ -1326,6 +1326,7 @@ class Client(QObject):
             self._imageProxyEnabled = (
                 str(data.get("HasImageProxy", data.get("ImageProxyEnabled", "false"))).lower() == "true"
             )
+            self.serverConfigured = True
             self._giphy = (
                 data.get("GiphySdkKey", "")
                 if str(data.get("EnableGifPicker", "true")).lower() == "true"
@@ -1425,6 +1426,12 @@ class Client(QObject):
         if not self._signedIn or not row or target not in row.get("links", []):
             return
         self._copy_destination(target)
+
+    @Slot(str)
+    def copyLink(self, target):
+        """A link that the person pointed at in a message."""
+        if self._signedIn and is_link(target):
+            self._copy_destination(target)
 
     def _copy_destination(self, target):
         if target.startswith("matty:"):
