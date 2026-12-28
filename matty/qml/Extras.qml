@@ -468,7 +468,11 @@ Item {
                         if (!stream) return
                         hub.returnToChat()
                         if (stream.source === "twitch") client.twitch.watch(stream.twitchLogin || "")
-                        else { plugin.watch(stream.handle); ui.showPlugin(); plugin.selectSection(0) }
+                        else {
+                            plugin.watch(stream.handle)
+                            // On the desktop it plays beside whatever is open.
+                            if (client.bigscreen) { ui.showPlugin(); plugin.selectSection(0) }
+                        }
                     }
                 }
                 ProfileAction {
