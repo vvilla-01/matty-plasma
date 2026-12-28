@@ -13,7 +13,8 @@ from urllib.parse import urlencode
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from .emoji import EMOJI
-from .server_json import loads
+from .server_json import line, loads
+from .server_json import number as _number
 
 IDENT = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 COOLDOWN = 10000  # While the server has not said how long it is.
@@ -36,15 +37,6 @@ def _map(value):
     return value if isinstance(value, dict) else {}
 
 
-def _number(value):
-    return value if type(value) in (int, float) and math.isfinite(value) else 0
-
-
-def _text(value, most):
-    text = value if isinstance(value, str) else ""
-    return "".join(c for c in text if c.isprintable())[:most].strip()
-
-
 def _seconds(ms):
     count = max(1, math.ceil(ms / 1000))
     return "1 second" if count == 1 else f"{count} seconds"
@@ -52,11 +44,11 @@ def _seconds(ms):
 
 def _sound(row):
     """A row for the board, or nothing. The picture of a custom emoji is loaded by its ID."""
-    ident, name = row.get("id"), _text(row.get("name"), 64)
+    ident, name = row.get("id"), line(row.get("name"), 64)
     if not isinstance(ident, str) or not IDENT.fullmatch(ident) or not name:
         return None
     emoji = _map(row.get("emoji"))
-    label, picture = _text(emoji.get("name"), 64), emoji.get("id")
+    label, picture = line(emoji.get("name"), 64), emoji.get("id")
     custom = emoji.get("kind") == "custom" and isinstance(picture, str) and IDENT.fullmatch(picture)
     ms = min(max(0, _number(row.get("ms"))), LONGEST)
     return {
@@ -66,7 +58,7 @@ def _sound(row):
         "symbol": "" if custom else EMOJI.get(label, "🔊"),
         "emoji": label,
         "length": f"{ms / 1000:.1f} s",
-        "owner": _text(row.get("owner"), 128),
+        "owner": line(row.get("owner"), 128),
         "mine": row.get("mine") is True,
     }
 
@@ -94,7 +86,9 @@ class Soundboard(QObject):
         self.names = None  # Every sound there is, once the server has listed them all.
         self._place = self._version = None
         self._own = {}
-        self._heard = self._heard_at = self._offset = 0
+        self._heard = self._heard_at = self._wait = 0
+        self._offset = None  # The server's clock, once an answer told it.
+        self.awaited = False  # The reader was in voice here, and can come back at any time.
         self._pressed = self._trouble = self._said = ""
         self._tick.stop()
         self._quiet.stop()
@@ -128,14 +122,16 @@ class Soundboard(QObject):
         plugin = self.plugin
         board = _map(plugin._snapshot.get("soundboard"))
         available = bool(board) and plugin.enabled and plugin.access == "linked"
+        people = _map(plugin._snapshot.get("voice")).get("people")
         mine = [
             (p.get("channel"), p.get("muted"), p.get("deaf"))
-            for p in _map(plugin._snapshot.get("voice")).get("people") or []
+            for p in (people if isinstance(people, list) else [])
             if isinstance(p, dict) and p.get("userId") == plugin.api.my_id
         ]
         # The plugin tells of a call a moment after it began here.
         here = bool(plugin.voice and plugin.voice.connected)
         offered = available and (bool(mine) or here)
+        self.awaited = self.awaited or offered
         place, version = (mine, here), board.get("v")
         stale = place != self._place or version != self._version
         self._place, self._version = place, version
@@ -153,9 +149,10 @@ class Soundboard(QObject):
             except ValueError:
                 return
         until, now = _number(data.get("busyUntil")), self._now()
-        if now < until < now + LONGEST:
+        if self._offset is not None and now < until < now + LONGEST:
             self._heard, self._heard_at = until, now
-            self._board["busyUntil"] = 0
+            if self._board:
+                self._board["busyUntil"] = 0
         else:
             self._heard = 0
             self.read()
@@ -204,6 +201,7 @@ class Soundboard(QObject):
 
     def _took(self, board):
         self._board = board = dict(board)
+        self._wait = 0  # The board has its own word on that.
         self._trouble = ""
         rows = board.pop("sounds", None)
         if isinstance(rows, list):
@@ -229,7 +227,7 @@ class Soundboard(QObject):
         self._offset = sent + 500 - time.time() * 1000
 
     def _now(self):
-        return time.time() * 1000 + self._offset
+        return time.time() * 1000 + (self._offset or 0)
 
     def _why(self):
         board = self._board
@@ -257,7 +255,7 @@ class Soundboard(QObject):
             length = max(1, end - _number(own.get("startedAt")))
             return {"state": "playing", "id": own["id"], "part": min(1, max(0, 1 - (end - now) / length))}
         mine = ahead(own.get("cooldownUntil"))
-        if until := max(mine, ahead(board.get("cooldownUntil"))):
+        if until := max(mine, ahead(self._wait), ahead(board.get("cooldownUntil"))):
             wait = _number(_map(board.get("limits")).get("cooldownMs")) or COOLDOWN
             if mine == until:
                 wait = until - _number(own.get("endsAt"))
@@ -274,7 +272,7 @@ class Soundboard(QObject):
 
     def _words(self, phase):
         state = phase["state"]
-        channel = _text(_map(self._board.get("voice")).get("channel"), 128)
+        channel = line(_map(self._board.get("voice")).get("channel"), 128)
         if state == "off":
             words = WHY.get(phase["why"], "Sounds can’t be played just now.")
             return words.format(name=self.plugin.name, channel=channel or "your channel")
@@ -339,7 +337,7 @@ class Soundboard(QObject):
     def _refused(self, code, wait, error):
         if 0 < wait < LONGEST:
             if code == "cooldown":
-                self._board["cooldownUntil"] = self._now() + wait
+                self._wait = self._now() + wait
                 error = f"Ready again in {_seconds(wait)}."
             elif code == "busy":
                 self._heard_at = self._now()

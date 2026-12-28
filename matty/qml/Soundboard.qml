@@ -111,7 +111,7 @@ C.Dialog {
             maximumLength: 64
             readonly property Item tvDown: grid
             readonly property Item tvUp: query
-            onTextChanged: grid.currentIndex = 0
+            onTextChanged: grid.go(0)
             onAccepted: if (grid.count) grid.forceActiveFocus(Qt.TabFocusReason)
             Keys.onDownPressed: grid.forceActiveFocus(Qt.TabFocusReason)
         }
@@ -129,13 +129,18 @@ C.Dialog {
             cellWidth: Math.floor(room/columns)
             cellHeight: Math.round((board.tv ? 142 : 118)*board.u)
             model: board.rows
-            // A new list of the same sounds keeps the place.
+            // A changed list starts at its first sound. Then the reader's own place is looked up.
             property string place: ""
-            onCurrentIndexChanged: if (board.rows[currentIndex]) place = board.rows[currentIndex].id
-            onModelChanged: Qt.callLater(() => {
-                const index = board.rows.findIndex(s => s.id === grid.place)
-                if (count) currentIndex = Math.max(0, index)
-            })
+            property int spot: 0
+            function go(index) {
+                currentIndex = spot = index
+                place = board.rows[index]?.id || ""
+            }
+            function comeBack() {
+                const index = board.rows.findIndex(s => s.id === place)
+                if (count) go(index >= 0 ? index : Math.min(spot, count-1))
+            }
+            onModelChanged: Qt.callLater(comeBack)
             C.ScrollBar.vertical: C.ScrollBar { policy: board.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
             Keys.onPressed: event => {
                 const index = currentIndex
@@ -143,13 +148,13 @@ C.Dialog {
                     if (!event.isAutoRepeat) board.play(index)
                 } else if (event.key === Qt.Key_Menu && board.keysOffered && currentItem) {
                     keyMenu.openFor(board.rows[index], currentItem)
-                } else if (event.key === Qt.Key_Left) currentIndex = Math.max(0, index-1)
-                else if (event.key === Qt.Key_Right) currentIndex = Math.min(count-1, index+1)
+                } else if (event.key === Qt.Key_Left) go(Math.max(0, index-1))
+                else if (event.key === Qt.Key_Right) go(Math.min(count-1, index+1))
                 else if (event.key === Qt.Key_Up) {
-                    if (index >= columns) currentIndex = index-columns
+                    if (index >= columns) go(index-columns)
                     else if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
                 } else if (event.key === Qt.Key_Down) {
-                    if (Math.floor(index/columns) < Math.floor((count-1)/columns)) currentIndex = Math.min(count-1, index+columns)
+                    if (Math.floor(index/columns) < Math.floor((count-1)/columns)) go(Math.min(count-1, index+columns))
                     else if (dismiss.visible) dismiss.forceActiveFocus(Qt.TabFocusReason)
                 } else if ([Qt.Key_Back, Qt.Key_Close].includes(event.key)) board.close()
                 else return
@@ -175,7 +180,7 @@ C.Dialog {
                 HoverHandler { id: hover }
                 TapHandler {
                     onTapped: {
-                        grid.currentIndex = tile.index
+                        grid.go(tile.index)
                         board.play(tile.index)
                     }
                 }
@@ -183,7 +188,7 @@ C.Dialog {
                     acceptedButtons: Qt.RightButton
                     enabled: board.keysOffered
                     onTapped: {
-                        grid.currentIndex = tile.index
+                        grid.go(tile.index)
                         keyMenu.openFor(tile.modelData, tile)
                     }
                 }
@@ -260,7 +265,7 @@ C.Dialog {
                         glyph: "input-keyboard"
                         tip: tile.key ? qsTr("Shortcut: %1").arg(tile.key) : qsTr("Set a shortcut")
                         onClicked: {
-                            grid.currentIndex = tile.index
+                            grid.go(tile.index)
                             if (tile.key) keyMenu.openFor(tile.modelData, tile)
                             else shortcuts.assign(tile.modelData.id, tile.modelData.name)
                         }
@@ -316,7 +321,9 @@ C.Dialog {
         readonly property string key: shortcuts.keys[sound.id] || ""
         function openFor(row, item) {
             sound = row
-            popup(item, item.width/2, item.height/2)
+            // The tile does not outlive a change of the list. The menu does.
+            const at = item.mapToItem(grid, item.width/2, item.height/2)
+            popup(grid, at.x, at.y)
         }
         C.MenuItem {
             text: qsTr("Play")

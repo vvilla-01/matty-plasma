@@ -245,7 +245,7 @@ class MultiServer(unittest.TestCase):
                 self.assertEqual(shown.pixelColor(30, 20), QColor(color), kind)
             self.assertEqual(bool(heard), panel is parked)
 
-    def test_soundboard_stays_with_a_reader_in_voice_on_another_server(self):
+    def test_soundboard_waits_for_a_reader_who_was_in_voice_on_another_server(self):
         c = self.client
         people = [{"userId": "iris", "name": "Iris", "channel": 0}]
         serve_panel(self.server, "red", soundboard={"v": "1"}, voice={"channels": [], "people": people})
@@ -268,9 +268,17 @@ class MultiServer(unittest.TestCase):
         self.until(lambda: said)
         calls = [path for _, path, *_ in self.server.calls]
         self.assertTrue(any(path.endswith("/sounds/play") for path in calls), calls)
+        # Somebody who leaves can come back, and then the keys have to work again.
+        voice = a.plugin._snapshot["voice"]
         a.plugin._update(dict(a.plugin._snapshot, voice={"channels": [], "people": []}))
-        self.until(lambda: not a.panel_running)
+        c._trim_panels()
+        self.assertTrue(a.panel_running)
         self.assertFalse(a.plugin.soundboard.offered)
+        a.plugin._update(dict(a.plugin._snapshot, voice=voice))
+        self.assertTrue(a.plugin.soundboard.offered)
+        a.plugin._drop()
+        c._trim_panels()
+        self.assertFalse(a.panel_running)
 
     def test_background_mute_and_remote_read_are_scoped_to_one_server(self):
         a, b = self.server, self.other

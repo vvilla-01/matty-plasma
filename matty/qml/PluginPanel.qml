@@ -194,6 +194,7 @@ FocusScope {
                 text: root.narrow ? "" : qsTr("Your stream")
                 hint: qsTr("Edit your stream")
                 onClicked: streamEditor.edit()
+                onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
             }
             Tool {
                 id: refresh
@@ -932,7 +933,11 @@ FocusScope {
             close()
         }
     }
-    StreamEditor { id: streamEditor }
+    StreamEditor {
+        id: streamEditor
+        // What opened it may be gone by now.
+        onClosed: if (root.visible && !yours.visible) Qt.callLater(root.firstFocus)
+    }
     ExtraSheet {
         id: unlink
         title: qsTr("Unlink your stream account?")

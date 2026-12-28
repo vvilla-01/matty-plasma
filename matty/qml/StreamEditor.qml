@@ -8,7 +8,10 @@ ExtraSheet {
     id: sheet
     objectName: "streamEditor"
     readonly property var stream: plugin.myStream
+    property string category: ""
     property string ref: ""
+    readonly property var kinds: [{text: qsTr("Nothing"), value: ""}, {text: qsTr("Movie or show"), value: "movie"}, {text: qsTr("Game"), value: "game"}]
+    readonly property int kind: Math.max(0, kinds.findIndex(k => k.value === category))
     title: qsTr("Your stream")
     primary: qsTr("Save")
     busy: stream.busy
@@ -19,18 +22,24 @@ ExtraSheet {
     initialFocus: client.bigscreen ? null : titleField
     function edit() {
         stream.show()
-        open()
+        if (stream.shown) open()
+    }
+    function choose(index) {
+        category = kinds[index].value
+        // A title that was picked belongs to its kind.
+        ref = category === stream.category && playing.text === stream.playing ? stream.playingRef : ""
+        find.restart()
     }
     function fill() {
         titleField.text = stream.title
-        kind.currentIndex = Math.max(0, kind.indexOfValue(stream.category))
+        category = stream.category
         playing.text = stream.playing
         ref = stream.playingRef
         allowed.checked = !!stream.clips.allowed
         downloads.checked = !!stream.clips.downloads
         find.stop()
     }
-    onSubmitted: stream.save({title: titleField.text, category: kind.currentValue, playing: playing.text, ref: ref,
+    onSubmitted: stream.save({title: titleField.text, category: category, playing: playing.text, ref: ref,
                               allowed: allowed.checked, downloads: downloads.checked})
     onClosed: {
         find.stop()
@@ -43,11 +52,13 @@ ExtraSheet {
             if (sheet.opened && sheet.initialFocus?.visible) sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
         }
         function onSaved() { sheet.close() }
+        // The server or the link to it is gone, and with it everything that was read.
+        function onChanged() { if (sheet.visible && !sheet.stream.shown) sheet.close() }
     }
     Timer {
         id: find
         interval: 400
-        onTriggered: sheet.stream.search(kind.currentValue, playing.text)
+        onTriggered: sheet.stream.search(sheet.category, playing.text)
     }
     BusyIndicator {
         Layout.alignment: Qt.AlignHCenter
@@ -72,7 +83,8 @@ ExtraSheet {
         font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
         Accessible.name: qsTr("Stream title")
         placeholderText: qsTr("What are you streaming?")
-        maximumLength: 200
+        // Counted in UTF-16 here, and in characters where it matters.
+        maximumLength: 400
         enabled: !sheet.busy
     }
     ExtraText {
@@ -81,38 +93,43 @@ ExtraSheet {
         color: ui.muted
     }
     ExtraText {
-        visible: kind.visible
+        visible: sheet.stream.onKnown && !sheet.stream.loading
         text: qsTr("What’s on")
         font.weight: Font.DemiBold
     }
     ComboBox {
-        id: kind
         objectName: "streamKind"
-        visible: sheet.stream.onKnown && !sheet.stream.loading
+        visible: !client.bigscreen && sheet.stream.onKnown && !sheet.stream.loading
         Layout.fillWidth: true
-        implicitHeight: Math.max((client.bigscreen ? 45 : 34)*ui.scale, implicitContentHeight+8)
-        font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
+        implicitHeight: Math.max(34*ui.scale, implicitContentHeight+8)
+        font.pixelSize: Math.round(14*ui.scale)
         Accessible.name: qsTr("What’s on")
         textRole: "text"
-        valueRole: "value"
         enabled: !sheet.busy
-        model: [{text: qsTr("Nothing"), value: ""}, {text: qsTr("Movie or show"), value: "movie"}, {text: qsTr("Game"), value: "game"}]
-        onActivated: {
-            // A title that was picked belongs to its kind.
-            sheet.ref = currentValue === sheet.stream.category && playing.text === sheet.stream.playing ? sheet.stream.playingRef : ""
-            find.restart()
-        }
+        model: sheet.kinds
+        currentIndex: sheet.kind
+        onActivated: index => sheet.choose(index)
+    }
+    AdaptiveButton {
+        // A remote cannot open a list. OK steps through the few choices.
+        objectName: "streamKindNext"
+        visible: client.bigscreen && sheet.stream.onKnown && !sheet.stream.loading
+        Layout.fillWidth: true
+        title: sheet.kinds[sheet.kind].text
+        glyph: "view-refresh"
+        enabled: !sheet.busy
+        onTriggered: sheet.choose((sheet.kind+1) % sheet.kinds.length)
     }
     TextField {
         id: playing
         objectName: "streamPlaying"
-        visible: kind.visible && !!kind.currentValue
+        visible: sheet.stream.onKnown && !sheet.stream.loading && !!sheet.category
         Layout.fillWidth: true
         Layout.minimumHeight: client.bigscreen ? 42*ui.scale : implicitHeight
         font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
         Accessible.name: qsTr("Its title")
         placeholderText: qsTr("What’s on your stream?")
-        maximumLength: 80
+        maximumLength: 160
         enabled: !sheet.busy
         onTextEdited: {
             sheet.ref = ""

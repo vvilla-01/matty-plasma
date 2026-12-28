@@ -3,6 +3,10 @@
 Plasma asks for each key in a dialog of its own and keeps it with Matty's other
 settings in System Settings. Matty is only told that one of its keys was
 pressed. It asks for them while the reader is in voice and lets go of them after.
+
+The portal takes the program's name from the systemd unit that Plasma's menu
+started it in. Matty must not be able to state a name itself: it could then
+listen to the keys of any other program, or remove them.
 """
 
 import hashlib
@@ -13,19 +17,31 @@ from weakref import ref
 from gi.repository import Gio, GLib
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from .server_json import line
+
 APP = "ceo.villa.MattyPlasma"
 PORTAL, PATH = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"
 KEYS = "org.freedesktop.portal.GlobalShortcuts"
 REQUEST, SESSION = "org.freedesktop.portal.Request", "org.freedesktop.portal.Session"
 NAME = re.compile(r"sound-([0-9a-f]{12})-([a-zA-Z0-9_-]{1,64})")
+# As the portal reads it.
+UNIT = re.compile(
+    rf"app-(?:[a-zA-Z0-9]+-)?{re.escape(APP)}(?:(?:@[a-zA-Z0-9]*)?\.service|-[a-zA-Z0-9]*\.scope)"
+)
 MISSING = "Plasma’s shortcut service isn’t available here."
+ELSEWHERE = "To use shortcuts, quit Matty and start it from Plasma’s application menu."
 WAIT = 60000  # The portal can start with the first call, on a computer that is busy.
 AGAIN = 5000
 
 
-def _line(value, most):
-    text = value if isinstance(value, str) else ""
-    return "".join(c for c in text if c.isprintable())[:most].strip()
+def _named():
+    """Whether the portal will know that this is Matty."""
+    try:
+        with open("/proc/self/cgroup") as file:
+            groups = file.read().split("/")
+    except OSError:
+        return False
+    return any(UNIT.fullmatch(group.strip()) for group in groups)
 
 
 def _tag(account):
@@ -40,7 +56,7 @@ def _rows(results):
     if not isinstance(listed, list):
         return {}
     return {
-        name: (_line(about.get("description"), 200), _line(about.get("trigger_description"), 60))
+        name: (line(about.get("description"), 200), line(about.get("trigger_description"), 60))
         for name, about in listed
     }
 
@@ -101,16 +117,6 @@ class _Session:
             none,
             self._moved,
         )
-        # Says whose keys these are. Without it, they would belong to nobody after a restart.
-        # An older portal does not know the call, and a late answer changes nothing.
-        self._call(
-            "org.freedesktop.host.portal.Registry",
-            "Register",
-            GLib.Variant("(sa{sv})", (APP, {})),
-            lambda *_: self._create(),
-        )
-
-    def _create(self):
         token = GLib.Variant("s", "matty")
         self.ask("CreateSession", (), self._created, session_handle_token=token)
 
@@ -248,6 +254,10 @@ class Shortcuts(QObject):
                 self.close()
             return
         if not self._session and not self._retry.isActive() and not self._trouble:
+            if not _named():
+                self._trouble = ELSEWHERE
+                self.changed.emit()
+                return
             self._session = _Session(self)
         for tag, board in boards.items():
             self._learn(tag, board.names)
@@ -351,7 +361,8 @@ class Shortcuts(QObject):
 
     @staticmethod
     def _about(name):
-        return f"Play “{name}”"
+        # Plasma's dialog would read markup in the name of a sound, and load a picture from it.
+        return f"Play “{line(name, 64).translate({38: '＆', 60: '‹', 62: '›'})}”"
 
     @Slot(str, str)
     def assign(self, sound, name):
@@ -359,7 +370,7 @@ class Shortcuts(QObject):
         here = self._here()
         if not here or not self._ready or self._new or not NAME.fullmatch(here + sound):
             return
-        self._new = (here + sound, self._about(_line(name, 64) or sound))
+        self._new = (here + sound, self._about(name or sound))
         self._bind()
         self.changed.emit()
 

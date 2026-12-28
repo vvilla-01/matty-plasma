@@ -14,7 +14,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
-from matty.shortcuts import MISSING, Shortcuts, _tag
+from matty.shortcuts import ELSEWHERE, MISSING, UNIT, Shortcuts, _tag
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,6 +69,7 @@ class ShortcutTests(unittest.TestCase):
         bus.stdout.readline()
         address = f"unix:path={self.temp}/bus"
         self.enterContext(patch.dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address))
+        self.named = self.enterContext(patch("matty.shortcuts._named", return_value=True))
         self.desk = Desk()
         self.mine, self.theirs = self.desk._active, self.desk.other
         self.keys = Shortcuts(self.desk)
@@ -120,7 +121,6 @@ class ShortcutTests(unittest.TestCase):
     def begin(self, **kept):
         self.plasma(**kept)
         self.desk.board(self.mine, offered=True)
-        self.assertEqual(self.said("app"), "ceo.villa.MattyPlasma")
 
     def test_nothing_is_asked_before_the_reader_is_in_voice(self):
         horn = self.name(self.mine, "horn")
@@ -129,7 +129,6 @@ class ShortcutTests(unittest.TestCase):
         self.assertFalse(self.keys.offered)
         self.quiet()
         self.desk.board(self.mine, offered=True)
-        self.said("app")
         self.assertEqual(self.said("bound"), [horn])
         self.until(lambda: self.keys.keys)
         self.assertEqual((self.keys.offered, self.keys.keys), (True, {"horn": "Meta+1"}))
@@ -140,7 +139,6 @@ class ShortcutTests(unittest.TestCase):
         self.desk.board(self.mine, offered=False)
         self.assertEqual((self.keys.offered, self.keys.keys, self.keys._session), (False, {}, None))
         self.desk.board(self.mine, offered=True)
-        self.said("app")
         self.assertEqual(self.said("bound"), [horn])
 
     def test_a_new_key_and_its_removal(self):
@@ -220,6 +218,30 @@ class ShortcutTests(unittest.TestCase):
         self.desk.board(self.mine, offered=False)
         self.assertEqual(self.keys.trouble, "")
 
+    def test_plasma_reads_no_markup_in_a_name(self):
+        self.begin()
+        self.until(lambda: self.keys.offered)
+        self.keys.assign("horn", '<img src="http://203.0.113.9/a">&lt;')
+        self.assertEqual(self.said("dialog"), ['Play “‹img src="http://203.0.113.9/a"›＆lt;”'])
+
+    def test_only_a_matty_that_the_portal_can_name_asks_for_keys(self):
+        for unit, named in (
+            ("app-ceo.villa.MattyPlasma@dd6c9a4e3fb944ad.service", True),
+            ("app-ceo.villa.MattyPlasma@autostart.service", True),
+            ("app-ceo.villa.MattyPlasma-4711.scope", True),
+            ("app-ceo.villa.MattyPlasma.Autostart@autostart.service", False),
+            ("app-org.kde.konsole-4711.scope", False),
+            ("dbus-:1.2-ceo.villa.MattyPlasma.Push@0.service", False),
+        ):
+            self.assertEqual(bool(UNIT.fullmatch(unit)), named, unit)
+        self.named.return_value = False
+        self.plasma(**{self.name(self.mine, "horn"): ["Play “Horn”", "Meta+1"]})
+        self.desk.board(self.mine, offered=True)
+        self.assertEqual((self.keys.trouble, self.keys.offered), (ELSEWHERE, False))
+        self.quiet()
+        self.desk.board(self.mine, offered=False)
+        self.assertEqual(self.keys.trouble, "")
+
     def test_no_portal(self):
         for options in (("broken",), None):
             if options:
@@ -242,7 +264,6 @@ class ShortcutTests(unittest.TestCase):
         self.said("bound")
         self.until(lambda: self.keys.offered and not self.keys._busy)
         self.person("end")
-        self.said("app")
         self.said("bound")
         self.until(lambda: self.keys.offered and not self.keys._busy)
         self.keys._retry.setInterval(700)
@@ -250,7 +271,6 @@ class ShortcutTests(unittest.TestCase):
         self.until(lambda: not self.keys.offered)
         self.portal.wait()
         self.plasma(**kept)
-        self.said("app")
         self.said("bound")
 
     def test_sounds_that_changed_and_logins_that_ended(self):
@@ -265,7 +285,6 @@ class ShortcutTests(unittest.TestCase):
         self.desk.board(self.mine, offered=False)
         self.theirs.user = {"id": "iris"}
         self.desk.board(self.mine, offered=True, names={"horn": "Airhorn"})
-        self.said("app")
         self.assertEqual(self.said("bound"), sorted([horn, drum, there]))
         self.assertEqual(self.said("bound"), sorted([horn, there]))
         self.until(lambda: not self.keys._busy)

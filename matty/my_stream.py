@@ -4,6 +4,8 @@ import re
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from .server_json import line
+
 IDENT = re.compile(r"(?:tmdb:(?:movie|tv)|steam|igdb):[0-9]{1,12}")
 KINDS = ("movie", "game")
 TITLE_MOST, PLAYING_MOST = 200, 80
@@ -16,9 +18,8 @@ def _map(value):
 
 
 def _line(value, most):
-    """One line without control characters, in the server's count of characters."""
-    text = "".join(c if c.isprintable() else " " for c in value) if isinstance(value, str) else ""
-    return text.strip()[:most].strip()
+    """A line break becomes a space. The count is that of the server, in characters."""
+    return " ".join(line(value, most, " ").split())
 
 
 class MyStream(QObject):
@@ -52,6 +53,7 @@ class MyStream(QObject):
         self.changed.emit()
         self.found.emit()
 
+    shown = Property(bool, lambda self: self._shown, notify=changed)
     loading = Property(bool, lambda self: self._waiting > 0, notify=changed)
     busy = Property(bool, lambda self: self._busy, notify=changed)
     problem = Property(str, lambda self: self._problem, notify=changed)

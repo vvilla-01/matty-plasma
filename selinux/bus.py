@@ -44,14 +44,14 @@ def rules(pid):
         "OpenURI.OpenURI",
         "Settings.*",
         "PowerProfileMonitor.*",
-        # Keys for sounds. Plasma asks the person for each one, and only tells Matty of its own.
+        # Keys for sounds. Plasma asks the person for each new one, and only tells Matty of its own.
+        # Never add host.portal.Registry. With it, Matty could take the name of another program.
         "GlobalShortcuts.CreateSession",
         "GlobalShortcuts.ListShortcuts",
         "GlobalShortcuts.BindShortcuts",
         "GlobalShortcuts.ConfigureShortcuts",
     )
     call = [(PORTAL, f"org.freedesktop.portal.{name}@{DESKTOP}") for name in portals] + [
-        (PORTAL, f"org.freedesktop.host.portal.Registry.Register@{DESKTOP}"),
         (PORTAL, f"{PROPERTIES}.*@{DESKTOP}"),
         (PORTAL, f"org.freedesktop.DBus.Introspectable.Introspect@{DESKTOP}"),
         (PORTAL, f"org.freedesktop.DBus.Peer.Ping@{DESKTOP}"),

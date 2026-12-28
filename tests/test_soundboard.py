@@ -221,6 +221,56 @@ class Board(unittest.TestCase):
             (sound["id"], sound["length"], sound["image"], sound["owner"]), ("ok", "0.0 s", "", "")
         )
         self.assertEqual(self.state(), "ready")
+        self.board.read()
+        huge = int("9" * 400)
+        rows = [dict(good, ms=huge), dict(good, id="nan", ms=float("nan"), name="Fam 👨\u200d👩\u200d👧")]
+        self.api.resolve(
+            "/sounds", dict(self.sounds, sounds=rows, cooldownUntil=huge, busyUntil=float("inf"))
+        )
+        self.assertEqual([s["length"] for s in self.board.sounds], ["0.0 s"] * 2)
+        self.assertEqual(self.board.sounds[1]["name"], "Fam 👨\u200d👩\u200d👧")
+        self.assertEqual(self.state(), "ready")
+        self.p.event(PREFIX + "sound", {"busyUntil": huge})
+        self.news(voice={"channels": [], "people": 5})
+        self.assertFalse(self.board.offered)
+
+    def test_sound_of_somebody_else_before_the_board_was_read(self):
+        """Without an answer, the server's clock and what it allows are not known."""
+        self.p.event(PREFIX + "sound", {"busyUntil": time.time() * 1000 + 5000})
+        self.assertEqual((self.state(), self.board.loaded), ("ready", False))
+        self.board.show(True)
+        self.assertFalse(self.board.loaded)
+
+    def test_unopened_board_knows_its_own_wait(self):
+        path = "/sounds/play?id=0000000000000001"
+        now = time.time() * 1000
+        answer = {"startedAt": now, "endsAt": now + 1000, "cooldownUntil": now + 60000}
+        self.board.play("0000000000000001")
+        self.api.resolve(path, answer, date=formatdate(now / 1000, usegmt=True))
+        self.assertEqual(self.state(), "playing")
+        with patch("matty.soundboard.time.time", return_value=now / 1000 + 5):
+            self.board.play("0000000000000001")
+        self.assertRegex(self.told[-1], r"^Ready again in 5[4-6] seconds\.$")
+        self.assertFalse(any(c[0] == "POST" for c in self.api.calls))
+
+    def test_refused_wait_without_a_board(self):
+        path = "/sounds/play?id=0000000000000001"
+        self.board.play("0000000000000001")
+        self.api.resolve(path, {"code": "cooldown", "retryAfterMs": 4200}, "Wait.", 429)
+        self.assertEqual((self.told, self.board.loaded), (["Ready again in 5 seconds."], False))
+        self.board.play("0000000000000001")
+        self.assertEqual(len(self.told), 2)
+        self.assertFalse(any(c[0] == "POST" for c in self.api.calls))
+
+    def test_awaited_from_the_first_call_until_the_server_is_gone(self):
+        here = self.snapshot["voice"]
+        self.assertTrue(self.board.awaited)
+        self.news(voice={"channels": [], "people": []})
+        self.assertEqual((self.board.offered, self.board.awaited), (False, True))
+        self.news(voice=here)
+        self.assertTrue(self.board.offered)
+        self.p.reset()
+        self.assertFalse(self.board.awaited)
 
 
 if __name__ == "__main__":

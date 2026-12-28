@@ -83,6 +83,17 @@ class Form(unittest.TestCase):
         self.api.resolve("/streams", fixture("snapshot"))
         self.assertEqual(self.api.calls, [])
 
+    def test_joined_emoji_survive(self):
+        self.opened()
+        self.mine.save(self.form(title="Family 👨\u200d👩\u200d👧\u202e run"))
+        self.assertEqual(self.api.calls[0][2]["motd"], "Family 👨\u200d👩\u200d👧 run")
+
+    def test_form_ends_with_what_was_read(self):
+        self.opened()
+        self.assertTrue(self.mine.shown)
+        self.p.reset()
+        self.assertEqual((self.mine.shown, self.mine.title), (False, ""))
+
     def test_what_is_on(self):
         self.opened()
         self.mine.save(self.form(playing="Hades"))

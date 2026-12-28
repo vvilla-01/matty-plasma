@@ -219,8 +219,9 @@ for number in range(1, 5):
 import json, os, subprocess, time
 sys.path.insert(0, {str(ROOT / "tests")!r})
 from PySide6.QtWidgets import QApplication
-from matty.shortcuts import Shortcuts
+from matty import shortcuts
 from test_shortcuts import Desk
+shortcuts._named = lambda: True
 app = QApplication([])
 portal = subprocess.Popen(
     [sys.executable, "-B", {str(ROOT / "tests/fake_shortcuts.py")!r}, "{{}}"],
@@ -236,7 +237,7 @@ def person(*does):
 try:
     assert "ready" in portal.stdout.readline()
     desk = Desk()
-    keys = Shortcuts(desk)
+    keys = shortcuts.Shortcuts(desk)
     board = desk._active.plugin.soundboard
     desk.board(desk._active, offered=True)
     until(lambda: keys.offered)
@@ -251,10 +252,11 @@ try:
     keys.configure()
     while "settings" not in (line := portal.stdout.readline()):
         assert line
-    for method in ("ScreenCast.CreateSession", "GlobalShortcuts.Other"):
-        part, _, method = method.partition(".")
+    # With the last one, Matty could take the name of another program, and its keys.
+    for method in ("portal.ScreenCast.CreateSession", "portal.GlobalShortcuts.Other", "host.portal.Registry.Register"):
+        part, _, method = method.rpartition(".")
         answer = call(ours, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-                      "org.freedesktop.portal." + part, method)
+                      "org.freedesktop." + part, method)
         assert answer == D + ".Error.AccessDenied", answer
     keys.close()
 finally:

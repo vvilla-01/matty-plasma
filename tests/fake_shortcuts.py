@@ -9,8 +9,6 @@ from gi.repository import Gio, GLib
 PATH = "/org/freedesktop/portal/desktop"
 KEYS = "org.freedesktop.portal.GlobalShortcuts"
 XML = f"""<node>
-<interface name="org.freedesktop.host.portal.Registry">
-<method name="Register"><arg type="s" direction="in"/><arg type="a{{sv}}" direction="in"/></method></interface>
 <interface name="{KEYS}">
 <method name="CreateSession"><arg type="a{{sv}}" direction="in"/><arg type="o" direction="out"/></method>
 <method name="ListShortcuts"><arg type="o" direction="in"/><arg type="a{{sv}}" direction="in"/>
@@ -67,10 +65,6 @@ def bind(token, sent, chosen):
 def called(_, sender, path, interface, method, values, call):
     global owner, session, dialog
     args = values.unpack()
-    if method == "Register":
-        said(app=args[0])
-        call.return_value(None)
-        return
     if "broken" in sys.argv:
         call.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", "No such interface")
         return

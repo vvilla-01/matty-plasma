@@ -46,6 +46,7 @@ class Server:
     def __init__(self):
         self.calls = []
         self.waiting = 0
+        self.names = [(f"s{i}", *row) for i, row in enumerate(NAMES)]
         self.on = {"category": "game", "title": "Hades II", "media": {"ref": "igdb:113112"}}
 
     def request(self, method, path, callback, body=None, **options):
@@ -60,8 +61,8 @@ class Server:
                 "busyUntil": 0,
                 "v": "1",
                 "sounds": [
-                    dict(id=f"s{i}", name=name, emoji=dict(kind="system", name=emoji), ms=ms, owner=owner)
-                    for i, (name, emoji, ms, owner) in enumerate(NAMES)
+                    dict(id=ident, name=name, emoji=dict(kind="system", name=emoji), ms=ms, owner=owner)
+                    for ident, name, emoji, ms, owner in self.names
                 ],
                 "limits": {"left": 5, "cooldownMs": 10000},
             }
@@ -119,7 +120,9 @@ def run(*_):
 
     def find(name):
         found = [
-            i for i in window.contentItem().findChildren(QQuickItem, name) + everywhere(name) if i.isVisible()
+            i
+            for i in window.contentItem().findChildren(QQuickItem, name) + everywhere(name)
+            if i.isVisible()
         ]
         assert found, f"{name} is not shown"
         return found[0]
@@ -197,6 +200,7 @@ def run(*_):
         shot("waiting")
         if not tv:
             keys(grid)
+        place(grid)
         find("soundboardSearch").setProperty("text", "horn")
         QTest.qWait(100)
         assert grid.property("count") == 1
@@ -204,6 +208,34 @@ def run(*_):
         QTest.qWait(200)
         assert focus() == "panelSoundboard", focus()
         print("PASS — open, move, play, wait, search and close the soundboard")
+
+    def place(grid):
+        """Somebody adds a sound at the front, and later takes the reader's own one away."""
+        if tv:
+            menu = None
+            start = grid.property("currentIndex")
+        else:
+            start = 5
+            click(find("sound5"), Qt.RightButton)
+            menu = window.findChild(QObject, "soundKeyMenu")
+            until(lambda: menu.property("opened"), "The menu did not open")
+        server.names.insert(0, ("new", "Alarm", "bell", 900, "Mara"))
+        plugin.soundboard.read()
+        until(lambda: grid.property("count") == len(NAMES) + 1, "The new sound is not shown")
+        QTest.qWait(100)
+        assert grid.property("currentIndex") == start + 1, grid.property("currentIndex")
+        if menu:
+            assert menu.property("opened"), "The menu went away with its tile"
+            press(Qt.Key_Escape)
+            QTest.qWait(200)
+            assert not menu.property("visible")
+        assert focus() == f"sound{start + 1}", focus()
+        del server.names[start + 1]
+        plugin.soundboard.read()
+        until(lambda: grid.property("count") == len(NAMES), "The deleted sound is still shown")
+        QTest.qWait(100)
+        assert focus() == f"sound{start + 1}", focus()
+        print("PASS — the place in the list outlives a change of it")
 
     def keys(grid):
         click(find("sound0"), Qt.RightButton)
@@ -259,8 +291,17 @@ def run(*_):
             click(find("streamSuggestion1"))
         assert playing.property("text") == "Hades"
         server.calls.clear()
-        window.findChild(QObject, "streamEditor").metaObject()
         sheet = window.findChild(QObject, "streamEditor")
+        if tv:
+            step = find("streamKindNextButton")
+            step.forceActiveFocus(Qt.TabFocusReason)
+            for kind in ("", "movie", "game"):
+                press(Qt.Key_Return)
+                assert sheet.property("category") == kind, sheet.property("category")
+                assert bool(kind) == playing.isVisible()
+            # Another kind and back leaves only the words of a picked title.
+            assert sheet.property("ref") == ""
+            sheet.setProperty("ref", "igdb:113111")
         sheet.submitted.emit()
         until(lambda: not sheet.property("visible"), "The form did not close")
         assert server.calls[:2] == [
@@ -268,6 +309,22 @@ def run(*_):
             ("POST", "/nowplaying", {"category": "game", "title": "Hades", "media": "igdb:113111"}),
         ], server.calls
         print("PASS — read, look up and save the stream's details")
+        if tv:
+            opener.forceActiveFocus(Qt.TabFocusReason)
+            press(Qt.Key_Return)
+        else:
+            click(opener)
+        until(
+            lambda: sheet.property("opened") and plugin.myStream.titleKnown, "The form did not open again"
+        )
+        plugin._access["access"] = "letIn"
+        plugin.myStream.clear()
+        plugin.changed.emit()
+        until(lambda: not sheet.property("visible"), "The form stayed without what it showed")
+        QTest.qWait(200)
+        assert not opener.isVisible() and window.activeFocusItem().isVisible(), focus()
+        assert focus() not in ("", "panelYourStream"), focus()
+        print("PASS — the form ends when the stream is not theirs any more")
 
     def test():
         nonlocal portal
