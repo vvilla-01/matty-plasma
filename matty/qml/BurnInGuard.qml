@@ -40,10 +40,13 @@ Item {
         C.Overlay.overlay.transform=[shift]
     }
 
+    // A dialog or picture in front of a stream is as still as the page. It keeps its own focus flag
+    // while another application is in use, where activeFocusItem is null.
+    readonly property bool covered: C.Overlay.overlay?.children.some(item=>item.visible && item.focus) ?? false
     // A stream that plays beside the chat moves all the time. Only the page around it is still.
     readonly property rect moving: {
         const item=ui.moving
-        if (!item || !burnIn.dimmed || ui.popupFocused) return Qt.rect(0,0,0,0)
+        if (!item || !burnIn.dimmed || covered) return Qt.rect(0,0,0,0)
         // Follow everything that can move it. mapFromItem() alone is only read once.
         const at=[shift.x,shift.y]
         for (let part=item; part; part=part.parent) at.push(part.x,part.y)

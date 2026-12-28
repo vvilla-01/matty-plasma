@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
@@ -278,7 +278,13 @@ class StreamBeside(unittest.TestCase):
             self.assertNotIn(b"streamShare", self.client.config.public())
             self.assertEqual(Config().settings["streamShare"], share)
             edge = self.spot(self.item("streamEdge"))
-            QTest.mouseDClick(self.win, Qt.LeftButton, Qt.NoModifier, edge)
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, edge)
+            QTest.mousePress(self.win, Qt.LeftButton, Qt.NoModifier, edge)
+            at, left = QPointF(edge), Qt.LeftButton
+            twice = QMouseEvent(QEvent.MouseButtonDblClick, at, at, left, left, Qt.NoModifier)
+            self.app.sendEvent(self.win, twice)
+            QTest.mouseMove(self.win, edge + QPoint(1, 0))
+            QTest.mouseRelease(self.win, Qt.LeftButton, Qt.NoModifier, edge + QPoint(1, 0))
             self.settle()
             self.assertEqual(self.qml("streamDock.width"), first)
             self.assertEqual(self.client.settings["streamShare"], 0)
@@ -309,6 +315,22 @@ class StreamBeside(unittest.TestCase):
             for _ in range(3):
                 burn_in.step()
             self.assertEqual(dim.property("gap"), self.box("playbackPicture"), "It follows the picture")
+            self.qml("preferences.open()")
+            burn_in._enter(DIMMED)  # Opening it woke the screen.
+            self.assertEqual(dim.property("gap").width(), 0, "A dialog is still")
+            other = QQuickWindow()
+            other.show()
+            other.requestActivate()
+            QTest.qWait(40)
+            self.assertTrue(burn_in.dimmed and not self.win.isActive())
+            self.assertTrue(self.qml("preferences.visible"))
+            self.assertEqual(dim.property("gap").width(), 0, "It is, with another application in use")
+            other.close()
+            self.win.requestActivate()
+            self.qml("preferences.close()")
+            QTest.qWait(400)
+            burn_in._enter(DIMMED)  # So did coming back to Matty.
+            self.assertEqual(dim.property("gap"), self.box("playbackPicture"))
             self.player._failure(self.player.serial, "The stream ended.")
             QTest.qWait(40)
             self.assertEqual(dim.property("gap").width(), 0)

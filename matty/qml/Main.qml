@@ -677,15 +677,18 @@ C.ApplicationWindow {
                     hoverEnabled: true
                     preventStealing: true
                     cursorShape: Qt.SplitHCursor
+                    // A hand that trembles during a double-click must not pull at once again.
+                    property bool settled: false
+                    onPressed: settled=false
                     onPositionChanged: mouse => {
-                        if (pressed) ui.pullStream(beside.mapToItem(null,beside.width,0).x-mapToItem(null,mouse.x,0).x)
+                        if (pressed && !settled) ui.pullStream(beside.mapToItem(null,beside.width,0).x-mapToItem(null,mouse.x,0).x)
                     }
                     onReleased: {
                         if (ui.pulledShare) client.setting("streamShare",ui.pulledShare)
                         ui.pulledShare=0
                     }
                     onCanceled: ui.pulledShare=0
-                    onDoubleClicked: client.setting("streamShare",0)
+                    onDoubleClicked: { settled=true; client.setting("streamShare",0) }
                 }
             }
             ColumnLayout {
