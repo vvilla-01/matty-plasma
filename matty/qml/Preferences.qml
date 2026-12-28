@@ -137,7 +137,8 @@ C.Dialog {
     height: tv ? ui.height : Math.min(ui.height-36,680)
     title: qsTr("Settings")
     standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
-    closePolicy: editor ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
+    // On a television the page fills the screen. In a window the workspace shows around it.
+    closePolicy: editor ? C.Popup.NoAutoClose : tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
     header: RowLayout {
         spacing: prefs.tv ? 14*ui.scale : 5
         Image {

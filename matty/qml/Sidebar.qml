@@ -23,9 +23,31 @@ Rectangle {
         if (!visible) return []
         return client.sidebarRows.concat(rooms.map(r=>({type:"V",room:r})))
     }
+    // In a window the direct messages take the place of the team's channels. A television has its own inbox.
+    property bool direct: false
+    readonly property bool inbox: direct && !tv
+    readonly property string teamChannel: ["O","P"].includes(client.channel.type) ? client.channelId : ""
+    onTeamChannelChanged: if (teamChannel) direct=false
+    function showDirect() {
+        if (tv) { ui.search("direct"); return }
+        if (!direct) messages.reset()
+        direct=true
+    }
+    function showTeam(id) {
+        // This team is loaded already. Only the conversation may have to change.
+        const back=inbox && id===client.teamId
+        direct=false
+        if (!back) client.selectTeam(id)
+        // In a narrow window the chat would cover the channels that were asked for.
+        else if (!ui.narrow) client.leaveDirect()
+    }
     function switchServer() {
         if (client.isDemo) account.open()
         else chooser.open()
+    }
+    function endSession() {
+        closeMenus()
+        direct=false
     }
     function closeMenus() {
         account.close()
@@ -47,7 +69,8 @@ Rectangle {
                     const index=nav.conversations.findIndex(c=>channelList.rowKey(c)===origin)
                     if (index>=0) nav.moveFocus(index)
                     else nav.focusActive()
-                } else nav.focusItem(categoriesButton)
+                } else if (nav.inbox) messages.focusActive()
+                else nav.focusItem(categoriesButton)
             }
         }
     }
@@ -102,6 +125,7 @@ Rectangle {
         if (item) item.focusEntry()
     }
     function focusActive() {
+        if (inbox) { messages.focusActive(); return }
         const index=nav.conversations.findIndex(c=>c.id===client.channelId)
         if (index>=0) moveFocus(index)
         else if (tv && nav.conversations.length) moveFocus(0)
@@ -275,9 +299,10 @@ Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     glyph: "mail-message"
                     mediaAction: true
-                    ink: nav.tv ? (ui.dark ? "#b3a5ff" : "#6b4bb6") : ui.fg
+                    selected: nav.inbox
+                    ink: nav.tv ? (ui.dark ? "#b3a5ff" : "#6b4bb6") : selected ? ui.accent : ui.fg
                     implicitWidth: 45*nav.u; implicitHeight: implicitWidth
-                    onClicked: ui.search("direct")
+                    onClicked: nav.showDirect()
                     Counter { count: client.directCount }
                 }
                 C.ScrollView {
@@ -296,10 +321,11 @@ Rectangle {
                                 id: teamItem
                                 objectName: "team-"+modelData.id
                                 required property var modelData
-                                readonly property bool chosen: client.teamId===modelData.id
+                                readonly property bool current: client.teamId===modelData.id
+                                readonly property bool chosen: current && !nav.inbox
                                 width: 46*nav.u; height: width
                                 Accessible.name: modelData.display_name
-                                onClicked: client.selectTeam(modelData.id)
+                                onClicked: nav.showTeam(modelData.id)
                                 // Selection stays visible while the remote moves
                                 // between teams. Never tint transparent logo pixels.
                                 standardFocusRing: false
@@ -336,13 +362,13 @@ Rectangle {
                                           "teams/"+teamItem.modelData.id+"/image?_="+teamItem.modelData.last_team_icon_update : ""
                                 }
                                 Rectangle {
-                                    visible: teamItem.chosen ? client.unreadChannels : !!teamItem.modelData.unread
+                                    visible: teamItem.current ? client.unreadChannels : !!teamItem.modelData.unread
                                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                                     width: 4*nav.u; height: 15*nav.u; radius: width/2
                                     color: teamItem.chosen ? ui.fg : ui.accent
                                 }
                                 Counter {
-                                    count: teamItem.chosen ? client.channelMentions : teamItem.modelData.mentions||0
+                                    count: teamItem.current ? client.channelMentions : teamItem.modelData.mentions||0
                                 }
                             }
                         }
@@ -372,7 +398,7 @@ Rectangle {
                         font.pixelSize: (nav.tv ? 14 : 12)*nav.u; color: ui.muted
                         TapHandler { onTapped: nav.switchServer() }
                     }
-                    C.Label { text: nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: (nav.tv ? 24 : 18)*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                    C.Label { objectName: "sidebarTitle"; text: nav.inbox ? qsTr("Direct messages") : nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: (nav.tv ? 24 : 18)*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
                 TvHint {
                     visible: browser.guide && channelList.activeFocus && !channelList.focusedRow.startsWith("room-")
@@ -383,7 +409,7 @@ Rectangle {
                 SideAction {
                     id: categoriesButton
                     objectName: "sidebarCategories"
-                    visible: !nav.tv
+                    visible: !nav.tv && !nav.inbox
                     glyph: "folder-new"
                     tip: qsTr("Edit categories")
                     onClicked: nav.organize(null)
@@ -391,10 +417,17 @@ Rectangle {
                 SideAction { id: workspace; objectName: "workspaceMenu"; glyph: "application-menu"; tip: qsTr("Workspace menu"); onClicked: account.open() }
             }
             Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line }
+            DirectMessages {
+                id: messages
+                visible: nav.inbox
+                Layout.fillHeight: true; Layout.fillWidth: true
+                onOrganize: row=>nav.organize(row)
+            }
             // The list delegates derive their width from the viewport. Keep
             // that width independent of the delegates' implicit sizes.
             Item {
                 id: browser
+                visible: !nav.inbox
                 readonly property bool guide: nav.tv && nav.width>=740*nav.u
                 readonly property int gap: Math.round(8*nav.u)
                 Layout.fillHeight: true; Layout.fillWidth: true
