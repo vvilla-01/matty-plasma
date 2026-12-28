@@ -299,6 +299,7 @@ Item {
                         readonly property string key: {
                             const settings = client.settings
                             const proxy = client.imageProxyEnabled
+                            const copies = plugin.keepsPictures
                             return client.isDemo ? "" : media.gifKey(modelData.source)
                         }
                         readonly property int tileIndex: key ? row.galleryFiles.findIndex(f => f.gif && f.preview === key) : -1

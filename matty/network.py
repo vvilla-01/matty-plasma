@@ -15,6 +15,15 @@ from .server_json import loads
 
 REQUEST_HEADERS = {"content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
+# Another site's picture, through Matty Plugin's copies or Mattermost's image proxy.
+FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?")
+
+# The longest answer to a failed request that is read for what went wrong.
+ERROR_LIMIT = 64 * 1024
+
+# The longest address one of FETCHED is asked for at. The web server in front
+# of Mattermost ends the whole connection over a longer one: nginx does past 8 KB.
+FETCHED_ADDRESS = 8000
 
 
 # Routes the plugin answers before it has verified this session.
@@ -70,6 +79,9 @@ class Transport(QObject):
     def __init__(self, offline=False):
         super().__init__()
         self.http = direct(QNetworkAccessManager(self))
+        # Pictures that this server fetches from other sites. A slow site holds
+        # up only these: Qt makes at most six connections to one server here.
+        self.fetched = direct(QNetworkAccessManager(self))
         self.offline = offline
         self.demo = False
         self.base = self.token = self.my_id = self.team_id = self.channel_id = ""
@@ -112,6 +124,7 @@ class Transport(QObject):
         for reply in list(self.replies):
             reply.abort()
         self.http.clearAccessCache()
+        self.fetched.clearAccessCache()
         self.base = self.token = self.my_id = self.team_id = self.channel_id = ""
         self.demo, self.retry = False, 1
 
@@ -153,7 +166,12 @@ class Transport(QObject):
             attr.AuthenticationReuseAttribute,
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
-        req.setTransferTimeout(160000 if raw or method == "POST" else 30000)
+        fetched = path.startswith(FETCHED)
+        if fetched and len(base + path) > FETCHED_ADDRESS:
+            return fail("The picture's address is too long.")
+        # Mattermost passes on what the other site answered, status and all.
+        foreign = path.startswith(FETCHED[1])
+        req.setTransferTimeout(160000 if (raw and not fetched) or method == "POST" else 30000)
         # Matty Plugin uses the Matty/ prefix for both version and session checks.
         plugin = path.startswith(_PLUGIN_API)
         agent = (
@@ -201,7 +219,8 @@ class Transport(QObject):
             req.setRawHeader(key.encode(), val.encode())
         # Bound Qt's own receive buffer in addition to the size guard. Allow
         # one extra byte so a response right at the limit can still finish.
-        reply = self.http.sendCustomRequest(req, method.encode(), body or b"")
+        http = self.fetched if fetched else self.http
+        reply = http.sendCustomRequest(req, method.encode(), body or b"")
         if multipart:
             body.setParent(reply)
         self.replies.add(reply)
@@ -253,8 +272,9 @@ class Transport(QObject):
             good = (
                 200 <= status < 300 or status == 304
             ) and reply.error() == QNetworkReply.NetworkError.NoError
+            silent = not good and (foreign or len(buf) > ERROR_LIMIT)
             try:
-                data = buf if raw and good else loads(buf) if buf else {}
+                data = buf if raw and good else loads(buf) if buf and not silent else {}
             except ValueError:
                 data = None
                 error = "Unexpected response. Check the server address and path."
@@ -273,6 +293,7 @@ class Transport(QObject):
                 and status == 401
                 and self.my_id
                 and path.startswith("/api/v4/")
+                and not foreign
                 and path != "/api/v4/users/logout"
             ):
                 self.expired.emit()

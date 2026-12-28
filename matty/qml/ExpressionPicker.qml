@@ -561,7 +561,7 @@ Popup {
                                 id: gif
                                 Picture {
                                     visible: picker.visible && picker.allowGifs
-                                    path: visible ? media.gifKey(cell.entry.thumb || "") : ""
+                                    path: visible ? media.searchKey(cell.entry.thumb || "") : ""
                                     playing: visible && client.settings.autoplayGifs !== false
                                 }
                             }

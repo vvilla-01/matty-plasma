@@ -206,7 +206,7 @@ class RemoteGifPrivacy(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_opt_out_drops_remote_handles_and_late_replies_only(self):
-        client = Mock(imageProxyEnabled=True, history=None)
+        client = Mock(imageProxyEnabled=True, history=None, plugin=None)
         client.settings = {"remoteGifs": True}
         client.api = Mock(base=SITE, demo=False, offline=False, my_id="alice")
         client.req.return_value = None

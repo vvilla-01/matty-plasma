@@ -184,6 +184,62 @@ class CoverArt(unittest.TestCase):
         self.assertIn(b"authorization: bearer session", requests[0])
         self.assertTrue(requests[0].startswith(b"get /api/v4/image?url="))
 
+    def test_the_servers_own_copy_comes_first(self):
+        c, m = self.client, self.media
+        c.plugin = Mock()
+        c.plugin.keeps_copy.side_effect = lambda url: url != SPOTIFY
+        copy = {"x-matty-picture": "copy", "cache-control": "private, max-age=3600"}
+        with patch.object(m, "_anonymous", return_value=None) as anonymous:
+            key = m.coverKey(YOUTUBE)
+            for proxy, elsewhere in ((True, c.req), (False, anonymous)):
+                c.imageProxyEnabled = proxy
+                for data, error, status, headers in (
+                    (None, "HTTP 404", 404, {}),
+                    (image(), "", 200, {}),
+                    (b"RIFF....WEBP", "", 200, copy),
+                ):
+                    self.assertFalse(m.image(key))
+                    url, answered = c.plugin.picture.call_args.args
+                    self.assertEqual(url, YOUTUBE)
+                    elsewhere.assert_not_called()
+                    answered(data, error, status, headers)
+                    elsewhere.assert_called_once()
+                    self.assertIn(key, m.pending, "still on its way, from the proxy or the site")
+                    m._cancel_covers()
+                    elsewhere.reset_mock()
+
+            # No answer, or one that broke off, is no reason to ask the site.
+            for status, headers in ((0, {}), (200, copy)):
+                self.assertFalse(m.image(key))
+                c.plugin.picture.call_args.args[1](None, "Operation canceled", status, headers)
+                self.assertNotIn(key, m.pending)
+            c.req.assert_not_called()
+            anonymous.assert_not_called()
+
+            # Opting out while the server is asked: nobody else is.
+            self.assertFalse(m.image(key))
+            answered = c.plugin.picture.call_args.args[1]
+            c.settings["linkPreviews"] = False
+            answered(None, "HTTP 404", 404, {})
+            self.assertNotIn(key, m.pending)
+            self.assertFalse(m.image(key))
+            c.settings["linkPreviews"] = True
+            self.assertFalse(m.image(key))
+            answered = c.plugin.picture.call_args.args[1]
+            m._cancel_covers()
+            answered(None, "HTTP 404", 404, {})
+            c.req.assert_not_called()
+            anonymous.assert_not_called()
+
+            # A site that is left alone is asked for as before.
+            self.assertFalse(m.image(m.coverKey(SPOTIFY)))
+            anonymous.assert_called_once()
+
+        self.assertFalse(m.image(key))
+        c.plugin.picture.call_args.args[1](image("JPEG"), "", 200, copy)
+        self.until(lambda: self.received)
+        self.assertEqual(self.received.pop(), (key, m.image(key)))
+
     def test_without_a_proxy_the_site_is_asked_without_the_session(self):
         c, m = self.client, self.media
         c.imageProxyEnabled = False

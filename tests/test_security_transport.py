@@ -6,14 +6,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QUrl
-from PySide6.QtNetwork import QNetworkCookie, QNetworkReply
+from PySide6.QtNetwork import QHostAddress, QNetworkCookie, QNetworkReply, QTcpServer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
-from matty.network import Transport
-from matty.plugin import Plugin
+from matty.network import FETCHED_ADDRESS, Transport
+from matty.plugin import BASE, Plugin
+from matty.server_json import loads
 from matty.sso_process import SignIn as SignInProcess
 from matty.voice import Voice
 
@@ -136,6 +138,97 @@ class TransportTests(unittest.TestCase):
             self.assertTrue(self.api.waiting)
             done.assert_not_called()
             self.api.http.clearAccessCache.assert_called_once()
+
+    def test_pictures_that_a_slow_site_holds_up_do_not_hold_up_the_chat(self):
+        server = QTcpServer()
+        self.assertTrue(server.listen(QHostAddress.LocalHost))
+        self.addCleanup(server.close)
+        waiting = []
+
+        def accepted():
+            while server.hasPendingConnections():
+                peer = server.nextPendingConnection()
+
+                def read(peer=peer):
+                    if b" /api/v4/users/me " not in bytes(peer.readAll()):
+                        waiting.append(peer)
+                        return
+                    peer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                    peer.disconnectFromHost()
+
+                peer.readyRead.connect(read)
+                if peer.bytesAvailable():
+                    read()
+
+        server.newConnection.connect(accepted)
+        api = Transport()
+        self.addCleanup(api.reset)
+        api.base, api.token = f"http://127.0.0.1:{server.serverPort()}", "synthetic"
+        # Qt makes six connections to one server. These would have used up every one.
+        for path in (BASE + "/picture?url=", "/api/v4/image?url="):
+            for number in range(6):
+                reply = api.request("GET", f"{path}{number}", Mock(), raw=True, media=True)
+                self.assertIs(reply.manager(), api.fetched)
+                self.assertEqual(reply.request().transferTimeout(), 30000)
+        done = Mock()
+        self.assertIs(api.request("GET", "/api/v4/users/me", done).manager(), api.http)
+        for _ in range(200):
+            QTest.qWait(10)
+            if done.called and waiting:
+                break
+        self.assertEqual(done.call_args.args[:2], ({}, ""))
+        self.assertTrue(waiting)
+
+    def test_a_picture_with_too_long_an_address_costs_no_connection(self):
+        self.api.token, self.api.fetched = "synthetic", self.api.http
+        for path in (BASE + "/picture?url=", "/api/v4/image?url="):
+            done, room = Mock(), FETCHED_ADDRESS - len(self.api.base + path)
+            self.api.request("GET", path + "a" * (room + 1), done, raw=True, media=True)
+            self.api.http.sendCustomRequest.assert_not_called()
+            QTest.qWait(1)
+            self.assertEqual(done.call_args.args, (None, "The picture's address is too long.", 0, {}))
+            self.api.request("GET", path + "a" * room, Mock(), raw=True, media=True)
+            self.api.http.sendCustomRequest.assert_called_once()
+            self.api.http.sendCustomRequest.reset_mock()
+
+    def test_another_sites_answer_is_not_this_servers_word(self):
+        self.api.my_id, self.api.token = "iris", "synthetic"
+        self.api.fetched = self.api.http
+        expired, refused = Mock(), Mock()
+        self.api.expired.connect(expired)
+        self.api.appRefused.connect(refused)
+        huge = b"[" + b"[]," * 30000 + b"0]"
+        with patch("matty.network.loads", wraps=loads) as read:
+            # Mattermost's image proxy hands on whatever the other site said.
+            for body, status in (
+                (b"GIF89a", 401),
+                (b'{"message":"Sign in"}', 401),
+                (huge, 410),
+                (b"{", 500),
+            ):
+                done = Mock()
+                self.api.request("GET", "/api/v4/image?url=x", done, raw=True, media=True)
+                self.reply(body, status)
+                self.assertEqual(done.call_args.args[0], {})
+                self.assertTrue(done.call_args.args[1])
+                self.assertEqual(done.call_args.args[2], status)
+            read.assert_not_called()
+            expired.assert_not_called()
+            # The plugin's own refusals still count, and no answer to a failure is read without end.
+            self.api.request("GET", BASE + "/picture?url=x", Mock(), raw=True, media=True)
+            self.reply(b'{"code":"app_outdated"}', 403)
+            refused.assert_called_once_with("app_outdated")
+            read.reset_mock()
+            self.api.request("GET", "/api/v4/files/a", Mock(), raw=True, media=True)
+            self.reply(huge, 404)
+            read.assert_not_called()
+            done = Mock()
+            self.api.request("GET", "/api/v4/posts", done)
+            self.reply(huge, 200)
+            self.assertEqual(len(done.call_args.args[0]), 30001)
+        self.api.request("GET", "/api/v4/files/a", Mock(), raw=True, media=True)
+        self.reply(b"{}", 401)
+        expired.assert_called_once_with()
 
     def test_wrong_websocket_target_receives_no_credentials(self):
         self.api.my_id, self.api.token = "iris", "synthetic"
