@@ -92,6 +92,12 @@ class TwitchTests(unittest.TestCase):
         self.assertFalse(player_url(SITE, LOGIN, dict(ANSWER, parent="other")))
         with self.assertRaises(ValueError):
             player_line(SITE + PATH + "\n", False)
+        self.assertEqual(
+            player_line(SITE + PATH, False, "a1-b2"), b"PlayerOver a1-b2 " + (SITE + PATH).encode() + b"\n"
+        )
+        for tv, below in ((True, "a1"), (False, "a b"), (False, "a\n"), (False, "x" * 65)):
+            with self.assertRaises(ValueError):
+                player_line(SITE + PATH, tv, below)
 
     def test_no_requests_on_offline_unlisted_or_template(self):
         self.t.watch("another")
@@ -191,7 +197,7 @@ class TwitchTests(unittest.TestCase):
         program.write_text(
             "#!/usr/bin/python3 -IB\nimport sys,os\n"
             f"assert os.environ['PULSE_SERVER']=={sound!r}\n"
-            f"assert sys.stdin.buffer.raw.readline(4098)=={line!r}\n"
+            f"assert sys.stdin.buffer.raw.readline(4160)=={line!r}\n"
             "assert os.read(0, 1)==b'M'\n"
             "os.write(1, b'M')\n"
             "assert b''.join(os.read(0, 1) for _ in range(3))==b'USM'\n"
@@ -303,6 +309,25 @@ class TwitchTests(unittest.TestCase):
         self.p.cardsChanged.emit()
         self.process.return_value.close.assert_called_once()
         self.assertFalse(self.t.active)
+
+    def test_desktop_player_floats_over_matty_as_long_as_it_plays(self):
+        self.c.window = Mock()
+        line = (SITE + PATH).encode() + b"\n"
+        with patch("matty.twitch.lower", return_value=Mock()) as tie:
+            tie.return_value.name = "a1-b2"
+            self.watch()(ANSWER, "", 200, {})
+            tie.assert_not_called()  # A TV shows it full screen.
+            self.t.stop()
+            self.c.bigscreen = False
+            self.watch()(ANSWER, "", 200, {})
+            tie.assert_called_once_with(self.c.window)
+            self.assertEqual(self.process.call_args.args[0], b"PlayerOver a1-b2 " + line)
+            tie.return_value.close.assert_not_called()
+            self.t.stop()
+            tie.return_value.close.assert_called_once_with()
+            tie.return_value = None
+            self.watch()(ANSWER, "", 200, {})
+            self.assertEqual(self.process.call_args.args[0], b"Player " + line)
 
     def test_return_from_player_restores_current_window_only(self):
         restored = []
