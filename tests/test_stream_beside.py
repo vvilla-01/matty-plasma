@@ -96,9 +96,13 @@ class StreamBeside(unittest.TestCase):
         return item.mapRectToScene(item.boundingRect())
 
     def assert_beside(self):
-        self.assertTrue(self.qml("playback.beside && !playback.expanded && chat.visible"))
+        self.assertTrue(self.qml("ui.streamBeside && !playback.expanded && chat.visible"))
         self.assertEqual(self.win.visibility(), QQuickWindow.Windowed)
-        picture, timeline = self.box("playbackPicture"), self.box("timeline")
+        for _ in range(30):  # The page slides in.
+            picture, timeline = self.box("playbackPicture"), self.box("timeline")
+            if picture.left() >= timeline.right():
+                break
+            self.settle()
         self.assertGreaterEqual(picture.left(), timeline.right())
         self.assertGreaterEqual(timeline.width(), 300)
 
@@ -124,11 +128,11 @@ class StreamBeside(unittest.TestCase):
             sink = self.player.sink
             self.qml("ui.showPlugin()")
             self.settle()
-            self.assertTrue(self.qml("pluginPanel.visible && playback.beside"))
+            self.assertTrue(self.qml("pluginPanel.visible && ui.streamBeside"))
             self.qml("ui.back()")
             self.qml("ui.settings()")
             self.settle()
-            self.assertTrue(self.qml("preferences.visible && playback.beside"))
+            self.assertTrue(self.qml("preferences.visible && ui.streamBeside"))
             self.qml("preferences.close()")
             self.assertIs(self.player.sink, sink)
             self.assertTrue(self.player.active and sink.videoFrame().isValid())
@@ -150,19 +154,55 @@ class StreamBeside(unittest.TestCase):
 
         self.run_in("Desktop", check)
 
+    def test_the_members_button_opens_them_elsewhere_when_they_do_not_fit(self):
+        def check():
+            self.play()
+            self.win.resize(1280, 480)
+            self.settle()
+            self.settle()
+            self.assert_beside()
+            button = self.item("chat-members")
+            self.assertFalse(self.item("memberSidebar").isVisible() or button.property("selected"))
+            self.click("chat-members")
+            QTest.qWait(300)
+            self.assertTrue(self.item("memberPane").property("visible"))
+            self.assertTrue(self.client.settings["members"], "They come back below the picture")
+
+        self.run_in("Desktop", check)
+
     def test_picture_goes_above_the_chat_in_a_narrow_window_and_to_the_bar_in_a_low_one(self):
         def check():
             self.play()
             self.assert_beside()
             sink = self.player.sink
             self.win.resize(700, 720)
+            top = self.qml("sidebar.mapToItem(null,0,0).y")
             self.settle()
             self.settle()
-            self.assertTrue(self.qml("playback.open && !playback.beside && chat.visible"))
+            self.assertTrue(self.qml("playback.open && !ui.streamBeside && chat.visible"))
             picture, composer = self.box("playbackPicture"), self.box("composer")
             self.assertLessEqual(picture.bottom(), composer.top())
             self.assertGreater(picture.height(), 200)
             self.assertLessEqual(composer.bottom(), 720)
+            # One column. The channels need its height, so the stream waits in the bar.
+            self.qml("ui.showNav=true")
+            self.settle()
+            self.assertFalse(self.qml("playback.open || playback.expanded"))
+            self.assertFalse(self.item("playbackShrink").isVisible())
+            self.assertEqual(self.qml("playback.height"), 78)
+            self.assertEqual(self.qml("sidebar.height"), 720 - 78 - top)
+            self.player._open("Another", handle="other")
+            self.settle()
+            self.assertTrue(self.qml("playback.open && chat.visible && !sidebar.visible"), "It is shown")
+            # Two columns. The list of channels keeps all of its height.
+            for width, height in ((890, 560), (1000, 700)):
+                self.win.resize(width, height)
+                self.settle()
+                self.settle()
+                self.assertTrue(self.qml("playback.open && !ui.streamBeside && sidebar.visible"))
+                self.assertEqual(self.qml("sidebar.height"), height - top)
+                self.assertGreaterEqual(self.box("playbackPicture").left(), self.qml("sidebar.width"))
+                self.assertGreater(self.box("timeline").height(), 80)
             self.win.resize(900, 460)
             self.settle()
             self.settle()
@@ -239,7 +279,7 @@ class StreamBeside(unittest.TestCase):
             self.play()
             self.player._failure(self.player.serial, "The stream ended.")
             self.settle()
-            self.assertTrue(self.qml("playback.beside && !playback.moving"))
+            self.assertTrue(self.qml("ui.streamBeside && !playback.moving"))
             self.assertEqual(self.item("playbackProblem").property("text"), "The stream ended.")
             self.assertTrue(self.item("playbackProblem").isVisible())
 
@@ -261,9 +301,11 @@ class StreamBeside(unittest.TestCase):
 
         def check():
             self.play()
+            edge = self.item("streamEdge")
+            self.assertGreaterEqual(self.box("streamEdge").left(), self.box("timeline").right())
             first = self.qml("streamDock.width")
             drag(1280 - 540)
-            self.assertAlmostEqual(self.qml("streamDock.width"), 540, delta=2)
+            self.assertAlmostEqual(self.qml("streamDock.width"), 540 + edge.width() / 2, delta=2)
             self.assertGreater(540, first)
             drag(400)
             self.assertAlmostEqual(self.qml("chat.width"), 400, delta=2)

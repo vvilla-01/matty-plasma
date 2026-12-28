@@ -20,8 +20,10 @@ Item {
     signal clipClosed(string key)
     signal saveRequested(string key)
     signal shareRequested(var info)
+    // A live stream started in the window instead of full screen.
+    signal stayed()
     property bool canShare: false
-    // Where the picture goes when there is room beside the conversation. Without it, it goes above.
+    // Where the picture of a live stream goes on the desktop. Without it there is only the bar here.
     property Item dock: null
     property bool roomy: true
     // The person shrank the picture to the bar. The next stream starts with its picture again.
@@ -30,9 +32,8 @@ Item {
     readonly property bool expanded: screen.visible
     // On the desktop a live stream plays in the window, and everything around it stays in use.
     // A TV has no pointer to share between the two, so it has only the bar and the full screen.
-    readonly property bool canStay: player.active && player.live && !client.bigscreen && (!!dock || roomy)
-    readonly property bool open: canStay && !expanded && !shrunk
-    readonly property bool beside: open && !!dock
+    readonly property bool canStay: player.active && player.live && !client.bigscreen && roomy
+    readonly property bool open: canStay && !!dock && !expanded && !shrunk
     readonly property bool playing: player.active && player.ready &&
         !player.error && !player.paused && !player.ended && !player.held
     // What must stay bright while the still page around it dims.
@@ -60,7 +61,7 @@ Item {
                      : surface.activeFocus && !seek.pressed)
 
     visible: player.active && (expanded || player.live)
-    implicitHeight: expanded || beside ? 0 : open ? heightFor(width,ui.height*.45) : barHeight
+    implicitHeight: expanded || open ? 0 : barHeight
 
     function minimize(restore=true) {
         if (!player.live || !expanded) return
@@ -146,7 +147,7 @@ Item {
         if (held) item.forceActiveFocus(Qt.TabFocusReason)
     }
     function enlarge() {
-        if (canStay && shrunk) shrink(false)
+        if (canStay && dock && shrunk) shrink(false)
         else expand()
     }
     function setPlaying(play) {
@@ -223,7 +224,8 @@ Item {
         function onOpening() {
             root.player.attach(video.videoSink)
             root.shrunk=false
-            if (!root.canStay) root.expand()
+            if (root.canStay) root.stayed()
+            else root.expand()
         }
         function onChanged() {
             if (ui.quitting) return
@@ -284,7 +286,7 @@ Item {
     // switches servers, but Back ends it and releases the video buffer.
     FocusScope {
         id: stage
-        parent: root.expanded ? screen.contentItem : root.beside ? root.dock : root
+        parent: root.expanded ? screen.contentItem : root.open ? root.dock : root
         anchors.fill: parent
         HoverHandler {
             enabled: root.expanded && root.player.live
@@ -565,7 +567,7 @@ Item {
             Control {
                 id: shrinkButton
                 objectName: "playbackShrink"
-                visible: root.canStay && !root.expanded
+                visible: root.canStay && !!root.dock && !root.expanded
                 glyph: root.shrunk ? "view-restore" : "window-minimize"
                 tip: root.shrunk ? qsTr("Show the picture") : qsTr("Shrink to a bar")
                 onClicked: root.shrink(!root.shrunk)

@@ -12,7 +12,16 @@ from PySide6.QtGui import QGuiApplication
 
 NAME = re.compile(r"[A-Za-z0-9-]{1,64}")
 DESTROY = 1  # WL_MARSHAL_FLAG_DESTROY
-FAILURES = (AttributeError, C.ArgumentError, OSError, RuntimeError, TypeError, ValueError)
+# ctypes raises MemoryError where the system refuses a program the memory for callbacks.
+FAILURES = (
+    AttributeError,
+    C.ArgumentError,
+    MemoryError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
 
 
 class _Interface(C.Structure):
