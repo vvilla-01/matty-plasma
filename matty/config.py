@@ -58,7 +58,9 @@ DEFAULTS = {
     "remember": not QUBES,
     "autoConnect": not QUBES,
 }
-PERSONAL = {"startMinimized": False, "microphone": ""}
+# streamShare is how much of the room beside the channel list a live stream takes, in
+# thousandths. 0 leaves it to Matty.
+PERSONAL = {"startMinimized": False, "microphone": "", "streamShare": 0}
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
@@ -173,6 +175,7 @@ def validate(data, *, private=False):
             (key not in DEFAULTS and not (private and key in PERSONAL))
             or type(v) is not type(DEFAULTS.get(key, PERSONAL.get(key)))
             or (key == "microphone" and v and not re.fullmatch("[0-9a-f]{64}", v))
+            or (key == "streamShare" and not 0 <= v < 1000)
             or (key in QUBE_ROUTES and not valid_qube_target(v))
             or (key in CHOICES and v not in CHOICES[key])
             or (key == "doubleTapReaction" and v and v not in EMOJI)

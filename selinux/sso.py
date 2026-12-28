@@ -82,19 +82,21 @@ def browser(home, channel):
 
     # Do not let a buffered read swallow a mute command queued alongside
     # the initial player ticket before the socket notifier is installed.
-    line = sys.stdin.buffer.raw.readline(4098)
+    line = sys.stdin.buffer.raw.readline(4160)
     # Matty up to 0.40.0 says Twitch and keeps running while an update replaces
     # this helper. It has no way back to a player that was put away.
     old = line.startswith((b"Twitch ", b"TwitchTV "))
     if old:
         line = line.replace(b"Twitch", b"Player", 1)
-    player = line.startswith((b"Player ", b"PlayerTV "))
+    player = line.startswith((b"Player ", b"PlayerTV ", b"PlayerOver "))
     if player:
         from matty.twitch import player_line
 
         tv = line.startswith(b"PlayerTV ")
-        url = line.partition(b" ")[2][:-1].decode("ascii")
-        if line != player_line(url, tv):
+        url, below = line.partition(b" ")[2][:-1].decode("ascii"), ""
+        if line.startswith(b"PlayerOver "):
+            below, _, url = url.partition(" ")
+        if line != player_line(url, tv, below):
             return 1, None
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] += " --disable-quic --disable-background-networking"
     else:
@@ -117,7 +119,7 @@ def browser(home, channel):
                 channel.flush()
 
         app.setDesktopFileName("ceo.villa.MattyPlasma")
-        win = TwitchWindow(url, tv, None if old else tell)
+        win = TwitchWindow(url, tv, None if old else tell, below)
         commands = {ord("M"): win.protectOutput, ord("U"): win.unmute, ord("S"): win.present}
     else:
         from matty.sso import SignIn

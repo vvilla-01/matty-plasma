@@ -584,7 +584,7 @@ FocusScope {
             ChannelTool { id: pins; label: qsTr("Pins"); objectName: "chat-pins"; glyph: "pin"; tip: qsTr("Pinned messages"); onClicked: ui.search("pinned") }
             ChannelTool { id: find; label: qsTr("Search"); objectName: "chat-find"; glyph: "search"; tip: qsTr("Search"); onClicked: ui.search("search") }
             ChannelTool { id: members; label: qsTr("Members"); objectName: "chat-members"; glyph: "group"; tip: qsTr("Members"); selected: ui.showPeople; onClicked: {
-                if (!client.bigscreen && ui.width>=1080*ui.scale) client.setting("members",!ui.membersVisible)
+                if (ui.peopleFit) client.setting("members",!ui.membersVisible)
                 else extraUI.members()
             } }
             ChannelTool { id: infoButton; label: qsTr("Channel info"); objectName: "chat-details"; glyph: "documentinfo"; tip: qsTr("Channel details"); onClicked: details.inspect() }

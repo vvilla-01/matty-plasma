@@ -28,7 +28,8 @@ Rectangle {
         id: control
         mediaAction: true
         readonly property bool nativeKeys: true
-        focusPolicy: Qt.StrongFocus
+        // A click must not take the keyboard from a message that is being written.
+        focusPolicy: client.bigscreen ? Qt.StrongFocus : Qt.TabFocus
         implicitWidth: Math.round((mediaFace ? 52 : 38)*bar.u)
         Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onPressed: event=>{

@@ -1,6 +1,6 @@
 """Private player UI loaded only in the RPM's confined Qt WebEngine helper."""
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import (
     QWebEngineProfile,
@@ -14,6 +14,7 @@ from shiboken6 import isValid
 
 from .sso import PrivatePage
 from .twitch import PLAYER
+from .window_tie import upper
 
 RESOURCE = QWebEngineUrlRequestInfo.ResourceType
 TWITCH_HOSTS = ("twitch.tv", "twitchcdn.net", "ttvnw.net", "jtvnw.net")
@@ -110,14 +111,18 @@ class TwitchWindow(QWidget):
     tell() reports to Matty, whose own window then shows the controls: "A" when
     this window was put away, "M" and "U" when its sound went off or on. Without
     it nothing leads back here, and Back ends the stream.
+
+    below is the compositor's name for Matty's window. This one then floats over it, so
+    that Matty can be used without covering the stream.
     """
 
-    def __init__(self, url, tv, tell=None):
+    def __init__(self, url, tv, tell=None, below=""):
         super().__init__()
         self.tv, self.outside, self.tell = tv, False, tell
+        self.below, self.tie = below, None
         self.setWindowTitle("Matty · Twitch")
         self.setMinimumSize(480, 370)
-        self.resize(1060, 670)
+        self.resize(*((640, 410) if below else (1060, 670)))
         self.setStyleSheet(
             "QWidget {background: #090f1a; color: #eef4fa;}"
             "QPushButton {background: #22314a; border: 2px solid #22314a; border-radius: 9px; padding: 7px 12px;}"
@@ -240,11 +245,36 @@ class TwitchWindow(QWidget):
     def present(self):
         # Wayland lets a new window take the front, but not one that is already
         # open behind another. Hiding does not interrupt the page or its sound.
-        if self.isVisible() and not self.isActiveWindow():
+        # Above Matty it is in sight already, wherever the person has put it.
+        if self.isVisible() and not self.isActiveWindow() and not self.floats():
             self.hide()
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def floats(self):
+        return self.tie is not None and self.tie.holds()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.below:
+            # Qt gives the window its surface after this event.
+            QTimer.singleShot(0, self, self._float)
+
+    def _float(self):
+        if self.isVisible() and not self.floats():
+            self._untie()
+            self.tie = upper(self.windowHandle(), self.below)
+
+    def hideEvent(self, event):
+        # Hiding gives up the surface that was tied. The next one is tied again.
+        self._untie()
+        super().hideEvent(event)
+
+    def _untie(self):
+        tie, self.tie = self.tie, None
+        if tie:
+            tie.close()
 
     def protectOutput(self):
         self._set_muted(True)
