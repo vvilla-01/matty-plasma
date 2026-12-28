@@ -6,9 +6,12 @@ from threading import Event
 
 from .files import desktop_files
 from .paste import Attachment
+from .recording_compression import software_h264
 from .selinux_smoke import _check_domain
 from .upload_limits import MIB, size_text
 from .upload_preparation import prepare_upload
+
+NO_ENCODER = "No software H.264 encoder works here, so videos become VP9. Installing openh264 changes that."
 
 
 def check_encoding(filename):
@@ -55,13 +58,15 @@ def check_encoding(filename):
     print(
         f"{size_text(original[2])} to {size / MIB:.2f} MiB in {elapsed:.2f} s ({mime}). Output discarded. No upload."
     )
-    # Only the VA-API encoder returns a validated MP4 on attempt 0. A failed
-    # driver, software retry, or metadata-only remux must never count as a pass.
+    # Software writes H.264 in MP4 as well, but only the VA-API encoder does it on
+    # attempt 0. A failed driver, software, or a metadata-only remux must never count as a pass.
     if attempts == [0] and mime == "video/mp4":
         print("PASS GPU encoding with h264_vaapi under matty_plasma_t")
         return 0
-    if not attempts:
+    if not attempts or mime.startswith("audio/"):
         print("No GPU test. Choose a large, high-bitrate SDR screen recording.")
-    else:
-        print("No GPU result. Matty used the software path.")
+        return 2
+    # What came out does not say which encoder works: the file may have been kept as it was.
+    encoder = software_h264(Event())
+    print("No GPU result.", f"In software, H.264 works with {encoder}." if encoder else NO_ENCODER)
     return 2

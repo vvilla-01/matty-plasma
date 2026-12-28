@@ -109,6 +109,8 @@ class EncoderSelection(unittest.TestCase):
         self.streams = [self.video, self.audio]
         self.duration = 4
         self.nodes = self.enterContext(patch.object(rec, "render_nodes", side_effect=lambda: iter([GPU])))
+        # Fedora's stand-in for libopenh264 can't encode.
+        self.enterContext(patch.object(rec, "_software_encoder", ""))
         self.enterContext(patch.object(subprocess, "Popen", side_effect=self.launch))
 
     def compress(self, *, gpu=b"mp4", length=4, codecs=("h264", "aac"), software=(b"webm",), limit=rec.MIB):
@@ -161,12 +163,14 @@ class EncoderSelection(unittest.TestCase):
             self.encoders.append(argv[argv.index("-c:v") + 1])
             if device:
                 self.gpu_command = argv
-                if callable(self.gpu):
-                    self.gpu(child, stdout)
-                else:
-                    stdout.write(self.gpu)
+                result = self.gpu
             else:
-                stdout.write(next(self.software))
+                self.software_command = argv
+                result = next(self.software)
+            if callable(result):
+                result(child, stdout)
+            else:
+                stdout.write(result)
         return nullcontext(child)
 
     def test_hardware_encoding_is_isolated_and_returns_checked_mp4(self):
@@ -249,6 +253,115 @@ class EncoderSelection(unittest.TestCase):
         with self.assertRaises(rec.RecordingTooLarge):
             self.compress(gpu=fail, software=(big, big))
         self.assertEqual(self.encoders, ["h264_vaapi", "libvpx-vp9", "libvpx-vp9"])
+
+    def fail(self, child, output):
+        output.write(b"partial")
+        child.returncode = 1
+        child.poll.return_value = 1
+
+    def test_software_h264_follows_the_gpu_in_the_same_container(self):
+        for encoder in ("libopenh264", "libx264"):
+            with patch.object(rec, "_software_encoder", encoder):
+                self.assertEqual(
+                    self.compress(gpu=self.fail, software=(b"mp4",)), ("private.mp4", "video/mp4", b"mp4")
+                )
+            self.assertEqual(self.encoders, ["h264_vaapi", encoder])
+            self.assertEqual(self.updates, [(0, 0), (1, 0)])
+            cmd = self.software_command
+            for key, value in (
+                ("-c:a", "aac"),
+                ("-pix_fmt", "yuv420p"),
+                ("-profile:v", "high"),
+                ("-g", "60"),
+                ("-map_metadata", "-1"),
+                ("-map_metadata:s", "-1"),
+                ("-b:v", self.gpu_command[self.gpu_command.index("-b:v") + 1]),
+            ):
+                self.assertEqual(cmd[cmd.index(key) + 1], value)
+            self.assertEqual(cmd[-3:], ["-f", "mp4", "fd:"])
+            # FFmpeg writes a broken file if it has to move the index in a descriptor.
+            self.assertNotIn("-movflags", cmd)
+            self.assertEqual("-crf" in cmd, encoder == "libx264")
+            self.assertEqual("-rc_mode" in cmd, encoder == "libopenh264")
+            # x264 keeps to its peak for as long as a video is busy, so that has to fit the budget.
+            rate, peak = (int(cmd[cmd.index(key) + 1]) for key in ("-b:v", "-maxrate"))
+            self.assertEqual(peak, rate if encoder == "libx264" else rate * 6 // 5)
+
+    def test_vp9_takes_over_where_software_h264_fails(self):
+        self.enterContext(patch.object(rec, "_software_encoder", "libopenh264"))
+        self.nodes.side_effect = lambda: iter([])
+        big = bytes(rec.MIB + 1)
+        self.assertEqual(self.compress(software=(self.fail, b"webm"))[1:], ("video/webm", b"webm"))
+        self.assertEqual(self.encoders, ["libopenh264", "libvpx-vp9"])
+        self.assertEqual(self.updates, [(1, 0), (1, 0)])
+        self.assertEqual(self.compress(software=(big, self.fail, b"webm"))[1], "video/webm")
+        self.assertEqual(self.encoders, ["libopenh264", "libopenh264", "libvpx-vp9"])
+        # Too large even at the reduced size. VP9 gets one last try there.
+        self.assertEqual(self.compress(software=(big, big, b"webm"))[1], "video/webm")
+        self.assertEqual(self.updates, [(1, 0), (2, 0), (2, 0)])
+        with self.assertRaises(rec.RecordingTooLarge):
+            self.compress(software=(big, big, big))
+        with self.assertRaises(ValueError):
+            self.compress(software=(self.fail, self.fail))
+
+    def test_a_long_recording_that_fits_is_never_reduced(self):
+        self.video.update(codec_name="h264", avg_frame_rate="30/1")
+        self.audio.update(codec_name="aac")
+        self.src.truncate(40 * rec.MIB)
+        self.duration = self.length = 660
+        with patch.object(rec, "_software_encoder", "libopenh264"):
+            self.assertIsNone(self.compress(length=660, limit=100 * rec.MIB))
+            self.assertEqual(self.encoders, [])
+            # Over the limit there is no other way.
+            result = self.compress(length=660, software=(b"mp4",), limit=30 * rec.MIB)
+            self.assertEqual(result[1:], ("video/mp4", b"mp4"))
+        self.assertEqual(self.updates, [(2, 0)])
+
+    def test_software_that_takes_too_long_is_not_followed_by_something_slower(self):
+        def endless(child, output):
+            child.poll.return_value = None
+            child.wait.side_effect = subprocess.TimeoutExpired("ffmpeg", 1)
+
+        self.enterContext(patch.object(rec, "_software_encoder", "libopenh264"))
+        self.nodes.side_effect = lambda: iter([])
+        with patch.object(rec, "time") as clock:
+            clock.monotonic.side_effect = iter(range(0, 100000, 500))
+            with self.assertRaises(ValueError) as error:
+                self.compress(software=(endless,))
+        self.assertEqual(str(error.exception), rec.ERROR)
+        self.assertEqual(self.encoders, ["libopenh264"])
+
+    def test_the_reduced_attempt_always_has_a_lower_rate(self):
+        for pixels in (160 * 120, 640 * 360, 1280 * 720, 1920 * 1080, 3840 * 2160):
+            for size, limit, duration in ((2, 100, 0), (2, 100, 4), (300, 100, 60), (300, 50, 600)):
+                sizes = size * rec.MIB, limit * rec.MIB, duration, 1
+                first, _ = rec._h264_rates(*sizes, False, pixels)
+                second, _ = rec._h264_rates(*sizes, True, pixels)
+                with self.subTest(pixels=pixels, sizes=sizes):
+                    self.assertGreaterEqual(second, 120000)
+                    if first:
+                        self.assertLess(second, first)
+
+    def test_an_encoder_counts_only_if_it_really_encodes(self):
+        tried = []
+
+        def run(program, args, src, dest, cancelled, *limits):
+            encoder = args[args.index("-c:v") + 1]
+            tried.append(encoder)
+            self.assertEqual(os.fstat(src.fileno()).st_size, 2 * 128 * 128 * 3 // 2)
+            if encoder == works:
+                dest.write(b"stream")
+                return True
+            raise ValueError(rec.ERROR)
+
+        with patch.object(rec, "_run", side_effect=run):
+            for works in ("libx264", "libopenh264", ""):
+                self.assertEqual(rec._test_h264(Event()), works)
+            stop = Event()
+            stop.set()
+            with self.assertRaises(ValueError), patch.object(rec, "_software_encoder", None):
+                rec.software_h264(stop)
+        self.assertEqual(tried[:3], ["libx264", "libx264", "libopenh264"])
 
     def test_stalled_driver_is_terminated_and_software_takes_over(self):
         def stall(child, output):
