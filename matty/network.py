@@ -21,6 +21,10 @@ FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?")
 # The longest answer to a failed request that is read for what went wrong.
 ERROR_LIMIT = 64 * 1024
 
+# The longest address one of FETCHED is asked for at. The web server in front
+# of Mattermost ends the whole connection over a longer one: nginx does past 8 KB.
+FETCHED_ADDRESS = 8000
+
 
 # Routes the plugin answers before it has verified this session.
 BOOTSTRAP = ("access", "release", "app/challenge", "app/attest")
@@ -163,6 +167,8 @@ class Transport(QObject):
         ):
             req.setAttribute(key, QNetworkRequest.LoadControl.Manual)
         fetched = path.startswith(FETCHED)
+        if fetched and len(base + path) > FETCHED_ADDRESS:
+            return fail("The picture's address is too long.")
         # Mattermost passes on what the other site answered, status and all.
         foreign = path.startswith(FETCHED[1])
         req.setTransferTimeout(160000 if (raw and not fetched) or method == "POST" else 30000)

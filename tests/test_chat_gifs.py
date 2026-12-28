@@ -368,6 +368,10 @@ class ChatGifs(unittest.TestCase):
             self.assertFalse(self.m.gifKey("https://media.example.org/image.gif"))
         plugin._access["pictures"] = {"except": None}
         self.assertTrue(plugin.keeps_copy("https://media.example.org/image.gif"))
+        # As long as it is once it is written into another address.
+        self.assertTrue(plugin.keeps_copy("https://media.example.org/" + "a" * 4000 + ".gif"))
+        self.assertFalse(plugin.keeps_copy("https://media.example.org/" + "/" * 3900 + ".gif"))
+        self.assertFalse(plugin.keeps_copy("https://media.example.org/" + "\u5b57" * 1000 + ".gif"))
         # A server that refuses this copy of Matty is not asked.
         plugin._refusal = "app_unverified"
         self.assertFalse(plugin.keeps_copy("https://media.example.org/image.gif"))

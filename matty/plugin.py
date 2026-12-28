@@ -26,7 +26,7 @@ from .clip_cards import SHARE_ID, ClipCards
 from .computer_key import Key, fingerprint
 from .files import desktop_files
 from .my_stream import MyStream
-from .network import BOOTSTRAP
+from .network import BOOTSTRAP, FETCHED_ADDRESS
 from .picture_info import probe
 from .profile_awards import beside, profile_awards
 from .release import check_release
@@ -65,6 +65,10 @@ def _rows(value):
 
 def _query(endpoint, **params):
     return endpoint + "?" + urlencode(params)
+
+
+def _copy(url):
+    return BASE + _query("/picture", url=url)
 
 
 def _image(raw, kinds=("png", "gif", "jpeg", "webp"), side=0):
@@ -1432,7 +1436,7 @@ class Plugin(QObject):
         return self._request("GET", path, loaded, raw=True, media=True)
 
     def keeps_copy(self, url):
-        """Whether the server answers with its own copies of pictures from that site."""
+        """Whether the server may be asked for its own copy of that picture from another site."""
         word = self._access.get("pictures")
         if not isinstance(word, dict) or self._preview or self._blocked() or not self.api.token:
             return False
@@ -1440,13 +1444,15 @@ class Plugin(QObject):
             host = (urlsplit(url).hostname or "").rstrip(".")
         except ValueError:
             return False
+        if len(self.api.base + _copy(url)) > FETCHED_ADDRESS:
+            return False
         left = word.get("except")
         left = [site for site in left if isinstance(site, str) and site] if isinstance(left, list) else []
         return bool(host) and not any(host == site or host.endswith("." + site) for site in left)
 
     def picture(self, url, callback):
         """Another site's picture as this server keeps it. Any error means that there is no copy."""
-        return self.api.request("GET", BASE + _query("/picture", url=url), callback, raw=True, media=True)
+        return self.api.request("GET", _copy(url), callback, raw=True, media=True)
 
     def offer(self, body, handle, callback):
         if self.enabled and self.api.allow_webrtc:
