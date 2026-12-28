@@ -65,6 +65,7 @@ C.Popup {
         // Never allow Next, Save or image fetches to reuse a new account's token.
         files=[current]
         position=0
+        arrive()
         minimize()
     }
     Shortcut {

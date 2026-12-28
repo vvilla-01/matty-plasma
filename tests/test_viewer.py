@@ -339,6 +339,25 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual((self.get("place"), self.get("rest")), (8, 8))
         self.assertEqual([p[0] for p in self.client.pending], ["/files/p0", "/files/p9", "/files/p8"])
 
+    def test_a_film_from_a_later_page_is_in_view_after_a_server_switch(self):
+        files = [
+            *(
+                dict(id=f"p{i}", name=f"{i}.png", mime_type="image/png", width=60, height=40)
+                for i in (0, 1)
+            ),
+            dict(id="film", name="film.webm", mime_type="video/webm"),
+        ]
+        self.win.present(files, 2)
+        self.assertTrue(self.get("movie"))
+        self.assertEqual((self.get("position"), self.get("place")), (2, 2))
+        self.gallery.setProperty("previewHost", self.win.findChild(QQuickItem, "behind"))
+        call = self.gallery.metaObject().invokeMethod
+        call(self.gallery, "switchWorkspace")
+        self.assertTrue(self.get("docked"))
+        call(self.gallery, "restore")
+        self.assertFalse(self.get("docked"))
+        self.assertEqual((self.get("position"), self.get("place"), self.get("slide")), (0, 0, 0))
+
     def test_a_single_picture_does_not_swipe(self):
         self.present(sizes=SIZES[:1])
         self.drag((600, 250), (100, 250))
