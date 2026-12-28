@@ -393,7 +393,8 @@ class Media(QObject):
         return (
             client.settings.get("linkPreviews")
             and not client.settings.get("disposableLinks")
-            and getattr(client, "imageProxyEnabled", False)
+            # Before that, nobody knows whether the server has an image proxy.
+            and getattr(client, "serverConfigured", False)
             and getattr(client, "online", False)
             and not (api.offline or api.demo)
             and api.my_id
@@ -402,7 +403,7 @@ class Media(QObject):
 
     @Slot(str, result=str)
     def coverKey(self, url):
-        """Only fixed, query-free artwork paths can reach the Mattermost image proxy."""
+        """Only fixed, query-free artwork paths can reach the image proxy or the site itself."""
         if isinstance(url, str) and COVER_URL.fullmatch(url) and self._covers_enabled():
             return "cover:" + url
         return ""
@@ -444,13 +445,28 @@ class Media(QObject):
             if shown:
                 self.ready.emit(key, shown)
 
-        # Use the signed-in server's manual-redirect transport, never the
-        # anonymous GIF network manager or the encrypted attachment store.
-        reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        # Never the encrypted attachment store. Without an image proxy the
+        # site gets a request of its own, with nothing from the signed-in server.
+        if getattr(self.client, "imageProxyEnabled", False):
+            reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
+        else:
+            reply = self._anonymous(url, got)
         if reply is not None:
             self.cover_replies.add(reply)
             reply.finished.connect(lambda: self.cover_replies.discard(reply))
             bound_reply(reply, COVER_LIMIT)
+
+    def _anonymous(self, url, got):
+        reply = self.http.get(anonymous_request(url))
+
+        def done():
+            status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) or 0
+            ok = status == 200 and not reply.error().value and not reply.property("oversize")
+            got(bytes(reply.readAll()) if ok else None, "" if ok else "Picture unavailable.", status)
+            reply.deleteLater()
+
+        reply.finished.connect(done)
+        return reply
 
     @Slot(QObject)
     def watchPlayback(self, player):
