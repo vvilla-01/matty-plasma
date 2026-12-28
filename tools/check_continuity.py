@@ -312,6 +312,9 @@ def run(*_):
             # Start a live session without a WebRTC peer, then switch away
             # while full screen. Same handles on both servers are intentional.
             p._open("Beta live", handle="local")
+            if not tv:
+                wait(lambda: qml("playback.open && !playback.expanded"))
+                qml("playback.expand()")
             wait(lambda: qml("playback.expanded"))
             sink = p.sink
             client.activateServer(a.url)

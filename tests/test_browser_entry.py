@@ -126,9 +126,14 @@ class RemoteWatch(unittest.TestCase):
         win.show.assert_called_once_with()
         # Open behind another window. Only a newly shown one comes to the front on Wayland.
         win.isVisible.return_value, win.isActiveWindow.return_value = True, False
+        win.floats.return_value = False
         TwitchWindow.present(win)
         self.assertEqual([win.hide.call_count, win.show.call_count], [2, 2])
-        win.isActiveWindow.return_value = True
+        # Above Matty it is in sight. Showing it again would move it back to the middle.
+        win.floats.return_value = True
+        TwitchWindow.present(win)
+        self.assertEqual(win.hide.call_count, 2)
+        win.floats.return_value, win.isActiveWindow.return_value = False, True
         TwitchWindow.present(win)
         self.assertEqual(win.hide.call_count, 2)
 
@@ -159,9 +164,9 @@ class PlayerWindow(unittest.TestCase):
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
         cls.app = QApplication.instance() or QApplication([])
 
-    def open(self, tell):
+    def open(self, tell, below=""):
         self.quit = self.enterContext(patch("matty.twitch_view.QCoreApplication.quit"))
-        win = TwitchWindow(URL, False, tell)
+        win = TwitchWindow(URL, False, tell, below)
         self.addCleanup(shiboken6.delete, win)
         win.show()
         win.activateWindow()
@@ -193,6 +198,28 @@ class PlayerWindow(unittest.TestCase):
         QTest.mouseClick(win.buttons[-1], Qt.LeftButton)
         self.assertFalse(win.isVisible())
         self.quit.assert_called()
+
+    def test_every_new_window_is_tied_to_matty_again(self):
+        ties = [Mock(), Mock(), Mock()]
+        with patch("matty.twitch_view.upper", side_effect=ties) as upper:
+            win = self.open(lambda letter: None, "a1-b2")
+            self.assertLess(win.width(), 700)
+            QTest.qWait(20)
+            upper.assert_called_once_with(win.windowHandle(), "a1-b2")
+            win.aside()
+            ties[0].close.assert_called_once_with()
+            win.present()
+            QTest.qWait(20)
+            self.assertIs(win.tie, ties[1])
+            # Matty was hidden meanwhile, so nothing holds this window up any more.
+            ties[1].holds.return_value = False
+            with patch.object(win, "isActiveWindow", return_value=False):
+                win.present()
+            QTest.qWait(20)
+            self.assertIs(win.tie, ties[2])
+            win.finish()
+            for tie in ties:
+                tie.close.assert_called_once_with()
 
     def test_player_that_was_put_away_can_end(self):
         win = self.open(lambda letter: None)
@@ -258,6 +285,14 @@ runpy.run_path(script, run_name="__main__")
         self.assertEqual(self.ask(b"M"), b"M")
         self.helper.stdin.close()
         self.assertEqual(self.helper.wait(10), 0)
+
+    def test_name_of_matty_s_window_is_read_and_checked(self):
+        self.start(player_line(URL, False, "a1-b2"))
+        self.assertEqual(self.ask(b"MU"), b"MU")
+        self.helper.stdin.close()
+        self.assertEqual(self.helper.wait(10), 0)
+        self.start(player_line(URL, False, "a1-b2").replace(b"a1-b2", b"a1_b2"))
+        self.assertNotEqual(self.helper.wait(20), 0)
 
     def test_an_older_matty_hears_nothing(self):
         self.start(player_line(URL, True).replace(b"Player", b"Twitch", 1))

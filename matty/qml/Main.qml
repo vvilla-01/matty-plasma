@@ -41,8 +41,10 @@ C.ApplicationWindow {
     property Item activityOrigin: null
     readonly property Item focusedBar: {
         if (quitting) return null
-        for (let item = activeFocusItem; item; item = item.parent)
+        for (let item = activeFocusItem; item; item = item.parent) {
+            if (item===streamDock) return playback
             if ([callBar,playback,twitchPlayback,attachmentPlayback].includes(item)) return item
+        }
         return null
     }
     readonly property bool focusInActivity: !!focusedBar
@@ -148,6 +150,7 @@ C.ApplicationWindow {
     readonly property string toolsKey: controller==="TV remote" ? qsTr("Hold →") : menuKey
     readonly property bool mediaSurface: chat.galleryOpen || playback.expanded
     readonly property bool watching: playback.watching || chat.viewer.watching
+    readonly property Item moving: playback.moving
     NavigationFeedback {
         id: feedback
         enabled: ui.tv && ui.active && client.settings.navigationSounds &&
@@ -243,7 +246,16 @@ C.ApplicationWindow {
         if (account.retrying) return qsTr("Waiting for server · Select to retry")
         return [account.username ? "@"+account.username : "",account.online ? qsTr("Connected") : qsTr("Reconnecting")].filter(Boolean).join(" · ")
     }
-    readonly property bool showPeople: !client.bigscreen && membersVisible && !showingPlugin && width >= 1080 * scale
+    readonly property bool roomBeside: !client.bigscreen && width >= 1080 * scale
+    readonly property bool showPeople: roomBeside && membersVisible && !showingPlugin
+    // A live stream shares the window with the chat, which keeps a readable width.
+    readonly property real streamRoom: width - sidebar.width
+    property int pulledShare: 0
+    readonly property int streamShare: pulledShare || client.settings.streamShare || 450
+    readonly property int streamWidth: Math.round(Math.max(320,Math.min(streamRoom*streamShare/1000,streamRoom-400)))
+    function pullStream(width) {
+        pulledShare=Math.round(1000*Math.max(320,Math.min(width,streamRoom-400))/streamRoom)
+    }
     property var swatches: dark ? ["#94cfff","#b3a5ff","#ff9c93","#67dbc2","#f6c484","#f7a4d6"] :
                                 ["#1967a7","#7245b4","#b23c3e","#007768","#925100","#ad3772"]
     function personColor(key) {
@@ -585,6 +597,8 @@ C.ApplicationWindow {
             awayFromOwner: !!client.playbackSite && (!client.signedIn || client.site!==client.playbackSite)
             attachmentActive: chat.viewer.movie
             canShare: !!client.channelId && client.signedIn
+            dock: ui.roomBeside && client.signedIn ? streamDock : null
+            roomy: ui.height>=560
             onShareRequested: info=>pluginPanel.requestShare("clip",info)
             onSaveRequested: key=>pluginPanel.saveVideo(key)
             onClipClosed: key=>{
@@ -647,8 +661,55 @@ C.ApplicationWindow {
                     onCloseRequested: ui.back()
                 }
             }
-            Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: ui.showPeople }
-            People { Layout.preferredWidth: 228*ui.scale; Layout.fillHeight: true; visible: ui.showPeople }
+            Rectangle {
+                Layout.fillHeight: true
+                implicitWidth: 1
+                color: streamEdge.containsMouse || streamEdge.pressed ? ui.accent : ui.line
+                visible: beside.visible
+                z: 1
+                MouseArea {
+                    id: streamEdge
+                    objectName: "streamEdge"
+                    visible: playback.beside
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 9
+                    height: parent.height
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SplitHCursor
+                    onPositionChanged: mouse => {
+                        if (pressed) ui.pullStream(beside.mapToItem(null,beside.width,0).x-mapToItem(null,mouse.x,0).x)
+                    }
+                    onReleased: {
+                        if (ui.pulledShare) client.setting("streamShare",ui.pulledShare)
+                        ui.pulledShare=0
+                    }
+                    onCanceled: ui.pulledShare=0
+                    onDoubleClicked: client.setting("streamShare",0)
+                }
+            }
+            ColumnLayout {
+                id: beside
+                visible: playback.beside || ui.showPeople
+                Layout.fillHeight: true
+                Layout.preferredWidth: playback.beside ? ui.streamWidth : 228*ui.scale
+                Layout.maximumWidth: Layout.preferredWidth
+                spacing: 0
+                Item {
+                    id: streamDock
+                    objectName: "streamDock"
+                    visible: playback.beside
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: playback.heightFor(ui.streamWidth,beside.height)
+                }
+                People {
+                    id: roster
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: ui.showPeople && (!playback.beside || beside.height-streamDock.Layout.preferredHeight>=170*ui.scale)
+                }
+                Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; color: ui.panel; visible: playback.beside && !roster.visible }
+            }
         }
     }
     Extras { id: extraUI; anchors.fill: parent }

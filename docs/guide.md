@@ -124,7 +124,7 @@ Choose **OLED** under **Settings → Appearance → Theme**. **OLED burn-in prot
 - After five minutes without input Matty dims to half brightness. Messages stay readable, and the next key works as usual.
 - On Bigscreen, a small clock on a black screen follows five minutes later and moves every 20 seconds. It shows whether your microphone is on during a call and how many chats are unread, without any names. The first key, click or touch only brings Matty back. Media keys and push to talk work right away. Messages that arrive behind the clock stay unread.
 
-A clip, live stream or video playing full screen keeps its brightness. Dimming starts to count again when it ends or when you or the streamer pause it. Protection covers Matty's own window, so also let Plasma turn the screen off when idle, and leave your TV's or monitor's own panel care on.
+A clip, live stream or video playing full screen keeps its brightness. A live stream beside the chat stays bright while the page around it dims. Dimming starts to count again when it ends or when you or the streamer pause it. Protection covers Matty's own window, so also let Plasma turn the screen off when idle, and leave your TV's or monitor's own panel care on.
 
 ### Voice to text
 
@@ -184,7 +184,9 @@ Choose **Output** during a direct Mumble or plugin bridge call to switch between
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and Qubes settings.
 
-Full-screen Matty Plugin streams fade the controls after 3.5 seconds of inactivity. Press **OK** or move the mouse to reveal them. **Back** docks the stream and keeps it playing.
+On the desktop a live Matty Plugin stream plays beside the chat, and you can read, write, switch chats or servers and open settings while you watch. The member list moves below the picture. Drag the edge between the chat and the stream to change the width, which Matty remembers, or double-click the edge for the usual width. In a window narrower than 1080 pixels the picture goes above the chat, and a window that is also lower than 560 pixels has only the bar. The buttons below the picture mute the stream, shrink it to a bar, show it full screen or stop it. Double-click the picture or press **F** in the player for full screen, and Escape to come back.
+
+On Bigscreen a live stream opens full screen. Full-screen Matty Plugin streams fade the controls after 3.5 seconds of inactivity. Press **OK** or move the mouse to reveal them. **Back** docks the stream and keeps it playing.
 
 Matty Plugin streams use a 300 ms network jitter buffer. Matty smooths corrections from the relay across frames and times the music by audio sample count. Opus can conceal packet loss and use recovery data when the sender supplies it. Playback is independent of the upload encoder.
 
@@ -192,7 +194,7 @@ For a local playback check, quit Matty and start `matty-plasma --bigscreen --liv
 
 Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
 
-**Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
+**Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to the chat beside it on the desktop. On Bigscreen it returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
 
 On an eligible clip, select **Save** on TV to save to Downloads or use the download button on desktop to choose a file. After changing the layout to Bigscreen in Settings, restart Matty so that Save goes straight to Downloads. Until then it asks where to save. The clip shows progress and the same button cancels the download. You can switch servers while the clip saves. Signing out of that server cancels its downloads. The limit is 1 GiB per clip.
 
@@ -291,9 +293,9 @@ Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The 
 
 From Dolphin choose **Share with Matty…** for up to ten local files. Select a server and conversation, review the destination and add the files to an unsent draft. Other applications can use `matty-plasma --share /absolute/file` or `matty-plasma --share-text "Message"`. Arguments can appear in process lists and shell history. Use the composer for private text.
 
-[Watch Twitch in Matty](twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority. **Back** leaves the stream playing in a bar inside Matty, where **Return to the stream** opens it again.
+[Watch Twitch in Matty](twitch.md) with the installed RPM, a compatible plugin and **Settings → Voice and video → Play Twitch inside Matty**. Disposable links take priority. On the desktop its window floats over Matty, which you can keep using below it. **Back** leaves the stream playing in a bar inside Matty, where **Return to the stream** opens it again.
 
-Photos and videos from one post open in a shared gallery. During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The compact Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+Photos and videos from one post open in a shared gallery. During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
@@ -307,7 +309,7 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 | Search messages | Ctrl+F |
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
-| Player controls | Ctrl+J focuses the compact player or the Twitch bar. F expands a live stream. Back shrinks live streams or stops a clip. M toggles mute |
+| Player controls | Ctrl+J focuses the player or the Twitch bar. F shows a live stream full screen. Back leaves full screen or stops a clip. M toggles mute |
 | Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save |
 | Paste a screenshot or files | Ctrl+V in the composer |
 | Settings | Ctrl+, |
