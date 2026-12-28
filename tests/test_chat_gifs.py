@@ -16,12 +16,22 @@ from PySide6.QtWidgets import QApplication
 from matty.formatting import beside_gifs, decorate
 from matty.media import Media, anonymous_request, giphy_asset, image_source
 from matty.network import Transport
+from matty.pictures import moving
 from matty.plugin import BASE, Plugin
 
 URL = "https://media3.giphy.com/media/xyz123/200.gif?cid=abc"
 SITE = "https://chat.example.org/site"
 PICTURE = BASE + "/picture"
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+# One that moves, and one that doesn't.
+WEBP = base64.b64decode(
+    "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAAAAAAAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAAAAAAAAGQAAAJWUDgg"
+    "MgAAADABAJ0BKgEAAQABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAAAAAAA"
+    "AABkAAAAVlA4IC4AAAA0AQCdASoBAAEAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA"
+)
+STILL = base64.b64decode(
+    "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA="
+)
 
 
 class Client(QObject):
@@ -204,6 +214,15 @@ class ChatGifs(unittest.TestCase):
             self.assertEqual(self.m.cache[key], image_source(GIF))
             self.m.clear()
         self.c.req.assert_not_called()
+        # The server can have the GIF as a WebP that moves, whatever its address ends in.
+        for proxy, key in ((True, "proxy:" + address), (False, "copy:" + address)):
+            self.c.imageProxyEnabled = proxy
+            self.assertEqual(self.m.image(key), "")
+            ask.call_args.args[2](WEBP, "", 200, {"x-matty-picture": "copy"})
+            self.assertEqual(self.m.cache[key], image_source(WEBP))
+            self.assertTrue(moving(self.m.cache[key]))
+            self.m.clear()
+        self.c.req.assert_not_called()
         # A copy counts only as the moving picture it should be.
         failed = Mock()
         self.m.imageFailed.connect(failed)
@@ -221,6 +240,7 @@ class ChatGifs(unittest.TestCase):
             (None, "Busy", 503, {}),
             (b"<html>", "", 200, {}),
             (b"RIFF....WEBP", "", 200, {"x-matty-picture": "copy"}),
+            (STILL, "", 200, {"x-matty-picture": "copy"}),
             (b"", "", 304, {"x-matty-picture": "copy"}),
         ):
             self.c.req.reset_mock()
