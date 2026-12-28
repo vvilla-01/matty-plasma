@@ -15,6 +15,8 @@ ExtraSheet {
     canSubmit: !stream.loading && (stream.titleKnown || stream.onKnown || clipsKnown)
     readonly property bool clipsKnown: Object.keys(stream.clips).length > 0
     error: stream.problem
+    // A remote starts at the buttons, where a text field would open its keyboard.
+    initialFocus: client.bigscreen ? null : titleField
     function edit() {
         stream.show()
         open()
@@ -36,7 +38,10 @@ ExtraSheet {
     }
     Connections {
         target: sheet.stream
-        function onOpened() { sheet.fill() }
+        function onOpened() {
+            sheet.fill()
+            if (sheet.opened && sheet.initialFocus?.visible) sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
+        }
         function onSaved() { sheet.close() }
     }
     Timer {

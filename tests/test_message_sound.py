@@ -22,6 +22,9 @@ from tools import generate_ui_sounds as score
 Status = QSoundEffect.Status
 NOTIFICATIONS = """<node><interface name="org.freedesktop.Notifications">
 <property name="Inhibited" type="b" access="read"/></interface></node>"""
+PROPERTIES = """<node><interface name="org.freedesktop.DBus.Properties"><method name="Get">
+<arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/>
+</method></interface></node>"""
 
 
 class Recording(unittest.TestCase):
@@ -67,6 +70,23 @@ class Playing(unittest.TestCase):
     def ready(self, effect):
         effect.status.return_value = Status.Ready
         effect.statusChanged.connect.call_args.args[0]()
+
+    def desktop(self):
+        flags = Gio.DBusConnectionFlags
+        bus = Gio.DBusConnection.new_for_address_sync(
+            os.environ["DBUS_SESSION_BUS_ADDRESS"],
+            flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION,
+            None,
+            None,
+        )
+        self.addCleanup(bus.close_sync, None)
+        return bus
+
+    def claim(self, bus):
+        args = GLib.Variant("(su)", ("org.freedesktop.Notifications", 4))
+        name = "org.freedesktop.DBus"
+        flags = Gio.DBusCallFlags.NONE
+        bus.call_sync(name, "/org/freedesktop/DBus", name, "RequestName", args, None, flags, 2000, None)
 
     def test_one_sound_for_a_burst(self):
         self.sound.play(False)
@@ -115,14 +135,7 @@ class Playing(unittest.TestCase):
 
         # Nobody shows notifications, as in a minimal qube.
         self.assertEqual(played(), 1)
-        flags = Gio.DBusConnectionFlags
-        bus = Gio.DBusConnection.new_for_address_sync(
-            os.environ["DBUS_SESSION_BUS_ADDRESS"],
-            flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION,
-            None,
-            None,
-        )
-        self.addCleanup(bus.close_sync, None)
+        bus = self.desktop()
         quiet = [True]
         node = Gio.DBusNodeInfo.new_for_xml(NOTIFICATIONS)
         bus.register_object(
@@ -132,10 +145,7 @@ class Playing(unittest.TestCase):
             lambda *_: GLib.Variant("b", quiet[0]),
             None,
         )
-        args = GLib.Variant("(su)", ("org.freedesktop.Notifications", 4))
-        name = "org.freedesktop.DBus"
-        flags = Gio.DBusCallFlags.NONE
-        bus.call_sync(name, "/org/freedesktop/DBus", name, "RequestName", args, None, flags, 2000, None)
+        self.claim(bus)
         self.assertEqual(played(), 0)
         quiet[0] = False
         self.assertEqual(played(), 1)
@@ -146,6 +156,28 @@ class Playing(unittest.TestCase):
         before = sum(e.play.call_count for e in self.effects)
         self.sound.play(False)
         self.assertEqual(sum(e.play.call_count for e in self.effects), before + 1)
+
+    def test_a_busy_desktop_gets_time_to_answer(self):
+        bus, calls = self.desktop(), []
+        node = Gio.DBusNodeInfo.new_for_xml(PROPERTIES)
+        path = "/org/freedesktop/Notifications"
+        bus.register_object(path, node.interfaces[0], lambda *args: calls.append(args[-1]), None, None)
+        self.claim(bus)
+        self.enterContext(patch.object(message_sound, "LATE", 0.6))
+        for answer, wait, sounds in ((True, 450, 0), (False, 450, 1), (None, 900, 0)):
+            with self.subTest(answer):
+                self.clock.return_value += 5
+                before = sum(e.play.call_count for e in self.effects)
+                self.sound.play(True)
+                QTest.qWait(wait)
+                self.assertEqual(len(calls), 1)
+                call = calls.pop()
+                if answer is not None:
+                    call.return_value(GLib.Variant("(v)", (GLib.Variant("b", answer),)))
+                    QTest.qWait(100)
+                for effect in self.effects:
+                    self.ready(effect)
+                self.assertEqual(sum(e.play.call_count for e in self.effects) - before, sounds)
 
 
 class Rules(unittest.TestCase):

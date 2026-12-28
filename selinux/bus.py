@@ -40,10 +40,17 @@ def rules(pid):
         "org.freedesktop.portal.Fcitx",
         "org.freedesktop.portal.IBus",
     ]
-    call = [
-        (PORTAL, f"org.freedesktop.portal.{name}@{DESKTOP}")
-        for name in ("OpenURI.OpenURI", "Settings.*", "PowerProfileMonitor.*")
-    ] + [
+    portals = (
+        "OpenURI.OpenURI",
+        "Settings.*",
+        "PowerProfileMonitor.*",
+        # Keys for sounds. Plasma asks the person for each one, and only tells Matty of its own.
+        "GlobalShortcuts.CreateSession",
+        "GlobalShortcuts.ListShortcuts",
+        "GlobalShortcuts.BindShortcuts",
+        "GlobalShortcuts.ConfigureShortcuts",
+    )
+    call = [(PORTAL, f"org.freedesktop.portal.{name}@{DESKTOP}") for name in portals] + [
         (PORTAL, f"org.freedesktop.host.portal.Registry.Register@{DESKTOP}"),
         (PORTAL, f"{PROPERTIES}.*@{DESKTOP}"),
         (PORTAL, f"org.freedesktop.DBus.Introspectable.Introspect@{DESKTOP}"),

@@ -239,6 +239,7 @@ def run(*_):
         title, playing = find("streamTitle"), find("streamPlaying")
         assert title.property("text") == "A first trip to the surface"
         assert playing.property("text") == "Hades II"
+        assert title.hasActiveFocus() != tv, "The title is where a keyboard starts, not a remote"
         shot("stream")
         title.setProperty("text", "Second try")
         playing.forceActiveFocus(Qt.TabFocusReason)

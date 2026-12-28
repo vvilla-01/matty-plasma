@@ -12,6 +12,8 @@ SOUND = QUrl.fromLocalFile(str(Path(__file__).parent / "sounds" / "message_new.w
 SERVICE = "org.freedesktop.Notifications"
 # A burst of messages is one event for the ear, and a late sound belongs to nothing.
 APART, LATE = 2.0, 1.5
+# A desktop that is busy with a game answers late, and may well want quiet.
+NO_ANSWER = "org.freedesktop.DBus.Error.NoReply"
 
 
 class MessageSound(QObject):
@@ -41,7 +43,7 @@ class MessageSound(QObject):
         )
         call.setAutoStartService(False)
         call.setArguments([SERVICE, "Inhibited"])
-        watcher = self._question = QDBusPendingCallWatcher(bus.asyncCall(call, 400), self)
+        watcher = self._question = QDBusPendingCallWatcher(bus.asyncCall(call, int(LATE * 1000)), self)
         watcher.finished.connect(self._answered)
         return True
 
@@ -51,10 +53,12 @@ class MessageSound(QObject):
         if watcher is not self._question:
             return
         self._question = None
+        if reply.errorName() == NO_ANSWER:
+            return
         value = next(iter(reply.arguments()), None)
         if isinstance(value, QDBusVariant):
             value = value.variant()
-        # Only Plasma has this property. An error means that nobody asked for quiet.
+        # Only Plasma has this property. Any other error means that nobody asked for quiet.
         if not (reply.type() == QDBusMessage.MessageType.ReplyMessage and value is True):
             self._start()
 

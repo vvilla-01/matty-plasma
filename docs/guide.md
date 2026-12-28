@@ -48,6 +48,8 @@ If you're in Settings or another part of Matty, an in-app banner shows a mention
 
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
+A soft sound tells of each new message. **Settings → Notifications → Sound for** limits it to mentions and direct messages, or turns it off. Muted conversations and the one you are reading stay silent. So does Matty while you are deafened or dictating, and while Plasma's **Do Not Disturb** is on. Plasma turns that on by itself while a full-screen program such as a game is in front, unless you change it in System Settings. When Matty itself is full screen, as on a TV, the sound still plays. Over a video there, only mentions and direct messages are heard.
+
 For alerts after quitting, configure [UnifiedPush](push.md) per server under **Settings → Notifications**. This option needs a compatible distributor and saved session. A small D-Bus receiver starts on delivery and exits when idle.
 
 On Fedora, the desktop wallet saves session tokens after successful sign-in. **Settings → Sessions and storage → Reconnect to signed-in servers on startup** restores these connections and selects the last workspace. Temporary failures retry independently. Saving a server address alone never starts a login. Passwords and two-factor codes are never replayed. The built-in Qubes defaults leave wallet storage, automatic sign-in and notification previews off.
@@ -248,6 +250,8 @@ Choose **Manage** in a public or private channel. Matty checks your current role
 - **Make public** can expose earlier messages and files to other team members. **Make private** keeps existing members. **Archive channel** closes the channel for everyone and clears local history and drafts. These prompts, URL changes and membership changes start on **Cancel**. On TV press **Right** and **OK** to confirm.
 
 In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
+
+**Your stream.** With a linked stream account, **Your stream** at the top of the Matty panel edits the title of your stream and says what is on: a game, or a movie or show, with suggestions as you type where the server can look titles up. It also has the switches for clips of your stream and for downloading them. The switches need Matty Plugin 4.11 or newer. In voice, **Soundboard** plays the sounds of the server. See [Soundboard](voice.md#soundboard), also for keyboard shortcuts that work in every program.
 
 ### Matty Plugin settings
 

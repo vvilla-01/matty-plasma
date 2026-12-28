@@ -30,6 +30,12 @@ Enter a hostname or `host:port`, your Mumble username and, when needed, your Mum
 
 Matty listens for device and jack changes while audio is active. It checks the current default against the local sink list, matches stable IDs before display names and rechecks after a burst of changes. This handles Qt still reporting an old default. The bridge sends the selected local sink name to its worker and reapplies it on reconnect. These controls do not change the system default or the microphone input. If Matty cannot query a local Pulse socket, direct voice uses Qt and the bridge follows the audio service.
 
+## Soundboard
+
+On a server with a soundboard in its Matty Plugin, **Soundboard** appears in the panel's **Voice** tab and in the call bar once you are in a voice channel there and your stream account is linked. It also appears if you joined Mumble with another program. The plugin plays the sound into your channel, so everybody there hears it, and you hear it through the call. The line on top says why a sound can't be played now, such as a wait after the last one. Sounds are added in Matty on Android or in the web panel.
+
+On the desktop, a sound can have a keyboard shortcut. Choose the keyboard icon on the sound, or right-click it and choose **Set shortcut…**. Plasma then asks for the keys. The shortcut works in every program, also in a full-screen game. It works only while you are in voice on that server and Matty is running. After that, the keys do what they did before. **Change shortcut…** and **All shortcuts…** open Matty's page in System Settings, and **Remove shortcut** forgets one. Shortcuts belong to your account on that server, and stay when Matty restarts. They need Plasma's desktop portal, which the package installs.
+
 ## Moving between networks
 
 Matty listens to [Qt’s local network information](https://doc.qt.io/qt-6/qnetworkinformation.html) in a regular session. It coalesces short bursts of events. On a reported disconnection an established call releases capture, clears speaking indicators and waits for a new route. A return or a known transport change such as Wi-Fi to Ethernet can trigger a muted rejoin immediately. If no return notification arrives, the existing retry mechanism takes over after a minute. A server-imposed wait still applies. Leave cancels a pending rejoin.

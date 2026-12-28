@@ -94,11 +94,12 @@ class MyStream(QObject):
             if ticket != self._ticket:
                 return
             done(_map(data), error)
-            if self._waiting and method == "GET":
+            last = method == "GET" and self._waiting == 1
+            if method == "GET" and self._waiting:
                 self._waiting -= 1
-                if not self._waiting:
-                    self.opened.emit()
             self.changed.emit()
+            if last and ticket == self._ticket:
+                self.opened.emit()
 
         self.plugin._request(method, path, answered, body)
 
