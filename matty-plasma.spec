@@ -90,7 +90,7 @@ bzip2 -9 -c selinux/matty_plasma.pp > matty_plasma.pp.bz2
 PREFIX=%{_prefix} DESTDIR=%{buildroot} ./install.sh
 speech="%{buildroot}%{_datadir}/matty-plasma-speech/parakeet-tdt_ctc-110m-en"
 mkdir -p "$speech"
-tar -xjf "%{SOURCE1}" -C "$speech" --strip-components=1 --no-same-owner %{speech}/{model.int8.onnx,tokens.txt}
+tar -xjf "%{SOURCE1}" -C "$speech" --strip-components=2 --no-same-owner ./%{speech}/{model.int8.onnx,tokens.txt}
 chmod 0644 "$speech"/*
 install -m 0755 selinux/launcher.py %{buildroot}%{_bindir}/matty-plasma
 install -Dm0644 data/ceo.villa.MattyPlasma.Autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/ceo.villa.MattyPlasma.Autostart.desktop

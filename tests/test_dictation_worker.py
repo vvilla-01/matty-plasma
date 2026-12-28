@@ -180,7 +180,9 @@ class ProtocolTests(unittest.TestCase):
         said, gap = heard({"▁hey": 1}), heard(GAP)
 
         def rows(*lengths):
-            return np.concatenate([said if n % 2 == 0 else gap for n, size in enumerate(lengths) for _ in range(size)])
+            return np.concatenate(
+                [said if n % 2 == 0 else gap for n, size in enumerate(lengths) for _ in range(size)]
+            )
 
         self.assertEqual(worker._pause(rows(100, 20), blank), 0)
         self.assertEqual(worker._pause(rows(160, 4), blank), 0)
@@ -231,7 +233,13 @@ class ProtocolTests(unittest.TestCase):
     )
     def test_installed_engine_keeps_silence_and_errors_private(self):
         noise = np.random.default_rng(4).normal(0, 300, 24_000).astype("<i2").tobytes()
-        for pcm, ok in ((bytes(32_000), True), (noise, True), (b"", True), (bytes(300), True), (b"x", False)):
+        for pcm, ok in (
+            (bytes(32_000), True),
+            (noise, True),
+            (b"", True),
+            (bytes(300), True),
+            (b"x", False),
+        ):
             with self.subTest(size=len(pcm)):
                 result = subprocess.run(
                     [sys.executable, "-IB", worker.__file__],

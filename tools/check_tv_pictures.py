@@ -13,8 +13,8 @@ import traceback
 from pathlib import Path
 
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_FORCE_STDERR_LOGGING="1")
-sys.path[:0] = [str(Path(__file__).resolve().parents[1] / name) for name in ("", "tests")]
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
 from PySide6.QtQml import QQmlEngine, QQmlExpression
@@ -186,7 +186,10 @@ def run(*_):
             qml("typingLine.visible=true")
             QTest.qWait(200)
             now = state()
-            assert now["room"] < before["room"] and now["height"] == before["height"] <= now["room"], (before, now)
+            assert now["room"] < before["room"] and now["height"] == before["height"] <= now["room"], (
+                before,
+                now,
+            )
             qml("compose.forceActiveFocus()")
             qml("compose.text='one\\ntwo\\nthree\\nfour'")
             QTest.qWait(200)

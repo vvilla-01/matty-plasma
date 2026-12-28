@@ -21,7 +21,9 @@ _NAMES = 400
 
 def spoken_names(client):
     """The people and rooms that someone may well mention here, as single words."""
-    people = [m.get(key) for m in client.members for key in ("nickname", "first_name", "last_name", "username")]
+    people = [
+        m.get(key) for m in client.members for key in ("nickname", "first_name", "last_name", "username")
+    ]
     rooms = [room.get("display_name") for room in client.channels]
     names = {}
     for text in (*rooms, *people):
