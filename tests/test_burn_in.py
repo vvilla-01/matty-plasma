@@ -9,8 +9,16 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
-from PySide6.QtGui import QGuiApplication, QImage, QInputMethodEvent, QMouseEvent, QPointingDevice, QWindow
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import (
+    QGuiApplication,
+    QImage,
+    QInputMethodEvent,
+    QMouseEvent,
+    QPointingDevice,
+    QWheelEvent,
+    QWindow,
+)
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -24,6 +32,20 @@ def move(win, pos):
     pos = QPointF(pos)
     event = QMouseEvent(
         QEvent.MouseMove, pos, win.mapToGlobal(pos), Qt.NoButton, Qt.NoButton, Qt.NoModifier
+    )
+    QCoreApplication.sendEvent(win, event)
+
+
+def turn(win, pos, steps=1):
+    event = QWheelEvent(
+        pos,
+        win.mapToGlobal(pos),
+        QPoint(),
+        QPoint(0, 120 * steps),
+        Qt.NoButton,
+        Qt.NoModifier,
+        Qt.NoScrollPhase,
+        False,
     )
     QCoreApplication.sendEvent(win, event)
 
@@ -375,6 +397,38 @@ class WindowTests(unittest.TestCase):
             QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, middle(search))
             QTest.qWait(200)
             self.assertTrue(self.qml("finder.visible"))
+
+        self.run_window("Desktop", check)
+
+    def test_wheel_reaches_an_open_dialog(self):
+        # Qt drops the wheel when another item covers a modal dialog.
+        def check(win, client, guard):
+            self.qml(
+                """Qt.createQmlObject(`import QtQuick; import QtQuick.Controls as C
+                C.Popup {
+                    objectName: "dialog"; parent: C.Overlay.overlay; modal: true; visible: true
+                    width: 400; height: 300; property real turned: 0
+                    contentItem: Item { WheelHandler {
+                        target: null
+                        acceptedDevices: PointerDevice.AllDevices
+                        onWheel: event => turned += event.angleDelta.y
+                    } }
+                }`, ui, "Dialog").visible"""
+            )
+            QTest.qWait(250)
+            for theme in ("OLED", "Dim"):
+                client.setting("theme", theme)
+                QTest.qWait(50)
+                turn(win, QPointF(200, 150))
+            dialog = win.findChild(QObject, "dialog")
+            self.assertEqual(dialog.property("turned"), 240)
+            # Also at the step that ends the dimming.
+            client.setting("theme", "OLED")
+            guard._enter(DIMMED)
+            QTest.qWait(50)
+            turn(win, QPointF(200, 150))
+            self.assertEqual(dialog.property("turned"), 360)
+            self.assertFalse(guard.dimmed)
 
         self.run_window("Desktop", check)
 

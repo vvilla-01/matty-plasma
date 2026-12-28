@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from urllib.parse import quote
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
@@ -14,6 +15,7 @@ WATCH = "https://www.youtube.com/watch?v=" + YID
 SID = "4PTG3Z6ehGkBFwjybzWkR8"
 TRACK = "https://open.spotify.com/track/" + SID
 EMBED = TRACK.replace("/track/", "/embed/track/")
+STILL = f"https://i.ytimg.com/vi/{YID}/hqdefault.jpg"
 FRAME = (
     '<iframe data-testid="embed-iframe" style="border-radius:12px" '
     f'src="{EMBED}?utm_source=generator&amp;theme=0&amp;t=42" '
@@ -96,7 +98,7 @@ class LinkCards(unittest.TestCase):
         ]:
             self.assertFalse(link_card([embed(addr)]).get("provider"))
         self.assertFalse(link_card([embed(WATCH, url="https://consent.example.org/")]))
-        self.assertFalse(link_card([embed(WATCH, title="  ")]))
+        self.assertTrue(link_card([embed(WATCH, title="  ")])["fallback"])
         self.assertFalse(
             link_card(
                 [None, {}, {"data": ["Title"]}, {"type": "image", "url": WATCH, "data": {"title": "No"}}]
@@ -171,7 +173,7 @@ class LinkCards(unittest.TestCase):
             card = post["linkCard"]
             self.assertEqual((card["title"], card["description"]), (title, ""))
             self.assertTrue(card["fallback"])
-            self.assertNotIn("coverUrl", card)
+            self.assertEqual(card.get("coverUrl"), STILL if card["provider"] == "YouTube" else None)
             self.assertEqual((post["message"], post["parts"], post["links"]), (raw, [], [url]))
         for msg in ("see " + YOUTUBE, TRACK + " #music", TRACK + " " + YOUTUBE, f"[listen]({TRACK})"):
             self.assertFalse(render(msg)["linkCard"])
@@ -258,12 +260,53 @@ class LinkCards(unittest.TestCase):
             (TRACK, spotify[:-1]),
             (TRACK, spotify.replace("https://", "http://")),
             (TRACK, youtube),
+            (TRACK, "https://chat.example/api/v4/image?url=" + quote(spotify + "?redirect=yes", safe="")),
             (YOUTUBE, spotify),
             (YOUTUBE, youtube + "?param=1"),
             (YOUTUBE, youtube.replace(YID, "aaaaaaaaaaa")),
             (YOUTUBE, youtube.replace("hqdefault", "other")),
             (YOUTUBE, youtube.replace(".com/", ".com.example/")),
             (YOUTUBE, youtube + "\n"),
+            (YOUTUBE, "https://chat.example/api/v4/image?url="),
         ):
             card = render(link, embed(link, images=[{"url": invalid}]))["linkCard"]
-            self.assertNotIn("coverUrl", card)
+            # A video's own picture needs nothing but its checked id.
+            self.assertEqual(card.get("coverUrl"), youtube if link == YOUTUBE else None, invalid)
+
+    def test_cover_survives_the_servers_image_proxy(self):
+        # Mattermost puts its own address in front of every picture then.
+        spotify = "https://i.scdn.co/image/" + "a1" * 20
+        large = STILL.replace("hqdefault", "maxresdefault")
+        for link, image in ((TRACK, spotify), (YOUTUBE, large)):
+            for site in ("https://chat.example", "https://chat.example/mattermost"):
+                proxied = {"url": "", "secure_url": f"{site}/api/v4/image?url={quote(image, safe='')}"}
+                card = render(link, embed(link, images=[proxied]))["linkCard"]
+                self.assertEqual(card["coverUrl"], image)
+
+    def test_video_keeps_its_picture_when_the_server_has_no_preview(self):
+        shorts = "https://www.youtube.com/shorts/" + YID
+        bare = {"type": "link", "url": shorts}
+        card = render("Look at " + shorts, bare)["linkCard"]
+        self.assertEqual((card["title"], card["url"], card["coverUrl"]), ("YouTube shorts", shorts, STILL))
+        self.assertEqual(render(shorts, bare)["linkCard"]["coverUrl"], STILL)
+        untitled = embed(shorts, title="")
+        self.assertEqual(render("Look at " + shorts, untitled)["linkCard"]["coverUrl"], STILL)
+        for other in (TRACK, "https://example.org/a"):
+            self.assertFalse(render("Look at " + other, {"type": "link", "url": other})["linkCard"])
+        # A list has no picture of its own. The server names one of its videos.
+        playlist = "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+        self.assertNotIn("coverUrl", render(playlist, embed(playlist))["linkCard"])
+        for first in (
+            STILL + "?sqp=-oay&rs=AOn4",
+            STILL.replace("/vi/", "/vi_webp/").replace("jpg", "webp"),
+        ):
+            card = render(playlist, embed(playlist, images=[{"url": first}]))["linkCard"]
+            self.assertEqual(card["coverUrl"], STILL)
+
+    def test_card_remembers_the_address_that_was_sent(self):
+        sent = YOUTUBE + "?si=AbC&t=90"
+        self.assertEqual(render(sent)["linkCard"]["link"], sent)
+        self.assertEqual(render("See " + sent, embed(sent))["linkCard"]["link"], sent)
+        page = "https://example.org/a?b=1&c=2#d"
+        self.assertEqual(render("See " + page, embed(page))["linkCard"]["link"], page)
+        self.assertEqual(render(FRAME)["linkCard"]["link"], TRACK)
