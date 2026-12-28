@@ -97,7 +97,7 @@ MouseArea {
     function halt() {
         frames.stop()
         fingers.stop()
-        pending=rest=speed=0
+        pending=rest=speed=settled=0
         thrown=gesture=false
         trail=[]
     }
@@ -162,31 +162,25 @@ MouseArea {
         fingers.stop()
         gesture=false
         trail=[]
-        if (!animated || Math.abs(pace)<150) {
-            finish()
-            return
-        }
-        const goal=Math.max(-6000,Math.min(6000,pace))*.28
+        const goal=animated && Math.abs(pace)>=150 ? Math.max(-6000,Math.min(6000,pace))*.28 : 0
         thrown=true
         pending=Math.sign(goal)*Math.min(Math.abs(goal),room(goal))
         frames.start()
     }
     function advance(time) {
         if (time<=0) return
-        if (!animated) {
-            // All of it at once. Rows that come into view may then take on
-            // their real height and push the others along for a few frames.
-            if (pending) {
-                travel(pending)
-                pending=0
-                settled=0
-            } else moveBy(0)
-            if (++settled>3) finish()
+        if (!pending) {
+            // Rows that came into view with the last step can still take on
+            // their real height and push the others along.
+            moveBy(0)
+            if (++settled>2) finish()
             return
         }
+        settled=0
         time=Math.min(time,.1)
         let step
-        if (thrown) step=pending*(1-Math.exp(-time/.28))
+        if (!animated) step=pending
+        else if (thrown) step=pending*(1-Math.exp(-time/.28))
         else {
             // A spring without overshoot. Its speed carries over from one
             // click to the next, so a turning wheel gives one even movement.
@@ -201,7 +195,7 @@ MouseArea {
         // The last pixels of a throw would take seconds.
         const near=Math.abs(pending)<(thrown ? 2 : pixel/2)
         travel(near ? step+pending : step)
-        if (near || room(pending)<pixel) finish()
+        if (near || room(pending)<pixel) pending=speed=0
     }
     FrameAnimation { id: frames; onTriggered: scroller.advance(frameTime) }
     // A lost end of gesture must not leave the page thinking it is held.

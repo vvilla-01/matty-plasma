@@ -67,12 +67,14 @@ WheelScroll {
         const row=view.itemAtIndex(anchorIndex)
         const pushed=anchorPost && row?.modelData?.id===anchorPost ? row.y-anchorY : 0
         shift=0
-        direction=Math.sign(distance)
+        if (distance) direction=Math.sign(distance)
         view.contentY=bounded(view.contentY+pushed+distance)
         holdOn()
     }
+    // Hold one that was on screen before this step. The new ones at the other
+    // edge are the ones that still change.
     function holdOn() {
-        const row=view.itemAt(2,view.contentY+view.height*(direction<0 ? .15 : .85))
+        const row=view.itemAt(2,view.contentY+view.height*(direction<0 ? .85 : .15))
         anchorPost=row?.modelData?.id || ""
         anchorIndex=row?.index ?? -1
         anchorY=row?.y ?? 0
