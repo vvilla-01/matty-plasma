@@ -115,7 +115,7 @@ class Twitch(QObject):
         self.client = weakref.proxy(client)
         self._owner = self._browser = self._tie = None
         self._login = ""
-        self._muted = self._aside = False
+        self._muted = self._aside = self._hushed = False
         self._still = ""
         self._serial = 0
         self._timeout = QTimer(self, singleShot=True, interval=20000)
@@ -204,7 +204,7 @@ class Twitch(QObject):
             if not self._aside:
                 self._aside = True
                 self.returnRequested.emit()
-        elif self._muted != (letter == "M"):
+        elif not self._hushed and self._muted != (letter == "M"):
             self._muted = letter == "M"
             self.changed.emit()
 
@@ -216,14 +216,28 @@ class Twitch(QObject):
 
     @Slot()
     def toggleMute(self):
-        if self._browser:
+        if self._hushed:
+            self._muted = not self._muted
+            self.changed.emit()
+        elif self._browser:
             self._browser.unmute() if self._muted else self._browser.protectOutput()
+
+    def hush(self, on):
+        """Silent while someone dictates. Their own choice stays as it is, and can change meanwhile."""
+        if not self._browser or self._hushed == on:
+            return
+        self._hushed = on
+        if not self._muted:
+            self._browser.protectOutput() if on else self._browser.unmute()
 
     @Slot(result=bool)
     def protectOutput(self):
         if not self.active:
             return False
-        if self._browser:
+        if self._hushed:
+            self._muted = True
+            self.changed.emit()
+        elif self._browser:
             self._browser.protectOutput()
         else:
             # A pending ticket could otherwise open an external player that
@@ -242,7 +256,7 @@ class Twitch(QObject):
             plugin.imagesChanged.disconnect(self.detailsChanged)
         self._owner = None
         self._login = ""
-        self._muted = self._aside = False
+        self._muted = self._aside = self._hushed = False
         self._still = ""
         browser, self._browser = self._browser, None
         if browser:

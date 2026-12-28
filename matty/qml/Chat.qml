@@ -55,23 +55,25 @@ FocusScope {
         if (action==="press") {
             if (!dictationReady) return false
             if (openMic) ui.toast(qsTr("Mute your call before dictating."))
-            else if (!dictation.busy) {
-                remoteTyping.finish()
+            else {
+                if (!dictation.busy) remoteTyping.finish()
                 dictation.start()
             }
         } else if (action==="release" && dictationReady && !openMic) dictation.finish()
         else dictation.cancel()
         return true
     }
+    property bool dictated: false
     Connections {
         target: dictation
         function onCommitted(text) {
             if (!chat.dictationReady || chat.openMic) return
             const at=compose.cursorPosition
-            const before=compose.text.slice(0,at)
-            const after=compose.text.slice(at)
-            const value=(/\S$/.test(before) ? " " : "") + text + (/^[^\s.,!?;:]/.test(after) ? " " : "")
+            const value=dictation.fitted(compose.text.slice(0,at),text,compose.text.slice(at))
+            // The next recording can already be running. Only typing ends it.
+            chat.dictated=true
             chat.append(value)
+            chat.dictated=false
             compose.cursorPosition=at+value.length
         }
     }
@@ -728,6 +730,18 @@ FocusScope {
                 contentItem.transform: Translate { y: motion.shift }
                 transform: Translate { y: turn.offset }
                 opacity: turn.shade
+                // The height that a post can have on a TV without a second press to
+                // leave it: this list with an empty message box below and the line
+                // that says who is typing. Longer drafts, uploads, dictation and lost
+                // connections come and go. They must not change the size of pictures.
+                readonly property real postRoom: {
+                    if (!chat.tv) return 0
+                    const lost=connectionBar.visible ? connectionBar.height+(ui.inCall ? 0 : 1) : 0
+                    const hints=ui.hasActivity || chat.height+lost<=435*chat.u ? 0 :
+                        tvHints.implicitHeight+tvHints.Layout.topMargin+footer.spacing
+                    return history.parent.height+lost-history.y-footer.Layout.topMargin-typingLine.implicitHeight-
+                        footer.spacing-Math.max(38*chat.u,attachButton.implicitHeight)-12-hints
+                }
                 onHeightChanged: chat.schedulePosition()
                 onWidthChanged: chat.schedulePosition()
                 onContentHeightChanged: chat.schedulePosition()
@@ -863,7 +877,7 @@ FocusScope {
             id: footer
             Layout.fillWidth: true; Layout.margins: chat.tv ? 0 : 12*chat.u; Layout.topMargin: 12*chat.u; spacing: 4
             visible: !!client.channelId
-            C.Label { text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
+            C.Label { id: typingLine; text: client.typing; visible: !!text; color: ui.muted; textFormat: Text.PlainText }
             RowLayout {
                 visible: !!chat.editing
                 C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
@@ -897,16 +911,17 @@ FocusScope {
                     spacing: 10*chat.u
                     Rectangle {
                         implicitWidth: 12*chat.u; implicitHeight: implicitWidth; radius: width/2
-                        color: dictation.listening ? "#ef5350" : ui.accent
+                        color: dictation.listening && dictation.hearing ? "#ef5350" : ui.accent
                     }
                     C.Label {
                         textFormat: Text.PlainText
-                        text: dictation.listening ? qsTr("Listening…") : qsTr("Finishing…")
+                        text: !dictation.listening ? qsTr("Finishing…") : dictation.hearing ? qsTr("Listening…") : qsTr("Starting…")
                         color: ui.fg; font.bold: true; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
                     }
                     C.Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: dictation.preview || (dictation.listening ? qsTr("Release to add to your draft") : "")
+                        text: dictation.preview || (!dictation.listening ? "" : dictation.hearing ?
+                              qsTr("Release to add to your draft") : qsTr("Wait for the red light, then speak"))
                         textFormat: Text.PlainText; elide: Text.ElideLeft
                         color: dictation.preview ? ui.fg : ui.muted; font.pixelSize: (chat.tv ? 18 : 15)*chat.u
                     }
@@ -961,7 +976,7 @@ FocusScope {
                                 else if (remoteEntry) Qt.inputMethod.hide()
                             }
                             onTextChanged: {
-                                if (dictation.busy) dictation.cancel()
+                                if (dictation.busy && !chat.dictated) dictation.cancel()
                                 t9Space=false
                                 emojiEditor.schedule()
                                 if ((activeFocus || ui.tvEditing(compose)) && !chat.editing) {
@@ -1042,6 +1057,7 @@ FocusScope {
                 }
             }
             RowLayout {
+                id: tvHints
                 visible: chat.tv && !ui.hasActivity && !ui.tvEditing(compose) && chat.height>435*chat.u
                 Layout.fillWidth: true; Layout.topMargin: Math.round(5*chat.u)
                 spacing: 17*chat.u

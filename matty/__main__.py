@@ -231,7 +231,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     from .client import Client
     from .composer import EmojiEditor
     from .connectivity import Connectivity
-    from .dictation import Dictation
+    from .dictation import Dictation, Hush, spoken_names
     from .extras import Extras
     from .instance import bound_shutdown, claim, reclaim
     from .keypad import Keypad, translated
@@ -290,6 +290,8 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
     keypad = Keypad()
     dictation = Dictation(client)
     dictation.notice.connect(client.feedback)
+    dictation.names = lambda: spoken_names(client)
+    dictation.hush = Hush(client)
     client.sessionEnded.connect(dictation.cancel)
     mumble = Mumble(api, voice)
     mumble.notice.connect(client.feedback)

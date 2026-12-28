@@ -382,17 +382,17 @@ class Workspace(unittest.TestCase):
         # A tiny pipe peer and in-memory input exercise Qt capture and process
         # handling without ever opening the real microphone or loading a model.
         root = Path(os.environ["HOME"])
-        (root / "am").mkdir()
-        (root / "am/final.mdl").touch()
+        (root / "model.int8.onnx").touch()
         worker = root / "fake.py"
         worker.write_text(
             "import sys\n"
+            "assert sys.stdin.buffer.readline().startswith(b'[\"')\n"
             'print(\'{"partial":"tomorrow"}\', flush=True)\n'
             "assert sys.stdin.buffer.read() == b'pcm!'\n"
-            'print(\'{"final":"tomorrow morning"}\')\n'
+            'print(\'{"final":"Tomorrow morning."}\')\n'
         )
-        self.enterContext(patch("matty.dictation.LIBRARY", str(worker)))
-        self.enterContext(patch("matty.dictation.MODEL", bytes(root)))
+        self.enterContext(patch("matty.dictation.find_spec"))
+        self.enterContext(patch("matty.dictation.MODEL", root))
         self.enterContext(patch("matty.dictation._WORKER", worker))
         microphone = self.enterContext(patch("matty.dictation.microphone"))
 
@@ -432,6 +432,20 @@ class Workspace(unittest.TestCase):
             self.assertEqual(client.currentDraft(), "see you tomorrow morning!")
             self.assertEqual(editor.property("cursorPosition"), 24)
             self.focus("composer")
+            # Pressed again at once: the first text arrives during the second recording.
+            for turn in range(2):
+                QTest.keyPress(win, Qt.Key_F9)
+                self.assertTrue(speech.listening)
+                if not turn:
+                    QTest.keyRelease(win, Qt.Key_F9)
+                    speech._tail.stop()
+                    speech._finish()
+            self.assertTrue(commits.wait(3000))
+            self.assertEqual(client.currentDraft(), "see you tomorrow morning tomorrow morning!")
+            self.assertTrue(speech.listening)
+            editor.setProperty("text", "see you tomorrow morning!")
+            self.assertFalse(speech.busy)
+            QTest.keyRelease(win, Qt.Key_F9)
             QTest.keyPress(win, Qt.Key_F9)
             self.assertTrue(speech.listening)
             client.selectChannel("lounge" if client.channelId != "lounge" else "announcements")
@@ -439,7 +453,7 @@ class Workspace(unittest.TestCase):
             self.assertFalse(speech.busy)
             QTest.keyRelease(win, Qt.Key_F9)
             QTest.qWait(120)
-            self.assertEqual(commits.count(), 1)
+            self.assertEqual(commits.count(), 2)
             self.assertEqual(posted.count(), 0)
             self.assertFalse(client.currentDraft())
 
@@ -461,10 +475,10 @@ class Workspace(unittest.TestCase):
             client.voice._requested_state = None
             client.voice._number = -1
             client.voice.changed.emit()
-            self.assertEqual(commits.count(), 1)
+            self.assertEqual(commits.count(), 2)
             # A quit can follow device loss before the worker sends finished.
             speech.start()
-            child = speech._job
+            child = speech._takes[-1].job
             self.assertTrue(child.waitForStarted(2000))
             speech.cancel()
             speech.close()
@@ -486,17 +500,22 @@ class Workspace(unittest.TestCase):
             speech = QQmlEngine.contextForObject(win).contextProperty("dictation")
             notices = QSignalSpy(speech.notice)
             with patch("matty.dictation.microphone", return_value=None) as mic:
-                with patch("matty.dictation.LIBRARY", "/nonexistent/missing.so"):
+                with patch("matty.dictation.MODEL", Path("/nonexistent")):
                     self.press("F9")
                 mic.assert_not_called()
                 self.assertEqual(notices.count(), 1)
                 self.assertIn("Offline dictation", notices.at(0)[0])
-                with patch("matty.dictation.Path") as path:
+                with patch("matty.dictation.Path") as path, patch("matty.dictation.find_spec") as spec:
                     path.return_value.is_file.return_value = True
+                    spec.return_value = None
+                    self.press("F9")
+                    mic.assert_not_called()
+                    self.assertEqual(notices.count(), 2)
+                    spec.return_value = Mock()
                     self.press("F9")
                 mic.assert_called_once_with(speech)
-                self.assertEqual(notices.count(), 2)
-                self.assertIn("Microphone", notices.at(1)[0])
+                self.assertEqual(notices.count(), 3)
+                self.assertIn("Microphone", notices.at(2)[0])
             self.assertFalse(speech.busy or speech.listening)
             self.assertEqual(client.currentDraft(), "unsent")
 

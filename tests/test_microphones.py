@@ -39,7 +39,7 @@ class InputSelection(unittest.TestCase):
         self.client = Client()
         self.client.voice = Mock()
         self.client.settings = {"microphone": ""}
-        self.routing, self.speech = Mock(), Mock(listening=False)
+        self.routing, self.speech = Mock(), Mock(capturing=False)
         self.routing.call.active = False
         self.devices = self.enterContext(patch("matty.microphones.QMediaDevices"))
         self.one, self.two = source(b"analog"), source(b"usb_mic.2")
@@ -63,12 +63,14 @@ class InputSelection(unittest.TestCase):
         with patch("matty.dictation.QAudioSource") as recorder:
             microphone(self.speech)
             self.assertIs(recorder.call_args.args[0], self.two)
+            # Qt would drop sound whenever the interface is busy for 250 ms.
+            recorder.return_value.setBufferSize.assert_called_once_with(4 * 16_000 * 2)
         old = self.client.voice
         self.client.voice = Mock()
         self.client.panelChanged.emit()
         for bridge in (old, self.client.voice):
             self.assertEqual(bridge.microphone_source(), "usb_mic.2")
-        self.routing.call.active = self.speech.listening = True
+        self.routing.call.active = self.speech.capturing = True
         self.devices.return_value.audioInputs.return_value = [self.one]
         self.mics._changed()
         self.speech.cancel.assert_called_once()

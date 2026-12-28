@@ -162,7 +162,7 @@ class Player(QObject):
         self._replay_id = ""
         self._lead = 0
         self._ended = False
-        self._active = self._ready = self._muted = self._paused = False
+        self._active = self._ready = self._muted = self._paused = self._hushed = False
         self._normalize = True
         self._meter = None
         self._gain = PlaybackGain()
@@ -250,12 +250,22 @@ class Player(QObject):
     @Slot()
     def toggleMute(self):
         self._muted = not self._muted
-        if self.audio:
-            self.audio.set_property("mute", self._muted)
-        if self.media:
-            self.media.muted = self._muted
+        self._apply_mute()
         self._update_idle()
         self.changed.emit()
+
+    def _apply_mute(self):
+        silent = self._muted or self._hushed
+        if self.audio:
+            self.audio.set_property("mute", silent)
+        if self.media:
+            self.media.muted = silent
+
+    def hush(self, on):
+        """Silent while someone dictates beside the loudspeakers. Their own choice stays as it is."""
+        if self._hushed != on:
+            self._hushed = on
+            self._apply_mute()
 
     def set_normalization(self, enabled):
         if self._normalize == enabled:
@@ -398,7 +408,7 @@ class Player(QObject):
                 self._failure(serial, error or "The server did not send an MP4 clip.")
                 return
             self.media = media = Film(self)
-            media.muted = self._muted
+            media.muted = self._muted or self._hushed
             media.set_normalization(self._normalize)
             media.videoSink = self.sink
 
@@ -518,7 +528,7 @@ class Player(QObject):
     def _play_sound(self, pipe):
         self.pipe = pipe
         self.audio = pipe.get_by_name("vol")
-        self.audio.set_property("mute", self._muted)
+        self.audio.set_property("mute", self._muted or self._hushed)
         self._meter = pipe.get_by_name("meter")
         if self._meter is not None:
             self._meter.set_property("post-messages", self._normalize)
