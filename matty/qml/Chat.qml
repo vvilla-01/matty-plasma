@@ -178,6 +178,7 @@ FocusScope {
     property string editing: ""
     property string editReason: ""
     property var target: ({})
+    property string targetLink: ""
     readonly property alias viewer: galleryView
     readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
@@ -331,8 +332,9 @@ FocusScope {
         if (!followingEnd && (remote ? messages.currentIndex<=4 : messages.contentY-messages.originY<messages.height/2))
             client.nearStart()
     }
-    function menu(post,item) {
+    function menu(post,item,at=null,link="") {
         chat.target = post
+        chat.targetLink = link
         if (post.localOnly) {
             if (post.sendError) delivery.open()
             return
@@ -341,6 +343,11 @@ FocusScope {
         if (tv) {
             const overlay=C.Overlay.overlay
             actions.popup(overlay, (overlay.width-actions.width)/2, Math.max(12,(overlay.height-actions.height)/2))
+        } else if (at) {
+            // Beside the pointer, wherever the message moves meanwhile.
+            const overlay=C.Overlay.overlay
+            const place=item.mapToItem(overlay,at)
+            actions.popup(overlay,place.x,place.y)
         } else actions.popup(item,0,item.height)
     }
     function chooseAttachment(post) {
@@ -769,6 +776,7 @@ FocusScope {
                     selected: chat.linkedPost===modelData?.id ||
                               (chat.onTimeline && messages.currentIndex===index && (client.bigscreen || motion.keyed || messages.vimFocused))
                     onMenuRequested: button=>chat.menu(modelData,button)
+                    onContextRequested: (at,link)=>chat.menu(modelData,this,at,link)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
                     onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id, !!files[position]?.video || chat.tv)
@@ -1111,6 +1119,28 @@ FocusScope {
         }
         onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
                       !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+        WorkspaceAction {
+            objectName: "openTargetLink"
+            text: qsTr("Open link")
+            icon.name: "document-open"
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: client.openPostLink(chat.targetLink)
+        }
+        WorkspaceAction {
+            objectName: "copyTargetLink"
+            text: qsTr("Copy link")
+            icon.name: "edit-copy"
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+            enabled: visible
+            onTriggered: client.copyLink(chat.targetLink)
+        }
+        C.MenuSeparator {
+            visible: !!chat.targetLink
+            height: visible ? implicitHeight : 0
+        }
         SharedPostAction { id: sharedOpen; post: chat.target }
         SharedPostAction { post: chat.target; secondary: true }
         WorkspaceAction {
@@ -1145,7 +1175,7 @@ FocusScope {
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
         WorkspaceAction { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
         WorkspaceAction { text: qsTr("Copy text"); onTriggered: client.postAction(chat.target.id,"copy") }
-        WorkspaceAction { text: qsTr("Copy link"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
+        WorkspaceAction { objectName: "copyMessageLink"; text: qsTr("Copy link to message"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
         WorkspaceAction {
             text: chat.editReason && chat.target.user_id===client.myId ? qsTr("Edit window closed") : qsTr("Edit")
             enabled: !chat.editReason
