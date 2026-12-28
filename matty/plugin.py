@@ -27,6 +27,7 @@ from .computer_key import Key, fingerprint
 from .files import desktop_files
 from .my_stream import MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
+from .picture_encoding import avif_ready
 from .picture_info import probe
 from .profile_awards import beside, profile_awards
 from .release import check_release
@@ -42,6 +43,8 @@ LIVE, CLIPS, PLANS, VOICE, BOARDS, ACCOUNT = range(6)
 REFRESH = {"streams", "accounts", "boards", "banners", "levels", "looks"}
 PEOPLE = ("levels", "looks")  # Lists the snapshot names a version for, from Matty Plugin 4.8.
 CLIP_LIMIT = 1 << 30  # Matty Plugin's maxClipBytes.
+KINDS = ("png", "gif", "jpeg", "webp")
+AVIF_ROUTES = ("/stills?", "/clips/thumb?")  # Also kept as AVIF while the server tests it.
 
 
 def clean_token(value):
@@ -71,7 +74,7 @@ def _copy(url):
     return BASE + _query("/picture", url=url)
 
 
-def _image(raw, kinds=("png", "gif", "jpeg", "webp"), side=0):
+def _image(raw, kinds=KINDS, side=0):
     """Accept only bounded, recognizable picture formats. Never hand a server URL to QML."""
     if not isinstance(raw, bytes) or len(raw) > 8 * 1024**2:
         return ""
@@ -593,6 +596,14 @@ class Plugin(QObject):
         notify=changed,
     )
     twitchEmbed = Property(bool, lambda s: s._snapshot.get("twitchEmbed") is True, notify=cardsChanged)
+    # The server is trying out AVIF. Its pictures and the photos in chat may use it until that ends.
+    avifTest = Property(
+        bool, lambda self: _map(self._snapshot.get("pictures")).get("avif") is True, notify=cardsChanged
+    )
+    # An AVIF photo is made beside a WebP, and only where one may go.
+    avifPhotos = Property(
+        bool, lambda self: self.avifTest and self.takes("image/webp", "photos"), notify=cardsChanged
+    )
     streams = Property(
         "QVariantList", lambda self: _rows(self._snapshot.get("streams")), notify=cardsChanged
     )
@@ -652,6 +663,16 @@ class Plugin(QObject):
     rowEditor = Property(QObject, lambda self: self._row_editor, constant=True)
     lookBusy = Property(bool, lambda self: self._look_busy, notify=lookChanged)
     lookError = Property(str, lambda self: self._look_error, notify=lookChanged)
+
+    def takes(self, mime, use="types"):
+        """Whether this server takes a newer picture type. Matty Plugin 4.11 and older name none.
+
+        types is for the pictures that go to the plugin. photos is for those in
+        messages. Mattermost's previews of a WebP photo are washed out, and the
+        plugin names the type only where it puts them right.
+        """
+        types = _map(self._snapshot.get("pictures")).get(use)
+        return isinstance(types, list) and mime in types
 
     def _may(self, action):
         """Linked readers may do everything. A member let in may do only what the server lists."""
@@ -1587,10 +1608,15 @@ class Plugin(QObject):
             return self._cache[key]
         if key not in self._pending:
             self._pending.add(key)
+            options, limits = {}, (KINDS,)
+            if look:
+                limits = ("webp", "gif", "jpeg"), 640
+            elif path.startswith(AVIF_ROUTES) and self.avifTest and avif_ready():
+                options = {"headers": {"Accept": "image/avif,image/webp,image/*"}}
+                limits = ((*KINDS, "avif"),)
 
             def loaded(data, error, *_):
                 self._pending.discard(key)
-                limits = (("gif", "jpeg"), 640) if look else ()
                 self._cache[key] = "" if error else _image(data, *limits)
                 while len(self._cache) > 60 or sum(len(s) for s in self._cache.values()) > 32 * 1024**2:
                     old = self._cache.popitem(last=False)[0]
@@ -1600,7 +1626,7 @@ class Plugin(QObject):
                 else:
                     self.imagesChanged.emit()
 
-            self._request("GET", path, loaded, raw=True, media=True)
+            self._request("GET", path, loaded, raw=True, media=True, **options)
         return ""
 
     def show_pictures(self, provider):

@@ -21,6 +21,7 @@ from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 
 from matty import decoder, live
+from matty.picture_encoding import avif_ready
 from matty.picture_info import probe
 
 MATTY = Path(__file__).resolve().parents[1] / "matty"
@@ -41,7 +42,10 @@ class Decoding(unittest.TestCase):
         self.addCleanup(self.decoder.close)
 
     def test_pictures_arrive_as_plain_scaled_pixels(self):
-        for kind, name in (("PNG", "png"), ("JPEG", "jpeg"), ("WEBP", "webp"), ("BMP", "bmp")):
+        kinds = [("PNG", "png"), ("JPEG", "jpeg"), ("WEBP", "webp"), ("BMP", "bmp")]
+        # Optional, from kf6-kimageformats.
+        kinds += [("AVIF", "avif")] * avif_ready()
+        for kind, name in kinds:
             data = encoded(kind)
             self.assertEqual(probe(data), (name, 60, 40))
             image = self.decoder.picture(data, (30, 30))

@@ -56,6 +56,12 @@ HIDDEN = "Choose a file and folder that are not hidden."
 OPEN = {
     "attachments": ("Attach files to your message", "Attach", True, ""),
     "picture": ("Choose a picture", "Choose", False, "image/png image/jpeg image/gif"),
+    "banner": (
+        "Choose a picture",
+        "Choose",
+        False,
+        "image/png image/jpeg image/webp image/avif image/gif",
+    ),
     "settings": ("Import Matty settings", "Import", False, "application/json"),
 }
 SAVE = {

@@ -6,8 +6,9 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImage, QImageReader
@@ -16,10 +17,13 @@ from matty.client import Client
 from matty.extras import Extras
 from matty.local_files import open_chosen
 from matty.outgoing import EXIF, PNG, sanitize
+from matty.picture_encoding import avif_ready
+from matty.picture_info import probe
+from matty.upload_preparation import prepare_upload
 
 
-def picture(fmt):
-    image = QImage(10, 5, QImage.Format_RGB32)
+def picture(fmt, width=10, height=5):
+    image = QImage(width, height, QImage.Format_RGB32)
     image.fill(0xFFA2403A)
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)
@@ -203,6 +207,59 @@ class OutgoingTests(unittest.TestCase):
             ("x.txt", b"thisfree text"),
         ):
             self.assertEqual(sanitize(name, raw)[2], raw)
+
+    def test_photo_formats_are_drawn_as_webp_and_exact_ones_as_png(self):
+        red = QImage(10, 5, QImage.Format_RGB32)
+        red.fill(0xFFA2403A)
+        clear = QImage(10, 5, QImage.Format_ARGB32_Premultiplied)
+        clear.fill(0x80400000)
+        long = QImage(16384, 1, QImage.Format_RGB32)
+        long.fill(0xFFA2403A)
+        for name, data, picture, expected in (
+            ("scan.tif", b"II*\0" + bytes(90), red, "scan.png"),
+            ("layers.psd", b"8BPS" + bytes(90), red, "layers.png"),
+            # The bytes are those of a TIFF file. Only the name tells of the camera.
+            ("IMG_7.DNG", b"II*\0" + bytes(90), red, "IMG_7.webp"),
+            ("a.jxl", b"\xff\x0a" + bytes(90), red, "a.webp"),
+            ("a.heic", box(b"ftyp", b"heic" + bytes(4)) + bytes(90), red, "a.webp"),
+            ("a.avif", box(b"ftyp", b"avif" + bytes(4)) + bytes(90), red, "a.webp"),
+            ("a.avif", box(b"ftyp", b"avif" + bytes(4)) + bytes(90), clear, "a.png"),
+            ("a.heic", box(b"ftyp", b"heic" + bytes(4)) + bytes(90), long, "a.png"),
+        ):
+            with (
+                self.subTest(name=name, expected=expected),
+                patch("matty.outgoing.decoder.uploads.convert", return_value=picture),
+            ):
+                result, mime, clean = sanitize(name, data)
+                self.assertEqual(result, expected)
+                kind, *size = probe(clean)
+                self.assertEqual(mime, "image/" + kind)
+                self.assertEqual(size, [picture.width(), picture.height()])
+                self.assertEqual(sanitize(result, clean)[2], clean)
+                self.assertEqual(QImage.fromData(clean).hasAlphaChannel(), picture is clear)
+
+    @unittest.skipUnless(avif_ready(), "KDE's optional image formats are not installed")
+    def test_a_picked_avif_is_drawn_again_even_during_the_test(self):
+        source = picture("AVIF", 1280, 720)
+        self.assertIn(b"Exif", source)
+        name, mime, data = prepare_upload("a.avif", source, Event())
+        self.assertRegex(name, r"^[0-9a-f]{32}\.webp$")
+        self.assertEqual((mime, probe(data)), ("image/webp", ("webp", 1280, 720)))
+        name, mime, data = prepare_upload("a.avif", source, Event(), webp=False)
+        self.assertRegex(name, r"^[0-9a-f]{32}\.jpe?g$")
+        self.assertEqual((mime, probe(data)), ("image/jpeg", ("jpeg", 1280, 720)))
+        self.assertNotIn(b"Exif", data)
+        compared = Mock()
+        name, mime, data = prepare_upload("a.avif", source, Event(), compared=compared)
+        self.assertRegex(name, r"^[0-9a-f]{32}\.avif$")
+        self.assertEqual((mime, probe(data)), ("image/avif", ("avif", 1280, 720)))
+        self.assertNotIn(b"Exif", data)
+        compared.assert_called_once()
+        with (
+            patch("matty.upload_preparation.sanitize", return_value=("a.avif", "image/avif", source)),
+            self.assertRaisesRegex(ValueError, "metadata"),
+        ):
+            prepare_upload("a.avif", source, Event(), compared=compared)
 
     def test_malformed_media_stops_before_upload(self):
         client = SimpleNamespace(_attachments=[], req=Mock())

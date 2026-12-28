@@ -27,6 +27,7 @@ from matty.config import DEFAULTS, Config
 from matty.extras import Extras
 from matty.media import Media, image_source
 from matty.network import Transport
+from matty.picture_info import probe
 from matty.plugin import Plugin
 from matty.storage import POSTS, History
 from matty.voice import Voice
@@ -375,7 +376,7 @@ class EncryptedMedia(unittest.TestCase):
         self.assertIsNone(self.c.history)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "Optional test fixture generation requires ffmpeg")
-    def test_only_the_decoded_jpeg_is_kept_and_reused(self):
+    def test_only_the_decoded_frame_is_kept_and_reused(self):
         h = self.enable()
         clip = subprocess.run(
             [
@@ -406,7 +407,7 @@ class EncryptedMedia(unittest.TestCase):
             QTest.qWait(20)
         self.drain()
         frame = h.get_media(CID, MOVIE)
-        self.assertTrue(frame.startswith(b"\xff\xd8"))
+        self.assertEqual(probe(frame), ("webp", 160, 90))
         self.assertNotIn(clip, frame)
         self.assertFalse(h.get_media(CID, "files/privatevideo"))
         self.media.clear()

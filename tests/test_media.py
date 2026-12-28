@@ -32,6 +32,7 @@ from matty.media import (
     video_format,
 )
 from matty.network import Transport
+from matty.storage import IMAGE_LIMIT
 from matty.whep import SoftwareVideoFrame  # noqa: F401 - registers the software video output with QML
 
 
@@ -319,6 +320,55 @@ class MediaTests(unittest.TestCase):
             engine.deleteLater()
             self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def test_a_picture_the_server_cannot_draw_is_loaded_itself_once(self):
+        m = self.media
+
+        def tile(ident, mime="image/webp", **file):
+            [row] = m.galleryFiles([dict(id=ident, name=ident, mime_type=mime, size=5000) | file])
+            self.assertFalse(m.image(row["preview"]))
+            return row["preview"]
+
+        def refuse(status=400):
+            self.client.pending[-1][1](None, "No preview", status, {})
+
+        key = tile("a")
+        self.assertEqual(self.client.pending[-1][0], "/files/a/preview")
+        refuse()
+        path, respond, options = self.client.pending[-1]
+        self.assertEqual(path, "/files/a")
+        self.assertTrue(options["raw"] and options["media"])
+        respond(png(), "", 200, {})
+        self.until(lambda: m.image(key))
+        self.assertEqual(len(self.client.pending), 2)
+        # The original is no better: say so, and don't ask in circles.
+        tile("b")
+        refuse()
+        refuse()
+        self.assertEqual(len(self.client.pending), 4)
+        others = (
+            dict(has_preview_image=True),
+            dict(size=IMAGE_LIMIT + 1),
+            dict(size=0),
+            dict(mime="image/heic"),
+            dict(mime="image/svg+xml"),
+        )
+        for number, file in enumerate(others):
+            with self.subTest(file=file):
+                tile(f"other{number}", **file)
+                count = len(self.client.pending)
+                refuse()
+                self.assertEqual(len(self.client.pending), count)
+        tile("c")
+        refuse(404)
+        self.assertEqual(self.client.pending[-1][0], "/files/c/preview")
+        # Another session's answer starts nothing.
+        tile("d")
+        self.client.sessionEnded.emit()
+        count = len(self.client.pending)
+        refuse()
+        self.assertEqual(len(self.client.pending), count)
+        self.assertFalse(m.unpreviewed)
+
     def test_scrolling_prefers_recent_and_revisited_tiles_with_a_bounded_queue(self):
         for i in range(50):
             self.media.image(f"files/tile{i}/still")
@@ -397,7 +447,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(options["headers"]["Range"], f"bytes={offset}-{size - 1}")
         respond(tail, "", 206, {"content-range": f"bytes {offset}-{size - 1}/{size}"})
         self.until(lambda: not self.media.still_key)
-        self.assertTrue(self.media.cache[key].startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.media.cache[key].startswith("data:image/webp;base64,"))
         self.assertEqual(len(self.client.pending), 2)
 
     def test_loopback_incremental_and_oversize(self):
@@ -473,7 +523,7 @@ class MediaTests(unittest.TestCase):
         self.media.image(key)
         self.client.pending[0][1](data, "", 206, {})
         self.until(lambda: not self.media.still_key)
-        self.assertTrue(self.media.cache[key].startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.media.cache[key].startswith("data:image/webp;base64,"))
         self.assertEqual(len(self.client.pending), 1)
         self.assertIsNone(self.media._decoding)
 

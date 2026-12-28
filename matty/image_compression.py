@@ -2,17 +2,18 @@
 
 import struct
 import zlib
-
-from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QImageWriter
+from pathlib import Path
 
 from . import decoder
-from .outgoing import PNG, sanitize
+from .outgoing import PNG, encode_photo, sanitize
 from .paste import MAX_BYTES, WORKER_THRESHOLD
+from .picture_encoding import LOSSLESS, WEBP_SIDE, encode, opaque
 from .picture_info import probe
 
 _SIGNATURES = {"image/jpeg": b"\xff\xd8", "image/png": PNG}
 _LONG_EDGE = 2560
+# Two 4K screens side by side. Lossless WebP takes a few seconds for that many.
+_LOSSLESS_PIXELS = 17_000_000
 
 
 def compression_candidate(mime, data):
@@ -24,7 +25,12 @@ def compression_candidate(mime, data):
     )
 
 
-def _jpeg(data):
+def _smaller(size):
+    """The largest result that is clearly smaller than this many bytes."""
+    return size * 7 // 8
+
+
+def _photo(data, webp, compared):
     found = probe(data)
     if not found or found[0] != "jpeg" or max(found[1:]) > 32768:
         return
@@ -34,15 +40,28 @@ def _jpeg(data):
     image = decoder.uploads.picture(data, (_LONG_EDGE, _LONG_EDGE), 64_000_000, details)
     if image.isNull() or details["cmyk"] or max(image.width(), image.height()) > _LONG_EDGE:
         return
-    output = QBuffer()
-    if not output.open(QIODevice.WriteOnly):
+    return encode_photo(image, _smaller(len(data)), compared, webp)
+
+
+def _lossless(data, size):
+    """An opaque PNG as lossless WebP. Nothing where a pixel, a turn or a movement would be lost."""
+    width, height, depth = struct.unpack_from(">IIB", data, 16)
+    start = data.find(b"IDAT")
+    if (
+        depth > 8
+        or max(width, height) > WEBP_SIDE
+        or width * height > _LOSSLESS_PIXELS
+        or any(data.find(tag, 0, start) >= 0 for tag in (b"acTL", b"eXIf"))
+    ):
         return
-    writer = QImageWriter(output, b"jpeg")
-    writer.setOptimizedWrite(True)
-    writer.setQuality(90)
-    if writer.write(image) and output.size() * 8 <= len(data) * 7:
-        # Reapply the same metadata rules to the new encoder output.
-        return sanitize("photo.jpg", bytes(output.data()))[2]
+    image = decoder.uploads.picture(data, None, _LOSSLESS_PIXELS)
+    # The helper rounds the colours under partial transparency. Mattermost would
+    # also draw its preview without any. Such a picture stays a PNG.
+    if (image.width(), image.height()) != (width, height) or not opaque(image):
+        return
+    packed = encode(image, "webp", LOSSLESS)
+    if packed and len(packed) <= _smaller(size):
+        return sanitize("picture.webp", packed)[1:]
 
 
 def _png(data):
@@ -107,13 +126,25 @@ def _png(data):
     return b"".join((source[:start], head, packed, crc, source[pos:]))
 
 
-def compress_image(name, mime, data):
-    """Return a smaller still image or the supplied sanitized snapshot unchanged."""
+def compress_image(name, mime, data, *, webp=True, photos=True, compared=None):
+    """Return a smaller still image or the supplied sanitized snapshot unchanged.
+
+    Without webp a JPEG stays a JPEG and a PNG stays a PNG, as for the avatar.
+    Without photos only the PNG may become a WebP.
+    compared belongs to the AVIF test, see encode_photo.
+    """
     if compression_candidate(mime, data):
         try:
-            compressed = _jpeg(data) if mime == "image/jpeg" else _png(data)
-            if compressed and len(compressed) < len(data):
-                return name, mime, compressed
+            if mime == "image/jpeg":
+                made = _photo(data, webp and photos, compared)
+            else:
+                packed = _png(data)
+                made = webp and _lossless(data, len(packed or data)) or (packed and (mime, packed))
+            if made and len(made[1]) < len(data):
+                kind, compressed = made
+                if kind != mime:
+                    name = f"{Path(name).stem}.{kind.removeprefix('image/')}"
+                return name, kind, compressed
         except (MemoryError, OSError, ValueError, struct.error, zlib.error):
             pass
     return name, mime, data

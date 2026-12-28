@@ -31,7 +31,9 @@ Matty reserves a separate 16 MiB budget for small avatars, custom emoji, team ic
 
 Matty also keeps up to 32 MiB of decoded attachment thumbnails in the current session. A background reader applies the photo's orientation and limits the longest edge to 1,080 pixels. Revisiting a thumbnail reuses those pixels immediately. If Matty evicts the pixels but still has the compressed preview, it remembers the displayed proportions and can decode the thumbnail again without moving the surrounding messages. The full-screen viewer applies the original photo's orientation separately.
 
-For videos without a usable server preview, Matty requests up to 2 MiB from the beginning. An MP4 with its index at the end can use one more range of up to 512 KiB. If the server ignores ranges or Matty cannot decode a frame, playing the video can supply the missing thumbnail. The encrypted picture cache stores only the resulting JPEG when permitted. Full video playback uses a separate temporary memory file.
+The server makes no preview of an AVIF. Matty then loads the picture itself when it is no larger than 16 MiB and makes the thumbnail here.
+
+For videos without a usable server preview, Matty requests up to 2 MiB from the beginning. An MP4 with its index at the end can use one more range of up to 512 KiB. If the server ignores ranges or Matty cannot decode a frame, playing the video can supply the missing thumbnail. The encrypted picture cache stores only the resulting WebP picture when permitted. Full video playback uses a separate temporary memory file.
 
 ## What loads ahead
 

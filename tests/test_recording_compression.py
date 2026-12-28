@@ -78,6 +78,10 @@ class RecordingSafetyTests(unittest.TestCase):
     Path(FFMPEG).is_file() and Path(FFPROBE).is_file(), "Optional FFmpeg and ffprobe are unavailable"
 )
 class RecordingCompressionTests(unittest.TestCase):
+    def setUp(self):
+        # As on Fedora without Cisco's library. H.264 has tests of its own below.
+        self.enterContext(patch.object(recording_compression, "_software_encoder", ""))
+
     @classmethod
     def setUpClass(cls):
         cls.screen = fixture(
@@ -220,6 +224,59 @@ class RecordingCompressionTests(unittest.TestCase):
         self.assertNotIn(b"discarded first attempt", output)
         self.assertEqual({attempt for attempt, _ in updates}, {1, 2})
         self.assertTrue(all(-1 <= percent <= 100 for _, percent in updates))
+
+    def software_h264(self):
+        """What this computer has. Fedora's own packages have none that works."""
+        encoder = recording_compression._test_h264(Event())
+        if not encoder:
+            self.skipTest("No software H.264 encoder works here")
+        recording_compression._software_encoder = encoder
+
+    def test_screen_becomes_h264_in_mp4_with_sound_and_without_tags(self):
+        self.software_h264()
+        result = compress("desk.mkv", self.screen)
+        output = self.assert_recording(result, self.screen, "desk.mp4", "video/mp4", ["h264", "aac"], 3)
+        for secret in (b"private-room", b"private-audio", b"x264 - core"):
+            self.assertNotIn(secret, output)
+        self.assertLess(len(output), MIB)
+        # Efficient enough to be left alone the next time.
+        self.assertIsNone(compress("desk.mp4", output))
+        small = compress("desk.mkv", self.screen, limit=200 * 1024)
+        self.assertEqual(small[1], "video/mp4")
+        self.assertLessEqual(len(small[2]), 200 * 1024)
+
+    def test_portrait_60fps_silent_screen_as_h264(self):
+        self.software_h264()
+        raw = fixture("testsrc2=s=360x640:r=60:d=1", "-c:v", "rawvideo", "-f", "avi")
+        result = compress("phone.avi", raw)
+        self.assert_recording(result, raw, "phone.mp4", "video/mp4", ["h264"], 1)
+        probe = subprocess.run(
+            [
+                FFPROBE,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=width,height,avg_frame_rate,has_b_frames",
+                "-of",
+                "json",
+                "pipe:0",
+            ],
+            input=result[2],
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        [stream] = json.loads(probe.stdout)["streams"]
+        self.assertEqual((stream["width"], stream["height"]), (360, 640))
+        self.assertEqual((stream["avg_frame_rate"], stream["has_b_frames"]), ("30/1", 0))
+
+    def test_an_encoder_that_is_only_listed_is_not_used(self):
+        with patch.object(recording_compression, "_software_encoder", None):
+            with patch.object(recording_compression, "_test_h264", return_value="") as test:
+                for _ in range(2):
+                    result = compress("desk.mkv", self.screen)
+                    self.assertEqual(result[:2], ("desk.webm", "video/webm"))
+                test.assert_called_once()
 
     def test_low_bitrate_video_and_alpha_pass_through(self):
         for attrs in ({"pix_fmt": "rgba"}, {"tags": {"ALPHA_MODE": "1"}}, {"codec_name": "vp9"}):

@@ -25,6 +25,9 @@ class EncodingCheck(unittest.TestCase):
         Chosen(self)
         self.domain = self.enterContext(patch.object(encoding_check, "_check_domain"))
         self.prepare = self.enterContext(patch.object(encoding_check, "prepare_upload"))
+        self.software = self.enterContext(
+            patch.object(encoding_check, "software_h264", return_value="libopenh264")
+        )
         self.output = StringIO()
         self.enterContext(redirect_stdout(self.output))
         self.enterContext(redirect_stderr(self.output))
@@ -57,7 +60,25 @@ class EncodingCheck(unittest.TestCase):
         self.assertEqual(self.clip.read_bytes(), self.before)
         self.assertEqual(list(self.home.iterdir()), [self.clip])
         self.assertEqual(self.output.getvalue().count("PASS GPU"), 1)
+        self.assertEqual(self.output.getvalue().count("H.264 works with libopenh264."), 2)
+        self.assertEqual(self.output.getvalue().count("No GPU test."), 1)
         self.assertNotIn("private meeting", self.output.getvalue())
+
+    def test_the_missing_encoder_is_named_only_if_it_was_looked_for_and_fails(self):
+        for mime, encoder, said in (
+            ("video/webm", "", "No software H.264 encoder works here"),
+            ("video/webm", "libx264", "H.264 works with libx264."),
+            ("audio/ogg", "", "No GPU test."),
+        ):
+
+            def run(name, source, stop, progress):
+                progress(1, 0)
+                return name, mime, b"output"
+
+            self.prepare.side_effect = run
+            self.software.return_value = encoder
+            self.assertEqual(encoding_check.check_encoding(self.clip), 2)
+            self.assertIn(said, self.output.getvalue().splitlines()[-1])
 
     def test_enforcement_is_checked_before_reading_any_file(self):
         self.domain.side_effect = RuntimeError("Expected matty_plasma_t")
