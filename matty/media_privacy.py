@@ -10,6 +10,7 @@ EXTENSIONS = {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
+    "image/avif": "avif",
     "image/gif": "gif",
     "video/mp4": "mp4",
     "audio/mp4": "m4a",

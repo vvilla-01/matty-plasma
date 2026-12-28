@@ -99,7 +99,7 @@ ListView {
                     clip: true
                     cache: false
                     source: typeof tile.entry.preview === "string" &&
-                            tile.entry.preview.startsWith("data:image/jpeg;base64,") ? tile.entry.preview : ""
+                            tile.entry.preview.startsWith("data:image/webp;base64,") ? tile.entry.preview : ""
                 }
                 Rectangle {
                     anchors.centerIn: parent

@@ -1,8 +1,9 @@
 """Remove private media metadata from the in-memory snapshot selected for upload.
 
 Like Android's OutgoingMedia, identify containers by bytes. Keep compressed
-pictures and movie samples intact. This cannot redact content in the pixels,
-sound or timed data tracks. Documents and unrelated formats pass through.
+pictures and movie samples intact. Photos in formats that few programs show
+are encoded again. This cannot redact content in the pixels, sound or timed
+data tracks. Documents and unrelated formats pass through.
 """
 
 import mimetypes
@@ -10,13 +11,15 @@ import re
 import struct
 import zlib
 from pathlib import Path
+from time import monotonic
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QColorSpace, QImage, QPainter
 
 from . import decoder
 from .banner import clean_gif
 from .paste import encode_png
+from .picture_encoding import AVIF_QUALITY, JPEG_QUALITY, WEBP_QUALITY, encode, opaque
 
 PNG = b"\x89PNG\r\n\x1a\n"
 EXIF = b"Exif\0\0"
@@ -26,6 +29,10 @@ IMAGE_BRANDS = set(
     b"heic heix hevc hevx heim heis hevm hevs mif1 mif2 msf1 avif avis avio avci avcs jpeg jpgs".split()
 ) | {b"crx "}
 MOVIE_START = {b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot", b"styp"}
+# Cameras that write TIFF files. The bytes look like those of a scan or a drawing.
+RAW_NAMES = set(
+    ".3fr .arw .cr2 .dcr .dng .erf .fff .iiq .kdc .mef .mos .nef .nrw .pef .rwl .sr2 .srf .srw".split()
+)
 JPEG_MARKER = re.compile(rb"\xff+([^\x00\xff])")
 SCAN_END = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 
@@ -291,16 +298,142 @@ def _movie(raw):
     return bytes(out)
 
 
-def _redraw(raw):
-    """Decode other recognized photos in the picture helper. Copy upright pixels only."""
+def _boxes(raw, pos, end):
+    for _ in range(64):
+        if pos == end:
+            return
+        _require(pos + 8 <= end)
+        size, tag = struct.unpack_from(">I4s", raw, pos)
+        _require(8 <= size <= end - pos)
+        yield tag, pos, pos + size
+        pos += size
+    raise ValueError("Too many AVIF boxes")
+
+
+def _box(tag, *parts):
+    data = b"".join(parts)
+    return struct.pack(">I4s", 8 + len(data), tag) + data
+
+
+def clean_avif(raw):
+    """Keep only the picture of an AVIF that the encoder here has just made.
+
+    KDE's encoder adds Exif with the time, the time zone and the resolution of
+    the screen. Build the file again around the picture. Anything that does not
+    look like this encoder's own work is refused, and WebP goes instead.
+    """
+    top = list(_boxes(raw, 0, len(raw)))
+    _require([tag for tag, *_ in top] == [b"ftyp", b"meta", b"mdat"] and raw[8:12] == b"avif")
+    _, start, end = top[1]
+    _require(raw[start + 8 : start + 12] == bytes(4))
+    meta = {tag: (pos, stop) for tag, pos, stop in _boxes(raw, start + 12, end)}
+    _require(meta.keys() <= {b"hdlr", b"pitm", b"iloc", b"iinf", b"iref", b"iprp"})
+
+    pos, stop = meta[b"iinf"]
+    _require(raw[pos + 8 : pos + 12] == bytes(4))
+    entries = {}
+    for tag, first, last in _boxes(raw, pos + 14, stop):
+        # Only the colours and an optional alpha plane count as the picture.
+        _require(tag == b"infe" and raw[first + 8] == 2)
+        if raw[first + 16 : first + 20] == b"av01":
+            entries[struct.unpack_from(">H", raw, first + 12)[0]] = raw[first:last]
+    _require(1 <= len(entries) <= 2)
+
+    pos, stop = meta[b"iprp"]
+    for tag, first, last in _boxes(raw, pos + 8, stop):
+        _require(tag in (b"ipco", b"ipma"))
+        if tag == b"ipco":
+            for kind, inner, _ in _boxes(raw, first + 8, last):
+                _require(kind in (b"ispe", b"pixi", b"av1C", b"auxC", b"colr"))
+                _require(kind != b"colr" or raw[inner + 8 : inner + 12] == b"nclx")
+
+    # One run of bytes per item, at a plain offset into the file.
+    pos, stop = meta[b"iloc"]
+    _require(raw[pos + 8 : pos + 14] == b"\0\0\0\0\x44\0")
+    count = struct.unpack_from(">H", raw, pos + 14)[0]
+    _require(stop == pos + 16 + 14 * count)
+    runs = {}
+    for ident, source, parts, offset, size in struct.iter_unpack(">HHHII", raw[pos + 16 : stop]):
+        if ident in entries:
+            _require(source == 0 and parts == 1 and top[2][1] + 8 <= offset and offset + size <= len(raw))
+            runs[ident] = raw[offset : offset + size]
+    _require(runs.keys() == entries.keys())
+
+    refs = b""
+    if b"iref" in meta:
+        pos, stop = meta[b"iref"]
+        refs = b"".join(
+            raw[first:last]
+            for _, first, last in _boxes(raw, pos + 12, stop)
+            if struct.unpack_from(">H", raw, first + 8)[0] in entries
+        )
+
+    def assemble(offset):
+        places = b""
+        for ident, data in runs.items():
+            places += struct.pack(">HHHII", ident, 0, 1, offset, len(data))
+            offset += len(data)
+        number = struct.pack(">H", len(entries))
+        return raw[: top[0][2]] + _box(
+            b"meta",
+            bytes(4),
+            *(raw[slice(*meta[tag])] for tag in (b"hdlr", b"pitm")),
+            _box(b"iloc", b"\0\0\0\0\x44\0", number, places),
+            _box(b"iinf", bytes(4), number, *entries.values()),
+            _box(b"iref", bytes(4), refs) if refs else b"",
+            raw[slice(*meta[b"iprp"])],
+        )
+
+    return assemble(len(assemble(0)) + 8) + _box(b"mdat", *runs.values())
+
+
+def encode_photo(image, largest=None, compared=None, webp=True):
+    """Return (type, bytes) of an opaque photo, or None if nothing small enough can be made.
+
+    Mattermost's own previews of a photo in WebP are washed out. Without webp,
+    where nothing puts them right, it becomes a JPEG instead.
+    compared is only there during the server's AVIF test. The photo is then made
+    both ways and the smaller goes. compared gets both sizes and the extra seconds.
+    """
+
+    def fits(data):
+        return data and (largest is None or len(data) <= largest)
+
+    if not webp:
+        data = encode(image, "jpeg", JPEG_QUALITY)
+        return ("image/jpeg", _jpeg(data)) if fits(data) else None
+    begun = monotonic()
+    webp = encode(image, "webp", WEBP_QUALITY)
+    if compared and webp:
+        between = monotonic()
+        # Say what the colours are. WebP without a profile means the same.
+        image.setColorSpace(QColorSpace(QColorSpace.SRgb))
+        avif = encode(image, "avif", AVIF_QUALITY)
+        try:
+            avif = avif and clean_avif(avif)
+        except (ValueError, KeyError, IndexError, struct.error):
+            avif = b""
+        if avif and fits(min(webp, avif, key=len)):
+            compared(len(webp), len(avif), (monotonic() - between) - (between - begun))
+            if len(avif) < len(webp):
+                return "image/avif", avif
+    if fits(webp):
+        return "image/webp", _webp(webp)
+
+
+def _redraw(raw, photo, compared=None, webp=True):
+    """Decode other recognized pictures in the picture helper. Copy upright pixels only."""
     image = decoder.uploads.convert(raw, 24_000_000)
     _require(not image.isNull() and image.width() * image.height() <= 24_000_000)
-    pixels = QImage(image.size(), QImage.Format_ARGB32 if image.hasAlphaChannel() else QImage.Format_RGB32)
+    solid = opaque(image)
+    pixels = QImage(image.size(), QImage.Format_RGB32 if solid else QImage.Format_ARGB32)
     _require(not pixels.isNull())
     pixels.fill(Qt.transparent)
     with QPainter(pixels) as painter:
         painter.drawImage(pixels.rect(), image)
-    return _png(encode_png(pixels))
+    # Mattermost draws the preview of anything but a PNG without transparency.
+    made = encode_photo(pixels, compared=compared, webp=webp) if photo and solid else None
+    return made or ("image/png", _png(encode_png(pixels)))
 
 
 def _other_image(raw):
@@ -336,8 +469,21 @@ def _other_image(raw):
     )
 
 
-def sanitize(name, raw):
-    """Return sanitized (upload name, MIME type, bytes) or fail before a request is built."""
+def _photograph(name, raw):
+    """Whether a camera or a photo format is behind these bytes. Other formats hold exact pixels."""
+    return (
+        raw[4:8] in (b"ftyp", b"JXL ")
+        or raw.startswith((b"\xff\x0a", b"IIRO", b"IIU\0", b"FUJIFILMCCD-RAW", b"\0MRM", b"FOVb"))
+        or raw[6:14] == b"HEAPCCDR"
+        or Path(name).suffix.lower() in RAW_NAMES
+    )
+
+
+def sanitize(name, raw, compared=None, webp=True):
+    """Return sanitized (upload name, MIME type, bytes) or fail before a request is built.
+
+    A photo that has to be drawn again becomes a WebP or a JPEG, see encode_photo.
+    """
     guessed, encoding = mimetypes.guess_type(name)
     mime = guessed if guessed and not encoding else "application/octet-stream"
     try:
@@ -351,7 +497,8 @@ def sanitize(name, raw):
             return name, "image/webp", _webp(raw)
         ftyp = raw[4:8] == b"ftyp"
         if _other_image(raw) or (ftyp and raw[8:12] in IMAGE_BRANDS):
-            return Path(name).stem + ".png", "image/png", _redraw(raw)
+            mime, data = _redraw(raw, _photograph(name, raw), compared, webp)
+            return f"{Path(name).stem}.{mime.removeprefix('image/')}", mime, data
         size = int.from_bytes(raw[:4], "big")
         if ftyp or (raw[4:8] in MOVIE_START and (size in (0, 1) or 8 <= size <= len(raw))):
             if not mime.startswith(("video/", "audio/")):

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from chosen import Chosen
 from PySide6.QtTest import QTest
@@ -24,6 +25,14 @@ else:
     from test_banner import GIF
 
 FIXTURES = Path(__file__).parent / "fixtures"
+# 32x18 red pixels.
+AVIF = base64.b64decode(
+    "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAA"
+    "AAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAHgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEA"
+    "AGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAIAAAABIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwA"
+    "AAAAE2NvbHJuY2x4AAEADQABgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAJm1kYXQSAAoGGBE/FgQgMhIUgAQQQQQAAS2QL2u2"
+    "97+00aM="
+)
 
 
 def fixture(name):
@@ -100,12 +109,13 @@ class ContractTests(unittest.TestCase):
 
     def test_websocket_snapshot_and_conditional_reads(self):
         self.linked()
-        self.p.event(PREFIX + "streams", fixture("event-streams"))
+        event = fixture("event-streams")
+        self.p.event(PREFIX + "streams", event)
         self.assertEqual(self.p.liveCount, 1)
         self.p.refresh()
         self.api.resolve("/access", dict(fixture("access"), access="linked"))
         streams = self.api.resolve("/streams", None, status=304)
-        self.assertEqual(streams[3]["headers"], {"If-None-Match": '"ff8fd9d2232eee31"'})
+        self.assertEqual(streams[3]["headers"], {"If-None-Match": f'"{event["tag"]}"'})
         self.assertEqual(self.p.liveCount, 1)
         accounts = self.api.resolve("/accounts", None, status=304)
         self.assertEqual(accounts[3]["headers"], {"If-None-Match": '"a"'})
@@ -266,6 +276,60 @@ class ContractTests(unittest.TestCase):
         shown = self.p.preview("clip", ident)
         self.assertTrue(shown.startswith("image://"))
         self.assertEqual(self.p.sharedPoster(ident), shown)
+
+    def test_pictures_come_as_avif_only_while_the_server_tests_it(self):
+        ident, thumb = self.clips(), fixture("clip-top")["thumb"]
+        path = f"/clips/thumb?id={ident}&v={thumb}"
+        snapshot = dict(self.p._snapshot)
+        self.p.show_pictures(PreviewProvider())
+
+        def loaded(raw, pictures, ready=True):
+            self.p._cache.clear()
+            self.p._snapshot = dict(snapshot, pictures=pictures)
+            with patch("matty.plugin.avif_ready", return_value=ready):
+                self.p.preview("clip", ident)
+            call = self.api.resolve(path, raw)
+            return call[3].get("headers", {}).get("Accept", ""), bool(self.p._cache[path])
+
+        test = {"types": ["image/webp"], "avif": True}
+        self.assertEqual(loaded(AVIF, test), ("image/avif,image/webp,image/*", True))
+        self.assertTrue(self.p.avifTest)
+        self.assertEqual(loaded(GIF, test), ("image/avif,image/webp,image/*", True))
+        self.assertEqual(loaded(AVIF, test, ready=False), ("", False))
+        for off in (None, {}, [], {"types": ["image/webp"]}, dict(test, avif=1), dict(test, avif=False)):
+            with self.subTest(pictures=off):
+                self.assertEqual(loaded(AVIF, off), ("", False))
+                self.assertFalse(self.p.avifTest)
+        # Banners and other pictures never become AVIF.
+        self.p._snapshot = dict(snapshot, pictures=test)
+        with patch("matty.plugin.avif_ready", return_value=True):
+            for other in ("/banner?user=u-bob&v=" + "0" * 16, "/channel/picture?handle=bob&v=1"):
+                self.p._picture(other)
+                self.assertNotIn("headers", self.api.resolve(other, AVIF)[3])
+                self.assertFalse(self.p._cache[other])
+
+    def test_the_server_names_the_picture_types_it_takes(self):
+        self.linked()
+        for pictures, taken in (
+            ({"types": ["image/webp"]}, True),
+            ({"types": ["image/png"]}, False),
+            ({"types": "image/webp"}, False),
+            ({}, False),
+            (None, False),
+            ("image/webp", False),
+        ):
+            self.p._snapshot = dict(self.p._snapshot, pictures=pictures)
+            self.assertEqual(self.p.takes("image/webp"), taken, pictures)
+        for pictures, webp, avif in (
+            ({"photos": ["image/webp"], "avif": True}, True, True),
+            ({"photos": ["image/webp"]}, True, False),
+            ({"types": ["image/webp"], "avif": True}, False, False),
+        ):
+            self.p._snapshot = dict(self.p._snapshot, pictures=pictures)
+            self.assertEqual(self.p.takes("image/webp", "photos"), webp, pictures)
+            self.assertEqual(self.p.avifPhotos, avif, pictures)
+        del self.p._snapshot["pictures"]
+        self.assertFalse(self.p.takes("image/webp") or self.p.avifTest or self.p.avifPhotos)
 
     def test_reopening_a_profile_tries_a_failed_banner_again(self):
         self.linked()

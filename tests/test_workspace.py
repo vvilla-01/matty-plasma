@@ -72,6 +72,20 @@ class Workspace(unittest.TestCase):
             self.assertEqual(main(), 0)
         gui.assert_called_once()
 
+    def test_the_avif_switch_is_personal(self):
+        cfg = Config()
+        cfg.save()
+        self.assertNotIn("avifPhotos", cfg.path.read_text())
+        cfg.settings["avifPhotos"] = True
+        cfg.save()
+        self.assertTrue(Config().settings["avifPhotos"])
+        export = Path.home() / "defaults.json"
+        export.write_bytes(cfg.public())
+        self.assertNotIn("avifPhotos", export.read_text())
+        self.assertFalse(Config(export, True).settings["avifPhotos"])
+        with self.assertRaises(ValueError):
+            validate({"settings": {"avifPhotos": True}})
+
     def test_activation_does_not_consume_a_share(self):
         share = Share()
         show = Mock()

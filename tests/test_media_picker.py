@@ -131,7 +131,7 @@ class PickerTest(unittest.TestCase):
         m.data(m.index(0), m.THUMB)
         self.wait()
         url = m.data(m.index(0), m.THUMB)
-        self.assertTrue(url.startswith("data:image/jpeg;base64,"))
+        self.assertTrue(url.startswith("data:image/webp;base64,"))
         self.assertNotIn(b"private tag", base64.b64decode(url.split(",")[1]))
         m.data(m.index(1), m.THUMB)
         m.clear()

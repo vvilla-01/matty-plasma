@@ -36,9 +36,9 @@ def _thumbnail(image, tile=TILE):
     painter.end()
     buf = QBuffer()
     buf.open(QIODevice.WriteOnly)
-    if not clean.save(buf, "JPEG", 82) or buf.size() > 65536:
+    if not clean.save(buf, "WEBP", 82) or buf.size() > 65536:
         return ""
-    return "data:image/jpeg;base64," + base64.b64encode(buf.data()).decode("ascii")
+    return "data:image/webp;base64," + base64.b64encode(buf.data()).decode("ascii")
 
 
 def picture(data):
@@ -78,6 +78,7 @@ class UploadPreviews(QObject):
 
     prepared = Signal(str, object, str)
     encoding = Signal(str, int, int)
+    compared = Signal(str, int, int, float)
     framed = Signal(object, str)
 
     def __init__(self, client):
@@ -90,6 +91,7 @@ class UploadPreviews(QObject):
         self.worker.setMaxThreadCount(1)
         self.prepared.connect(self._prepared, Qt.QueuedConnection)
         self.encoding.connect(self._progress, Qt.QueuedConnection)
+        self.compared.connect(self._compared, Qt.QueuedConnection)
         self.current = ""
         self.decoding = None
         self.frames = QThreadPool(self)
@@ -106,7 +108,7 @@ class UploadPreviews(QObject):
         client = self.client
         return client.api.epoch, client._site, client._myId
 
-    def prepare(self, items, item, source, limit):
+    def prepare(self, items, item, source, limit, webp=False, avif=False):
         key, name = item["pending"], item["name"]
         stop = Event()
         self.jobs[key] = _Upload(self.client.channelId, items, item, cancelled=stop, owner=self._owner())
@@ -122,6 +124,8 @@ class UploadPreviews(QObject):
                     stop,
                     limit,
                     lambda attempt, percent: self.encoding.emit(key, attempt, percent),
+                    (lambda *sizes: self.compared.emit(key, *sizes)) if avif else None,
+                    webp,
                 )
             except ValueError as exc:
                 error = str(exc)
@@ -155,6 +159,13 @@ class UploadPreviews(QObject):
             job.item.update(attempt=attempt, progress=percent)
             if job.items is self.client.attachments:
                 self.client.changed.emit()
+
+    @Slot(str, int, int, float)
+    def _compared(self, key, webp, avif, seconds):
+        """This photo goes as AVIF for the server's test. Told once it has arrived."""
+        job = self.jobs.get(key)
+        if job:
+            job.item["avif"] = [webp, avif, seconds]
 
     @Slot(str, object, str)
     def _prepared(self, key, result, error):
