@@ -127,8 +127,9 @@ FocusScope {
         const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
         const index=buttons.indexOf(button)
         const key=event.key
-        if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) button.click()
+        if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) { if (!event.isAutoRepeat) button.click() }
         else if (key===Qt.Key_Up && !inHeader && uploads.count) uploads.forceActiveFocus(Qt.TabFocusReason)
+        else if (key===Qt.Key_Up && inHeader && tv && ui.hasBars) ui.focusActivity()
         else if (key===Qt.Key_Up || key===Qt.Key_Down) focusMessages()
         else if (key===Qt.Key_Left || key===Qt.Key_Right) {
             const next=index+(key===Qt.Key_Left ? -1 : 1)
@@ -512,7 +513,7 @@ FocusScope {
         anchors.fill: parent; spacing: 0
         anchors.leftMargin: ui.tvSafe
         anchors.rightMargin: ui.tvSafe
-        anchors.topMargin: chat.tv && !ui.hasActivity ? Math.round(12*chat.u) : 0
+        anchors.topMargin: chat.tv && !ui.hasBars ? Math.round(12*chat.u) : 0
         anchors.bottomMargin: chat.tv ? Math.round(14*chat.u) : 0
         RowLayout {
             Layout.fillWidth: true; Layout.preferredHeight: (chat.tv ? 72 : 62)*chat.u; Layout.leftMargin: chat.tv ? 0 : 17; Layout.rightMargin: chat.tv ? 0 : 12

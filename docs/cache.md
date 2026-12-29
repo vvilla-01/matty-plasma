@@ -23,6 +23,8 @@ Matty encrypts each file with AES-GCM using the wallet-backed key. The server, u
 
 Opening a conversation shows its saved messages while Matty checks for changes. The server supplies the update time for the next check. Edits and deletions update the saved conversation. A full change page triggers a fresh read to avoid a gap. Loading older pages extends the saved window. Switching between inline and collapsed replies requires a matching snapshot. The application still needs an authenticated session to open a workspace.
 
+If you dismiss a server's system-wide notification, Matty remembers that in `dismissed-notifications` beside its settings. The file has one line for each account, up to 256, with a hash of the account and a hash of the text. It names no server, person or words. Signing out removes the line. Matty writes the file only while it saves sessions in the wallet, and never in a TemplateVM.
+
 The display-name index omits email addresses, roles, status messages and presence. Matty fetches current profiles again. For boards and banner listings, the plugin must grant current access and confirm the saved version before use. The plugin cache excludes banner image bytes, live activity, last seen, linked accounts and playback tickets.
 
 ## What stays in memory

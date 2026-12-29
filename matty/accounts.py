@@ -17,6 +17,7 @@ from . import conversations as conv
 from .network import Transport
 from .outbox import Outbox
 from .server_json import loads
+from .system_wide import SystemWide
 
 
 def decoded(value):
@@ -78,6 +79,8 @@ class Account(QObject):
         self.recent_emoji = []
         self.channels, self.latest, self.recent = {}, {}, {}
         self.alerts = {}
+        # The last bar this server had above its pages, for a return to it without a jump.
+        self.system_wide = SystemWide()
         self.unreads, self.team_names = {}, {}
         self.read_revision = {}
         self._mutes = {}
@@ -147,6 +150,16 @@ class Account(QObject):
         self.api.listen()
         self.client.accountChanged.emit()
 
+    def read_system_wide(self):
+        """Ask again for the bar while another server is on screen. A return then shows the right one."""
+        request = self.system_wide.ask()
+
+        def ready(data, error, *_):
+            if not error and self.system_wide.hear(data, request):
+                self.client.system_wide_heard(self)
+
+        self.request("GET", "/config/client?format=old", ready)
+
     def _validate(self):
         # A proxy can interrupt a socket handshake without invalidating the
         # token. Only an authenticated HTTP check can expire this login.
@@ -183,6 +196,7 @@ class Account(QObject):
                 self.plugin.refresh()
             # Recover membership changes missed while disconnected.
             self.refresh.start()
+            self.read_system_wide()
         if online:
             self.client._drain(self)
         self.client.accountChanged.emit()
@@ -471,6 +485,8 @@ class Account(QObject):
             self.client.channelLost.emit(self.serial, cid)
         if event == "channel_member_updated":
             self._mutes.clear()
+        if event == "config_changed" and self.system_wide.hear(decoded(data.get("config"))):
+            self.client.system_wide_heard(self)
         if not self.active and self.panel_running and event.startswith("custom_ceo.villa.matty_"):
             self.plugin.event(event, data)
         if self.active:
@@ -516,6 +532,8 @@ class Account(QObject):
                     if row[0] == cid:
                         self.dismiss(pid)
             self.refresh.start()
+        elif event == "license_changed":
+            self.read_system_wide()
 
     def invalidate(self, cid, deleted=None):
         if self.history:

@@ -4,21 +4,27 @@ import QtQuick.Layouts
 
 C.Popup {
     id: sheet
+    // Of a message, unless one of these is set.
     property bool forChannel: false
-    objectName: forChannel ? "channelLinks" : "messageLinks"
+    property bool forNotification: false
+    objectName: forNotification ? "notificationLinks" : forChannel ? "channelLinks" : "messageLinks"
     // Read only the current workspace's rendered links. Discard the selection
     // if a message is removed or an edit changes its destinations.
     property string postId
     property string channelId
-    signal channelChosen(string target)
+    signal chosenElsewhere(string target)
     property var links: []
     property string chosen
     readonly property real u: ui.scale
+    function source(id) {
+        return forNotification ? client.systemWideText() : forChannel ? client.channelSections(id) :
+               client.posts.find(p=>p.id===id)
+    }
     function show(id) {
-        const row=forChannel ? client.channelSections(id) : client.posts.find(p=>p.id===id)
+        const row=source(id)
         if (!row?.links?.length) return
         if (forChannel) channelId=id
-        else postId=id
+        else if (!forNotification) postId=id
         links=row.links
         chosen=""
         open()
@@ -31,11 +37,12 @@ C.Popup {
         return url
     }
     function valid() {
-        const current=forChannel ? client.channelSections(channelId).links : client.posts.find(p=>p.id===postId)?.links
+        const current=source(forChannel ? channelId : postId)?.links
         return current?.length===links.length && links.every((link,i)=>current[i]===link)
     }
     function copy(target) {
-        if (forChannel) client.copyChannelDestination(channelId,target)
+        if (forNotification) client.copyLink(target)
+        else if (forChannel) client.copyChannelDestination(channelId,target)
         else client.copyDestination(postId,target)
     }
     function choose(target) {
@@ -48,13 +55,14 @@ C.Popup {
         const target=chosen
         chosen=""
         if (!target) return
-        if (forChannel) channelChosen(target)
+        if (forChannel || forNotification) chosenElsewhere(target)
         else client.openPostLink(target)
     }
     Connections {
         target: client
-        function onTimeline() { if (!sheet.forChannel && sheet.visible && !sheet.valid()) sheet.close() }
+        function onTimeline() { if (!sheet.forChannel && !sheet.forNotification && sheet.visible && !sheet.valid()) sheet.close() }
         function onNavigation() { if (sheet.forChannel && sheet.visible && !sheet.valid()) sheet.close() }
+        function onSystemWideChanged() { if (sheet.forNotification && sheet.visible && !sheet.valid()) sheet.close() }
     }
     parent: C.Overlay.overlay
     anchors.centerIn: parent
@@ -75,7 +83,8 @@ C.Popup {
             Layout.fillWidth: true
             C.Label {
                 Layout.fillWidth: true
-                text: qsTr("Links and hashtags")
+                text: sheet.forNotification ? qsTr("Links") : qsTr("Links and hashtags")
+                textFormat: Text.PlainText
                 font.pixelSize: Math.round(21*sheet.u)
                 font.weight: Font.DemiBold
                 color: ui.fg
@@ -86,7 +95,7 @@ C.Popup {
         }
         ListView {
             id: choices
-            objectName: sheet.forChannel ? "channelLinkChoices" : "messageLinkChoices"
+            objectName: sheet.objectName.replace("Links","LinkChoices")
             readonly property bool nativeKeys: true
             Layout.fillHeight: true
             Layout.fillWidth: true

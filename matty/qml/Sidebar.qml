@@ -181,7 +181,7 @@ Rectangle {
             }
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
             const step=key===Qt.Key_Up ? -1 : 1
-            if (i===0 && step<0 && ui.hasActivity) ui.focusActivity()
+            if (i===0 && step<0 && ui.hasBars) ui.focusActivity()
             else if (i>=0) focusRail(rail[(i+step+rail.length)%rail.length])
             else if (item===newMessage) {
                 if (step<0 && browser.guide) focusItem(shortcuts().pop())
@@ -637,7 +637,7 @@ Rectangle {
                 objectName: "connectedServers"
                 Layout.fillWidth: true
                 readonly property real rowHeight: Math.round(76*nav.u)
-                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*(ui.hasActivity ? .42 : .53),count*rowHeight)
+                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*(ui.hasBars ? .42 : .53),count*rowHeight)
                 clip: true
                 model: chooser.urls
                 readonly property bool nativeKeys: true
@@ -736,14 +736,14 @@ Rectangle {
             AdaptiveButton {
                 id: controls
                 objectName: "showActivity"
-                visible: ui.hasActivity
+                visible: ui.hasBars
                 Layout.fillWidth: true
-                glyph: "configure"
-                title: !ui.inCall ? qsTr("Playback controls") :
+                glyph: ui.hasActivity ? "configure" : "documentinfo"
+                title: !ui.hasActivity ? qsTr("System-wide notification") : !ui.inCall ? qsTr("Playback controls") :
                     ui.hasPlayback ? qsTr("Call and playback controls") : qsTr("Call controls")
                 tvUp: manage.item
                 tvDown: chooser.standardButton(C.Dialog.Close)
-                onTriggered: { chooser.close(); Qt.callLater(ui.focusActivity) }
+                onTriggered: { chooser.close(); Qt.callLater(ui.hasActivity ? ui.focusActivity : ui.readSystemWide) }
             }
         }
     }

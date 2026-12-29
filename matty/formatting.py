@@ -7,11 +7,12 @@ from itertools import takewhile
 from urllib.parse import parse_qs, urlsplit
 
 from PySide6.QtCore import QRegularExpression
-from PySide6.QtGui import QTextDocument
+from PySide6.QtGui import QTextDocument, QTextDocumentFragment
 
 from .clip_cards import SHARE_ID
 from .composer import POST_PATH, TAG_NAME, TOKENS, units
 from .emoji import EMOJI
+from .server_json import CONTROLS
 
 
 def display(user):
@@ -57,37 +58,97 @@ class Tables:
         return _TABLE.sub(self.check, text) if "|" in text else text
 
 
+def _token(match, custom, people=True):
+    """Draw emoji and make links of what Mattermost links without any Markdown."""
+    if match["post"]:
+        return f"[{match[0]}]({match[0]})"
+    if match["mention"] or match["tag"]:
+        return f"[{match[0]}](matty:{match[0]})" if people else match[0]
+    name = match["name"]
+    if not name:
+        return match[0]
+    if name in EMOJI:
+        return EMOJI[name]
+    if custom and name in custom and re.fullmatch(r"[a-zA-Z0-9]+", custom[name]):
+        return f"[{match[0]}](matty-emoji:{custom[name]})"
+    return match[0]
+
+
+# The text and the address of a picture. The title that can follow is not shown anywhere.
+_PICTURE = re.compile(
+    r"!\[([^\[\]]*)\]\((https?://[^\s)]++)"
+    r"""(?:\s++(?:"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+'|\([^()]*+\)))?\s*+\)"""
+)
+
+
+def _document(text, dialect=QTextDocument.MarkdownFeature.MarkdownDialectGitHub):
+    # No raw HTML and no image sources. Even reference-style images must not cause
+    # a request from a TextEdit, so remove all images from the parsed document.
+    text = _PICTURE.sub(lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
+    doc = QTextDocument()
+    doc.setMarkdown(text, dialect | QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    return doc
+
+
+def _body(doc):
+    body = doc.toHtml().split("<body", 1)[-1].partition(">")[2].split("</body>", 1)[0]
+    body = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
+    return re.sub(r"margin-(top|bottom):[\d.]+px;", r"margin-\1:0px;", body)
+
+
 def markdown(text, custom=None, tables=None):
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT] + "…"
+    text = TOKENS.sub(lambda match: _token(match, custom), (tables or Tables()).limit(text))
+    return _body(_document(text))
 
-    def inline(match):
-        if match["post"]:
-            return f"[{match[0]}]({match[0]})"
-        if match["mention"] or match["tag"]:
-            return f"[{match[0]}](matty:{match[0]})"
-        name = match["name"]
-        if not name:
+
+# Markdown takes this for white space around emphasis, but not in front of a block. A line that
+# starts with it keeps a "#", "-", "1.", ">", fence or row of a table as it was written.
+_FLAT = "\u205f"
+# Qt's own dialect would underline what Mattermost sets in italics or bold with underscores.
+_INLINE = QTextDocument.MarkdownFeature.MarkdownDialectGitHub & ~QTextDocument.MarkdownFeature(0x4000)
+MAX_LINE = 1000
+MAX_LINES = 400
+
+
+def _lines(text):
+    lines = [" ".join(CONTROLS.sub(" ", part).split()) for part in text.strip().splitlines()]
+    return [line for i, line in enumerate(lines) if line or lines[i - 1]]
+
+
+def one_line(text):
+    """The words of a text with inline Markdown, for a label that cuts off what does not fit."""
+    text = text.strip()
+    joined = " ".join(filter(None, _lines(text[:MAX_LINE])))
+    doc = _document(TOKENS.sub(lambda match: _token(match, None, False), _FLAT + joined), _INLINE)
+    words = " ".join(doc.toPlainText().replace("\ufffc", " ").split())
+    return words + "…" if len(text) > MAX_LINE else words
+
+
+def inline_markdown(text, custom=None):
+    """The same text whole, with its line breaks, emphasis, code, emoji and the links that Matty opens."""
+    if len(text) > MAX_TEXT:
+        text = text[:MAX_TEXT] + "…"
+    lines = _lines(text)
+    if len(lines) > MAX_LINES:
+        lines[MAX_LINES:] = [" ".join(lines[MAX_LINES:])]
+    text = "  \n".join(_FLAT + line for line in lines)
+    body = _body(_document(TOKENS.sub(lambda match: _token(match, custom, False), text), _INLINE))
+
+    def link(match):
+        if match[1].startswith("matty-emoji:") or is_link(html.unescape(match[1])):
             return match[0]
-        if name in EMOJI:
-            return EMOJI[name]
-        if custom and name in custom and re.fullmatch(r"[a-zA-Z0-9]+", custom[name]):
-            return f"[{match[0]}](matty-emoji:{custom[name]})"
-        return match[0]
+        return match[2].replace(" color:#0000ff;", "")
 
-    text = TOKENS.sub(inline, (tables or Tables()).limit(text))
-    # No raw HTML and no image sources. Even reference-style images must not cause
-    # a request from a TextEdit, so remove all images from the parsed document.
-    text = re.sub(r"!\[([^\[\]]*)\]\((https?://[^\s)]+)\)", lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
-    doc = QTextDocument()
-    doc.setMarkdown(
-        text,
-        QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML,
-    )
-    body = doc.toHtml().split("<body", 1)[-1].partition(">")[2].split("</body>", 1)[0]
-    body = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
-    body = re.sub(r"margin-(top|bottom):[\d.]+px;", r"margin-\1:0px;", body)
-    return body
+    body = re.sub(r'<a href="([^"]*)"[^>]*>(.*?)</a>', link, body, flags=re.S)
+    # Qt leaves out a paragraph with nothing in it, and so a blank line.
+    return body.replace(f">{_FLAT}</p>", ">&nbsp;</p>").replace(_FLAT, "")
+
+
+def words(body):
+    """The text of such a body for a screen reader, which would read the tags out."""
+    return QTextDocumentFragment.fromHtml(body).toPlainText().strip()
 
 
 # Use Qt's Unicode properties for native emoji including flags, skin tones,
@@ -114,7 +175,7 @@ def emoji_only(message, custom):
 
 
 _MENTION = re.compile(r'<a href="matty:(@[\w.-]+)"><span [^>]+>\1</span></a>')
-_ANCHOR = re.compile(r'<a href="([^"]+)">')
+_ANCHOR = re.compile(r'<a href="([^"]+)"[^>]*>')  # Qt adds the title of a link, if it has one.
 _INTERNAL = re.compile(
     rf"{POST_PATH}|/[A-Za-z0-9_-]{{1,64}}/(?:channels/[\w-]+|messages/@[\w.-]+)"
     r"|/plug/ceo\.villa\.(?:matty|villanet)/(?:clip|plan)/[\w-]+"

@@ -60,7 +60,7 @@ FocusScope {
         } else if (key===Qt.Key_Up || key===Qt.Key_Down) {
             const dest=groups[row+(key===Qt.Key_Up ? -1 : 1)]
             if (dest) next=dest[Math.min(col,dest.length-1)]
-            else if (!row && ui.hasActivity) ui.focusActivity()
+            else if (!row && ui.hasBars) ui.focusActivity()
         } else return
         if (next) next.forceActiveFocus(Qt.TabFocusReason)
         event.accepted=true
@@ -394,7 +394,11 @@ FocusScope {
             TvHint { button: "← ↑ ↓ →"; action: qsTr("Move") }
             TvHint { button: qsTr("OK"); action: qsTr("Select") }
             Item { Layout.fillWidth: true }
-            TvHint { visible: ui.hasActivity && !screen.tight; button: "↑"; action: qsTr("Controls above Servers") }
+            TvHint {
+                visible: ui.hasBars && !screen.tight
+                button: "↑"
+                action: ui.hasActivity ? qsTr("Controls above Servers") : qsTr("Notification above Servers")
+            }
             TvHint { button: qsTr("Back"); action: qsTr("Quit") }
         }
     }
