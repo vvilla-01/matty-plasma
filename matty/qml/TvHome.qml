@@ -79,34 +79,31 @@ FocusScope {
     // has in its corner, or a landscape. The gradients preserve contrast
     // without putting the channel name or program guide in separate dialogs.
     Rectangle { anchors.fill: parent; color: ui.bg }
-    Item {
-        id: scene
+    Loader {
+        objectName: "homeLandscape"
+        active: screen.visible && plugin.emblem.absent
         anchors { right: parent.right; top: parent.top }
         width: Math.min(parent.width, height*2.15)
         height: parent.height*.72
-        Loader {
-            objectName: "homeLandscape"
-            active: screen.visible && plugin.emblem.absent
-            anchors.fill: parent
-            sourceComponent: Landscape {}
+        sourceComponent: Landscape {}
+    }
+    Image {
+        id: emblem
+        objectName: "homeEmblem"
+        // Its middle is on the upper right crossing of a camera's grid of thirds.
+        width: Math.min(parent.height*.62,parent.width*.5); height: width
+        x: parent.width*2/3-width/2
+        y: parent.height/3-height/2
+        source: {
+            const revision=plugin.emblem.revision
+            return screen.visible ? plugin.emblem.picture(ui.dark) : ""
         }
-        Image {
-            objectName: "homeEmblem"
-            // Where the moon would be, and high enough to look over the activity card.
-            width: Math.min(parent.height*.86,parent.width*.5); height: width
-            x: parent.width*.745-width/2
-            y: Math.max(0,parent.height*.44-height/2)
-            source: {
-                const revision=plugin.emblem.revision
-                return screen.visible ? plugin.emblem.picture(ui.dark) : ""
-            }
-            cache: false
-            mipmap: true
-            fillMode: Image.PreserveAspectFit
-            // Its bright lines never leave their place either.
-            opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
-            Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
-        }
+        cache: false
+        mipmap: true
+        fillMode: Image.PreserveAspectFit
+        // Its bright lines never leave their place either.
+        opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
+        Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
     }
     Rectangle {
         anchors.fill: parent
@@ -277,7 +274,16 @@ FocusScope {
                     font.pixelSize: Math.round((screen.compact ? 32 : 41)*screen.u)
                     font.bold: true
                 }
-                Label { visible: !screen.compact && !!text; text: screen.description; textFormat: Text.RichText; color: ui.muted; Layout.maximumWidth: screen.width*.57; maximumLineCount: 1 }
+                Label {
+                    objectName: "homeDescription"
+                    visible: !screen.compact && !!text; text: screen.description
+                    textFormat: Text.RichText; color: ui.muted
+                    // The words that fit on one line. Rich text cannot be elided, and its thin gray
+                    // letters would be hard to read on an emblem.
+                    Layout.maximumWidth: plugin.emblem.absent ? screen.width*.57 : emblem.x-ui.tvSafe-12*screen.u
+                    Layout.maximumHeight: Math.ceil(1.4*font.pixelSize)
+                    wrapMode: Text.Wrap; clip: true
+                }
                 Tile {
                     id: resume
                     objectName: "homeResume"

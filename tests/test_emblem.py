@@ -458,6 +458,15 @@ class Home(unittest.TestCase):
             api.answer(ROUTE, svg("red"))
             settle(lambda: picture.property("opacity") == 0.5)
             middle = picture.mapToScene(picture.boundingRect().center())
+            # The upper right crossing of a camera's grid.
+            self.assertAlmostEqual(middle.x(), win.width() * 2 / 3, delta=1)
+            self.assertAlmostEqual(middle.y(), win.height() / 3, delta=1)
+            words = win.findChild(QObject, "homeDescription")
+            words.setProperty("text", "Everything in between. " * 20)
+            settle(lambda: words.property("width") > 300)
+            end = words.mapToScene(words.boundingRect().bottomRight())
+            self.assertLess(end.x(), middle.x() - picture.width() / 2)
+            self.assertLess(words.height(), 1.5 * words.property("font").pixelSize())
             # Between the header and the activity card.
             top = picture.mapToScene(picture.boundingRect().topLeft())
             color = win.grabWindow().pixelColor(int(middle.x()), int(top.y() + picture.height() * 0.25))
