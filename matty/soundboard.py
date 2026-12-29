@@ -38,15 +38,6 @@ def _map(value):
     return value if isinstance(value, dict) else {}
 
 
-def _here(data, names, server, now):
-    """The server's times in an answer, on this computer's clock. The server's own said server as it came.
-
-    What the answer took to get here is left in, so a sound is never ready before the server is.
-    """
-    times = {name: _number(data.get(name)) for name in names}
-    return {name: value - server + now if value > 0 else 0 for name, value in times.items()}
-
-
 def _seconds(ms):
     count = max(1, math.ceil(ms / 1000))
     return "1 second" if count == 1 else f"{count} seconds"
@@ -96,13 +87,23 @@ class Soundboard(QObject):
         self._board, self._sounds = {}, []
         self.names = None  # Every sound there is, once the server has listed them all.
         self._place = self._version = None
-        self._own = {}
-        self._heard = self._heard_at = self._wait = 0
-        self._offset = None  # How far the server's clock is ahead, once an answer told it.
+        self._ahead = None  # How far the server's clock is ahead of this one, as far as it told.
+        self._nothing_told()
         self.awaited = False  # The reader was in voice here, and can come back at any time.
         self._pressed = self._trouble = self._said = ""
         self._tick.stop()
         self._quiet.stop()
+
+    def _nothing_told(self):
+        """Who may play when. Every time is by the server's clock, as it told it.
+
+        The first of each pair is until when, the second is when the server said so. Of two words
+        on the same thing the one it said later counts, whichever got here last.
+        """
+        self._own = {}
+        self._wait = (0, 0)
+        self._busy = (0, 0)
+        self._since = 0  # From when the bar of somebody's sound runs.
 
     def clear(self):
         """The server or its permission is gone, and with it every answer still on its way."""
@@ -159,30 +160,98 @@ class Soundboard(QObject):
                 data = _map(loads(data["payload"]))
             except ValueError:
                 return
-        now, server = self._now(), _number(data.get("now"))
-        exact = server > 0
-        if not exact and self._offset is not None:
-            server = now + self._offset
-        until = _here(data, ("busyUntil",), server, now)["busyUntil"] if server > 0 else 0
-        if self._board:
-            self._board["busyUntil"] = 0
-        playing = now < until < now + LONGEST
-        self._heard, self._heard_at = (until, now) if playing else (0, 0)
-        # Up to 4.12.0 the clocks may be half a second apart here, and that is no sound cut short.
-        if exact and self._cut(until) or not playing:
+        now = _number(data.get("now"))
+        if now > 0:
+            self._hear(now)
+        elif self._ahead is None:
+            return  # Up to 4.12.0 only an answer tells the server's clock.
+        said = now if now > 0 else self._now()
+        before, own = self._busy, self._own
+        self._told_busy(_number(data.get("busyUntil")), said)
+        if self._busy is before:
+            return  # Said before what is known already, and overtaken by it.
+        # Over, or the reader's own stopped early. What the wait is now is the server's to say.
+        if not self._ahead_of(self._busy[0]) or self._own is not own:
             self.read()
         self._changes()
 
-    def _cut(self, until):
-        """Whether the server stopped the reader's own sound early, because they were muted, left or moved.
+    # What the server told of who may play when.
 
-        Then it is over, and their wait counts from there. A tenth of a second is only the network's.
+    def _hear(self, now, asked=None, within=0):
+        """The server's clock said now in a word that has just come.
+
+        What a word took to get here is not known, only that it took something. So what it says is
+        the least that the server can be ahead, and the highest such word is the nearest. An answer
+        gives a most as well, by when it was asked for. A word above that is stale, because one of
+        the clocks was set. Told low, a sound is never ready before the server is.
+        within is how much later it may have been, for a clock that is told in whole seconds.
         """
-        own, ended = self._own, until - GAP
-        if not own or not own["startedAt"] < ended <= own["endsAt"] - 100:
-            return False
-        self._own = {**own, "endsAt": ended, "cooldownUntil": ended + own["cooldownUntil"] - own["endsAt"]}
-        return True
+        before, least = self._ahead, now - self._clock()
+        stale = before is None or asked is not None and before > now + within - asked
+        self._ahead = least if stale else max(before, least)
+        # What was told before the clock was known, or before it was set back, would count as later
+        # than what is told now. The board brings what is still so.
+        if before is None or self._ahead < before - 1000:
+            self._nothing_told()
+
+    def _answered(self, data, headers, asked):
+        """What an answer says of the server's clock. Returns when what it tells was so."""
+        # Up to 4.12.0 only the start of a sound told it, which is a moment before its answer.
+        now = _number(data.get("now")) or _number(data.get("startedAt"))
+        if now > 0:
+            self._hear(now, asked)
+            return now
+        try:
+            date = parsedate_to_datetime(headers.get("date", "")).timestamp() * 1000
+        except (TypeError, ValueError, OverflowError):
+            date = 0
+        if date > 0:
+            self._hear(date, asked, 1000)  # It has whole seconds.
+        # A word with no time was so when it was asked for. What was heard since then is newer.
+        return asked + (self._ahead or 0)
+
+    def _told_busy(self, until, said):
+        """A sound plays until then, or has ended."""
+        if said < self._busy[1]:
+            return
+        # A later word on the same sound leaves its bar where it is. It does not fill up again.
+        if self._busy[0] <= said:
+            self._since = said
+        self._busy = (until, said)
+        self._cut_short()
+
+    def _cut_short(self):
+        """The server stopped the reader's own sound early, because they were muted, left or moved.
+
+        The word that anybody's sound has ended is one on theirs when it ended in the middle of it.
+        Then it is over, and their wait counts from there. A tenth of a second is only the packets'.
+        """
+        own, (until, said) = self._own, self._busy
+        ended = until - GAP
+        if not own or ended > said or not own["startedAt"] < ended <= own["endsAt"] - 100:
+            return
+        until = ended + own["cooldownUntil"] - own["endsAt"]
+        self._own = {**own, "endsAt": ended, "cooldownUntil": until}
+        if self._wait[1] <= said:
+            self._wait = (until, said)
+
+    def _told_wait(self, until, said):
+        """Until when the reader waits, or 0. Sooner than after their own sound, that one was stopped early."""
+        if said < self._wait[1]:
+            return
+        own = self._own
+        if own and (early := own["cooldownUntil"] - max(until, said)) > 100:
+            ends = {name: own[name] - early for name in ("endsAt", "cooldownUntil")}
+            self._own = {**own, **ends}
+        self._wait = (until, said)
+
+    def _told_play(self, own, said):
+        """The reader's own sound has started. What the server said since then may have got here first."""
+        since = self._wait
+        self._own, self._wait = own, (own["cooldownUntil"], said)
+        self._cut_short()
+        if since[1] > said:
+            self._told_wait(*since)
 
     @Slot(bool)
     def show(self, shown):
@@ -201,19 +270,19 @@ class Soundboard(QObject):
             self._again = True
             return
         self._reading, self._again = True, False
-        ticket = self._reads
+        ticket, asked = self._reads, self._clock()
 
         def loaded(data, error, status, headers):
             if ticket != self._reads:
                 return
             self._reading = False
-            self._clock(data, headers)
+            said = self._answered(_map(data), headers, asked)
             if error or not isinstance(data, dict):
                 if _map(data).get("code") == "off":
                     self._board, self._sounds = {}, []
                 self._trouble = error or "Unexpected response."
             else:
-                self._took(data)
+                self._took(data, said)
             self.changed.emit()
             self._changes()
             if self._again:
@@ -225,11 +294,10 @@ class Soundboard(QObject):
     def _ask(self, method, path, answered):
         self.plugin._request(method, path, answered)
 
-    def _took(self, board):
-        now = self._now()
-        times = _here(board, ("cooldownUntil", "busyUntil"), now + (self._offset or 0), now)
-        self._board = board = {**board, **times}
-        self._wait = 0  # The board has its own word on that.
+    def _took(self, board, said):
+        self._told_busy(_number(board.get("busyUntil")), said)
+        self._told_wait(_number(board.get("cooldownUntil")), said)
+        self._board = board = dict(board)
         self._trouble = ""
         rows = board.pop("sounds", None)
         if isinstance(rows, list):
@@ -239,26 +307,21 @@ class Soundboard(QObject):
                 self._trouble = UNREADABLE
             elif limits:
                 self.names = {sound["id"]: sound["name"] for sound in self._sounds}
-        # One that was cut short is over sooner than its announcement said.
-        if self._heard <= now:
-            self._heard = 0
 
     # What it is doing.
 
-    def _clock(self, data, headers):
-        """Every time is told on the server's clock. This is how far that one is ahead."""
-        # Up to 4.12.0 only the start of a sound told it, which is a moment before its answer.
-        server = _number(_map(data).get("now")) or _number(_map(data).get("startedAt"))
-        if server <= 0:
-            try:
-                # The header has whole seconds. Half of one is the smallest mistake.
-                server = parsedate_to_datetime(headers.get("date", "")).timestamp() * 1000 + 500
-            except (TypeError, ValueError, OverflowError):
-                return
-        self._offset = server - self._now()
+    def _clock(self):
+        """This computer's own clock in milliseconds. Nobody can set it, and it goes on in standby."""
+        return time.clock_gettime(time.CLOCK_BOOTTIME) * 1000
 
     def _now(self):
-        return time.time() * 1000
+        """What the server's clock says, as far as it told."""
+        return self._clock() + (self._ahead or 0)
+
+    def _ahead_of(self, value):
+        """A time that is still to come, or 0."""
+        now = self._now()
+        return value if now < value < now + LONGEST else 0
 
     def _why(self):
         board = self._board
@@ -283,27 +346,18 @@ class Soundboard(QObject):
         if why := self._why():
             return {"state": "off", "why": why}
 
-        def ahead(value):
-            return value if now < _number(value) < now + LONGEST else 0
-
-        if end := ahead(own.get("endsAt")):
-            length = max(1, end - _number(own.get("startedAt")))
+        if end := self._ahead_of(own.get("endsAt", 0)):
+            length = max(1, end - own["startedAt"])
             part = min(1, max(0, 1 - (end - now) / length))
             return {"state": "playing", "id": own["id"], "part": part, "left": end - now}
-        mine = ahead(own.get("cooldownUntil"))
-        if until := max(mine, ahead(self._wait), ahead(board.get("cooldownUntil"))):
+        if until := self._ahead_of(self._wait[0]):
             wait = _number(_map(board.get("limits")).get("cooldownMs")) or COOLDOWN
-            if mine == until:
-                wait = until - _number(own.get("endsAt"))
-            return {
-                "state": "waiting",
-                "id": own.get("id", ""),
-                "part": min(1, (until - now) / max(1, wait)),
-                "left": until - now,
-            }
-        if until := max(ahead(self._heard), ahead(board.get("busyUntil"))):
-            since = self._heard_at if self._heard >= until else now
-            part = min(1, (until - now) / max(1, until - since))
+            if own and own["cooldownUntil"] >= until:
+                wait = own["cooldownUntil"] - own["endsAt"]
+            part = min(1, (until - now) / max(1, wait))
+            return {"state": "waiting", "id": own.get("id", ""), "part": part, "left": until - now}
+        if until := self._ahead_of(self._busy[0]):
+            part = min(1, (until - now) / max(1, until - self._since))
             return {"state": "busy", "part": part, "left": until - now}
         return {"state": "ready"}
 
@@ -324,7 +378,8 @@ class Soundboard(QObject):
         if self._open and (left := phase.get("left")):
             if phase["state"] == "waiting":  # Its words change with each second of it.
                 left -= 1000 * (math.ceil(left / 1000) - 1)
-            self._tick.start(math.ceil(left))
+            # The timer stands still in standby, and the server does not.
+            self._tick.start(min(1000, math.ceil(left)))
         else:
             self._tick.stop()
         self.moved.emit()
@@ -353,20 +408,19 @@ class Soundboard(QObject):
             self._say(self._words(phase) + ("" if phase["state"] == "off" else "."))
             return
         self._pressed, self._said = ident, ""
-        ticket = self._reads
+        ticket, asked = self._reads, self._clock()
 
         def answered(data, error, status, headers):
             if ticket != self._reads:
                 return
             self._pressed = ""
-            self._clock(data, headers)
             data = _map(data)
+            said = self._answered(data, headers, asked)
             if error:
                 self._refused(data.get("code"), _number(data.get("retryAfterMs")), error)
             else:
-                now = self._now()
                 times = ("startedAt", "endsAt", "cooldownUntil")
-                self._own = {"id": ident, **_here(data, times, now + (self._offset or 0), now)}
+                self._told_play({"id": ident, **{name: _number(data.get(name)) for name in times}}, said)
             self._changes()
 
         self._ask("POST", "/sounds/play?" + urlencode({"id": ident}), answered)
@@ -375,11 +429,10 @@ class Soundboard(QObject):
     def _refused(self, code, wait, error):
         if 0 < wait < LONGEST:
             if code == "cooldown":
-                self._wait = self._now() + wait
+                self._told_wait(self._now() + wait, self._now())
                 error = f"Ready again in {_seconds(wait)}."
             elif code == "busy":
-                self._heard_at = self._now()
-                self._heard = self._heard_at + wait
+                self._told_busy(self._now() + wait, self._now())
             elif code == "too_many":
                 error = f"That’s a lot of sounds this minute. Try again in {_seconds(wait)}."
         self._say(error)

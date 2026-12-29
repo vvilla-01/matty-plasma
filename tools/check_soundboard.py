@@ -68,7 +68,8 @@ class Server:
                 "limits": {"left": 5, "cooldownMs": 10000},
             }
         elif route == "/sounds/play":
-            doc = {"startedAt": now, "endsAt": now + 1400, "cooldownUntil": now + 11400, "now": now}
+            self.waiting = now + 11400
+            doc = {"startedAt": now, "endsAt": now + 1400, "cooldownUntil": self.waiting, "now": now}
         elif path == "/me/profile":
             title = body["motd"] if body else "A first trip to the surface"
             doc = {"available": True, "motd": title, "isPublic": True}
