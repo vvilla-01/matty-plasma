@@ -337,6 +337,10 @@ class Config:
     def resume_file(self):
         return self.path.with_name("last-session")
 
+    @property
+    def dismissed_file(self):
+        return self.path.with_name("dismissed-notifications")
+
     def _logins(self):
         # One normalized URL per line. A 0.5 last-session file is already a
         # single-entry list. This private marker is never exported as defaults.

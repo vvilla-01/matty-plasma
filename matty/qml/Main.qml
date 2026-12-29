@@ -37,13 +37,15 @@ C.ApplicationWindow {
     readonly property string callName: routing.callName
     readonly property bool hasPlayback: playback.visible || twitchPlayback.visible || attachmentPlayback.visible
     readonly property bool hasActivity: inCall || hasPlayback
+    // Also the server's own bar, which stands above all of them.
+    readonly property bool hasBars: hasActivity || systemWideBar.visible
     readonly property string attachmentSite: chat.viewer.movie ? chat.viewer.ownerSite : ""
     property Item activityOrigin: null
     readonly property Item focusedBar: {
         if (quitting) return null
         for (let item = activeFocusItem; item; item = item.parent) {
             if (item===streamDock || item===streamTop) return playback
-            if ([callBar,playback,twitchPlayback,attachmentPlayback].includes(item)) return item
+            if ([systemWideBar,callBar,playback,twitchPlayback,attachmentPlayback].includes(item)) return item
         }
         return null
     }
@@ -66,18 +68,27 @@ C.ApplicationWindow {
             activityOrigin=activeFocusItem===contentItem ? null : activeFocusItem
     }
     function focusActivity() {
-        if (!hasActivity) return
+        if (!hasBars) return
         rememberActivityOrigin()
         if (attachmentPlayback.visible) attachmentPlayback.focusControls()
         else aboveAttachment()
     }
-    // Top to bottom: the call, one live player, a chat video.
+    function readSystemWide() { systemWideBar.showWhole() }
+    // Top to bottom: the server's notification, the call, one live player, a chat video.
     readonly property Item liveBar: playback.visible ? playback : twitchPlayback.visible ? twitchPlayback : null
     function showSounds(item) { soundboard.openFrom(item) }
-    function aboveLive() { if (inCall) callBar.enter() }
+    function aboveCall() { if (systemWideBar.visible) systemWideBar.focusControls() }
+    function aboveLive() {
+        if (inCall) callBar.enter()
+        else aboveCall()
+    }
     function aboveAttachment() {
         if (liveBar) liveBar.focusControls()
         else aboveLive()
+    }
+    function belowSystemWide() {
+        if (inCall) callBar.enter()
+        else belowCall()
     }
     function belowCall() {
         if (liveBar) liveBar.focusControls()
@@ -115,6 +126,7 @@ C.ApplicationWindow {
             if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(event.key)) click()
             else if ([Qt.Key_Left,Qt.Key_Right].includes(event.key)) callBar.step(action,event.key===Qt.Key_Right)
             else if (event.key===Qt.Key_Down) ui.belowCall()
+            else if (event.key===Qt.Key_Up) ui.aboveCall()
             else if ([Qt.Key_Escape,Qt.Key_Close,Qt.Key_Back].includes(event.key)) ui.returnFromActivity()
             else return
             event.accepted=true
@@ -482,6 +494,7 @@ C.ApplicationWindow {
         visible: !ui.launching
         anchors.fill: parent
         spacing: 0
+        SystemWideBar { id: systemWideBar; Layout.fillWidth: true }
         ShareBar { Layout.fillWidth: true }
         RowLayout {
             id: callBar

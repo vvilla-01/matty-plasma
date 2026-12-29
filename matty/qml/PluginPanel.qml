@@ -111,7 +111,7 @@ FocusScope {
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
-                    if (ui.hasActivity) ui.focusActivity()
+                    if (ui.hasBars) ui.focusActivity()
                 } else if (event.key === Qt.Key_Down) root.firstFocus()
                 else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
             } else if (account.visible) {
@@ -147,7 +147,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.tv ? ui.tvSafe : Math.round(14 * root.u)
-        anchors.topMargin: !root.tv ? anchors.margins : (ui.hasActivity ? 8*root.u : ui.tvSafe)
+        anchors.topMargin: !root.tv ? anchors.margins : (ui.hasBars ? 8*root.u : ui.tvSafe)
         anchors.bottomMargin: root.compact ? 15*root.u : anchors.margins
         spacing: (root.compact ? 6 : 10) * root.u
         RowLayout {
