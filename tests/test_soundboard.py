@@ -133,10 +133,10 @@ class Board(unittest.TestCase):
         self.assertEqual((self.board.sounds, self.board.trouble), ([], "The soundboard is off."))
 
     def test_play_wait_and_somebody_elses_sound(self):
-        with patch("matty.soundboard.time.time", return_value=1000.0):
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
             self.shown()
         now = 5_000_000  # On the server's clock, which is not this computer's.
-        clock = patch("matty.soundboard.time.time", return_value=1000.0)
+        clock = patch("matty.soundboard.time.clock_gettime", return_value=1000.0)
         time_now = clock.start()
         self.addCleanup(clock.stop)
         ident = "0000000000000001"
@@ -164,6 +164,240 @@ class Board(unittest.TestCase):
         self.p.event(PREFIX + "sound", {"busyUntil": now * 1000})
         self.assertEqual(self.state(), "ready")
 
+    def test_a_wait_of_a_second_is_one_whatever_the_clocks_say(self):
+        clock = patch("matty.soundboard.time.clock_gettime", return_value=1000.0)
+        local = clock.start()
+        self.addCleanup(clock.stop)
+        ident = "0000000000000001"
+        # Two hours off, with a plugin that says what time it has, and with one that does not.
+        for tells, ahead in ((True, 7_200_000), (True, -900_000), (False, 7_200_000), (False, 0)):
+
+            def at(ms=0, offset=ahead):
+                return local.return_value * 1000 + offset + ms
+
+            def told(tells=tells, at=at):
+                return {"now": at()} if tells else {}
+
+            # Up to 4.12.0 the answer's date has to do, which has whole seconds.
+            date = formatdate(at() // 1000, usegmt=True)
+            sounds = {k: v for k, v in self.sounds.items() if k != "now"} | told()
+            with self.subTest(tells=tells, ahead=ahead):
+                self.board.show(True)
+                self.api.resolve("/sounds", sounds, date=date)
+                self.board.play(ident)
+                times = {"startedAt": at(), "endsAt": at(2000), "cooldownUntil": at(3000)}
+                self.api.resolve("/sounds/play?id=" + ident, times | told(), date=date)
+                self.assertEqual(self.state(), "playing")
+                self.assertAlmostEqual(self.board.phase["left"], 2000, delta=1)
+                self.assertEqual(self.board._tick.interval(), 1000)
+                local.return_value += 2
+                self.p.event(PREFIX + "sound", {"busyUntil": at(250)} | told())
+                self.assertEqual((self.state(), self.board.note), ("waiting", "Ready again in 1 second"))
+                self.assertAlmostEqual(self.board.phase["part"], 1, delta=0.01)
+                local.return_value += 0.99
+                self.assertEqual(self.state(), "waiting")
+                local.return_value += 0.02
+                self.assertEqual(self.state(), "ready")
+                self.assertEqual(self.reads(), 0)
+                self.board.show(False)
+
+    def test_the_clock_wakes_only_for_what_changes(self):
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.shown()
+            self.assertFalse(self.board._tick.isActive())
+            now = self.sounds["now"]
+            self.board.read()
+            self.api.resolve("/sounds", dict(self.sounds, cooldownUntil=now + 2400))
+            self.assertEqual(
+                (self.board.note, self.board._tick.interval()), ("Ready again in 3 seconds", 400)
+            )
+            local.return_value += 0.4
+            self.board._tick.timeout.emit()
+            self.assertEqual(
+                (self.board.note, self.board._tick.interval()), ("Ready again in 2 seconds", 1000)
+            )
+            local.return_value += 2
+            self.board._tick.stop()
+            self.board._tick.timeout.emit()
+            self.assertEqual((self.state(), self.board._tick.isActive()), ("ready", False))
+
+    def test_a_sound_from_another_device_is_a_wait_here_too(self):
+        """The event tells it, so nothing is asked. It is on no tile, whatever was played here before."""
+        ident = "0000000000000001"
+        limits = dict(self.sounds["limits"], cooldownMs=1000)
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000, limits=limits))
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 6000, "cooldownUntil": 7000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            local.return_value += 60
+            self.p.event(PREFIX + "sound", {"busyUntil": 67250, "cooldownUntil": 68000, "now": 65000})
+            phase = {"state": "waiting", "id": "", "part": 1, "left": 3000}
+            self.assertEqual(self.board.phase, phase)
+            local.return_value += 1
+            # They moved to another channel, and the server stopped it.
+            self.p.event(PREFIX + "sound", {"busyUntil": 66250, "cooldownUntil": 67000, "now": 66000})
+            self.assertEqual(self.board.phase, dict(phase, left=1000))
+            local.return_value += 1
+            self.assertEqual(self.state(), "ready")
+            self.p.event(PREFIX + "sound", {"busyUntil": 69250, "cooldownUntil": 0, "now": 67000})
+            self.assertEqual((self.state(), self.reads()), ("busy", 0))
+
+    def test_the_tiles_wait_for_the_answer_to_a_press(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.play(ident)
+            self.p.event(PREFIX + "sound", {"busyUntil": 7250, "cooldownUntil": 8000, "now": 5000})
+            self.assertEqual(self.state(), "ready")
+            times = {"startedAt": 5000, "endsAt": 7000, "cooldownUntil": 8000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.assertEqual((self.state(), self.board.phase["left"]), ("playing", 2000))
+
+    def test_an_old_plugin_tells_of_a_sound_before_the_first_board(self):
+        """Nothing told its clock yet, so the board is read once more."""
+        sounds = {k: v for k, v in self.sounds.items() if k != "now"}
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
+            self.board.show(True)
+            self.p.event(PREFIX + "sound", {"busyUntil": 11250})
+            self.api.resolve("/sounds", sounds, date=formatdate(5, usegmt=True))
+            self.assertEqual((self.state(), self.reads()), ("ready", 1))
+            self.api.resolve("/sounds", dict(sounds, busyUntil=11250), date=formatdate(5, usegmt=True))
+            self.assertEqual((self.state(), self.reads()), ("busy", 0))
+
+    def test_an_old_plugin_stops_a_sound_early(self):
+        """Its event does not say when it was said, and came quicker than the answer to the press."""
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.shown()
+            self.board.play(ident)
+            local.return_value += 0.04
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            local.return_value += 0.985
+            self.p.event(PREFIX + "sound", {"busyUntil": 6250})
+            local.return_value += 0.02
+            self.assertEqual(self.state(), "waiting")
+            self.assertAlmostEqual(self.board.phase["left"], 995, delta=1)
+
+    def test_own_sound_that_the_server_stopped(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.shown()
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.p.event(PREFIX + "sound", {"busyUntil": 9250, "now": 5000})
+            self.assertEqual((self.state(), self.reads()), ("playing", 0))
+            local.return_value += 1
+            # They were muted after a second of it.
+            self.p.event(PREFIX + "sound", {"busyUntil": 6250, "now": 6000})
+            self.assertEqual((self.state(), self.board.phase["left"]), ("waiting", 1000))
+            self.assertEqual(self.reads(), 1)
+
+    def test_the_date_cuts_nothing_short(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
+            self.shown()
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.board.read()
+            sounds = {k: v for k, v in self.sounds.items() if k != "now"} | {"cooldownUntil": 10000}
+            self.api.resolve("/sounds", sounds, date=formatdate(5, usegmt=True))
+            self.p.event(PREFIX + "sound", {"busyUntil": 9250})
+            self.assertEqual((self.state(), self.board.phase["left"]), ("playing", 4000))
+            self.assertEqual(self.reads(), 0)
+
+    def test_words_that_overtook_each_other(self):
+        """The events and the answers come by two ways. Either can be held up."""
+        ident = "0000000000000001"
+        path = "/sounds/play?id=" + ident
+        times = {"startedAt": 5000, "endsAt": 7000, "cooldownUntil": 8000, "now": 5000}
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.read()
+            self.board.play(ident)
+            local.return_value += 0.9
+            self.api.resolve(path, {name: value + 900 for name, value in times.items()})
+            # The end of the sound before this one, told 900 ms ago.
+            local.return_value += 0.1
+            self.p.event(PREFIX + "sound", {"busyUntil": 5250, "now": 5000})
+            self.assertEqual(self.state(), "playing")
+            self.assertAlmostEqual(self.board.phase["left"], 1900, delta=1)
+            # The board that was asked for first is from before the sound began.
+            local.return_value += 0.1
+            self.api.resolve("/sounds", dict(self.sounds, now=5890))
+            self.assertEqual((self.state(), self.reads()), ("playing", 1))
+            # One that took long does not make the wait longer.
+            local.return_value += 2
+            self.api.resolve("/sounds", dict(self.sounds, now=6200, cooldownUntil=8900))
+            self.assertEqual((self.state(), self.board.note), ("waiting", "Ready again in 1 second"))
+            self.assertAlmostEqual(self.board.phase["left"], 800, delta=1)
+            local.return_value += 0.81
+            self.assertEqual(self.state(), "ready")
+
+    def test_a_sound_stopped_before_its_answer_came(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.play(ident)
+            local.return_value += 0.3
+            self.p.event(PREFIX + "sound", {"busyUntil": 5550, "now": 5300})
+            local.return_value += 0.05
+            times = {"startedAt": 5020, "endsAt": 7020, "cooldownUntil": 8020, "now": 5020}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.assertEqual(self.state(), "waiting")
+            self.assertAlmostEqual(self.board.phase["left"], 950, delta=1)
+
+    def test_own_sound_stopped_while_the_board_is_closed(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.board.read()
+            self.api.resolve("/sounds", dict(self.sounds, now=5000, cooldownUntil=10000))
+            self.board.show(False)
+            local.return_value += 1
+            self.p.event(PREFIX + "sound", {"busyUntil": 6250, "now": 6000})
+            self.assertEqual((self.state(), self.board.phase["left"], self.reads()), ("waiting", 1000, 0))
+            local.return_value += 1
+            self.assertEqual(self.state(), "ready")
+
+    def test_the_clock_of_the_server_is_set(self):
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=9_000_000, busyUntil=9_005_000))
+            self.assertEqual(self.state(), "busy")
+            for now in (5_000_000, 12_000_000):
+                local.return_value += 1
+                self.board.read()
+                self.api.resolve("/sounds", dict(self.sounds, now=now, busyUntil=0))
+                self.assertEqual(self.state(), "ready")
+                self.p.event(PREFIX + "sound", {"busyUntil": now + 2000, "now": now})
+                self.assertEqual((self.state(), self.board.phase["left"]), ("busy", 2000))
+
+    def test_the_bar_is_right_again_after_standby(self):
+        """A timer stands still in standby. So it never waits for long."""
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 11000, "cooldownUntil": 12000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.assertEqual(self.board._tick.interval(), 1000)
+            local.return_value += 3600
+            self.board._tick.timeout.emit()
+            self.assertEqual(self.state(), "ready")
+
     def test_refusals(self):
         self.shown()
         path = "/sounds/play?id=0000000000000003"
@@ -176,6 +410,7 @@ class Board(unittest.TestCase):
             refusal = {"code": code, "error": "x", "retryAfterMs": wait}
             self.api.resolve(path, refusal, "The sound has been deleted.", 429)
             self.assertEqual((self.board.said, self.board.pressed), (said, ""))
+            self.sounds["now"] += 1000
             self.api.resolve("/sounds", self.sounds)
         self.assertEqual(self.told, [])
 
@@ -236,19 +471,29 @@ class Board(unittest.TestCase):
 
     def test_sound_of_somebody_else_before_the_board_was_read(self):
         """Without an answer, the server's clock and what it allows are not known."""
-        self.p.event(PREFIX + "sound", {"busyUntil": time.time() * 1000 + 5000})
-        self.assertEqual((self.state(), self.board.loaded), ("ready", False))
-        self.board.show(True)
-        self.assertFalse(self.board.loaded)
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.p.event(PREFIX + "sound", {"busyUntil": 6000})
+            self.assertEqual((self.state(), self.board.loaded), ("ready", False))
+            self.board.show(True)
+            self.assertFalse(self.board.loaded)
+            # A plugin after 4.12.0 says what time it has with the sound.
+            local.return_value += 0.1
+            self.p.event(PREFIX + "sound", {"busyUntil": 5000, "now": 2000})
+            # The board was read a moment before that.
+            self.api.resolve("/sounds", dict(self.sounds, now=1990))
+            self.assertEqual((self.state(), self.board.phase["left"]), ("busy", 3000))
+            local.return_value += 3
+            self.p.event(PREFIX + "sound", {"busyUntil": 5000, "now": 5000})
+            self.assertEqual(self.state(), "ready")
 
     def test_unopened_board_knows_its_own_wait(self):
         path = "/sounds/play?id=0000000000000001"
-        now = time.time() * 1000
+        now, local = time.time() * 1000, time.clock_gettime(time.CLOCK_BOOTTIME)
         answer = {"startedAt": now, "endsAt": now + 1000, "cooldownUntil": now + 60000}
         self.board.play("0000000000000001")
         self.api.resolve(path, answer, date=formatdate(now / 1000, usegmt=True))
         self.assertEqual(self.state(), "playing")
-        with patch("matty.soundboard.time.time", return_value=now / 1000 + 5):
+        with patch("matty.soundboard.time.clock_gettime", return_value=local + 5):
             self.board.play("0000000000000001")
         self.assertRegex(self.told[-1], r"^Ready again in 5[4-6] seconds\.$")
         self.assertFalse(any(c[0] == "POST" for c in self.api.calls))

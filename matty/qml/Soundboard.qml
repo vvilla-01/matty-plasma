@@ -13,6 +13,9 @@ C.Dialog {
     readonly property real u: ui.scale
     readonly property var sounds: plugin.soundboard
     readonly property var phase: sounds.phase
+    // How much of the reader's sound has played, or is left of their wait. Told when one of
+    // them begins and with each second of a wait, and in between it runs on with the picture.
+    property real part: 0
     readonly property bool keysOffered: !tv && shortcuts.offered
     readonly property bool searching: sounds.sounds.length >= 9
     readonly property var rows: {
@@ -48,6 +51,15 @@ C.Dialog {
         if (origin?.visible && origin.enabled) origin.forceActiveFocus(Qt.TabFocusReason)
         origin = null
     }
+    onPhaseChanged: {
+        run.stop()
+        part = phase.part || 0
+        if (!visible || !phase.left) return
+        run.to = phase.state === "playing" ? 1 : 0
+        run.duration = phase.left
+        run.start()
+    }
+    NumberAnimation { id: run; target: board; property: "part" }
     Connections {
         target: board.sounds
         function onChanged() { if (board.visible && !board.sounds.available) board.close() }
@@ -206,12 +218,13 @@ C.Dialog {
                     border.width: tile.lit ? Math.ceil((board.tv ? 3 : 2)*board.u) : 1
                     Rectangle {
                         // How far the sound is, or how much of the wait after it is left.
+                        objectName: "soundboardPart"
                         visible: tile.own && board.phase.part !== undefined
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
                         anchors.margins: face.border.width
                         height: Math.ceil(4*board.u)
-                        width: (parent.width-2*face.border.width)*(board.phase.part || 0)
+                        width: visible ? (parent.width-2*face.border.width)*board.part : 0
                         radius: height/2
                         color: tile.sounding ? ui.accent : ui.muted
                     }
