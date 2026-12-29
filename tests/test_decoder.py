@@ -20,7 +20,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 
-from matty import decoder, live
+from matty import decode_worker, decoder, live
 from matty.picture_encoding import avif_ready
 from matty.picture_info import probe
 
@@ -351,6 +351,28 @@ class Confinement(unittest.TestCase):
         self.assertFalse(
             env.keys() - {"PATH", "HOME", "LC_ALL", "QT_QPA_PLATFORM", "LD_LIBRARY_PATH", "PYTHONPATH"}
         )
+
+    def test_the_picture_helper_compiles_no_patterns(self):
+        """SELinux refuses the memory for it, and would write that down at every start of the TV home."""
+
+        class Stop(Exception):
+            pass
+
+        def pictures(_link):
+            seen.append(os.environ.get("QT_ENABLE_REGEXP_JIT"))
+            raise Stop
+
+        seen = []
+        with (
+            patch.dict(os.environ),
+            patch.object(decode_worker.socket, "socket"),
+            patch.object(decode_worker.os, "dup", return_value=0),
+            patch.object(decode_worker, "Pictures", pictures),
+            self.assertRaises(Stop),
+        ):
+            os.environ.pop("QT_ENABLE_REGEXP_JIT", None)
+            decode_worker.main(["pictures"])
+        self.assertEqual(seen, ["0"])
 
     def test_live_messages_are_checked(self):
         heard = []

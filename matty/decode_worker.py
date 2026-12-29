@@ -244,6 +244,8 @@ def main(args, read=()):
         play(read)
     if args != ["pictures"]:
         return 1
+    # Qt reads an SVG with patterns. It would compile them to machine code, which this process may never run.
+    os.environ["QT_ENABLE_REGEXP_JIT"] = "0"
     with socket.socket(fileno=os.dup(0)) as link:
         pictures = Pictures(link)
         confine(read=read, memory=2048 * MIB, output=4 * PIXELS)
