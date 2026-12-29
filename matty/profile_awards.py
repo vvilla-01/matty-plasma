@@ -5,6 +5,8 @@ from datetime import datetime
 COINS = ("streamed", "snooped", "podium", "thumbs", "channel")
 MAX_ROWS = 64
 MAX_BESIDE = 8
+# The streamers somebody is the biggest fan of who are named before "and 3 more".
+MAX_NAMED = 6
 
 
 def _text(value):
@@ -62,6 +64,18 @@ def _coin(family, tier):
     return f"ach_{family if family in COINS else 'channel'}_{5 if studs else tier}", studs
 
 
+def _badge(row):
+    """The picture, studs and place of an award beside a name, and no picture for an unknown kind."""
+    kind, rank = row.get("kind"), _number(row.get("rank"))
+    if kind in ("alltime", "month", "past") and rank in (1, 2, 3):
+        return f"stream_{'monthly' if kind == 'month' else kind}_{rank}", 0, rank
+    if kind == "ach" and _text(row.get("family")) and _number(row.get("tier")):
+        return *_coin(row["family"], row["tier"]), 0
+    single = dict(snooper="snoop_alltime_1", clipper="clip_best", fan="fan_biggest")
+    art = single.get(kind, "") if isinstance(kind, str) else ""
+    return art, 0, 1 if art else 0
+
+
 def beside(rows):
     """The awards somebody shows next to their name, in the server's order.
 
@@ -70,14 +84,7 @@ def beside(rows):
     """
     result = []
     for row in _items(rows, MAX_BESIDE):
-        kind, rank, studs = row.get("kind"), _number(row.get("rank")), 0
-        art = {"snooper": "snoop_alltime_1", "clipper": "clip_best", "fan": "fan_biggest"}.get(
-            kind if isinstance(kind, str) else "", ""
-        )
-        if kind in ("alltime", "month", "past") and rank in (1, 2, 3):
-            art = f"stream_{'monthly' if kind == 'month' else kind}_{rank}"
-        elif kind == "ach" and _text(row.get("family")) and _number(row.get("tier")):
-            art, studs = _coin(row["family"], row["tier"])
+        art, studs, _ = _badge(row)
         if art:
             result.append(dict(art=art, studs=studs, label=_text(row.get("label"))))
     return result
@@ -106,8 +113,10 @@ def profile_awards(rows, labels, fan):
             art = f"stream_past_{rank}"
             add(f"past {rank}", title, art, _by_year(months), rank=rank, count=len(months), says=says)
 
-    rows = [row for row in _items(rows) if _text(row.get("title"))]
+    # One for each streamer somebody is the biggest fan of, so there can be many.
+    rows = [row for row in _items(rows, 512) if _text(row.get("title"))]
     fans = [row for row in rows if row.get("kind") == "fan"]
+    hours = [_plural(_number(row.get("hours")), "hour") for row in fans]
     for row in rows:
         title, kind, key = _text(row["title"]), row.get("kind"), _text(row.get("id"))
         rank = _number(row.get("rank"))
@@ -126,17 +135,19 @@ def profile_awards(rows, labels, fan):
             clips = _plural(_number(row.get("clips")), "clip")
             add(key, title, "clip_best", f"All time · {votes} on {clips}", rank=rank)
         elif kind == "fan":
-            hours = [_plural(_number(one.get("hours")), "hour") for one in fans]
             if len(fans) == 1:
                 add("fan", title, "fan_biggest", hours[0] + " watching", rank=rank)
             elif row is fans[0]:
                 # The biggest fan of more than one streamer has one square for all of them.
                 names = [_text(one.get("streamer")) or _text(one["title"]) for one in fans]
+                whom = [f"{name} · {time}" for name, time in zip(names, hours)]
+                if len(whom) > MAX_NAMED:
+                    whom[MAX_NAMED - 1 :] = [f"and {len(whom) - MAX_NAMED + 1} more"]
                 add(
                     "fan",
                     f"Biggest fan of {len(fans)} streamers",
                     "fan_biggest",
-                    "\n".join(f"{name} · {time}" for name, time in zip(names, hours)),
+                    "\n".join(whom),
                     rank=1,
                     count=len(fans),
                 )
@@ -155,11 +166,13 @@ def profile_awards(rows, labels, fan):
         else:
             add(key, title, rank=rank)
     if not result:
+        # What they show beside their name, until there is more.
         for record in _items(labels):
-            add("", _text(record.get("label")))
+            art, studs, rank = _badge(record)
+            add("", _text(record.get("label")), art, rank=rank, studs=studs)
     name = _text(fan.get("fan"))
     if name:
-        hours = _plural(_number(fan.get("hours")), "hour")
+        watched = _plural(_number(fan.get("hours")), "hour")
         who = dict(id=_text(fan.get("fanId")), username=name)
-        add("own fan", "Biggest fan", "fan_biggest", f"{name} · {hours}", rank=1, fan=who)
+        add("own fan", "Biggest fan", "fan_biggest", f"{name} · {watched}", rank=1, fan=who)
     return result

@@ -14,6 +14,8 @@ Item {
     property color ground: ui.subtle
     readonly property alias rows: squares
     readonly property alias about: words
+    // One was chosen, or what the chosen one says has another height: time to bring both into view.
+    signal reading(Item square)
     readonly property string text: records.map(r => r.says).join("\n")
     readonly property real unit: ui.scale
     // Three months won are three awards. Their own biggest fan isn't one of theirs.
@@ -28,6 +30,28 @@ Item {
     readonly property real side: alone ? least : Math.floor((width - (across - 1) * gap) / across)
     visible: records.length > 0
     implicitHeight: alone ? Math.max(side, words.height) : words.y + words.height
+    onImplicitHeightChanged: {
+        const square = squares.itemAt(current)
+        if (square?.activeFocus) reading(square)
+    }
+
+    function choose(square) {
+        // From the records: the square may not have heard of new ones yet.
+        chosen = records[square.index]?.key || ""
+        reading(square)
+    }
+    // As many squares as records, one by one: the others stay, and so does the focus on one.
+    function fit() {
+        let focused = false
+        for (let i = 0; i < squares.count; ++i) focused = focused || !!squares.itemAt(i)?.activeFocus
+        while (places.count < records.length) places.append({place: places.count})
+        while (places.count > records.length) places.remove(places.count - 1)
+        // The award may have moved to another square.
+        if (focused) squares.itemAt(Math.max(0, records.findIndex(r => r.key === chosen)))?.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    onRecordsChanged: fit()
+    Component.onCompleted: fit()
+    ListModel { id: places }
 
     Grid {
         id: grid
@@ -35,8 +59,7 @@ Item {
         spacing: list.gap
         Repeater {
             id: squares
-            // By number, so that new figures don't take the square from under the remote.
-            model: list.records.length
+            model: places
             delegate: T.Button {
                 id: square
                 required property int index
@@ -52,23 +75,25 @@ Item {
                 width: list.side
                 height: width
                 hoverEnabled: !client.bigscreen
-                // There is nothing to choose with only one, but the remote has to get to it.
-                focusPolicy: list.alone && !client.bigscreen ? Qt.NoFocus : Qt.StrongFocus
+                focusPolicy: Qt.StrongFocus
+                // The button's own, which it tells a screen reader.
+                checkable: !list.alone
+                checked: picked
+                autoExclusive: true
                 Accessible.role: list.alone ? Accessible.StaticText : Accessible.RadioButton
                 Accessible.name: award.says || ""
-                Accessible.checkable: !list.alone
-                Accessible.checked: picked
                 C.ToolTip.visible: hovered && !list.alone
                 C.ToolTip.delay: 450
                 C.ToolTip.text: ui.plain([award.title, award.detail].filter(Boolean).join("\n"))
-                onAwardChanged: if (activeFocus) list.chosen = award.key || ""
-                onActiveFocusChanged: if (activeFocus) {
-                    list.chosen = award.key || ""
-                    // Its words as well, once they are in place.
-                    if (list.navigation) Qt.callLater(list.navigation.reveal)
+                onActiveFocusChanged: if (activeFocus) list.choose(square)
+                onClicked: list.choose(square)
+                Keys.onPressed: event => {
+                    if (list.navigation) return list.navigation.navigate(square, event)
+                    if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right) return
+                    const on = (event.key === Qt.Key_Right) !== (Qt.application.layoutDirection === Qt.RightToLeft)
+                    squares.itemAt(index + (on ? 1 : -1))?.forceActiveFocus(Qt.TabFocusReason)
+                    event.accepted = true
                 }
-                onClicked: list.chosen = award.key || ""
-                Keys.onPressed: event => list.navigation?.navigate(square, event)
                 background: Rectangle {
                     radius: Math.round(square.width * .27)
                     color: Qt.alpha(square.tint, (square.award.rank ? .17 : .08) + (square.lit || square.down ? .14 : square.hovered && !list.alone ? .07 : 0))

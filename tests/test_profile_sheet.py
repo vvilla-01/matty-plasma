@@ -116,10 +116,44 @@ class ProfileSheet(unittest.TestCase):
                 self.assertEqual(words(), said)
             # The next profile starts at its first award, and a single one is there with its words.
             self.show("finn")
-            self.assertEqual(ranks.property("chosen"), "")
+            self.assertEqual(ranks.property("current"), 0)
             self.assertEqual(squares("picked"), [False])
             self.assertFalse(self.shown("profileAwardsHeld"))
             self.assertGreater(self.qml("this.about.x", ranks), squares("width")[0])
+
+        self.run_window(probe)
+
+    def test_the_keyboard_keeps_its_award_and_sees_what_it_is_for(self):
+        def probe():
+            rows = [{"title": f"Award {i}", "kind": "other", "id": f"a{i}", "rank": 1} for i in range(14)]
+
+            def held(rows):
+                self.plugin._boards = {"people": {"mara": {"rows": rows}}}
+                self.plugin._notify()
+                QTest.qWait(80)
+                return self.win.activeFocusItem().objectName(), ranks.property("chosen")
+
+            self.win.resize(1000, 560)
+            self.plugin._boards = {"people": {"mara": {"rows": rows}}}
+            self.show()
+            ranks, words = self.child("profileRanks"), self.child("awardWords")
+            view = self.child("profileSheet").property("contentItem")
+            self.assertGreater(words.mapToItem(view, QPointF()).y(), view.height())
+            self.qml("this.rows.itemAt(0).forceActiveFocus()", ranks)
+            for key, i in ((Qt.Key_Tab, 1), (Qt.Key_Right, 2), (Qt.Key_Left, 1), (Qt.Key_Space, 1)):
+                QTest.keyClick(self.win, key)
+                QTest.qWait(60)
+                square = self.win.activeFocusItem()
+                self.assertEqual(
+                    (square.objectName(), square.property("checked")), (f"profileAward-{i}", True)
+                )
+                bottom = words.mapToItem(view, QPointF()).y() + words.height()
+                self.assertLessEqual(bottom, view.height())
+            # The award keeps the focus wherever it goes, and the first one gets it when it is gone.
+            self.assertEqual(held(rows[1:]), ("profileAward-0", "a1"))
+            self.assertEqual(held(rows), ("profileAward-1", "a1"))
+            self.assertEqual(held(rows[:3]), ("profileAward-1", "a1"))
+            self.assertEqual(held(rows[4:]), ("profileAward-0", "a4"))
 
         self.run_window(probe)
 

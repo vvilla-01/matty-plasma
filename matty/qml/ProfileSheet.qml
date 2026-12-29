@@ -201,11 +201,15 @@ ExtraSheet {
             if (item === sheet.tvCloseButton) return
             // A live update can move an action below the fold, hide it
             // or take the award the remote was on.
-            if (groups().some(row => row.includes(item))) {
-                // What an award is for stands under them all.
-                if (item.award) sheet.reveal(awardsEnd)
-                sheet.reveal(item)
-            } else sheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
+            if (!groups().some(row => row.includes(item))) sheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
+            else if (item.award) showAward(item)
+            else sheet.reveal(item)
+        }
+        // With what it is for, which stands under them all.
+        function showAward(square) {
+            if (!sheet.opened || !square) return
+            sheet.reveal(awardsEnd)
+            sheet.reveal(square)
         }
         onPositioningComplete: if (client.bigscreen && sheet.opened) Qt.callLater(reveal)
 
@@ -844,6 +848,7 @@ ExtraSheet {
                     records: plugin.profileAwards
                     ground: sheet.cardFace
                     navigation: client.bigscreen ? body : null
+                    onReading: square => Qt.callLater(body.showAward, square)
                     onRecordsChanged: if (client.bigscreen && sheet.opened) Qt.callLater(body.reveal)
                 }
             }

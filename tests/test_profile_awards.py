@@ -92,6 +92,11 @@ class Awards(unittest.TestCase):
         awards = profile_awards([fan("Dave", 41), clipper, fan("Erin", 1)], [], {})
         self.assertEqual([a["title"] for a in awards], ["Biggest fan of 2 streamers", "Best Clipper"])
         self.assertEqual((awards[0]["count"], awards[0]["detail"]), (2, "Dave · 41 hours\nErin · 1 hour"))
+        # Of many, the first are named. All of them count, and nothing after them is lost.
+        many = [fan(f"S{i}", 40 - i) for i in range(30)]
+        awards = profile_awards([*many, clipper], [], {})
+        self.assertEqual([a["count"] for a in awards], [30, 1])
+        self.assertEqual(awards[0]["detail"].split("\n")[4:], ["S4 · 36 hours", "and 25 more"])
 
     def test_every_tier_uses_packaged_art_and_studs(self):
         for glyph in COINS:
@@ -114,7 +119,21 @@ class Awards(unittest.TestCase):
         self.assertEqual(awards[1]["art"], "ach_channel_5")
         self.assertEqual(len(awards[1]["title"]), 160)
         self.assertNotIn(mark, str(awards))
-        self.assertEqual(profile_awards([], [dict(label="Summary")], {})[0]["title"], "Summary")
+
+    def test_until_the_boards_are_read_there_are_the_awards_beside_the_name(self):
+        shown = [
+            dict(kind="alltime", rank=2, label="2nd for airtime, all time"),
+            dict(kind="ach", family="thumbs", tier=7, label="100 thumbs up"),
+            dict(kind="hologram", label="Summary"),
+        ]
+        self.assertEqual(
+            [(a["title"], a["art"], a["rank"], a["studs"]) for a in profile_awards([], shown, {})],
+            [
+                ("2nd for airtime, all time", "stream_alltime_2", 2, 0),
+                ("100 thumbs up", "ach_thumbs_5", 0, 2),
+                ("Summary", "", 0, 0),
+            ],
+        )
 
 
 class AwardsBesideNames(unittest.TestCase):
