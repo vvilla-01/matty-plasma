@@ -87,23 +87,36 @@ def run(*_):
     def header(with_banner):
         card = win.findChild(QObject, "profileHeader")
         banner = win.findChild(QObject, "profileBanner")
-        fade = win.findChild(QObject, "profileFade")
         assert card.property("hasBanner") == with_banner
-        assert banner.isVisible() == fade.isVisible() == with_banner
+        assert banner.isVisible() == with_banner
+        # Three wide by one high from edge to edge, with a picture or in the person's color.
+        assert banner.width() == card.width() == win.findChild(QObject, "profileBody").width()
+        assert abs(banner.height() - card.width() / 3) <= 1
         if with_banner:
             # The banner comes back from the separate picture process.
             assert settled(lambda: banner.property("ready"))
-            assert banner.size() == fade.size() == card.size()
-        for name in ("profileAvatar", "profileName", "profileHandle", "profileClock"):
+        band = win.findChild(QObject, "profileBand")
+        view = win.findChild(QObject, "profileSheet").property("contentItem")
+        if view.property("contentItem").property("contentY") < 1:
+            assert band.isVisible() and band.size() == banner.size()
+
+        def place(name):
             item = win.findChild(QObject, name)
-            if name == "profileClock" and not item.isVisible():
-                continue
             assert item.isVisible(), name
             point = item.mapToItem(card, QPointF())
             assert 0 <= point.x() <= card.width() - item.width() + 1, name
-            assert 0 <= point.y() <= card.height() - item.height() + 1, name
-        ink = win.findChild(QObject, "profileName").property("color")
-        assert (ink == Qt.white) == with_banner  # otherwise the person's own color
+            return item, point.y()
+
+        avatar, top = place("profileAvatar")
+        assert top < banner.height() < top + avatar.height() <= card.height()
+        # Who they are is read on the sheet itself, never on a picture.
+        for name in ("profileName", "profileHandle", "profileClock"):
+            if name == "profileClock" and not win.findChild(QObject, name).isVisible():
+                continue
+            assert place(name)[1] >= card.height() - 1, name
+        if win.findChild(QObject, "profileStatusBubble").isVisible():
+            bubble, top = place("profileStatusBubble")
+            assert banner.height() <= top <= card.height() - bubble.height() + 1
 
     def opening_focus():
         # New details can arrive well after the initial selection. Keep the
@@ -129,11 +142,23 @@ def run(*_):
         header(False)
         QTest.keyClick(win, Qt.Key_Escape)
         QTest.qWait(360)
-        print("PASS — Message initially focused, late banner, overlaid identity and no-banner fallback")
+        print("PASS — Message initially focused, late banner, identity under it and no-banner fallback")
 
     def own_actions():
         focused("profileClose")
         focused("changeProfilePicture", Qt.Key_Down)
+        focused("profileBannerMenu", Qt.Key_Right)
+        remote_ok()
+        menu = win.findChild(QObject, "profileBannerActions")
+        assert menu.property("visible")
+        assert win.activeFocusItem().objectName() == "profileSetBanner"
+        QTest.keyClick(win, Qt.Key_Down)
+        assert win.activeFocusItem().objectName() == "profileAdjustBanner"
+        QTest.keyClick(win, Qt.Key_Escape)
+        QTest.qWait(300)
+        assert not menu.property("visible")
+        focused("profileBannerMenu")
+        focused("profileStatus", Qt.Key_Down)
         if win.findChild(QObject, "expandProfileBio").property("visible"):
             focused("expandProfileBio", Qt.Key_Down)
         focused("profilePresence", Qt.Key_Down)
@@ -144,14 +169,16 @@ def run(*_):
         QTest.qWait(300)
         assert not menu.property("visible")
         focused("profilePresence")
-        focused("profileStatus", Qt.Key_Right)
-        focused("profileSetBanner", Qt.Key_Down)
-        focused("profileEdit", Qt.Key_Left)
-        focused("profilePresence", Qt.Key_Up)
+        focused("profileEdit", Qt.Key_Down)
+        focused("profileLook", Qt.Key_Down)
+        focused("profilePlugins", Qt.Key_Down)
+        focused("profileAdmin", Qt.Key_Down)
+        focused("profileAward-0", Qt.Key_Down)
+        focused("profileAdmin", Qt.Key_Up)
 
     def guest_actions():
-        # Two activity controls, Message/Mention, a single Manage action
-        # and a long awards list with a paged entry.
+        # Message, Mention and Manage side by side, two activity controls
+        # and a long awards list with a paged entry, short until it is opened.
         uid = "mara"
         plugin._snapshot["people"][uid] = {"live": "demo-stream"}
         plugin._snapshot["streams"] = [{"handle": "demo-stream", "source": "twitch", "twitchLogin": uid}]
@@ -168,24 +195,27 @@ def run(*_):
         qml("ui.profile({id:'mara',username:'mara',first_name:'Mara',status:'online'})")
         QTest.qWait(350)
         focused("profileMessage")
-        focused("watchProfile", Qt.Key_Up)
-        focused("profileSteam", Qt.Key_Right)
-        focused("profileMention", Qt.Key_Down)
         focused("profileMention", Qt.Key_Right)
-        focused("profileMessage", Qt.Key_Left)
-        focused("watchProfile", Qt.Key_Up)
-        focused("profileMessage", Qt.Key_Down)
-        focused("profileMention", Qt.Key_Right)
-        focused("profileManage", Qt.Key_Down)
+        focused("profileManage", Qt.Key_Right)
+        focused("profileMention", Qt.Key_Left)
+        focused("watchProfile", Qt.Key_Down)
+        focused("profileMention", Qt.Key_Up)  # the column is kept past the short rows
+        focused("watchProfile", Qt.Key_Down)
+        focused("profileSteam", Qt.Key_Down)
         focused("profileAward-0", Qt.Key_Down)
         assert focused("profileAward-0", Qt.Key_Right).property("page") == 1
-        focused("profileManage", Qt.Key_Up)
-        focused("profileMention", Qt.Key_Up)
-        focused("profileManage", Qt.Key_Down)
-        for i in range(len(rows)):
+        focused("profileSteam", Qt.Key_Up)
+        for i in range(3):
             focused(f"profileAward-{i}", Qt.Key_Down)
+        focused("profileMoreAwards", Qt.Key_Down)
         focused("profileClose", Qt.Key_Down)
-        focused("profileAward-9", Qt.Key_Up)
+        focused("profileMoreAwards", Qt.Key_Up)
+        remote_ok()
+        focused("profileMoreAwards")
+        focused(f"profileAward-{len(rows) - 1}", Qt.Key_Up)
+        focused("profileMoreAwards", Qt.Key_Down)
+        remote_ok()
+        focused("profileAward-2", Qt.Key_Up)
         plugin._boards = {}
         plugin._notify()
         QTest.qWait(150)

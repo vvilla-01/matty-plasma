@@ -9,7 +9,13 @@ Dialog {
     property int preferred: 480
     // Keep wrapping independent of scrollbar visibility. Otherwise a taller
     // form can make its own width oscillate during Qt's layout pass.
-    readonly property real bodyWidth: Math.max(0, availableWidth - Math.ceil(20 * ui.scale))
+    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - Math.ceil(20 * ui.scale))
+    // No title bar, the content from edge to edge, and on the desktop no
+    // button at the foot: the sheet brings a way to close of its own there.
+    property bool bare: false
+    readonly property real edge: 18 * ui.scale
+    readonly property Flickable flick: view.contentItem as Flickable
+    property bool squareTop: false
     property string primary: ""
     property bool busy: false
     property bool canSubmit: true
@@ -26,15 +32,17 @@ Dialog {
     width: Math.min((client.bigscreen ? Math.max(600,preferred) : preferred) * ui.scale, (parent?.width || 1000) - 30)
     height: Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
-    padding: 18 * ui.scale
+    padding: bare ? 0 : edge
     modal: true
     focus: true
-    closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: busy ? Popup.NoAutoClose : bare && !client.bigscreen ? Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                                                                       : Popup.CloseOnEscape
     onOpened: {
         view.contentItem.contentY = 0
-        if (initialFocus?.visible && initialFocus.enabled) initialFocus.forceActiveFocus(Qt.TabFocusReason)
+        if (initialFocus?.visible && initialFocus.enabled)
+            initialFocus.forceActiveFocus(bare && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason)
         else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
-        else dismiss.takeFocus()
+        else if (dismiss.visible) dismiss.takeFocus()
     }
     function reveal(item) {
         if (!visible || !item) return
@@ -52,18 +60,21 @@ Dialog {
     background: Rectangle {
         color: ui.bg
         border.color: ui.line
-        radius: 12 * ui.scale
+        radius: (sheet.bare ? 16 : 12) * ui.scale
+        topLeftRadius: sheet.squareTop ? 0 : radius
+        topRightRadius: topLeftRadius
     }
     header: Label {
+        visible: !sheet.bare
         color: ui.fg
         text: sheet.title
         textFormat: Text.PlainText
         font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
         font.weight: Font.DemiBold
         elide: Text.ElideRight
-        topPadding: sheet.padding
-        leftPadding: sheet.padding
-        rightPadding: sheet.padding
+        topPadding: sheet.edge
+        leftPadding: sheet.edge
+        rightPadding: sheet.edge
     }
     contentItem: ScrollView {
         id: view
@@ -80,7 +91,9 @@ Dialog {
             parent: view
             visible: customClose.active && view.contentHeight > view.availableHeight + 1
             anchors.right: parent.right
-            height: parent.height
+            anchors.rightMargin: sheet.bare ? Math.round(6 * ui.scale) : 0
+            y: sheet.bare ? Math.round(18 * ui.scale) : 0
+            height: parent.height - y
             width: Math.round(4 * ui.scale)
             radius: width/2
             color: ui.line
@@ -92,6 +105,19 @@ Dialog {
                 radius: width/2
                 color: Qt.alpha(ui.accent,.75)
             }
+        }
+        // The way out of a bare sheet, over whatever scrolls by under it.
+        ActionIcon {
+            objectName: "sheetClose"
+            parent: view
+            z: 2
+            visible: sheet.bare && !client.bigscreen
+            enabled: !sheet.busy
+            anchors { top: parent.top; right: parent.right; margins: Math.round(12 * ui.scale) }
+            glyph: "window-close"
+            tip: qsTr("Close")
+            overPicture: true
+            onClicked: sheet.reject()
         }
         WheelScroll { area: view }
         ColumnLayout {
@@ -111,16 +137,21 @@ Dialog {
         spacing: 8
         ExtraText {
             visible: sheet.error !== ""
-            Layout.leftMargin: sheet.padding
-            Layout.rightMargin: sheet.padding
+            Layout.leftMargin: sheet.edge
+            Layout.rightMargin: sheet.edge
+            Layout.topMargin: sheet.bare ? 8 : 0
+            Layout.bottomMargin: buttons.visible ? 0 : sheet.edge
             text: sheet.error
             color: Kirigami.Theme.negativeTextColor
         }
         RowLayout {
+            id: buttons
+            visible: !sheet.bare || customClose.active
             Layout.fillWidth: true
-            Layout.leftMargin: sheet.padding
-            Layout.rightMargin: sheet.padding
-            Layout.bottomMargin: sheet.padding
+            Layout.leftMargin: sheet.edge
+            Layout.rightMargin: sheet.edge
+            Layout.topMargin: sheet.bare ? Math.round(10 * ui.scale) : 0
+            Layout.bottomMargin: sheet.bare ? Math.round(14 * ui.scale) : sheet.edge
             BusyIndicator {
                 visible: running
                 running: sheet.busy

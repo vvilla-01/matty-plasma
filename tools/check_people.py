@@ -110,7 +110,8 @@ def run(*_):
             key(Qt.Key_Select)
             popup("profileSheet")
             assert "Kathmandu" in obj("profileClock").property("text")
-            assert obj("profileActivity").property("text") == "Live · Voice deafened · Streaming Hades II"
+            assert obj("profileLiveLine").property("text") == "Streaming Hades II · 7 watching"
+            assert obj("profileVoice").property("title") == "In voice, deafened"
             key(Qt.Key_Close)
             popup("profileSheet", False)
             assert focus().startswith("memberEntry-"), focus()

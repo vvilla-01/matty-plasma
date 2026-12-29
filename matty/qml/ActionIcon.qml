@@ -8,6 +8,8 @@ C.ToolButton {
     property bool mediaAction: false
     readonly property bool mediaFace: mediaAction && client.bigscreen
     property bool selected: false
+    // A round button that reads on any picture, a banner's above all.
+    property bool overPicture: false
     property color ink: selected ? ui.accent : ui.fg
     readonly property bool tvFocus: client.bigscreen && activeFocus
     implicitWidth: Math.round((mediaFace ? 52 : client.bigscreen ? 38 : 34) * ui.scale)
@@ -17,14 +19,14 @@ C.ToolButton {
     C.ToolTip.delay: client.bigscreen ? 200 : 450
     Accessible.name: tip
     contentItem: MediaGlyph {
-        tv: control.mediaFace
+        tv: control.mediaFace || control.overPicture
         glyph: control.glyph
-        ink: control.tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : control.ink
+        ink: control.tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : control.overPicture ? "white" : control.ink
     }
     padding: (mediaFace ? 10 : 7) * ui.scale
     background: Rectangle {
-        radius: control.mediaFace ? 11*ui.scale : 6
-        color: control.tvFocus ? ui.accent : control.selected || control.down ? ui.tint :
+        radius: control.overPicture ? width/2 : control.mediaFace ? 11*ui.scale : 6
+        color: control.tvFocus ? ui.accent : control.overPicture ? Qt.rgba(0,0,0,control.down ? .78 : control.hovered ? .66 : .46) : control.selected || control.down ? ui.tint :
                control.mediaFace ? ui.subtle : control.hovered ? Qt.alpha(ui.fg,.08) : "transparent"
         border.width: control.mediaFace ? (control.tvFocus ? Math.ceil(2*ui.scale) : 1)
                                      : control.tvFocus ? 3 : control.visualFocus ? 2 : 0

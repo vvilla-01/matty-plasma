@@ -4,6 +4,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 ## Changes after 0.42.0
 
+- Profiles have a new look, on the desktop and on Bigscreen: the banner from edge to edge, the custom status in a bubble beside the picture, **Message**, **Mention** and **Manage** side by side, the level in a ring, a card for a live stream with **Watch**, and the first three awards with the rest behind **Show all**. Without a banner the top takes the person's own color. On the desktop a click beside a profile closes it. What changes or removes a banner is behind the button on the banner. See [the guide](guide.md#profiles).
 - A server's **System-wide notification** shows as a bar above every page, on the desktop and on Bigscreen, in the colors its administrator chose. It changes at once, opens to the whole text with its links, and can be dismissed where the administrator allows that. See [the guide](guide.md#system-wide-notifications).
 - On Bigscreen, **Up** from the top row of a conversation reaches the controls of a call or a player. **Links and hashtags** also lists links that have a title.
 - The TV home shows the server's emblem from the Matty Plugin instead of the landscape with the moon. It can be an SVG. Each server has its own, and a server without one keeps the landscape.

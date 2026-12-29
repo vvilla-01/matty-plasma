@@ -80,7 +80,8 @@ class Drawn(unittest.TestCase):
             plugin._people_updated()
             QTest.qWait(400)
             self.assertTrue(child(win, "profileRankCard").property("visible"))
-            self.assertEqual(child(win, "profileLevel").property("text"), "Level 7  ·  Rank 2")
+            self.assertEqual(child(win, "profileLevel").property("text"), "Level 7")
+            self.assertEqual(child(win, "profileStanding").property("text"), "Rank 2 · 40 messages")
             shot("profile")
             qml("extraUI.returnToChat()")
 

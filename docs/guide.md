@@ -311,9 +311,13 @@ On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
-For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. Opening another person's profile focuses **Message**. If they have a banner, their avatar, name and presence appear over it. In the admin session list, **Matty on Android** uses the same device label as the Android app.
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In the admin session list, **Matty on Android** uses the same device label as the Android app.
 
-On Bigscreen profiles, use Left and Right within an action row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
+## Profiles
+
+A click on a picture or a name opens that person's profile, with **Message** selected. Your own opens from your picture. There, the bubble beside your picture sets your custom status, and the choices under your name set your presence. The button on the banner changes it, adjusts the part of a GIF that shows, or removes it. For system admins, the button on somebody else's banner removes their banner or their look. A profile shows three awards at first and all of them with **Show all**. On the desktop, Escape, the round button at the top or a click beside the profile closes it.
+
+On Bigscreen, use Left and Right within a row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 

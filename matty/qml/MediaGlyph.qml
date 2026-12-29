@@ -27,6 +27,8 @@ Loader {
         case "transform-crop": return "M6 2 V16 Q6 18 8 18 H22 M18 22 V8 Q18 6 16 6 H2"
         case "plugins": return "M3 5 H8 A3 3 0 1 1 14 5 H19 V10 A3 3 0 1 1 19 16 V21 H14 A3 3 0 1 0 8 21 H3 V16 A3 3 0 1 0 3 10 Z"
         case "mail-attachment": return "M21.5 10.75 L12.5 19.75 A5.834 5.834 0 0 1 4.25 11.5 L12.5 3.25 A3.89 3.89 0 0 1 18 8.75 L9.75 17 A1.945 1.945 0 0 1 7 14.25 L14.5 6.75"
+        case "input-gaming": return "M7 7 H17 C21 7 22 11 22 14 C22 17 21 18.5 19 18.5 C17.5 18.5 16.5 17 15.5 15.5 H8.5 C7.5 17 6.5 18.5 5 18.5 C3 18.5 2 17 2 14 C2 11 3 7 7 7 Z M7.5 9.5 V13 M5.75 11.25 H9.25 M15.5 10 h.1 M18 12.5 h.1"
+        case "overflow-menu": return "M5 12 h.1 M12 12 h.1 M19 12 h.1"
         case "input-keyboard": return "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.1 M10 9 h.1 M14 9 h.1 M18 9 h.1 M6 12 h.1 M10 12 h.1 M14 12 h.1 M18 12 h.1 M8 15.5 H16"
         case "smiley-add": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M8.7 9 v1 M15.3 9 v1 M8 14 Q12 19 16 14"
         case "mail-send": return "M2 10 L21.5 2.5 14 22 10 14 Z M10 14 L21 3"
