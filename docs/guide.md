@@ -366,7 +366,7 @@ Run the following commands from the directory containing the RPMs.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-sudo dnf install ./matty-plasma-0.42.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.42.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.43.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.43.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 
