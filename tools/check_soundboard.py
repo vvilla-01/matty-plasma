@@ -59,6 +59,7 @@ class Server:
                 "bot": {"ok": True},
                 "cooldownUntil": self.waiting,
                 "busyUntil": 0,
+                "now": now,
                 "v": "1",
                 "sounds": [
                     dict(id=ident, name=name, emoji=dict(kind="system", name=emoji), ms=ms, owner=owner)
@@ -67,7 +68,7 @@ class Server:
                 "limits": {"left": 5, "cooldownMs": 10000},
             }
         elif route == "/sounds/play":
-            doc = {"startedAt": now, "endsAt": now + 1400, "cooldownUntil": now + 11400}
+            doc = {"startedAt": now, "endsAt": now + 1400, "cooldownUntil": now + 11400, "now": now}
         elif path == "/me/profile":
             title = body["motd"] if body else "A first trip to the surface"
             doc = {"available": True, "motd": title, "isPublic": True}
@@ -166,13 +167,16 @@ def run(*_):
             QTest.qWait(20)
         raise AssertionError(what)
 
-    def soundboard():
+    def unfold():
         opener = find("panelSoundboard")
         if tv:
             opener.forceActiveFocus(Qt.TabFocusReason)
             press(Qt.Key_Return)
         else:
             click(opener)
+
+    def soundboard():
+        unfold()
         until(lambda: plugin.soundboard.loaded, "The soundboard was not read")
         QTest.qWait(200)
         assert focus() == "sound0", focus()
@@ -191,9 +195,21 @@ def run(*_):
             click(find("sound1"))
             assert ("POST", "/sounds/play?id=s1", None) in server.calls, server.calls
         until(lambda: plugin.soundboard.phase["state"] == "playing", "The sound did not start")
-        QTest.qWait(500)
+        smooth("playing", 1)
         shot("playing")
         until(lambda: plugin.soundboard.phase["state"] == "waiting", "There is no wait after a sound")
+        smooth("waiting", -1)
+        # Closed and opened again halfway through the wait, it is where it would have been.
+        index, before = grid.property("currentIndex"), plugin.soundboard.phase["part"]
+        press(Qt.Key_Escape)
+        QTest.qWait(300)
+        assert focus() == "panelSoundboard", focus()
+        unfold()
+        QTest.qWait(300)
+        smooth("waiting", -1)
+        whole = find(f"sound{index}").width()
+        assert find("soundboardPart").width() < whole * before, "The wait began again"
+        grid.setProperty("currentIndex", index)
         count = len(server.calls)
         press(Qt.Key_Return)
         assert len(server.calls) == count and plugin.soundboard.said, plugin.soundboard.said
@@ -208,6 +224,22 @@ def run(*_):
         QTest.qWait(200)
         assert focus() == "panelSoundboard", focus()
         print("PASS — open, move, play, wait, search and close the soundboard")
+
+    def smooth(state, way):
+        """The bar moves on with the picture, not a few times a second."""
+        bar, seen, told = find("soundboardPart"), [], []
+        plugin.soundboard.moved.connect(lambda: told.append(1))
+        begun = time.monotonic()
+        while time.monotonic() - begun < 0.6:
+            QTest.qWait(10)
+            seen.append(bar.property("width"))
+            assert plugin.soundboard.phase["state"] == state
+        steps = [way * (b - a) for a, b in zip(seen, seen[1:])]
+        far = seen[-1] - seen[0]
+        assert min(steps) >= -0.5, f"The bar went back: {seen}"
+        assert len(set(seen)) > 15, f"The bar stood still: {seen}"
+        assert max(steps) < abs(far) / 4, f"The bar jumped: {seen}"
+        assert len(told) < 3, f"The window was told {len(told)} times"
 
     def place(grid):
         """Somebody adds a sound at the front, and later takes the reader's own one away."""

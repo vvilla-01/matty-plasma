@@ -164,6 +164,93 @@ class Board(unittest.TestCase):
         self.p.event(PREFIX + "sound", {"busyUntil": now * 1000})
         self.assertEqual(self.state(), "ready")
 
+    def test_a_wait_of_a_second_is_one_whatever_the_clocks_say(self):
+        clock = patch("matty.soundboard.time.time", return_value=1000.0)
+        local = clock.start()
+        self.addCleanup(clock.stop)
+        ident = "0000000000000001"
+        # Two hours off, with a plugin that says what time it has, and with one that does not.
+        for tells, ahead in ((True, 7_200_000), (True, -900_000), (False, 7_200_000), (False, 0)):
+
+            def at(ms=0, offset=ahead):
+                return local.return_value * 1000 + offset + ms
+
+            def told(tells=tells, at=at):
+                return {"now": at()} if tells else {}
+
+            # Up to 4.12.0 the answer's date has to do, which has whole seconds.
+            date = formatdate(at() // 1000, usegmt=True)
+            sounds = {k: v for k, v in self.sounds.items() if k != "now"} | told()
+            with self.subTest(tells=tells, ahead=ahead):
+                self.board.show(True)
+                self.api.resolve("/sounds", sounds, date=date)
+                self.board.play(ident)
+                times = {"startedAt": at(), "endsAt": at(2000), "cooldownUntil": at(3000)}
+                self.api.resolve("/sounds/play?id=" + ident, times | told(), date=date)
+                self.assertEqual(self.state(), "playing")
+                self.assertAlmostEqual(self.board.phase["left"], 2000, delta=1)
+                self.assertEqual(self.board._tick.interval(), 2000)
+                local.return_value += 2
+                self.p.event(PREFIX + "sound", {"busyUntil": at(250)} | told())
+                self.assertEqual((self.state(), self.board.note), ("waiting", "Ready again in 1 second"))
+                self.assertAlmostEqual(self.board.phase["part"], 1, delta=0.01)
+                local.return_value += 0.99
+                self.assertEqual(self.state(), "waiting")
+                local.return_value += 0.02
+                self.assertEqual(self.state(), "ready")
+                self.assertEqual(self.reads(), 0)
+                self.board.show(False)
+
+    def test_the_clock_wakes_only_for_what_changes(self):
+        with patch("matty.soundboard.time.time", return_value=1000.0) as local:
+            self.shown()
+            self.assertFalse(self.board._tick.isActive())
+            now = self.sounds["now"]
+            self.board.read()
+            self.api.resolve("/sounds", dict(self.sounds, cooldownUntil=now + 2400))
+            self.assertEqual(
+                (self.board.note, self.board._tick.interval()), ("Ready again in 3 seconds", 400)
+            )
+            local.return_value += 0.4
+            self.board._tick.timeout.emit()
+            self.assertEqual(
+                (self.board.note, self.board._tick.interval()), ("Ready again in 2 seconds", 1000)
+            )
+            local.return_value += 2
+            self.board._tick.stop()
+            self.board._tick.timeout.emit()
+            self.assertEqual((self.state(), self.board._tick.isActive()), ("ready", False))
+
+    def test_own_sound_that_the_server_stopped(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.time", return_value=1000.0) as local:
+            self.shown()
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.p.event(PREFIX + "sound", {"busyUntil": 9250, "now": 5001})
+            self.assertEqual((self.state(), self.reads()), ("playing", 0))
+            local.return_value += 1
+            # They were muted after a second of it.
+            self.p.event(PREFIX + "sound", {"busyUntil": 6250, "now": 6000})
+            self.assertEqual((self.state(), self.board.phase["left"]), ("waiting", 1000))
+            self.assertEqual(self.reads(), 1)
+
+    def test_a_rough_clock_cuts_nothing_short(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.time", return_value=1000.0):
+            self.shown()
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.board.read()
+            sounds = {k: v for k, v in self.sounds.items() if k != "now"}
+            self.api.resolve("/sounds", sounds, date=formatdate(5, usegmt=True))
+            # The server's clock seems half a second ahead of what it was.
+            self.p.event(PREFIX + "sound", {"busyUntil": 9250})
+            self.assertEqual((self.state(), self.board.phase["left"]), ("playing", 4000))
+            self.assertEqual(self.reads(), 0)
+
     def test_refusals(self):
         self.shown()
         path = "/sounds/play?id=0000000000000003"
@@ -240,6 +327,13 @@ class Board(unittest.TestCase):
         self.assertEqual((self.state(), self.board.loaded), ("ready", False))
         self.board.show(True)
         self.assertFalse(self.board.loaded)
+        # A plugin after 4.12.0 says what time it has with the sound.
+        with patch("matty.soundboard.time.time", return_value=1000.0) as local:
+            self.p.event(PREFIX + "sound", {"busyUntil": 5000, "now": 2000})
+            self.assertEqual(self.board._heard, 1_003_000)
+            local.return_value += 3
+            self.p.event(PREFIX + "sound", {"busyUntil": 5000, "now": 5000})
+            self.assertEqual(self.board._heard, 0)
 
     def test_unopened_board_knows_its_own_wait(self):
         path = "/sounds/play?id=0000000000000001"
