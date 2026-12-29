@@ -160,7 +160,7 @@ Item {
         id: profileSheet
         owner: hub
         error: hub.state.profileError || ""
-        covered: bannerEditor.visible || lookEditor.visible
+        covered: bannerEditor.visible || lookEditor.visible || removeBanner.visible || removeLook.visible
         onClosed: { extras.closeProfile(); plugin.closeProfile() }
         onBannerRemoval: removeBanner.open()
         onLookRemoval: removeLook.open()

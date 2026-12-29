@@ -12,6 +12,8 @@ from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
 from matty.config import Config
+from matty.files import desktop_files
+from matty.looks import rank
 
 
 class ProfileSheet(unittest.TestCase):
@@ -138,7 +140,9 @@ class ProfileSheet(unittest.TestCase):
                 self.assertEqual(choices(), "RemoveBanner")
                 self.show(self.client.myId)
                 self.assertFalse(self.shown("profileManage"))
-                self.assertEqual(person(self.plugin, self.client.myId) | banner, person(self.plugin, self.client.myId))
+                self.assertEqual(
+                    person(self.plugin, self.client.myId) | banner, person(self.plugin, self.client.myId)
+                )
                 self.assertEqual(choices(), "SetBanner AdjustBanner RemoveBanner")
             self.plugin._notify()
             self.assertEqual(choices(), "SetBanner")
@@ -147,9 +151,27 @@ class ProfileSheet(unittest.TestCase):
             self.click(self.child("profileBannerMenu"))
             self.assertTrue(menu.property("visible"))
             self.assertEqual(menu.property("count"), 1)
+            self.assertEqual(self.qml("this.itemAt(0).objectName", menu), "profileSetBanner")
+            self.assertEqual(self.qml("this.itemAt(0).text", menu), "Choose a banner")
+            self.assertTrue(self.qml("this.height >= this.itemAt(0).height", menu))
             QTest.keyClick(self.win, Qt.Key_Escape)
             QTest.qWait(200)
+            self.assertFalse(menu.property("visible"))
             self.assertTrue(self.shown("profileSheet"))
+            # A click that puts the menu away doesn't put the profile away as well.
+            self.click(self.child("profileBannerMenu"))
+            self.assertTrue(menu.property("visible"))
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(6, 400))
+            QTest.qWait(300)
+            self.assertFalse(menu.property("visible"))
+            self.assertTrue(self.shown("profileSheet"))
+            # Nor does one while the desktop's own dialog asks for a file.
+            with patch.object(desktop_files, "dialogs", 1):
+                self.client.choosingChanged.emit()
+                QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(6, 400))
+                QTest.qWait(300)
+                self.assertTrue(self.shown("profileSheet"))
+            self.client.choosingChanged.emit()
 
         self.run_window(probe)
 
@@ -197,9 +219,7 @@ class ProfileSheet(unittest.TestCase):
             self.assertFalse(self.shown("profileSheet"))
             self.show()
             close = next(
-                item
-                for item in self.win.findChildren(QObject, "sheetClose")
-                if item.property("visible")
+                item for item in self.win.findChildren(QObject, "sheetClose") if item.property("visible")
             )
             self.click(close)
             self.assertFalse(self.shown("profileSheet"))
@@ -209,12 +229,89 @@ class ProfileSheet(unittest.TestCase):
             self.assertEqual(self.child("profileCustomStatus").property("text"), "Set a status")
             self.click(self.child("profileStatus"))
             self.assertTrue(self.shown("statusSheet"))
+            # What is over the profile isn't beside it.
+            self.click(self.child("statusEmojiName"))
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(6, 400))
+            QTest.qWait(300)
+            self.assertTrue(self.shown("statusSheet"))
+            self.assertTrue(self.shown("profileSheet"))
             QTest.keyClick(self.win, Qt.Key_Escape)
             QTest.qWait(400)
             self.assertFalse(self.shown("statusSheet"))
             self.assertTrue(self.shown("profileSheet"))
 
         self.run_window(probe)
+
+    def test_the_remote_reaches_what_is_under_the_last_action(self):
+        def probe():
+            win = self.win
+            win.resize(1920, 1080)
+            self.role("system_user system_admin")
+            self.plugin._boards = {"people": {}}
+            card = {"level": 7, "levelXP": 125, "nextXP": 295, "rank": 4, "messages": 1}
+            self.plugin._rank = {uid: rank(card) for uid in ("mara", self.client.myId)}
+
+            def on(uid):
+                self.plugin._snapshot["people"][uid] = {"live": "a", "voice": {"muted": True}}
+                self.plugin._accounts = {
+                    "steam": {"on": True},
+                    "people": {uid: {"activity": {"kind": "playing", "title": "Hades II"}}},
+                }
+                self.show(uid)
+                self.plugin._rank = {uid: rank(card)}
+                self.plugin._people_updated()
+                QTest.qWait(200)
+
+            def seen(name):
+                sheet = self.child("profileSheet")
+                area = "this.flick"
+                top, view = (self.qml(f"{area}.{part}", sheet) for part in ("contentY", "height"))
+                body = self.child("profileBody")
+                item = self.child(name)
+                y = item.mapToItem(body, QPointF(0, 0)).y()
+                return y >= top - 1 and y + item.property("height") <= top + view + 1
+
+            def stops(key):
+                names = []
+                while len(names) < 20:
+                    QTest.keyClick(win, key)
+                    QTest.qWait(30)
+                    names.append(win.activeFocusItem().objectName())
+                    if names[-1] == "profileClose":
+                        return names
+                self.fail(f"the remote went round: {names}")
+
+            on("mara")
+            self.assertEqual(win.activeFocusItem().objectName(), "profileMessage")
+            self.assertTrue(self.shown("profileNow"))
+            stops(Qt.Key_Down)
+            for name in ("profileRankCard", "profileLive", "profileNow"):
+                self.assertTrue(seen(name), name)
+            # A button that goes doesn't keep the remote.
+            menu = self.child("profileBannerMenu")
+            self.assertTrue(menu.property("visible"))
+            menu.forceActiveFocus(Qt.TabFocusReason)
+            self.plugin._people["looks"]["people"].pop("mara", None)
+            self.plugin._people_updated()
+            QTest.qWait(60)
+            self.assertFalse(menu.property("visible"))
+            self.assertEqual(win.activeFocusItem().objectName(), "profileClose")
+            # Up past the first stop shows the top again.
+            stops(Qt.Key_Up)
+            self.assertTrue(seen("profileHeader"))
+            self.assertTrue(self.shown("profileSheet"))
+
+            # On your own the remote goes down the page as it is drawn.
+            on(self.client.myId)
+            names = stops(Qt.Key_Down)
+            body = self.child("profileBody")
+            tops = [self.child(name).mapToItem(body, QPointF(0, 0)).y() for name in names[:-1]]
+            self.assertEqual(tops, sorted(tops), names)
+            self.assertIn("profilePresence", names)
+            for name in ("profileRankCard", "profileNow"):
+                self.assertTrue(seen(name), name)
+
+        self.run_window(probe, "Bigscreen")
 
 
 if __name__ == "__main__":

@@ -35,8 +35,9 @@ Dialog {
     padding: bare ? 0 : edge
     modal: true
     focus: true
-    closePolicy: busy ? Popup.NoAutoClose : bare && !client.bigscreen ? Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                                                                       : Popup.CloseOnEscape
+    // A press beside it while the desktop's file dialog is open only brings Matty forward.
+    closePolicy: busy ? Popup.NoAutoClose : bare && !client.bigscreen && !client.choosing
+                                            ? Popup.CloseOnEscape | Popup.CloseOnPressOutside : Popup.CloseOnEscape
     onOpened: {
         view.contentItem.contentY = 0
         if (initialFocus?.visible && initialFocus.enabled)

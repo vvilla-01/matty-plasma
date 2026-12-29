@@ -17,7 +17,7 @@ ExtraSheet {
     readonly property var about: owner.state
     readonly property bool signedIn: !client.isDemo
     readonly property real gutter: Math.round(20 * ui.scale)
-    readonly property color cardFace: client.bigscreen ? ui.panel : ui.subtle
+    readonly property color cardFace: ui.night && ui.theme === "System" ? ui.panel : ui.subtle
     readonly property int small: Math.round((client.bigscreen ? 15 : 13) * ui.scale)
     signal bannerRemoval()
     signal lookRemoval()
@@ -139,12 +139,12 @@ ExtraSheet {
         spacing: Math.round(10 * ui.scale)
         property int column: 0
 
-        // What the remote can reach, line by line. What shows varies with
+        // What the remote can reach, line by line from the top. What shows varies with
         // rights, live activity and whether this is the reader's own.
         function groups() {
             const lines = [[camera, bannerButton], [statusButton], [bioToggle],
-                           [messageButton, mentionButton, manageButton], [watchButton], [steamButton], [presenceButton],
-                           [editButton], [lookButton], [pluginsButton], [adminButton]]
+                           [messageButton, mentionButton, manageButton], [presenceButton],
+                           [editButton], [lookButton], [pluginsButton], [adminButton], [watchButton], [steamButton]]
             for (let i = 0; i < ranks.rows.count; ++i) lines.push([ranks.rows.itemAt(i)])
             lines.push([moreAwards], [sheet.tvCloseButton])
             return lines.map(line => line.filter(item => item?.visible && item.enabled)).filter(line => line.length)
@@ -186,7 +186,10 @@ ExtraSheet {
                 return
             }
             const next = rows[(i + dir + rows.length) % rows.length]
-            if (!i && dir < 0) sheet.flick.contentY = 0
+            // Close is beside the page, not on it. On the way there comes what no stop brings into
+            // view: the top above the first one, or the level and what they're up to below the last.
+            if (next.includes(sheet.tvCloseButton))
+                sheet.flick.contentY = dir < 0 ? 0 : Math.max(0, sheet.flick.contentHeight - sheet.flick.height)
             next[Math.min(column, next.length-1)]?.forceActiveFocus(Qt.TabFocusReason)
         }
         function reveal() {
@@ -277,8 +280,11 @@ ExtraSheet {
                 glyph: own ? "document-edit" : "overflow-menu"
                 tip: own ? qsTr("Banner") : [sheet.activity.hasBanner ? qsTr("Remove banner") : "", Object.keys(sheet.owner.look).length > 0 ? qsTr("Remove look") : ""].filter(Boolean).join(" · ")
                 ToolTip.visible: !bannerMenu.visible && (tvFocus || (hovered && !client.bigscreen))
+                // It goes with the last thing it could do, and takes the remote's focus along.
+                onVisibleChanged: if (client.bigscreen && sheet.opened) Qt.callLater(body.reveal)
                 Keys.onPressed: event => body.navigate(bannerButton, event)
                 onClicked: {
+                    if (!bannerMenu.choices) return
                     if (!client.bigscreen) { bannerMenu.popup(bannerButton, 0, bannerButton.height + 4); return }
                     const overlay = Overlay.overlay
                     bannerMenu.popup(overlay, (overlay.width - bannerMenu.width) / 2, (overlay.height - bannerMenu.height) / 2)
@@ -360,7 +366,8 @@ ExtraSheet {
                     anchors.verticalCenter: parent.verticalCenter
                     text: bubble.said || qsTr("Set a status")
                     color: statusButton.tvLit ? (ui.onDark(ui.accent) ? "white" : "#111723") : bubble.said ? ui.fg : ui.muted
-                    maximumLineCount: bubble.expanded ? 40 : client.bigscreen ? 3 : 2
+                    // The remote can't ask for the rest, and a press on your own changes it.
+                    maximumLineCount: bubble.expanded || bubble.editable || client.bigscreen ? 40 : 2
                     elide: Text.ElideRight
                 }
                 TapHandler {
@@ -525,7 +532,8 @@ ExtraSheet {
                     Accessible.role: Accessible.RadioButton
                     Accessible.checked: current
                     Accessible.name: chipWord.text
-                    onClicked: if (!current) extras.setPresence(sheet.owner.presence[index])
+                    // Chosen again it is still a choice: an Away the server set stays.
+                    onClicked: extras.setPresence(sheet.owner.presence[index])
                     background: Rectangle {
                         radius: height / 2
                         color: chip.current ? Qt.alpha(ui.fg, .16) : Qt.alpha(ui.fg, chip.hovered ? .1 : .05)
@@ -692,7 +700,7 @@ ExtraSheet {
                     ExtraText {
                         width: parent.width - liveMark.width - parent.spacing
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Live on %1").arg(plugin.name)
+                        text: liveCard.twitch ? qsTr("Live on Twitch") : qsTr("Live on %1").arg(plugin.name)
                         font.weight: Font.DemiBold
                     }
                 }
@@ -850,8 +858,12 @@ ExtraSheet {
         id: bannerMenu
         objectName: "profileBannerActions"
         z: sheet.z + 1
+        // The click that puts it away isn't one beside the profile.
+        modal: true
+        dim: client.bigscreen
         onOpened: if (client.bigscreen) itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: if (client.bigscreen && sheet.opened && bannerButton.visible && bannerButton.enabled) bannerButton.forceActiveFocus(Qt.TabFocusReason)
+        // Unless what was chosen has just opened over the profile.
+        onClosed: if (client.bigscreen && sheet.opened && !sheet.covered && bannerButton.visible && bannerButton.enabled) bannerButton.forceActiveFocus(Qt.TabFocusReason)
         // Only what there is to do. A menu measures itself wrongly around entries that hide.
         readonly property string choices: [
             sheet.owner.canSetBanner ? "SetBanner" : "",
