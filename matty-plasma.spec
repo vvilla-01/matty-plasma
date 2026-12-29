@@ -2,7 +2,7 @@
 %global __brp_python_bytecompile %{nil}
 
 Name:           matty-plasma
-Version:        0.42.0
+Version:        0.43.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
 License:        Unlicense AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0 AND CC-BY-4.0
@@ -24,7 +24,7 @@ BuildRequires:  selinux-policy-devel
 Requires:       python3-libselinux
 Requires:       (%{name}-selinux = %{version}-%{release} if selinux-policy-targeted)
 Requires:       python3 >= 3.12
-Requires:       python3-pyside6 >= 6.8
+Requires:       python3-pyside6 >= 6.9
 Requires:       python3-cryptography
 Requires:       python3-protobuf >= 6.33.5
 Requires:       python3-gobject

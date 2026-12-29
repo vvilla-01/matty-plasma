@@ -1,12 +1,13 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.42.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.43.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.42.0
+## Changes in 0.43.0
 
 - Profiles have a new look, on the desktop and on Bigscreen: the banner from edge to edge, the custom status in a bubble beside the picture, **Message**, **Mention** and **Manage** side by side, the level in a ring, a card for a live stream with **Watch**, and the awards as square tiles, with a number on the corner of one won more than once. Without a banner the top takes the person's own color. On the desktop a click beside a profile closes it. What changes or removes a banner is behind the button on the banner. See [the guide](guide.md#profiles).
 - A server's **System-wide notification** shows as a bar above every page, on the desktop and on Bigscreen, in the colors its administrator chose. It changes at once, opens to the whole text with its links, and can be dismissed where the administrator allows that. See [the guide](guide.md#system-wide-notifications).
 - On Bigscreen, **Up** from the top row of a conversation reaches the controls of a call or a player. **Links and hashtags** also lists links that have a title.
+- The soundboard keeps to the wait the server sets, and its bars run evenly. With Matty Plugin 4.13.0 the wait is exact, and one that follows a sound you played on another device shows here at once.
 - The TV home shows the server's emblem from the Matty Plugin instead of the landscape with the moon. It can be an SVG. Each server has its own, and a server without one keeps the landscape.
 
 ## Changes in 0.42.0
