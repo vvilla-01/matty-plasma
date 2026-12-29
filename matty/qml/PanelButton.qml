@@ -14,8 +14,10 @@ QQC.Button {
     font.pixelSize: (mediaFace ? 18 : client.bigscreen ? 16 : 14) * ui.scale
     implicitHeight: Math.max((mediaFace ? 50 : client.bigscreen ? 43 : 34) * ui.scale, implicitContentHeight + 10)
     focusPolicy: Qt.StrongFocus
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    // OK held on something else can bring the remote here. Do not press this one as well.
+    Keys.onReturnPressed: event=>{ if (!event.isAutoRepeat) click() }
+    Keys.onEnterPressed: event=>{ if (!event.isAutoRepeat) click() }
+    Keys.onSelectPressed: event=>{ event.accepted=event.isAutoRepeat }
     Binding { target: control.background; property: "visible"; value: false; when: client.bigscreen }
     Binding { target: control.contentItem; property: "visible"; value: false; when: client.bigscreen }
     Binding {
