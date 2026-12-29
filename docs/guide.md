@@ -311,9 +311,7 @@ On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
-For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. Opening another person's profile focuses **Message**. If they have a banner, their avatar, name and presence appear over it. In the admin session list, **Matty on Android** uses the same device label as the Android app.
-
-On Bigscreen profiles, use Left and Right within an action row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In the admin session list, **Matty on Android** uses the same device label as the Android app.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
@@ -328,6 +326,12 @@ During playback the controls fade after four idle seconds, including after a see
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
 The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200 conversations, within 96 MiB. If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
+
+## Profiles
+
+A click on a picture or a name opens that person's profile, with **Message** selected. Your own opens from your picture. There, the bubble beside your picture sets your custom status, and the choices under your name set your presence. The button on the banner changes it, adjusts the part of a GIF that shows, or removes it. For system admins, the button on somebody else's banner removes their banner or their look. Each award is a square tile. The number on its corner is how many times the person has it, such as the months they won. Click a tile to read what it is for and when it was won. On the desktop, Escape, the round button at the top or a click beside the profile closes it.
+
+On Bigscreen, use Left and Right within a row and Up and Down to move between rows and awards. The award you are on says what it is for, and when it was won, under the tiles. Animated banners pause after a second behind another profile screen.
 
 ## Controls
 

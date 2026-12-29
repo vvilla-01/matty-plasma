@@ -1,10 +1,12 @@
-"""Project Matty board records into bounded profile rows with local artwork."""
+"""Project Matty board records into bounded profile awards with local artwork."""
 
 from datetime import datetime
 
 COINS = ("streamed", "snooped", "podium", "thumbs", "channel")
 MAX_ROWS = 64
 MAX_BESIDE = 8
+# The streamers somebody is the biggest fan of who are named before "and 3 more".
+MAX_NAMED = 6
 
 
 def _text(value):
@@ -35,10 +37,24 @@ def _months(values):
     for value in values[:120] if isinstance(values, list) else []:
         if isinstance(value, str) and len(value) == 7:
             try:
-                result.append(datetime.strptime(value, "%Y-%m").strftime("%b %Y"))
+                result.append(datetime.strptime(value, "%Y-%m"))
             except ValueError:
                 continue
     return result
+
+
+def _dates(months):
+    return ", ".join(month.strftime("%b\u00a0%Y") for month in months)
+
+
+def _by_year(months):
+    """Each month with its year while there are few, and a line for each year when there are more."""
+    if len(months) <= 3:
+        return _dates(months)
+    years = {}
+    for month in months:
+        years.setdefault(month.year, []).append(month.strftime("%b"))
+    return "\n".join(f"{year}: {', '.join(names)}" for year, names in years.items())
 
 
 def _coin(family, tier):
@@ -46,6 +62,18 @@ def _coin(family, tier):
     tier = min(8, max(1, tier))
     studs = tier - 5 if tier >= 7 else 0
     return f"ach_{family if family in COINS else 'channel'}_{5 if studs else tier}", studs
+
+
+def _badge(row):
+    """The picture, studs and place of an award beside a name, and no picture for an unknown kind."""
+    kind, rank = row.get("kind"), _number(row.get("rank"))
+    if kind in ("alltime", "month", "past") and rank in (1, 2, 3):
+        return f"stream_{'monthly' if kind == 'month' else kind}_{rank}", 0, rank
+    if kind == "ach" and _text(row.get("family")) and _number(row.get("tier")):
+        return *_coin(row["family"], row["tier"]), 0
+    single = dict(snooper="snoop_alltime_1", clipper="clip_best", fan="fan_biggest")
+    art = single.get(kind, "") if isinstance(kind, str) else ""
+    return art, 0, 1 if art else 0
 
 
 def beside(rows):
@@ -56,89 +84,100 @@ def beside(rows):
     """
     result = []
     for row in _items(rows, MAX_BESIDE):
-        kind, rank, studs = row.get("kind"), _number(row.get("rank")), 0
-        art = {"snooper": "snoop_alltime_1", "clipper": "clip_best", "fan": "fan_biggest"}.get(
-            kind if isinstance(kind, str) else "", ""
-        )
-        if kind in ("alltime", "month", "past") and rank in (1, 2, 3):
-            art = f"stream_{'monthly' if kind == 'month' else kind}_{rank}"
-        elif kind == "ach" and _text(row.get("family")) and _number(row.get("tier")):
-            art, studs = _coin(row["family"], row["tier"])
+        art, studs, _ = _badge(row)
         if art:
             result.append(dict(art=art, studs=studs, label=_text(row.get("label"))))
     return result
 
 
 def profile_awards(rows, labels, fan):
-    """Use server order, with short, individually focusable lines on a television."""
+    """One entry for each award, in the server's order: a square on the profile.
+
+    `detail` is what the chosen one shows under its title, `count` is the number on its corner,
+    and `says` is all of it for a screen reader. Last comes who *their* biggest fan is.
+    """
     result = []
 
-    def add(title, art="", detail="", *, rank=0, dates=(), compact=False, studs=0):
-        if not title or len(result) >= MAX_ROWS:
-            return
-        pages = [", ".join(dates[i : i + 3]) for i in range(0, len(dates), 3)]
-        result.append(
-            dict(
-                title=title,
-                art=art,
-                pages=pages or ([detail] if detail else []),
-                count=len(dates),
-                rank=rank,
-                compact=compact,
-                studs=studs,
+    def add(key, title, art="", detail="", *, rank=0, count=1, says="", studs=0, **more):
+        if title and len(result) < MAX_ROWS:
+            says = says or ": ".join(filter(None, (title, detail)))
+            result.append(
+                dict(key=key or title, title=title, art=art, detail=detail, says=says)
+                | dict(rank=rank, count=count, studs=studs)
+                | more
             )
-        )
 
-    for row in _items(rows):
-        if len(result) == MAX_ROWS:
-            break
-        title = _text(row.get("title"))
-        if not title:
-            continue
-        kind = row.get("kind")
+    def month_medal(title, rank, months):
+        if months:
+            says = f"{title}, {_plural(len(months), 'month')}: {_dates(months)}"
+            art = f"stream_past_{rank}"
+            add(f"past {rank}", title, art, _by_year(months), rank=rank, count=len(months), says=says)
+
+    # One for each streamer somebody is the biggest fan of, so there can be many.
+    rows = [row for row in _items(rows, 512) if _text(row.get("title"))]
+    fans = [row for row in rows if row.get("kind") == "fan"]
+    hours = [_plural(_number(row.get("hours")), "hour") for row in fans]
+    for row in rows:
+        title, kind, key = _text(row["title"]), row.get("kind"), _text(row.get("id"))
         rank = _number(row.get("rank"))
-        place = rank if rank in (1, 2, 3) else 1
         if kind == "board":
-            board = _text(row.get("id"))
+            place = rank if rank in (1, 2, 3) else 1
             art = {
                 "alltime": f"stream_alltime_{place}",
                 "month": f"stream_monthly_{place}",
                 "snooper": "snoop_alltime_1",
-            }.get(board, "")
+            }.get(key, "")
             duration = _duration(_number(row.get("seconds")))
             time = " ".join(filter(None, (duration, _text(row.get("doing")))))
-            add(title, art, " · ".join(filter(None, (_text(row.get("board")), time))), rank=rank)
+            add(key, title, art, " · ".join(filter(None, (_text(row.get("board")), time))), rank=rank)
         elif kind == "clipper":
             votes = _plural(_number(row.get("upvotes")), "upvote")
             clips = _plural(_number(row.get("clips")), "clip")
-            add(title, "clip_best", f"All time · {votes} on {clips}", rank=rank)
+            add(key, title, "clip_best", f"All time · {votes} on {clips}", rank=rank)
         elif kind == "fan":
-            add(title, "fan_biggest", _plural(_number(row.get("hours")), "hour") + " watching", rank=rank)
+            if len(fans) == 1:
+                add("fan", title, "fan_biggest", hours[0] + " watching", rank=rank)
+            elif row is fans[0]:
+                # The biggest fan of more than one streamer has one square for all of them.
+                names = [_text(one.get("streamer")) or _text(one["title"]) for one in fans]
+                whom = [f"{name} · {time}" for name, time in zip(names, hours)]
+                if len(whom) > MAX_NAMED:
+                    whom[MAX_NAMED - 1 :] = [f"and {len(whom) - MAX_NAMED + 1} more"]
+                add(
+                    "fan",
+                    f"Biggest fan of {len(fans)} streamers",
+                    "fan_biggest",
+                    "\n".join(whom),
+                    rank=1,
+                    count=len(fans),
+                )
         elif kind == "achievements":
-            add(title)
             for step in _items(row.get("steps"), 12):
                 art, studs = _coin(step.get("id"), _number(step.get("tier")))
-                add(_text(step.get("name")), art, compact=True, studs=studs)
+                name = _text(step.get("name"))
+                add(f"step {_text(step.get('id'))}", name, art, "Achievement", studs=studs)
         elif kind == "months":
-            add(title, f"stream_monthly_{place}", rank=rank, dates=_months(row.get("gold")))
+            month_medal(title, 1, _months(row.get("gold")))
             for tally in _items(row.get("tallies"), 2):
-                podium = _number(tally.get("rank"))
-                dates = _months(tally.get("months"))
-                if podium in (2, 3) and dates:
-                    add(
-                        "Runner-up" if podium == 2 else "Third place",
-                        f"stream_monthly_{podium}",
-                        rank=podium,
-                        dates=dates,
-                        compact=True,
-                    )
+                place = _number(tally.get("rank"))
+                if place in (2, 3):
+                    name = "Monthly runner-up" if place == 2 else "Monthly third place"
+                    month_medal(name, place, _months(tally.get("months")))
         else:
-            add(title, rank=rank)
+            add(key, title, rank=rank)
     if not result:
+        # What they show beside their name, until the boards are read. Under the same keys, so that
+        # the one that is chosen stays chosen.
         for record in _items(labels):
-            add(_text(record.get("label")))
+            art, studs, rank = _badge(record)
+            kind = _text(record.get("kind"))
+            key = {"past": f"past {rank}", "ach": f"step {_text(record.get('family'))}"}.get(kind, kind)
+            if any(award["key"] == key for award in result):
+                key = ""
+            add(key, _text(record.get("label")), art, rank=rank, studs=studs)
     name = _text(fan.get("fan"))
     if name:
-        hours = _plural(_number(fan.get("hours")), "hour")
-        add("Biggest fan", "fan_biggest", f"{name} · {hours}", rank=1)
+        watched = _plural(_number(fan.get("hours")), "hour")
+        who = dict(id=_text(fan.get("fanId")), username=name)
+        add("own fan", "Biggest fan", "fan_biggest", f"{name} · {watched}", rank=1, fan=who)
     return result

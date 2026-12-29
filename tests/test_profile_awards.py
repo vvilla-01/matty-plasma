@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from PySide6.QtCore import QEvent, QObject, Qt, QUrl
+from PySide6.QtCore import QEvent, QUrl
 from PySide6.QtGui import QImage
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -28,51 +28,129 @@ def boards():
     return json.loads((HERE / "fixtures" / "plugin" / "boards.json").read_text())
 
 
-class AwardRows(unittest.TestCase):
-    def test_plugin_rows_include_podium_marks_coins_and_tallies(self):
-        rows = profile_awards(boards()["people"]["u-bob"]["rows"], [], {})
+class Awards(unittest.TestCase):
+    def test_every_award_gets_its_picture_words_and_count(self):
+        awards = profile_awards(boards()["people"]["u-bob"]["rows"], [], {})
         self.assertEqual(
-            [row["art"] for row in rows],
+            [(a["title"], a["art"], a["rank"], a["count"]) for a in awards],
             [
-                "stream_alltime_2",
-                "stream_monthly_1",
-                "snoop_alltime_1",
-                "clip_best",
-                "fan_biggest",
-                "",
-                "ach_podium_1",
-                "stream_monthly_1",
-                "stream_monthly_2",
+                ("Runner-up", "stream_alltime_2", 2, 1),
+                ("Champion", "stream_monthly_1", 1, 1),
+                ("Top Snooper", "snoop_alltime_1", 1, 1),
+                ("Best Clipper", "clip_best", 1, 1),
+                ("Biggest fan of Dave", "fan_biggest", 1, 1),
+                ("On the podium 1 month", "ach_podium_1", 0, 1),
+                ("Monthly champion", "stream_past_1", 1, 1),
+                ("Monthly runner-up", "stream_past_2", 2, 1),
             ],
         )
-        self.assertEqual(rows[2]["pages"], ["All time · 25h watching others"])
-        self.assertEqual(rows[3]["pages"], ["All time · 12 upvotes on 3 clips"])
-        self.assertEqual(rows[4]["pages"], ["25 hours watching"])
-        self.assertEqual(rows[6]["title"], "On the podium 1 month")
-        self.assertIn("2026", rows[-1]["pages"][0])
+        self.assertEqual(
+            [a["detail"] for a in awards[2:]],
+            [
+                "All time · 25h watching others",
+                "All time · 12 upvotes on 3 clips",
+                "25 hours watching",
+                "Achievement",
+                "Jun\u00a02026",
+                "May\u00a02026",
+            ],
+        )
+        self.assertEqual(awards[4]["says"], "Biggest fan of Dave: 25 hours watching")
+        self.assertEqual(awards[6]["says"], "Monthly champion, 1 month: Jun\u00a02026")
+        self.assertEqual(len({a["key"] for a in awards}), len(awards))
+
+    def test_months_won_are_one_square_with_their_number(self):
+        def medal(*months, **more):
+            return profile_awards(
+                [dict(kind="months", title="Monthly champion", gold=list(months), **more)], [], {}
+            )
+
+        self.assertEqual(medal("2027-01", "2026-12")[0]["detail"], "Jan\u00a02027, Dec\u00a02026")
+        many = medal("2027-01", "2026-12", "2026-11", "soon", 7, "2026-05")[0]
+        self.assertEqual((many["count"], many["detail"]), (4, "2027: Jan\n2026: Dec, Nov, May"))
+        self.assertTrue(many["says"].startswith("Monthly champion, 4 months: Jan\u00a02027, Dec\u00a02026"))
+        # Nobody won a month who was only ever second or third.
+        tallies = [
+            dict(rank=2, months=["2026-04"]),
+            dict(rank=3, months=[]),
+            dict(rank=4, months=["2026-03"]),
+        ]
+        self.assertEqual([a["title"] for a in medal(tallies=tallies)], ["Monthly runner-up"])
+
+    def test_the_fan_of_several_has_one_square_for_them(self):
+        def fan(name, hours):
+            return dict(
+                kind="fan",
+                id=f"fan:{name}",
+                rank=1,
+                title=f"Biggest fan of {name}",
+                streamer=name,
+                hours=hours,
+            )
+
+        clipper = dict(kind="clipper", id="clipper", rank=1, title="Best Clipper", upvotes=1, clips=1)
+        awards = profile_awards([fan("Dave", 41), clipper, fan("Erin", 1)], [], {})
+        self.assertEqual([a["title"] for a in awards], ["Biggest fan of 2 streamers", "Best Clipper"])
+        self.assertEqual((awards[0]["count"], awards[0]["detail"]), (2, "Dave · 41 hours\nErin · 1 hour"))
+        # Of many, the first are named. All of them count, and nothing after them is lost.
+        many = [fan(f"S{i}", 40 - i) for i in range(30)]
+        awards = profile_awards([*many, clipper], [], {})
+        self.assertEqual([a["count"] for a in awards], [30, 1])
+        self.assertEqual(awards[0]["detail"].split("\n")[4:], ["S4 · 36 hours", "and 25 more"])
 
     def test_every_tier_uses_packaged_art_and_studs(self):
         for glyph in COINS:
             steps = [dict(id=glyph, name="Earned", tier=i) for i in range(1, 9)]
-            rows = profile_awards([dict(kind="achievements", title="Coins", steps=steps)], [], {})[1:]
-            self.assertEqual([r["studs"] for r in rows], [0, 0, 0, 0, 0, 0, 2, 3])
-            self.assertEqual(rows[-1]["art"], f"ach_{glyph}_5")
-            for row in rows:
-                self.assertFalse(QImage(str(ART / f"vn_{row['art']}.png")).isNull())
+            coins = profile_awards([dict(kind="achievements", title="Coins", steps=steps)], [], {})
+            self.assertEqual([c["studs"] for c in coins], [0, 0, 0, 0, 0, 0, 2, 3])
+            self.assertEqual(coins[-1]["art"], f"ach_{glyph}_5")
+            for coin in coins:
+                self.assertFalse(QImage(str(ART / f"vn_{coin['art']}.png")).isNull())
 
-    def test_unrecognized_fields_cannot_supply_an_image_or_create_unbounded_rows(self):
+    def test_unrecognized_fields_cannot_supply_an_image_or_create_unbounded_awards(self):
         mark = "https://example.invalid/icon"
-        step = dict(name="A" * 400, id=mark, tier=42)
+        step = dict(name="A" * 400, id="other", tier=42)
         record = dict(kind="achievements", title="Coins", steps=[step] * 100)
-        rows = profile_awards(
+        awards = profile_awards(
             [dict(kind="unknown", title="Future award", art=mark)] + [record] * 100, [], {}
         )
-        self.assertEqual(len(rows), MAX_ROWS)
-        self.assertEqual(rows[0]["art"], "")
-        self.assertEqual(rows[2]["art"], "ach_channel_5")
-        self.assertEqual(len(rows[2]["title"]), 160)
-        self.assertNotIn(mark, str(rows))
-        self.assertEqual(profile_awards([], [dict(label="Summary")], {})[0]["title"], "Summary")
+        self.assertEqual(len(awards), MAX_ROWS)
+        self.assertEqual(awards[0]["art"], "")
+        self.assertEqual(awards[1]["art"], "ach_channel_5")
+        self.assertEqual(len(awards[1]["title"]), 160)
+        self.assertNotIn(mark, str(awards))
+
+    def test_until_the_boards_are_read_there_are_the_awards_beside_the_name(self):
+        shown = [
+            dict(kind="alltime", rank=2, label="2nd for airtime, all time"),
+            dict(kind="ach", family="thumbs", tier=7, label="100 thumbs up"),
+            dict(kind="hologram", label="Summary"),
+        ]
+        self.assertEqual(
+            [(a["title"], a["art"], a["rank"], a["studs"]) for a in profile_awards([], shown, {})],
+            [
+                ("2nd for airtime, all time", "stream_alltime_2", 2, 0),
+                ("100 thumbs up", "ach_thumbs_5", 0, 2),
+                ("Summary", "", 0, 0),
+            ],
+        )
+
+    def test_an_award_has_the_same_key_before_and_after_the_boards_are_read(self):
+        shown = [
+            dict(kind="alltime", rank=2, label="A"),
+            dict(kind="month", rank=1, label="B"),
+            dict(kind="snooper", label="C"),
+            dict(kind="clipper", label="D"),
+            dict(kind="fan", label="E"),
+            dict(kind="ach", family="podium", tier=1, label="F"),
+            dict(kind="past", rank=1, label="G"),
+            dict(kind="past", rank=2, label="H"),
+        ]
+        rows = boards()["people"]["u-bob"]["rows"]
+        keys = [a["key"] for a in profile_awards(rows, [], {})]
+        self.assertEqual([a["key"] for a in profile_awards([], shown, {})], keys)
+        twice = [dict(kind="fan", label=f"Biggest fan of {name}") for name in ("Dave", "Erin")]
+        self.assertEqual([a["key"] for a in profile_awards([], twice, {})], ["fan", "Biggest fan of Erin"])
 
 
 class AwardsBesideNames(unittest.TestCase):
@@ -148,7 +226,9 @@ class AwardSheet(unittest.TestCase):
         changes = []
         self.p.profileAwardsChanged.connect(lambda: changes.append(True))
         self.p.profile("u-dave")
-        self.assertEqual(self.p.profileAwards[-1]["pages"], ["Bob Turner · 25 hours"])
+        fan = self.p.profileAwards[-1]
+        self.assertEqual(fan["detail"], "Bob Turner · 25 hours")
+        self.assertEqual(fan["fan"], {"id": "u-bob", "username": "Bob Turner"})
         self.assertEqual(self.api.request.call_count, 2)
         self.p._notify()
         self.assertEqual(len(changes), 1)
@@ -179,6 +259,7 @@ class AwardSheet(unittest.TestCase):
                 property color subtle: "#14161a"
                 property color fg: "white"
                 property color muted: "silver"
+                function plain(text) { return text }
                 QtObject { id: client; property bool bigscreen: true }
                 BannerPicture {
                     objectName: "picture"; width: 360; height: 120
@@ -209,30 +290,48 @@ class AwardSheet(unittest.TestCase):
         QTest.qWait(70)
         return window
 
-    def test_month_pages_use_ok_left_right_and_keep_focus_across_refresh(self):
-        months = [f"2026-{i:02}" for i in range(1, 10)]
-        self.p._boards["people"]["u-bob"]["rows"] = [
-            {"title": "Monthly champion", "kind": "months", "rank": 1, "gold": months},
-            {"title": "Runner-up", "kind": "board", "rank": 2, "id": "alltime"},
+    def test_the_square_under_the_remote_says_what_it_is_for(self):
+        months = [f"2026-{i:02}" for i in range(9, 0, -1)]
+        rows = [
+            {"title": "Runner-up", "kind": "board", "rank": 2, "id": "alltime", "board": "All time"},
+            {"title": "Monthly champion", "kind": "months", "id": "past", "rank": 1, "gold": months},
         ]
+        self.p._boards["people"]["u-bob"]["rows"] = rows
         self.p.profile("u-bob")
         window = self.window()
         awards = window.findChild(QQuickItem, "awards")
-        rows = [r for r in awards.childItems() if r.objectName().startswith("profileAward-")]
-        self.assertEqual(len(rows), 2)
-        row = rows[0]
-        self.assertTrue(row.property("paged"))
-        art = row.findChild(QObject, "awardArtwork").property("source")
-        self.assertEqual(Path(art.toLocalFile()), ART / "vn_stream_monthly_1.png")
-        row.forceActiveFocus()
-        for key, index in ((Qt.Key_Select, 1), (Qt.Key_Right, 2), (Qt.Key_Left, 1)):
-            QTest.keyClick(window, key)
-            self.p._notify()
-            QTest.qWait(20)
-            self.assertEqual(row.property("page"), index)
-            self.assertTrue(row.hasActiveFocus())
-        QTest.keyClick(window, Qt.Key_Down)
-        self.assertTrue(rows[1].hasActiveFocus())
+
+        def ask(code):
+            return QQmlExpression(self.engine.contextForObject(awards), awards, code).evaluate()[0]
+
+        def words():
+            return [ask("about.award.title"), ask("about.award.detail")]
+
+        def squares(code):
+            return [ask(f"rows.itemAt({i}).{code}") for i in range(ask("rows.count"))]
+
+        self.assertEqual(awards.property("held"), 10)
+        # The first, until another is chosen.
+        self.assertEqual(words(), ["Runner-up", "All time · 0m"])
+        self.assertEqual(squares("picked"), [True, False])
+        self.assertEqual(squares("award.count"), [1, 9])
+        ask("rows.itemAt(1).forceActiveFocus()")
+        dates = "2026: Sep, Aug, Jul, Jun, May, Apr, Mar, Feb, Jan"
+        self.assertEqual(words(), ["Monthly champion", dates])
+        # New figures leave the remote where it is.
+        rows[1]["gold"] = ["2026-10", *months]
+        self.p._notify()
+        QTest.qWait(20)
+        self.assertEqual(squares("activeFocus"), [False, True])
+        self.assertEqual(words(), ["Monthly champion", dates.replace("Sep", "Oct, Sep")])
+        self.assertEqual(awards.property("held"), 11)
+        # An only award stands beside its words and is not chosen.
+        self.p._boards["people"]["u-bob"]["rows"] = rows[:1]
+        self.p._notify()
+        QTest.qWait(20)
+        self.assertEqual(words(), ["Runner-up", "All time · 0m"])
+        self.assertEqual(squares("picked"), [False])
+        self.assertGreater(ask("about.x"), squares("width")[0])
 
     def test_banner_lingers_holds_and_resumes_without_replacing_source(self):
         from test_banner import GIF
