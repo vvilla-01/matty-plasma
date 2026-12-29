@@ -7,8 +7,6 @@ import QtQuick.Templates as T
 T.Button {
     id: tile
     property bool row: false
-    // A row with nothing but its words, in the middle.
-    property bool wordOnly: false
     // The one most people came for, in this colour.
     property color primary: "transparent"
     readonly property bool leading: primary.a > 0 && !client.bigscreen
@@ -44,7 +42,6 @@ T.Button {
         implicitWidth: tile.row ? glyph.width + label.implicitWidth + chevron.width + Math.round(24 * tile.unit) : Math.max(glyph.width, label.implicitWidth)
         MediaGlyph {
             id: glyph
-            visible: !tile.wordOnly
             tv: true
             glyph: tile.icon.name
             ink: tile.ink
@@ -60,15 +57,15 @@ T.Button {
             elide: Text.ElideRight
             color: tile.ink
             font.pixelSize: tile.font.pixelSize
-            font.weight: tile.row && !tile.wordOnly ? Font.Normal : Font.DemiBold
-            horizontalAlignment: tile.row && !tile.wordOnly ? Text.AlignLeft : Text.AlignHCenter
-            x: tile.row && !tile.wordOnly ? glyph.width + Math.round(14 * tile.unit) : 0
-            width: tile.row && !tile.wordOnly ? Math.max(0, chevron.x - x - Math.round(8 * tile.unit)) : parent.width
+            font.weight: tile.row ? Font.Normal : Font.DemiBold
+            horizontalAlignment: tile.row ? Text.AlignLeft : Text.AlignHCenter
+            x: tile.row ? glyph.width + Math.round(14 * tile.unit) : 0
+            width: tile.row ? Math.max(0, chevron.x - x - Math.round(8 * tile.unit)) : parent.width
             y: Math.round(tile.row ? (parent.height - height) / 2 : glyph.y + glyph.height + 4 * tile.unit)
         }
         MediaGlyph {
             id: chevron
-            visible: tile.row && !tile.wordOnly
+            visible: tile.row
             tv: true
             glyph: "go-next"
             ink: tile.lit ? tile.ink : ui.muted

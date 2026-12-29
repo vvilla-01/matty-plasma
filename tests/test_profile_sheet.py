@@ -72,42 +72,54 @@ class ProfileSheet(unittest.TestCase):
         QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, item.mapToScene(spot).toPoint())
         QTest.qWait(350)
 
-    def test_a_few_awards_first_and_the_rest_on_request(self):
-        def awards(*rows):
-            self.plugin._boards = {"people": {"mara": {"rows": list(rows)}}}
-            self.plugin._notify()
-            QTest.qWait(60)
-            ranks = self.child("profileRanks")
-            return ranks.property("first"), ranks.property("total"), self.shown("profileMoreAwards")
-
-        def plain(count):
-            return [{"title": f"Award {i}", "kind": "other", "rank": 1} for i in range(count)]
-
-        def coins(count):
-            steps = [{"id": "streamed", "tier": 1, "name": f"Step {i}"} for i in range(count)]
-            return {"title": "Achievements", "kind": "achievements", "steps": steps}
-
+    def test_awards_are_squares_and_the_chosen_one_says_what_it_is_for(self):
         def probe():
-            self.plugin._snapshot["people"]["mara"] = {}
+            months = {
+                "title": "Monthly champion",
+                "kind": "months",
+                "gold": ["2026-11", "2026-10", "2026-08"],
+            }
+            rows = [{"title": f"Award {i}", "kind": "other", "id": f"a{i}", "rank": 1} for i in range(6)]
+            self.plugin._boards = {
+                "people": {"mara": {"rows": [*rows, months]}, "finn": {"rows": rows[:1]}},
+                "fansOn": True,
+                "fans": [{"streamerId": "mara", "fanId": "finn", "fan": "Finn", "hours": 41}],
+            }
             self.show()
-            self.assertEqual(awards(*plain(1)), (1, 1, False))
-            self.assertEqual(awards(*plain(4)), (4, 4, False))
-            self.assertEqual(awards(*plain(7)), (3, 7, True))
-            # The heading of the achievements is never the last one shown. They count as one.
-            self.assertEqual(awards(*plain(2), coins(5)), (2, 3, True))
-            self.assertEqual(awards(coins(6)), (3, 1, True))
-            self.assertEqual(self.child("profileMoreAwards").property("text"), "Show all")
-            awards(*plain(7))
-            self.assertEqual(self.child("profileMoreAwards").property("text"), "Show all 7")
             ranks = self.child("profileRanks")
-            self.assertEqual(self.qml("this.rows.count", ranks), 3)
-            self.child("profileMoreAwards").clicked.emit()
-            QTest.qWait(60)
-            self.assertEqual(self.qml("this.rows.count", ranks), 7)
-            self.assertEqual(self.child("profileMoreAwards").property("text"), "Show fewer")
-            # The next profile starts short again.
+
+            def squares(code):
+                return [
+                    self.qml(f"this.rows.itemAt({i}).{code}", ranks)
+                    for i in range(self.qml("this.rows.count", ranks))
+                ]
+
+            def words():
+                return self.qml("this.about.award.title + ', ' + this.about.award.detail", ranks)
+
+            # Six awards and three months won. The fan is there as well, but isn't an award of hers.
+            self.assertEqual(len(squares("index")), 8)
+            self.assertEqual(self.child("profileAwardsHeld").property("text"), "9")
+            self.assertEqual(squares("width"), squares("height"))
+            across = ranks.property("across")
+            self.assertGreaterEqual(across, 4)
+            self.assertLessEqual(squares("x")[across - 1] + squares("width")[0], ranks.property("width"))
+            self.assertEqual(squares("y")[across], squares("y")[-1])
+            self.assertEqual(squares("award.count"), [1] * 6 + [3, 1])
+            self.assertEqual(squares("picked").index(True), 0)
+            for i, said in (
+                (6, "Monthly champion, Nov\u00a02026, Oct\u00a02026, Aug\u00a02026"),
+                (7, "Biggest fan, Finn · 41 hours"),
+            ):
+                self.qml(f"this.rows.itemAt({i}).click()", ranks)
+                self.assertEqual(squares("picked").index(True), i)
+                self.assertEqual(words(), said)
+            # The next profile starts at its first award, and a single one is there with its words.
             self.show("finn")
-            self.assertFalse(ranks.property("expanded"))
+            self.assertEqual(ranks.property("chosen"), "")
+            self.assertEqual(squares("picked"), [False])
+            self.assertFalse(self.shown("profileAwardsHeld"))
+            self.assertGreater(self.qml("this.about.x", ranks), squares("width")[0])
 
         self.run_window(probe)
 

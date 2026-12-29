@@ -329,9 +329,9 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 
 ## Profiles
 
-A click on a picture or a name opens that person's profile, with **Message** selected. Your own opens from your picture. There, the bubble beside your picture sets your custom status, and the choices under your name set your presence. The button on the banner changes it, adjusts the part of a GIF that shows, or removes it. For system admins, the button on somebody else's banner removes their banner or their look. A profile with more than four awards shows the first few, and all of them with **Show all**. On the desktop, Escape, the round button at the top or a click beside the profile closes it.
+A click on a picture or a name opens that person's profile, with **Message** selected. Your own opens from your picture. There, the bubble beside your picture sets your custom status, and the choices under your name set your presence. The button on the banner changes it, adjusts the part of a GIF that shows, or removes it. For system admins, the button on somebody else's banner removes their banner or their look. Each award is a square tile. The number on its corner is how many times the person has it, such as the months they won. Click a tile to read what it is for and when it was won. On the desktop, Escape, the round button at the top or a click beside the profile closes it.
 
-On Bigscreen, use Left and Right within a row and Up and Down to move between rows and awards. On a multi-page award, use OK or Left and Right to explore previous months. Animated banners pause after a second behind another profile screen.
+On Bigscreen, use Left and Right within a row and Up and Down to move between rows and awards. The award you are on says what it is for, and when it was won, under the tiles. Animated banners pause after a second behind another profile screen.
 
 ## Controls
 

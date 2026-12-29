@@ -71,8 +71,7 @@ def run(*_):
         item = win.activeFocusItem()
         assert item and item.objectName() == name, (name, item and item.objectName())
         assert item.isVisible() and item.isEnabled()
-        if not name.startswith("profileAward-"):
-            assert item.property("mediaFace"), name
+        assert item.property("mediaFace"), name
         if name != "profileClose":
             view = win.findChild(QObject, "profileSheet").property("contentItem")
             top = item.mapToItem(view, QPointF()).y()
@@ -173,12 +172,12 @@ def run(*_):
         focused("profileLook", Qt.Key_Down)
         focused("profilePlugins", Qt.Key_Down)
         focused("profileAdmin", Qt.Key_Down)
-        focused("profileAward-0", Qt.Key_Down)
+        focused("profileAward-1", Qt.Key_Down)  # the column of the banner's button
         focused("profileAdmin", Qt.Key_Up)
 
     def guest_actions():
         # Message, Mention and Manage side by side, two activity controls
-        # and a long awards list with a paged entry, short until it is opened.
+        # and two lines of awards.
         uid = "mara"
         plugin._snapshot["people"][uid] = {"live": "demo-stream"}
         plugin._snapshot["streams"] = [{"handle": "demo-stream", "source": "twitch", "twitchLogin": uid}]
@@ -188,7 +187,7 @@ def run(*_):
             "url": "https://steamcommunity.com/profiles/12345678901234567",
         }
         plugin._accounts = {"steam": {"on": True}, "people": {uid: {"steam": steam}}}
-        rows = [{"title": "Champion", "kind": "months", "gold": [f"2026-{i:02}" for i in range(1, 8)]}]
+        rows = [{"title": "Champion", "kind": "months", "gold": [f"2026-{i:02}" for i in range(7, 0, -1)]}]
         rows.extend({"title": f"Achievement {i}", "rank": i} for i in range(1, 10))
         plugin._boards = {"people": {uid: {"rows": rows}}}
         plugin.cardsChanged.emit()
@@ -202,20 +201,33 @@ def run(*_):
         focused("profileMention", Qt.Key_Up)  # the column is kept past the short rows
         focused("watchProfile", Qt.Key_Down)
         focused("profileSteam", Qt.Key_Down)
-        focused("profileAward-0", Qt.Key_Down)
-        assert focused("profileAward-0", Qt.Key_Right).property("page") == 1
+        ranks = win.findChild(QObject, "profileRanks")
+        words = win.findChild(QObject, "awardWords")
+        across = ranks.property("across")
+        assert 4 <= across < len(rows)
+
+        def award(i, key):
+            # The one the remote is on says what it is for, in view with it.
+            item = focused(f"profileAward-{i}", key)
+            assert ranks.property("current") == i
+            view = win.findChild(QObject, "profileSheet").property("contentItem")
+            top = words.mapToItem(view, QPointF()).y()
+            assert top + words.height() <= view.height() + 2, (i, top, words.height(), view.height())
+            return item
+
+        award(1, Qt.Key_Down)  # from Mention, the second of its row
+        award(0, Qt.Key_Left)
+        award(0, Qt.Key_Left)
         focused("profileSteam", Qt.Key_Up)
-        for i in range(3):
-            focused(f"profileAward-{i}", Qt.Key_Down)
-        focused("profileMoreAwards", Qt.Key_Down)
+        award(0, Qt.Key_Down)
+        for i in range(1, across):
+            award(i, Qt.Key_Right)
+        award(across - 1, Qt.Key_Right)
+        award(len(rows) - 1, Qt.Key_Down)
         focused("profileClose", Qt.Key_Down)
-        focused("profileMoreAwards", Qt.Key_Up)
+        award(len(rows) - 1, Qt.Key_Up)
         remote_ok()
-        focused("profileMoreAwards")
-        focused(f"profileAward-{len(rows) - 1}", Qt.Key_Up)
-        focused("profileMoreAwards", Qt.Key_Down)
-        remote_ok()
-        focused("profileAward-2", Qt.Key_Up)
+        award(len(rows) - 1, None)
         plugin._boards = {}
         plugin._notify()
         QTest.qWait(150)

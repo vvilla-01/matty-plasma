@@ -29,7 +29,7 @@ ExtraSheet {
         body.column = 0
         biography.expanded = false
         bubble.expanded = false
-        ranks.expanded = false
+        ranks.chosen = ""
     }
     // Two colours mixed, [part] of the second.
     function mixed(a: color, b: color, part: real): color {
@@ -145,8 +145,11 @@ ExtraSheet {
             const lines = [[camera, bannerButton], [statusButton], [bioToggle],
                            [messageButton, mentionButton, manageButton], [presenceButton],
                            [editButton], [lookButton], [pluginsButton], [adminButton], [watchButton], [steamButton]]
-            for (let i = 0; i < ranks.rows.count; ++i) lines.push([ranks.rows.itemAt(i)])
-            lines.push([moreAwards], [sheet.tvCloseButton])
+            for (let i = 0; i < ranks.rows.count; ++i) {
+                if (i % ranks.across === 0) lines.push([])
+                lines[lines.length - 1].push(ranks.rows.itemAt(i))
+            }
+            lines.push([sheet.tvCloseButton])
             return lines.map(line => line.filter(item => item?.visible && item.enabled)).filter(line => line.length)
         }
         function navigate(item, event) {
@@ -176,7 +179,7 @@ ExtraSheet {
                 }
                 return
             }
-            // A full-width award or a short row shouldn't forget the
+            // A full-width button or a short row shouldn't forget the
             // preferred column when the next row has several actions.
             if (row.length > 1) column = j
             const dir = key === Qt.Key_Down ? 1 : -1
@@ -197,9 +200,12 @@ ExtraSheet {
             const item = ui.activeFocusItem
             if (item === sheet.tvCloseButton) return
             // A live update can move an action below the fold, hide it
-            // or replace the focused award delegate altogether.
-            if (groups().some(row => row.includes(item))) sheet.reveal(item)
-            else sheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
+            // or take the award the remote was on.
+            if (groups().some(row => row.includes(item))) {
+                // What an award is for stands under them all.
+                if (item.award) sheet.reveal(awardsEnd)
+                sheet.reveal(item)
+            } else sheet.tvCloseButton?.forceActiveFocus(Qt.TabFocusReason)
         }
         onPositioningComplete: if (client.bigscreen && sheet.opened) Qt.callLater(reveal)
 
@@ -804,15 +810,15 @@ ExtraSheet {
         Card {
             id: awardsCard
             visible: ranks.records.length > 0
-            height: awardsBody.height + Math.round((moreAwards.visible ? 18 : 22) * ui.scale)
+            height: awardsBody.height + Math.round(26 * ui.scale)
             Column {
                 id: awardsBody
+                x: Math.round(14 * ui.scale)
                 y: Math.round(12 * ui.scale)
-                width: parent.width
-                spacing: Math.round(4 * ui.scale)
+                width: parent.width - 2 * x
+                spacing: Math.round(10 * ui.scale)
                 Item {
-                    x: Math.round(14 * ui.scale)
-                    width: parent.width - 2 * x
+                    width: parent.width
                     height: awardsTitle.height
                     ExtraText {
                         id: awardsTitle
@@ -822,10 +828,11 @@ ExtraSheet {
                     }
                     ExtraText {
                         id: awardsCount
+                        objectName: "profileAwardsHeld"
                         anchors.right: parent.right
                         anchors.baseline: awardsTitle.baseline
-                        visible: ranks.total > 1
-                        text: ranks.total
+                        visible: ranks.held > 1
+                        text: ranks.held
                         color: ui.muted
                         font.pixelSize: sheet.small
                     }
@@ -835,22 +842,12 @@ ExtraSheet {
                     objectName: "profileRanks"
                     width: parent.width
                     records: plugin.profileAwards
+                    ground: sheet.cardFace
                     navigation: client.bigscreen ? body : null
                     onRecordsChanged: if (client.bigscreen && sheet.opened) Qt.callLater(body.reveal)
                 }
-                Tile {
-                    id: moreAwards
-                    objectName: "profileMoreAwards"
-                    row: true
-                    wordOnly: true
-                    x: Math.round(4 * ui.scale)
-                    width: parent.width - 2 * x
-                    visible: ranks.first < ranks.records.length
-                    text: ranks.expanded ? qsTr("Show fewer") :
-                          ranks.total > ranks.first ? qsTr("Show all %1").arg(ranks.total) : qsTr("Show all")
-                    onClicked: ranks.expanded = !ranks.expanded
-                }
             }
+            Item { id: awardsEnd; anchors.bottom: parent.bottom }
         }
     }
 
