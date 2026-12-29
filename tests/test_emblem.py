@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 from matty import decoder, emblem
 from matty.__main__ import _window
 from matty.config import Config
-from matty.emblem import BOX, LIMIT, ROUTE, drawing, lit
+from matty.emblem import BOX, LIMIT, ROUTE, drawing, lit, placed
 from matty.pictures import URL, PreviewProvider
 from matty.plugin import BASE, PREFIX, Plugin
 
@@ -111,7 +111,30 @@ class Drawings(unittest.TestCase):
         for color, middle in (("black", 0), ("white", 255), ("#808080", 128)):
             disc = lit(decoder.pictures.drawing(svg(color), (40, 40)))
             self.assertEqual([disc.pixelColor(x, x).alpha() for x in (20, 1)], [middle, 0])
-        self.assertTrue(lit(QImage()).isNull())
+        self.assertTrue(placed(QImage(), True).isNull())
+
+    def test_what_nobody_would_see_on_a_page_does_not_count(self):
+        def seen(data):
+            image = decoder.pictures.drawing(data, (200, 200))
+            return [not placed(image, dark).isNull() for dark in (True, False)]
+
+        self.assertEqual(seen(svg("red")), [True, True])
+        self.assertEqual(seen(svg("black")), [False, True])
+        self.assertEqual(seen(svg("white")), [True, False])
+        self.assertEqual(seen(svg("none")), [False, False])
+        # Thin lines count.
+        line = '<path d="M0 12H24" stroke="white" stroke-width=".1"/>'
+        self.assertEqual(seen(svg("none", line)), [True, False])
+
+    def test_nothing_is_left_out_without_an_error(self):
+        # Qt stops at 32767 parts of one path unless told otherwise. Tracing a picture gives such paths.
+        path = "".join(f"M{i % 100} {i // 100}h.8v.8h-.8z" for i in range(10_000))
+        data = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="{path}"/></svg>'
+        image = decoder.pictures.drawing(data.encode(), (1000, 1000))
+        self.assertEqual([image.pixelColor(x, x).alpha() for x in (4, 504, 994, 999)], [255, 255, 255, 0])
+        fading = "<style>@keyframes in{from{opacity:0}to{opacity:1}} circle{animation:in 2s}</style>"
+        image = decoder.pictures.drawing(svg("red", fading), (40, 40))
+        self.assertEqual(image.pixelColor(20, 20), QColor("red"))
 
 
 class Emblems(unittest.TestCase):
@@ -228,11 +251,13 @@ class Emblems(unittest.TestCase):
         self.assertEqual(options["headers"], {"If-None-Match": '"one"'})
         self.assertEqual(self.emblem.picture(True), first)
         self.assertFalse(self.api.asked())
-        # A bad connection takes nothing away.
-        self.again()
-        self.emblem.picture(True)
-        self.api.answer(ROUTE, None, "Timed out", 0)
-        self.assertEqual(self.emblem.picture(True), first)
+        # A bad connection takes nothing away, also one that breaks after a good beginning.
+        for status in (0, 200, 502):
+            self.again()
+            self.emblem.picture(True)
+            self.api.answer(ROUTE, {}, "Cut off", status)
+            self.assertEqual(self.emblem.picture(True), first)
+            self.assertFalse(self.emblem.absent)
         self.again()
         self.emblem.picture(True)
         self.api.answer(ROUTE, svg("blue"), etag='"two"')
@@ -267,13 +292,13 @@ class Emblems(unittest.TestCase):
             self.start()
             self.access(WITH)
 
-    def failed(self):
+    def failed(self, dark=True):
         until = time.monotonic() + 8
         while not self.emblem.absent or self.gallery.loading:
-            self.emblem.picture(True)
+            self.emblem.picture(dark)
             self.assertLess(time.monotonic(), until)
             QTest.qWait(5)
-        self.assertFalse(self.emblem.picture(True) or self.api.asked())
+        self.assertFalse(self.emblem.picture(dark) or self.api.asked())
 
     def test_what_cannot_be_shown_gives_the_landscape_and_is_tried_again(self):
         self.access(WITH)
@@ -317,6 +342,55 @@ class Emblems(unittest.TestCase):
         self.api.answer(ROUTE, svg())
         self.assertTrue(self.shown())
 
+    def test_a_good_drawing_outlives_a_helper_that_stops_now_and_then(self):
+        self.access(WITH)
+        draw = decoder.pictures.drawing
+        for _ in range(3):
+            with patch.object(decoder.pictures, "drawing", return_value=QImage()):
+                self.emblem.picture(True)
+                self.api.answer(ROUTE, svg())
+                self.failed()
+            self.assertEqual(decoder.pictures.drawing, draw)
+            self.emblem._retry()
+            self.emblem.picture(True)
+            self.api.answer(ROUTE, svg())
+            self.assertTrue(self.shown())
+            self.gallery.clear()
+            self.again()
+
+    def test_another_theme_gets_its_own_try(self):
+        self.access(WITH)
+        for dark, color in ((True, "black"), (False, "black"), (True, "white"), (False, "white")):
+            self.emblem.picture(dark)
+            self.api.answer(ROUTE, svg(color))
+            if dark == (color == "white"):
+                self.assertTrue(self.shown(dark))
+                self.assertFalse(self.emblem.absent)
+                self.again()
+            else:
+                self.failed(dark)
+
+    def test_a_failed_question_about_access_is_asked_again(self):
+        with patch.object(emblem, "WAIT", (10, 30)):
+            self.start()
+            for _ in range(3):
+                self.access(None, "Bad gateway", 502)
+                self.assertTrue(self.emblem.absent)
+                self.plugin._last_check = 0
+                until = time.monotonic() + 8
+                while not self.api.calls:
+                    self.assertLess(time.monotonic(), until)
+                    QTest.qWait(2)
+            self.access(WITH)
+            self.assertFalse(self.emblem.absent)
+            # A later failure says nothing about the emblem.
+            self.plugin._last_check = 0
+            self.plugin.refreshAccess()
+            self.access(None, "Bad gateway", 502)
+            QTest.qWait(50)
+            self.assertFalse(self.emblem.absent)
+            self.assertNotIn(BASE + "/access", [call[1] for call in self.api.calls])
+
     def test_a_bad_connection_is_tried_again_without_a_new_answer_about_access(self):
         def retried():
             until = time.monotonic() + 8
@@ -327,7 +401,7 @@ class Emblems(unittest.TestCase):
         with patch.object(emblem, "WAIT", (10, 30)):
             self.start()
             self.access(WITH)
-            for error, status in (("Timed out", 0), ("Bad gateway", 502), ("Timed out", 0)):
+            for error, status in (("Timed out", 0), ("Bad gateway", 502), ("HTTP 200", 200)):
                 self.emblem.picture(True)
                 self.api.answer(ROUTE, None, error, status)
                 self.assertTrue(self.emblem.absent)

@@ -275,6 +275,21 @@ class MultiServer(unittest.TestCase):
         self.server.broadcast(PREFIX + "me")
         self.until(lambda: emblem.absent)
 
+    def test_an_emblem_that_changed_while_disconnected_is_noticed(self):
+        media = Media(self.client)
+        self.addCleanup(media.clear)
+        self.client.show_pictures(media.previewProvider())
+        disc = b'<svg xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="4" r="4" fill="lime"/></svg>'
+        serve_panel(self.server, "red", emblem=disc)
+        self.connect_both()
+        self.client.activateServer(self.server.url)
+        self.ready(self.server)
+        emblem = self.client.plugin.emblem
+        self.until(lambda: emblem.picture(True))
+        serve_panel(self.server, "red")
+        self.server.sockets[-1].close()
+        self.until(lambda: emblem.absent)
+
     def test_soundboard_waits_for_a_reader_who_was_in_voice_on_another_server(self):
         c = self.client
         people = [{"userId": "iris", "name": "Iris", "channel": 0}]

@@ -1,8 +1,9 @@
 """The server's own emblem, which the web panel fades into its corner. It is the picture of the TV home."""
 
 import base64
+from functools import partial
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QImage, QPainter
 
 from .pictures import DRAWING
@@ -13,6 +14,7 @@ LIMIT = 1024 * 1024  # Matty Plugin takes half of this.
 BOX = (1440, 1440)  # The TV home needs a little less of it on a 4K screen.
 TRIES = 2  # A drawing that is too much for the picture helper keeps other pictures waiting.
 WAIT = 15_000, 600_000  # Until the first request after a bad connection, and at most.
+FAINT = 8  # Of 255. Closer to the page than that, an emblem is as good as none.
 
 
 def drawing(raw):
@@ -27,8 +29,6 @@ def lit(image):
 
     With the brightest color of a pixel as its opacity, the colors are already premultiplied.
     """
-    if image.isNull():
-        return image
     image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
     width, height = image.width(), image.height()
     pixels = bytearray(image.constBits())
@@ -48,6 +48,23 @@ def lit(image):
     return QImage(bytes(pixels), width, height, width * 4, form).copy()
 
 
+def placed(image, dark):
+    """The picture for a dark or a light page, or a null one if nobody would see it there."""
+    if image.isNull():
+        return image
+    small = image.scaled(90, 90, mode=Qt.TransformationMode.SmoothTransformation)
+    page = QImage(small.size(), QImage.Format.Format_RGB32)
+    page.fill(0xFF000000 if dark else 0xFFFFFFFF)
+    painter = QPainter(page)
+    painter.drawImage(0, 0, small)
+    painter.end()
+    colors = bytearray(page.constBits())
+    del colors[3::4]
+    if (max(colors) if dark else 255 - min(colors)) < FAINT:
+        return QImage()
+    return lit(image) if dark else image
+
+
 class Emblem(QObject):
     changed = Signal()
 
@@ -63,12 +80,21 @@ class Emblem(QObject):
 
     def _forget(self):
         self._ticket += 1
-        self._has = None  # The server has not said yet.
+        self._has = None  # Unknown until the server says it.
+        self._known = False
         self._source = self._tag = ""
         self._stale = self._asking = self._failed = False
         self._bad, self._tries = "", 0
+        self._dark = None
+        self._answered()
+
+    def _answered(self):
         self._again.stop()
         self._wait = WAIT[0]
+
+    def _later(self):
+        self._again.start(self._wait)
+        self._wait = min(self._wait * 2, WAIT[1])
 
     def _tell(self):
         self._revision += 1
@@ -99,6 +125,7 @@ class Emblem(QObject):
     def _decoded(self, key, _):
         if self._ours(key):
             self._failed = False
+            self._bad, self._tries = "", 0
             self._tell()
 
     def _unreadable(self, key):
@@ -109,19 +136,26 @@ class Emblem(QObject):
             self._drop()
             self._failed = True
             if self._tries < TRIES:
-                self._again.start(self._wait)
+                self._later()
             self._tell()
 
     def _retry(self):
-        self._stale = self._has is True
+        if not self._known:
+            return self.plugin.refreshAccess()
+        self._stale = self._has
         self._tell()
 
     def heard(self, access):
         """What the server says about this reader, or None if it gave no usable answer."""
         if access is None:
-            if self._has is not None:
-                return  # It said so before. Nothing suggests that this changed.
-            access = {}
+            if not self._known:
+                self._has = False
+                self._later()
+                self._tell()
+            return  # Otherwise nothing suggests that its last answer changed.
+        if not self._known:
+            self._known = True
+            self._answered()
         artwork = access.get("artwork")
         self._has = isinstance(artwork, dict) and artwork.get("emblem") is True
         # An upload that replaces another is announced in the same way as any other change.
@@ -129,7 +163,7 @@ class Emblem(QObject):
         if not self._has:
             self._ticket += 1
             self._asking = self._failed = False
-            self._again.stop()
+            self._answered()
             self._drop()
         self._tell()
 
@@ -143,13 +177,13 @@ class Emblem(QObject):
                 return
             self._asking = False
             source = "" if error or status != 200 else self._checked(data) or drawing(data)
-            if status in (200, 304, 404):
-                self._again.stop()
-                self._wait = WAIT[0]
+            same = status == 304 and bool(self._source)
+            # A transfer that breaks off has the status of a good one, and an error.
+            answered = same or status == 404 or status == 200 and not error
+            if answered:
+                self._answered()
             else:
-                # Keep showing the last one, if any, until the connection is better.
-                self._again.start(self._wait)
-                self._wait = min(self._wait * 2, WAIT[1])
+                self._later()
             if self._tries >= TRIES and source == self._bad:
                 source = ""
             if source:
@@ -157,7 +191,8 @@ class Emblem(QObject):
                     self._drop()
                 # After a failure the landscape stays until this one is decoded.
                 self._source, self._tag = source, headers.get("etag", "")
-            elif status in (200, 404) or not self._source:
+            elif answered and not same or not self._source:
+                # Through a bad connection the last one stays.
                 self._drop()
                 self._failed = True
             self._tell()
@@ -174,10 +209,15 @@ class Emblem(QObject):
         """Nothing is asked of the server before a page wants to show it."""
         if not self._has or not self._gallery:
             return ""
+        if dark != self._dark:
+            # What fails to show on one page can still suit the other.
+            self._dark = dark
+            self._bad, self._tries = "", 0
+            self._stale = self._stale or self._failed
         if self._stale and not self._asking:
             self._load()
         if not self._source:
             return ""
         return self._gallery.register(
-            self._key(dark), self._source, BOX, "panel", still=True, finish=lit if dark else None
+            self._key(dark), self._source, BOX, "panel", still=True, finish=partial(placed, dark=dark)
         )

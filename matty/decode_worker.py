@@ -105,9 +105,13 @@ class Pictures:
     def draw(self, request, data):
         """Draw an SVG as large as the box allows. The size that it gives itself is only its shape."""
         from PySide6.QtGui import QPainter
-        from PySide6.QtSvg import QSvgRenderer
+        from PySide6.QtSvg import QSvgRenderer, QtSvg
 
-        drawing = QSvgRenderer(data)
+        drawing = QSvgRenderer()
+        # Otherwise Qt leaves out long paths without an error. The limits of this process hold anyway.
+        # Without its animations a drawing also shows what would only fade in.
+        drawing.setOptions(QtSvg.Option.AssumeTrustedSource | QtSvg.Option.DisableAnimations)
+        drawing.load(data)
         # As in a browser. Qt's own picture reader stretches the drawing instead.
         drawing.setAspectRatioMode(self.Qt.AspectRatioMode.KeepAspectRatio)
         size = drawing.defaultSize()

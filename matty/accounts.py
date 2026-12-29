@@ -175,6 +175,9 @@ class Account(QObject):
         self.online = online
         if self.active:
             self.client._connection(online, recovering=recovering)
+            if recovering and self.panel_running:
+                # An event sent in the gap never comes, such as for a new emblem.
+                self.plugin.refreshAccess()
         elif recovering:
             if self.panel_running:
                 self.plugin.refresh()
