@@ -34,7 +34,7 @@ Matty keeps one live connection per signed-in server address, including any depl
 
 **Voice and playback stay on the server where you started them.** Switching chats, opening a notification or adding another server keeps a Mumble call, a bridge call, a live stream, a clip or an attachment video running. Your microphone stays in its current state. The controls show the source server. To join a different call, leave the current one first. Starting a new Matty clip or stream replaces the previous one. Signing out of the source server ends its activity.
 
-On Bigscreen, press Menu from expanded playback to switch servers. Press Up from **Servers** to reach the call and playback controls, then use Left, Right and OK. On desktop use Ctrl+Shift+S to switch and Ctrl+J for player controls.
+On Bigscreen, press Menu from expanded playback to switch servers. Press Up from **Servers** or from the top row of a conversation to reach the call and playback controls, then use Left, Right and OK. On desktop use Ctrl+Shift+S to switch and Ctrl+J for player controls.
 
 After a reported network loss or a switch between Ethernet and Wi-Fi, Matty checks the existing server connections and retries dropped ones. An established voice call that needs to rejoin comes back muted on the original account. Switching workspaces alone keeps the existing call.
 
@@ -53,6 +53,16 @@ A soft sound tells of each new message. **Settings → Notifications → Sound f
 For alerts after quitting, configure [UnifiedPush](push.md) per server under **Settings → Notifications**. This option needs a compatible distributor and saved session. A small D-Bus receiver starts on delivery and exits when idle.
 
 On Fedora, the desktop wallet saves session tokens after successful sign-in. **Settings → Sessions and storage → Reconnect to signed-in servers on startup** restores these connections and selects the last workspace. Temporary failures retry independently. Saving a server address alone never starts a login. Passwords and two-factor codes are never replayed. The built-in Qubes defaults leave wallet storage, automatic sign-in and notification previews off.
+
+### System-wide notifications
+
+The administrator of a Mattermost server can put a notification above every page, for example before maintenance. Mattermost calls this **System-wide Notifications**. Matty shows it as a bar at the top of the window in the administrator's colors, on the TV home too. With several servers, you see the one of the server on screen. A new or changed text appears at once.
+
+The bar has room for one line. Click it or press **OK** on it to read the whole text. **Links** lists the addresses in it, and Matty asks before it opens a website, as in a message.
+
+If the administrator allows it, **×** on the bar or **Dismiss** below the text puts the notification away on this computer. It comes back when the text changes, or when you sign out and in. It also comes back after the administrator switches it off and on again, if Matty was running then. Only a changed text reaches everybody again. Without saved sessions it also comes back after Matty restarts.
+
+On Bigscreen, move to **Servers** on the TV home or at the top of the team rail, or to the top row of the Matty panel, and press **Up**. In a conversation, press **DVD Menu** for its top row and then **Up**. The bar is above the controls of a call or a player, so press **Up** again if there are any. **Left** and **Right** move between the text and **×**. **Down** or **Back** leaves the bar. Without a call or a player, the server list has a **System-wide notification** button that opens the text. On a keyboard use **Ctrl+J**, and then **Up** if a call or a player comes first.
 
 ### Start minimized at login
 
@@ -124,6 +134,7 @@ Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a clic
 Choose **OLED** under **Settings → Appearance → Theme**. **OLED burn-in protection** appears below it and starts on. Turn it off if your screen already does this itself. Other themes hide the setting and leave the picture alone.
 
 - Text is slightly less bright and the landscape artwork is darker.
+- A server's [system-wide notification](#system-wide-notifications) is dark, with its color in the icon and a thin line.
 - Every minute the picture moves by about one pixel, never more than four from its usual place. On a TV the distance grows with the size of the layout.
 - After five minutes without input Matty dims to half brightness. Messages stay readable, and the next key works as usual.
 - On Bigscreen, a small clock on a black screen follows five minutes later and moves every 20 seconds. It shows whether your microphone is on during a call and how many chats are unread, without any names. The first key, click or touch only brings Matty back. Media keys and push to talk work right away. Messages that arrive behind the clock stay unread.
@@ -326,7 +337,7 @@ The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200
 | Search messages | Ctrl+F |
 | Browse channels | Ctrl+K |
 | Matty panel | Ctrl+L |
-| Player controls | Ctrl+J focuses the player or the Twitch bar. F shows a live stream full screen. Back leaves full screen or stops a clip. M toggles mute |
+| Player controls | Ctrl+J focuses the player or the Twitch bar, and otherwise the server's system-wide notification. F shows a live stream full screen. Back leaves full screen or stops a clip. M toggles mute |
 | Gallery | Space on a selected media post, Left and Right to browse, OK to zoom or play, Ctrl+S to save. Mouse wheel to zoom, drag to move or swipe, double-click to fit |
 | Paste a screenshot or files | Ctrl+V in the composer |
 | Settings | Ctrl+, to open. Escape or a click beside the window closes them on desktop |

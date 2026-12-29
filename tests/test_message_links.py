@@ -56,6 +56,9 @@ class MessageLinks(unittest.TestCase):
             self.assertFalse(render(bad)["links"], bad)
         text = f"`{PATH}` [{PATH}](https://actual.test) [private](file:///tmp/x) [bad](javascript:test)"
         self.assertEqual(render(text)["links"], ["https://actual.test"])
+        # A title is written between the address and the text.
+        text = f'[one](https://actual.test "One") [again]({PATH} "Two") [bad](javascript:test "Three")'
+        self.assertEqual(render(text)["links"], ["https://actual.test", PATH])
         text = "[chan](/team/channels/off-topic) [dm](/team/messages/@joe)"
         self.assertEqual(render(text)["links"], ["/team/channels/off-topic", "/team/messages/@joe"])
         self.assertEqual(len(render(" ".join("#tag" + str(i) for i in range(100)))["links"]), 64)

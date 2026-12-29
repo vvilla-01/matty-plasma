@@ -289,7 +289,7 @@ C.Dialog {
         id: destinations
         z: details.z+1
         forChannel: true
-        onChannelChosen: target=>details.follow(target)
+        onChosenElsewhere: target=>details.follow(target)
     }
     Loader {
         id: management

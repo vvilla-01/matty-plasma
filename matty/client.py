@@ -10,7 +10,7 @@ from threading import Event
 from urllib.parse import quote, unquote, urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QHttpMultiPart, QHttpPart
 
 from . import conversations as conv
@@ -22,7 +22,17 @@ from .config import PERSONAL, normalize, read, valid_qube_target, validate
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .files import desktop_files
-from .formatting import BROADCASTS, decorate, decorate_people, display, is_link, unreadable
+from .formatting import (
+    BROADCASTS,
+    decorate,
+    decorate_people,
+    display,
+    inline_markdown,
+    is_link,
+    message_links,
+    unreadable,
+    words,
+)
 from .media import filename
 from .media_privacy import recording_type
 from .network import valid_token
@@ -45,6 +55,7 @@ from .recent import RecentPages
 from .sample import sample
 from .session_access import portal_links
 from .storage import PAGE, History
+from .system_wide import Dismissals, colors
 from .timeline import TimelineModel
 from .upload_limits import LARGE_FILE, MAX_UPLOAD, effective_limit, over_limit, server_limit
 from .upload_preparation import prepare_upload
@@ -118,6 +129,7 @@ class Client(QObject):
     startupFallback = Signal()
     focusPost = Signal(str)
     sessionEnded = Signal()
+    systemWideChanged = Signal()
     fileReady = Signal(str, str)
 
     @Property(LIST, notify=accountChanged)
@@ -368,6 +380,7 @@ class Client(QObject):
     canGif = prop("canGif", bool, prefs)
     imageProxyEnabled = prop("imageProxyEnabled", bool, prefs)
     loading = prop("loading", bool, changed)
+    systemWide = prop("systemWide", MAP, systemWideChanged)
 
     def __init__(self, config, api, plugin, voice, extras, mode=""):
         super().__init__()
@@ -387,6 +400,8 @@ class Client(QObject):
         self.accountChanged.connect(self._unread_timer.start)
         self.prefs.connect(self._unread_timer.start)
         self._active = None
+        self._systemWide = {}
+        self._dismissals = Dismissals(config)
         self._idle_plugin, self._idle_voice = plugin, voice
         self.pictures = None
         self._playing = self.routing = None
@@ -747,6 +762,8 @@ class Client(QObject):
             and self._settings["remember"]
         ):
             self._remember_session()
+        if key == "remember" and not self._demo:
+            self._dismissal(self._dismissals.save)
         if key == "remember" and value and not self._demo and not self._template:
             for account in list(self._accounts.values()):
                 if not account.active and account.user:
@@ -875,6 +892,7 @@ class Client(QObject):
                     )
                     for site in self._history_sites():
                         self._forget_credentials(site)
+                self._dismissal(self._dismissals.save)
             if not (self.config.settings["remember"] and self.config.settings["cache"]):
                 # The old server list is still available until _save refreshes it.
                 self._disable_history()
@@ -947,6 +965,8 @@ class Client(QObject):
         if account and not account.user:
             self._drop_account(account)
         self._forget_credentials(site)
+        self._dismissal(self._dismissals.forget, site)
+        self._show_system_wide()
 
     def _forget_credentials(self, site):
         self.credentialsCleared.emit(site)
@@ -1043,6 +1063,7 @@ class Client(QObject):
         self._drop_account(account)
         if expired:
             self._forget_credentials(account.site)
+            self._dismissal(self._dismissals.forget, account.site)
         self.feedback.emit(f"Could not restore {name}. Sign in again.")
         self._startup_ready()
 
@@ -1160,6 +1181,7 @@ class Client(QObject):
             self.credentialsCleared.emit(self._site)
             self._clear_login(self._site)
             self._wipe(self._site)
+            self._dismissal(self._dismissals.forget, self._site)
         expected_uid = self._restore_uid
         self._end_restore()
         if error or not isinstance(user, dict) or not user.get("id"):
@@ -1213,6 +1235,7 @@ class Client(QObject):
         self._busy = False
         self._signedIn = True
         self._set_panel(account)
+        self._show_system_wide()
         self.changed.emit()
         self.userData.emit()
         self.accountChanged.emit()
@@ -1224,7 +1247,7 @@ class Client(QObject):
             self._persist_accounts()
         self.req("GET", "/users/me/teams", self._got_teams)
         self.req("GET", "/users/me/preferences", self._got_preferences)
-        self.req("GET", "/config/client?format=old", self._got_config)
+        self._read_config()
         self.req("GET", "/emoji?per_page=200&sort=name", self._got_emoji)
         account.start_panel()
         self.extras.start()
@@ -1310,6 +1333,17 @@ class Client(QObject):
         self.history = self._active.history
         if self.history and self._channelId and not self._rootId and self.raw:
             self._cache(self._channelId, self.raw.values())
+
+    def _read_config(self):
+        account = self._active
+        request = account.system_wide.ask() if account else 0
+
+        def ready(data, error, *args):
+            self._got_config(data, error, *args)
+            if account and not error and account.system_wide.hear(data, request):
+                self.system_wide_heard(account)
+
+        self.req("GET", "/config/client?format=old", ready)
 
     def _got_config(self, data, error, status=0, headers=None):
         if not error and isinstance(data, dict):
@@ -1403,8 +1437,6 @@ class Client(QObject):
     @Slot(str, result=MAP)
     def channelSections(self, cid):
         """Render the active channel's details with the same link rules as a post."""
-        from .formatting import message_links
-
         if not self._signedIn or not cid or cid != self._channelId:
             return {}
         sections = {}
@@ -1414,6 +1446,80 @@ class Client(QObject):
                 sections[field] = self.channelDescription(text)
         links, _ = message_links([{"html": body} for body in sections.values()])
         return dict(sections, links=links)
+
+    def system_wide_heard(self, account):
+        """A server said what its system-wide notification is now."""
+        if account in self._closing:
+            # Signing out forgot what was dismissed. It must not come back until the server answers.
+            return
+        self._dismissal(
+            self._dismissals.heard, account.site, account.api.my_id, account.system_wide.notice.mark
+        )
+        if account.active:
+            self._show_system_wide()
+
+    def _show_system_wide(self):
+        """Only the server on screen has its bar above the page."""
+        account, row = self._active, {}
+        if account and self._signedIn:
+            known = account.system_wide
+            notice = known.notice
+            # An administrator can stop people from dismissing what they dismissed before.
+            if notice.text and not (
+                notice.dismissable and self._dismissals.holds(account.site, account.api.my_id, notice.mark)
+            ):
+                row = dict(
+                    line=notice.line,
+                    color=notice.color,
+                    ink=notice.ink,
+                    canDismiss=notice.dismissable,
+                    mark=notice.mark,  # Two long texts can begin in the same way.
+                )
+            else:
+                known.spoken = False
+        if row != self._systemWide:
+            self._systemWide = row
+            self.systemWideChanged.emit()
+
+    def _dismissal(self, change, *args):
+        try:
+            change(*args)
+        except OSError:
+            self.feedback.emit(
+                "Could not save which notification you dismissed. Check your settings directory."
+            )
+
+    @Slot()
+    def dismissSystemWide(self):
+        if self._systemWide.get("canDismiss"):
+            account = self._active
+            self._dismissal(self._dismissals.put, account.site, account.api.my_id, self._systemWide["mark"])
+            self._show_system_wide()
+            if account in self._closing:
+                self._dismissal(self._dismissals.forget, account.site)
+
+    @Slot(result=str)
+    def unspokenSystemWide(self):
+        """The text of the bar for a screen reader, once for each time that it appears or changes."""
+        if not self._systemWide or self._active.system_wide.spoken:
+            return ""
+        self._active.system_wide.spoken = True
+        return self._systemWide["line"]
+
+    @Slot(result=MAP)
+    def systemWideText(self):
+        """The whole text, with the same link rules as a post."""
+        if not self._systemWide:
+            return {}
+        body = inline_markdown(self._active.system_wide.notice.text, self._custom)
+        links, _ = message_links([{"html": body}])
+        custom = dict.fromkeys(re.findall('<a href="matty-emoji:([a-zA-Z0-9]+)">', body))
+        return dict(html=body, words=words(body), links=links, custom=[{"id": ident} for ident in custom])
+
+    @Slot(str, str, QColor, result=MAP)
+    def systemWideColors(self, color, ink, page):
+        back, text = colors(color, ink, page)
+        return dict(back=back.name(), text=text.name())
 
     @Slot(str, str)
     def copyChannelDestination(self, cid, target):
@@ -1476,6 +1582,7 @@ class Client(QObject):
         self._drop_account(account)
         if account.cached:
             self._forget_credentials(account.site)
+        self._dismissal(self._dismissals.forget, account.site)
         if foreground:
             self._fail("Session expired. Sign in again.")
         else:
@@ -1504,6 +1611,7 @@ class Client(QObject):
         self._clear_login(site)
         if account.cached:
             self._forget_credentials(site)
+        self._dismissal(self._dismissals.forget, site)
         if account.personal or not account.user:
             self._drop_account(account)
             return
@@ -1647,6 +1755,7 @@ class Client(QObject):
         self.extras.reset()
         self.api.reset()
         self._reset()
+        self._show_system_wide()
         self._error = ""
         self.sessionEnded.emit()
         if previous:
@@ -1692,6 +1801,8 @@ class Client(QObject):
         if online and (recovering or self._synced):
             self._ahead.reset()
             self._rosters.clear()
+            # Nobody repeats what an administrator changed in the meantime.
+            self._read_config()
             if self._channelId:
                 self._loadMembers(self._channelId)
             self._presence(c.get("peer") for c in self._channels)
@@ -2884,6 +2995,9 @@ class Client(QObject):
             self._sync()
             if self._channelId:
                 self._loadMembers(self._channelId)
+        elif event == "license_changed":
+            # The settings that people get depend on it, and nothing else tells which.
+            self._read_config()
         elif event == "user_updated":
             user = decoded(data.get("user"))
             if user.get("id"):
