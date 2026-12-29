@@ -102,6 +102,25 @@ class Pictures:
         cmyk = reader.imageFormat() == self.Image.Format.Format_CMYK8888
         self.reply(reader.read(), {"cmyk": cmyk})
 
+    def draw(self, request, data):
+        """Draw an SVG as large as the box allows. The size that it gives itself is only its shape."""
+        from PySide6.QtGui import QPainter
+        from PySide6.QtSvg import QSvgRenderer
+
+        drawing = QSvgRenderer(data)
+        # As in a browser. Qt's own picture reader stretches the drawing instead.
+        drawing.setAspectRatioMode(self.Qt.AspectRatioMode.KeepAspectRatio)
+        size = drawing.defaultSize()
+        if not drawing.isValid() or size.isEmpty():
+            raise ValueError
+        size = size.scaled(self.Size(*request["box"]), self.Qt.AspectRatioMode.KeepAspectRatio)
+        image = self.Image(size.expandedTo(self.Size(1, 1)), self.Image.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        drawing.render(painter)
+        painter.end()
+        self.reply(image, {})
+
     def open(self, request, data):
         if len(self.movies) >= MOVIES:
             raise ValueError
@@ -141,6 +160,8 @@ class Pictures:
                     match request["op"]:
                         case "still":
                             self.still(request, data)
+                        case "draw":
+                            self.draw(request, data)
                         case "open":
                             self.open(request, data)
                         case "next":

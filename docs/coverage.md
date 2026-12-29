@@ -2,6 +2,10 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.42.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.42.0
+
+- The TV home shows the server's emblem from the Matty Plugin instead of the landscape with the moon. It can be an SVG. Each server has its own, and a server without one keeps the landscape.
+
 ## Changes in 0.42.0
 
 - **Direct messages** on the desktop lists all your direct and group messages, with a search field. Online, away and offline dots stay current and no longer disappear when somebody changes their profile.

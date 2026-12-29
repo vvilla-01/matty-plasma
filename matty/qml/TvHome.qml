@@ -75,15 +75,38 @@ FocusScope {
         function onSessionEnded() { screen.restore=resume }
     }
 
-    // One landscape behind the whole page. The gradients preserve contrast
+    // One picture behind the whole page: the server's emblem, which the web panel
+    // has in its corner, or a landscape. The gradients preserve contrast
     // without putting the channel name or program guide in separate dialogs.
     Rectangle { anchors.fill: parent; color: ui.bg }
-    Loader {
-        active: screen.visible
+    Item {
+        id: scene
         anchors { right: parent.right; top: parent.top }
         width: Math.min(parent.width, height*2.15)
         height: parent.height*.72
-        sourceComponent: Landscape {}
+        Loader {
+            objectName: "homeLandscape"
+            active: screen.visible && plugin.emblem.absent
+            anchors.fill: parent
+            sourceComponent: Landscape {}
+        }
+        Image {
+            objectName: "homeEmblem"
+            // Where the moon would be, and high enough to look over the activity card.
+            width: Math.min(parent.height*.86,parent.width*.5); height: width
+            x: parent.width*.745-width/2
+            y: Math.max(0,parent.height*.44-height/2)
+            source: {
+                const revision=plugin.emblem.revision
+                return screen.visible ? plugin.emblem.picture(ui.dark) : ""
+            }
+            cache: false
+            mipmap: true
+            fillMode: Image.PreserveAspectFit
+            // Its bright lines never leave their place either.
+            opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
+            Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
+        }
     }
     Rectangle {
         anchors.fill: parent
