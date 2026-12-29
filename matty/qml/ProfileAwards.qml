@@ -30,24 +30,37 @@ Item {
     readonly property real side: alone ? least : Math.floor((width - (across - 1) * gap) / across)
     visible: records.length > 0
     implicitHeight: alone ? Math.max(side, words.height) : words.y + words.height
+    // What a choice says can be placed a moment after it. On the desktop, new figures alone don't
+    // scroll a reader who has gone on to something else.
     onImplicitHeightChanged: {
         const square = squares.itemAt(current)
-        if (square?.activeFocus) reading(square)
+        if (client.bigscreen ? square?.activeFocus : settling.running) reading(square)
     }
+    Timer { id: settling; interval: 150 }
 
     function choose(square) {
         // From the records: the square may not have heard of new ones yet.
         chosen = records[square.index]?.key || ""
+        settling.restart()
         reading(square)
     }
-    // As many squares as records, one by one: the others stay, and so does the focus on one.
+    // As many squares as records, one by one: the others stay, and so do the remote and the
+    // keyboard. Their award may have moved to another square.
     function fit() {
-        let focused = false
-        for (let i = 0; i < squares.count; ++i) focused = focused || !!squares.itemAt(i)?.activeFocus
+        let on = null
+        for (let i = 0; i < squares.count; ++i) {
+            const square = squares.itemAt(i)
+            if (square?.focus && (client.bigscreen || square.visualFocus)) on = square
+        }
+        const kept = !!on
+        const active = !!on?.activeFocus
         while (places.count < records.length) places.append({place: places.count})
         while (places.count > records.length) places.remove(places.count - 1)
-        // The award may have moved to another square.
-        if (focused) squares.itemAt(Math.max(0, records.findIndex(r => r.key === chosen)))?.forceActiveFocus(Qt.OtherFocusReason)
+        const next = kept ? squares.itemAt(Math.max(0, records.findIndex(r => r.key === chosen))) : null
+        if (!next) return
+        chosen = records[next.index].key
+        if (active) next.forceActiveFocus(Qt.TabFocusReason)
+        else next.focus = true
     }
     onRecordsChanged: fit()
     Component.onCompleted: fit()
@@ -82,10 +95,12 @@ Item {
                 autoExclusive: true
                 Accessible.role: list.alone ? Accessible.StaticText : Accessible.RadioButton
                 Accessible.name: award.says || ""
-                C.ToolTip.visible: hovered && !list.alone
+                C.ToolTip.visible: hovered && !picked && !list.alone
                 C.ToolTip.delay: 450
                 C.ToolTip.text: ui.plain([award.title, award.detail].filter(Boolean).join("\n"))
-                onActiveFocusChanged: if (activeFocus) list.choose(square)
+                // A press may be the start of scrolling, so that waits for the click. Coming back
+                // to the window chooses nothing.
+                onActiveFocusChanged: if (activeFocus && focusReason !== Qt.MouseFocusReason && focusReason !== Qt.ActiveWindowFocusReason) list.choose(square)
                 onClicked: list.choose(square)
                 Keys.onPressed: event => {
                     if (list.navigation) return list.navigation.navigate(square, event)

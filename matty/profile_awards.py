@@ -166,10 +166,15 @@ def profile_awards(rows, labels, fan):
         else:
             add(key, title, rank=rank)
     if not result:
-        # What they show beside their name, until there is more.
+        # What they show beside their name, until the boards are read. Under the same keys, so that
+        # the one that is chosen stays chosen.
         for record in _items(labels):
             art, studs, rank = _badge(record)
-            add("", _text(record.get("label")), art, rank=rank, studs=studs)
+            kind = _text(record.get("kind"))
+            key = {"past": f"past {rank}", "ach": f"step {_text(record.get('family'))}"}.get(kind, kind)
+            if any(award["key"] == key for award in result):
+                key = ""
+            add(key, _text(record.get("label")), art, rank=rank, studs=studs)
     name = _text(fan.get("fan"))
     if name:
         watched = _plural(_number(fan.get("hours")), "hour")

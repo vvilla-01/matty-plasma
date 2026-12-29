@@ -154,6 +154,24 @@ class ProfileSheet(unittest.TestCase):
             self.assertEqual(held(rows), ("profileAward-1", "a1"))
             self.assertEqual(held(rows[:3]), ("profileAward-1", "a1"))
             self.assertEqual(held(rows[4:]), ("profileAward-0", "a4"))
+            self.assertEqual(held(rows), ("profileAward-4", "a4"))
+            # Somebody who clicked one and scrolled on stays where they are.
+            flick = view.property("contentItem")
+            flick.setProperty("contentY", 200)
+            QTest.qWait(40)
+            spot = self.qml("(p => p.x + ',' + p.y)(this.rows.itemAt(1).mapToItem(null, 20, 20))", ranks)
+            QTest.mouseClick(
+                self.win, Qt.LeftButton, Qt.NoModifier, QPoint(*(int(float(n)) for n in spot.split(",")))
+            )
+            QTest.qWait(250)
+            self.assertEqual(ranks.property("chosen"), "a1")
+            bottom = words.mapToItem(view, QPointF()).y() + words.height()
+            self.assertLessEqual(bottom, view.height())
+            flick.setProperty("contentY", 0)
+            held(rows[1:])
+            self.assertEqual((ranks.property("chosen"), ranks.property("current")), ("a1", 0))
+            held(rows * 2)
+            self.assertEqual(flick.property("contentY"), 0)
 
         self.run_window(probe)
 

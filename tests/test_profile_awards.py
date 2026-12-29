@@ -135,6 +135,23 @@ class Awards(unittest.TestCase):
             ],
         )
 
+    def test_an_award_has_the_same_key_before_and_after_the_boards_are_read(self):
+        shown = [
+            dict(kind="alltime", rank=2, label="A"),
+            dict(kind="month", rank=1, label="B"),
+            dict(kind="snooper", label="C"),
+            dict(kind="clipper", label="D"),
+            dict(kind="fan", label="E"),
+            dict(kind="ach", family="podium", tier=1, label="F"),
+            dict(kind="past", rank=1, label="G"),
+            dict(kind="past", rank=2, label="H"),
+        ]
+        rows = boards()["people"]["u-bob"]["rows"]
+        keys = [a["key"] for a in profile_awards(rows, [], {})]
+        self.assertEqual([a["key"] for a in profile_awards([], shown, {})], keys)
+        twice = [dict(kind="fan", label=f"Biggest fan of {name}") for name in ("Dave", "Erin")]
+        self.assertEqual([a["key"] for a in profile_awards([], twice, {})], ["fan", "Biggest fan of Erin"])
+
 
 class AwardsBesideNames(unittest.TestCase):
     def test_each_kind_has_its_packaged_picture_in_the_servers_order(self):
