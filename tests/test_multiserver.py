@@ -8,8 +8,9 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
+from matty.emblem import ROUTE
 from matty.media import Media
-from matty.plugin import BASE, CLIPS
+from matty.plugin import BASE, CLIPS, PREFIX
 
 if __package__:
     from . import test_session as fixture
@@ -29,7 +30,7 @@ def action(client, note, kind, text=""):
     client.serverAction(session, kind, channel, root, pid, text, team, timestamp)
 
 
-def serve_panel(server, color, **more):
+def serve_panel(server, color, emblem=b"", **more):
     """Add a plugin with one stream and one clip. Both have a picture in one color."""
     image = QImage(64, 36, QImage.Format_RGB32)
     image.fill(QColor(color))
@@ -37,8 +38,9 @@ def serve_panel(server, color, **more):
     buffer.open(QIODevice.WriteOnly)
     assert image.save(buffer, "PNG")
     picture = bytes(buffer.data())
+    artwork = {"emblem": bool(emblem), "ghost": False}
     routes = {
-        "/access": dict(access="linked", contract=4, configured=True, version="4.11.0"),
+        "/access": dict(access="linked", contract=4, configured=True, version="4.11.0", artwork=artwork),
         "/streams": {"streams": [dict(handle="same", title="Live", stillVersion="1")], **more},
         "/clips": {"clips": [dict(id="same", title="Clip", thumb="1")]},
         "/accounts": {},
@@ -48,6 +50,8 @@ def serve_panel(server, color, **more):
     core = server._dispatch
 
     def dispatch(method, path, body, headers):
+        if path == ROUTE and emblem:
+            return 200, emblem
         if not path.startswith(BASE):
             return core(method, path, body, headers)
         route = path.removeprefix(BASE)
@@ -244,6 +248,47 @@ class MultiServer(unittest.TestCase):
                 shown = media.previews.requestImage(token, None, None)
                 self.assertEqual(shown.pixelColor(30, 20), QColor(color), kind)
             self.assertEqual(bool(heard), panel is parked)
+
+    def test_the_tv_home_has_the_emblem_of_the_server_in_view(self):
+        media = Media(self.client)
+        self.addCleanup(media.clear)
+        self.client.show_pictures(media.previewProvider())
+        disc = b'<svg xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="4" r="4" fill="lime"/></svg>'
+        serve_panel(self.server, "red", emblem=disc)
+        serve_panel(self.other, "blue")
+        self.connect_both()
+        for server in (self.server, self.other, self.server):
+            self.client.activateServer(server.url)
+            self.ready(server)
+            emblem = self.client.plugin.emblem
+            if server is self.server:
+                self.until(lambda: emblem.picture(True))
+                token = emblem.picture(True).removeprefix("image://matty-preview/")
+                shown = media.previews.requestImage(token, None, None)
+                self.assertEqual(shown.pixelColor(shown.rect().center()), QColor("lime"))
+            else:
+                self.until(lambda: emblem.absent)
+                self.assertFalse(emblem.picture(True))
+        # Its admin takes it away, and all apps are told that their rights may have changed.
+        serve_panel(self.server, "red")
+        self.client.plugin._last_check = 0
+        self.server.broadcast(PREFIX + "me")
+        self.until(lambda: emblem.absent)
+
+    def test_an_emblem_that_changed_while_disconnected_is_noticed(self):
+        media = Media(self.client)
+        self.addCleanup(media.clear)
+        self.client.show_pictures(media.previewProvider())
+        disc = b'<svg xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="4" r="4" fill="lime"/></svg>'
+        serve_panel(self.server, "red", emblem=disc)
+        self.connect_both()
+        self.client.activateServer(self.server.url)
+        self.ready(self.server)
+        emblem = self.client.plugin.emblem
+        self.until(lambda: emblem.picture(True))
+        serve_panel(self.server, "red")
+        self.server.sockets[-1].close()
+        self.until(lambda: emblem.absent)
 
     def test_soundboard_waits_for_a_reader_who_was_in_voice_on_another_server(self):
         c = self.client
