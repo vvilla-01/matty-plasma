@@ -24,6 +24,7 @@ from . import __version__, attest, looks, policy, verification
 from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .computer_key import Key, fingerprint
+from .emblem import Emblem
 from .files import desktop_files
 from .my_stream import MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
@@ -243,6 +244,7 @@ class Plugin(QObject):
         self._row_editor = BannerEditor(self, ROW)
         self._soundboard = Soundboard(self)
         self._my_stream = MyStream(self, looks_like_token)
+        self._emblem = Emblem(self, _image)
         self._cache = collections.OrderedDict()
         self._gallery = None
         self._profile_awards = []
@@ -306,6 +308,7 @@ class Plugin(QObject):
         self.in_call = False
         self._preview = self._visible = self._busy = False
         self._access = {}
+        self._emblem.clear()
         self._section = LIVE
         self._last_check = 0
         self._problem = self._target = self._refusal = ""
@@ -388,6 +391,7 @@ class Plugin(QObject):
             configured=True,
             voice={"talk": "off", "reason": "Sign in to join a voice channel."},
         )
+        self._emblem.heard(self._access)
         self._invalidate("preview")
         self._snapshot = {
             "configured": True,
@@ -617,6 +621,7 @@ class Plugin(QObject):
     bannerEditor = Property(QObject, lambda self: self._banner_editor, constant=True)
     soundboard = Property(QObject, lambda self: self._soundboard, constant=True)
     myStream = Property(QObject, lambda self: self._my_stream, constant=True)
+    emblem = Property(QObject, lambda self: self._emblem, constant=True)
     # Profile banners are available independently of streaming setup and link status.
     bannersAvailable = Property(
         bool,
@@ -804,12 +809,14 @@ class Plugin(QObject):
                 self._invalidate("absent")
                 self._refusal = ""
                 self._access = {}
+                self._emblem.heard({})
                 self._drop()
                 self._timer.stop()
                 self._problem = "Matty Plugin is not installed on this server."
             elif error or not isinstance(data, dict) or (unknown and not _map(data.get("app"))):
                 self._invalidate("unavailable")
                 self._problem = error or "The server could not check access. Try again shortly."
+                self._emblem.heard(None)
                 # Keep an unrestricted session on transient network failures. Never
                 # preserve a required verification through a failed policy read.
                 previous_app = _map(self._access.get("app"))
@@ -828,6 +835,7 @@ class Plugin(QObject):
                 changed = self.access != data.get("access") or self.version != data.get("version")
                 previous = self.enabled
                 self._access = data = dict(data)
+                self._emblem.heard(data)
                 self._refusal = policy.denial(data.get("app"))
                 if type(data.get("contract")) is not int:
                     data["contract"] = 0
@@ -1633,6 +1641,7 @@ class Plugin(QObject):
         """Interface pictures come from here once another process has decoded them."""
         self._gallery = provider
         provider.ready.connect(self._decoded)
+        self._emblem.show_pictures(provider)
 
     def _picture_key(self, path=""):
         # Servers share the provider, and two of them can use the same path.

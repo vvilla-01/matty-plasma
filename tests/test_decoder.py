@@ -144,6 +144,7 @@ class Decoding(unittest.TestCase):
     def test_the_application_reads_encoded_pictures_nowhere_else(self):
         """Only pictures that Matty ships or has just encoded itself may meet a Qt decoder."""
         readers = {"QImageReader", "fromData", "loadFromData", "QMovie", "AnimatedImage", "QMediaPlayer"}
+        readers.add("QSvgRenderer")
         found = set()
         for path in MATTY.glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text())):
@@ -153,6 +154,7 @@ class Decoding(unittest.TestCase):
         # The self-test only looks at a screenshot it made.
         allowed = {
             ("decode_worker.py", "QImageReader"),
+            ("decode_worker.py", "QSvgRenderer"),
             ("play_worker.py", "QMediaPlayer"),
             ("selinux_smoke.py", "fromData"),
         }

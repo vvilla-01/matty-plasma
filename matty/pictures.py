@@ -20,6 +20,7 @@ QML_IMPORT_MAJOR_VERSION = 1
 MIB = 1024 * 1024
 URL = "image://matty-preview/"
 MOVIE = "movie:"
+DRAWING = "data:image/svg+xml;base64,"
 PREVIEW_BOX = (1080, 1080)
 MOVIE_BOX = (1920, 1920)
 # Decoded pixels kept for tiles scrolling back into view.
@@ -55,6 +56,8 @@ def moving_webp(header):
 
 
 def _decode_preview(src, box):
+    if src.startswith(DRAWING):
+        return decoder.pictures.drawing(content(src), box)
     return decoder.pictures.picture(content(src), box)
 
 
@@ -86,30 +89,31 @@ class PreviewProvider(QQuickImageProvider):
             self.groups[token] = group
         return self.tokens[key]
 
-    def register(self, key, src, box=PREVIEW_BOX, group="chat", still=False):
+    def register(self, key, src, box=PREVIEW_BOX, group="chat", still=False, finish=None):
         """Return an address once the picture is decoded, or at once for a moving one.
 
         With still, a moving picture gives its first frame, for places where nothing plays.
+        finish changes the decoded pixels, on the thread that waits for them.
         """
         token = self._token(key, group)
         if not still and moving(src):
             self.reels[token] = src
             _owners[token] = self
             return MOVIE + token
-        return URL + token if self._have(key, token, src, box) else ""
+        return URL + token if self._have(key, token, src, box, finish) else ""
 
     def still(self, key, src, box=PREVIEW_BOX):
         """Pixels of a picture or of the first frame of a moving one, once decoded."""
         token = self._token(key, "chat")
         return QImage(self.pixels["chat"][token]) if self._have(key, token, src, box) else None
 
-    def _have(self, key, token, src, box):
+    def _have(self, key, token, src, box, finish=None):
         pixels = self.pixels[self.groups[token]]
         if token in pixels:
             pixels.move_to_end(token)
             return True
         if self.loading != token:
-            self.sources[key] = src, box
+            self.sources[key] = src, box, finish
             self.sources.move_to_end(key)
             self._next()
         return False
@@ -147,12 +151,14 @@ class PreviewProvider(QQuickImageProvider):
         # so never call into Python from Qt's own pixmap reader thread.
         if self.loading or not self.sources:
             return
-        key, (src, box) = self.sources.popitem()
+        key, (src, box, finish) = self.sources.popitem()
         token = self.loading = self.tokens[key]
 
         def run():
             try:
                 image = _decode_preview(src, box)
+                if finish:
+                    image = finish(image)
             except (MemoryError, ValueError, OSError):
                 image = QImage()
             try:

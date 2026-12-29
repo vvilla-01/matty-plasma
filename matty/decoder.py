@@ -231,6 +231,16 @@ class Decoder:
             details.update(cmyk=reply.get("cmyk") is True)
         return image
 
+    def drawing(self, data, box):
+        """Draw an SVG as large as the box allows. A null image on failure, also for one with text.
+
+        Text needs fonts, which the helper has no use for otherwise.
+        """
+        try:
+            return self.request(dict(op="draw", box=box), data, box)[1]
+        except FAILURES:
+            return QImage()
+
     def convert(self, data, area, pixels=400_000_000):
         """Decode a local file in any format the desktop knows, scaled down to an area."""
         try:

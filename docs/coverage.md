@@ -6,6 +6,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 - A server's **System-wide notification** shows as a bar above every page, on the desktop and on Bigscreen, in the colors its administrator chose. It changes at once, opens to the whole text with its links, and can be dismissed where the administrator allows that. See [the guide](guide.md#system-wide-notifications).
 - On Bigscreen, **Up** from the top row of a conversation reaches the controls of a call or a player. **Links and hashtags** also lists links that have a title.
+- The TV home shows the server's emblem from the Matty Plugin instead of the landscape with the moon. It can be an SVG. Each server has its own, and a server without one keeps the landscape.
 
 ## Changes in 0.42.0
 

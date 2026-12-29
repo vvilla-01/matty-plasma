@@ -78,7 +78,7 @@ An unsigned development build can use a server in report mode. Servers requiring
 
 ## Desktop and living room
 
-**Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens a full-screen TV home with a conversation shortcut, channel guide, messages, live video, clips and voice. The streaming tiles appear when the Matty Plugin is available. The TV home uses a dark palette by default and respects an explicit light, dim or OLED theme. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
+**Settings → Layout → Auto** is the default. Start Matty normally in either session. Plasma Desktop opens a window. Plasma Bigscreen opens a full-screen TV home with a conversation shortcut, channel guide, messages, live video, clips and voice. The streaming tiles appear when the Matty Plugin is available. The TV home uses a dark palette by default and respects an explicit light, dim or OLED theme. Behind it is the emblem that a system admin chose for the Matty Plugin, the one that the web panel shows in its corner. A server without one gets Matty's own landscape. So does one whose emblem would not be visible, such as a black drawing on a dark theme, or cannot be drawn, such as an SVG with live text instead of outlines. An SVG that is cropped with a clipping path shows uncropped, so upload that as a PNG or WebP. The Members button opens the people list. The login session determines Auto mode, so plugging a television into a desktop session leaves the desktop layout active. Use `--bigscreen` or `--desktop` to choose a layout for one launch.
 
 When the TV home first opens, **Open conversation** has focus. Press **OK** to resume the current channel. **More conversations** prioritizes mentions and unread channels. The TV home leaves messages unread while you browse. During a call or playback, move up from **Servers** to reach the activity controls. The microphone stays with the original call. Notifications open their destination directly.
 
@@ -133,7 +133,7 @@ Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a clic
 
 Choose **OLED** under **Settings → Appearance → Theme**. **OLED burn-in protection** appears below it and starts on. Turn it off if your screen already does this itself. Other themes hide the setting and leave the picture alone.
 
-- Text is slightly less bright and the landscape artwork is darker.
+- Text is slightly less bright, and the server's emblem or the landscape on the TV home is darker.
 - A server's [system-wide notification](#system-wide-notifications) is dark, with its color in the icon and a thin line.
 - Every minute the picture moves by about one pixel, never more than four from its usual place. On a TV the distance grows with the size of the layout.
 - After five minutes without input Matty dims to half brightness. Messages stay readable, and the next key works as usual.
