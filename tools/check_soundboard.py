@@ -16,8 +16,8 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer
-from PySide6.QtQml import QQmlEngine
-from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -121,22 +121,23 @@ def run(*_):
     tv = options.bigscreen
 
     def find(name):
-        found = [
-            i
-            for i in window.contentItem().findChildren(QQuickItem, name) + everywhere(name)
-            if i.isVisible()
-        ]
+        """What is shown by that name, in a popup and in a list as well.
+
+        QML looks for it, because PySide aborts on some of the items that a search from here is handed.
+        """
+        root = window.contentItem().parentItem() or window.contentItem()
+        look = """(function below(items) {
+            for (const item of items) {
+                const found = item.objectName === "%s" && item.visible ? item : below(item.children)
+                if (found) return found
+            }
+            return null
+        })(children)"""
+        expression = QQmlExpression(context, root, look % name)
+        found = expression.evaluate()[0]
+        assert not expression.hasError(), expression.error().toString()
         assert found, f"{name} is not shown"
-        return found[0]
-
-    def everywhere(name):
-        def below(item):
-            for child in item.childItems():
-                if child.objectName() == name:
-                    yield child
-                yield from below(child)
-
-        return list(below(window.contentItem().parentItem() or window.contentItem()))
+        return found
 
     def shot(name):
         if options.folder:

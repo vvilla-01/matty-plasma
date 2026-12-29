@@ -221,6 +221,67 @@ class Board(unittest.TestCase):
             self.board._tick.timeout.emit()
             self.assertEqual((self.state(), self.board._tick.isActive()), ("ready", False))
 
+    def test_a_sound_from_another_device_is_a_wait_here_too(self):
+        """The event tells it, so nothing is asked. It is on no tile, whatever was played here before."""
+        ident = "0000000000000001"
+        limits = dict(self.sounds["limits"], cooldownMs=1000)
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000, limits=limits))
+            self.board.play(ident)
+            times = {"startedAt": 5000, "endsAt": 6000, "cooldownUntil": 7000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            local.return_value += 60
+            self.p.event(PREFIX + "sound", {"busyUntil": 67250, "cooldownUntil": 68000, "now": 65000})
+            phase = {"state": "waiting", "id": "", "part": 1, "left": 3000}
+            self.assertEqual(self.board.phase, phase)
+            local.return_value += 1
+            # They moved to another channel, and the server stopped it.
+            self.p.event(PREFIX + "sound", {"busyUntil": 66250, "cooldownUntil": 67000, "now": 66000})
+            self.assertEqual(self.board.phase, dict(phase, left=1000))
+            local.return_value += 1
+            self.assertEqual(self.state(), "ready")
+            self.p.event(PREFIX + "sound", {"busyUntil": 69250, "cooldownUntil": 0, "now": 67000})
+            self.assertEqual((self.state(), self.reads()), ("busy", 0))
+
+    def test_the_tiles_wait_for_the_answer_to_a_press(self):
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
+            self.board.show(True)
+            self.api.resolve("/sounds", dict(self.sounds, now=5000))
+            self.board.play(ident)
+            self.p.event(PREFIX + "sound", {"busyUntil": 7250, "cooldownUntil": 8000, "now": 5000})
+            self.assertEqual(self.state(), "ready")
+            times = {"startedAt": 5000, "endsAt": 7000, "cooldownUntil": 8000, "now": 5000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            self.assertEqual((self.state(), self.board.phase["left"]), ("playing", 2000))
+
+    def test_an_old_plugin_tells_of_a_sound_before_the_first_board(self):
+        """Nothing told its clock yet, so the board is read once more."""
+        sounds = {k: v for k, v in self.sounds.items() if k != "now"}
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0):
+            self.board.show(True)
+            self.p.event(PREFIX + "sound", {"busyUntil": 11250})
+            self.api.resolve("/sounds", sounds, date=formatdate(5, usegmt=True))
+            self.assertEqual((self.state(), self.reads()), ("ready", 1))
+            self.api.resolve("/sounds", dict(sounds, busyUntil=11250), date=formatdate(5, usegmt=True))
+            self.assertEqual((self.state(), self.reads()), ("busy", 0))
+
+    def test_an_old_plugin_stops_a_sound_early(self):
+        """Its event does not say when it was said, and came quicker than the answer to the press."""
+        ident = "0000000000000001"
+        with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:
+            self.shown()
+            self.board.play(ident)
+            local.return_value += 0.04
+            times = {"startedAt": 5000, "endsAt": 9000, "cooldownUntil": 10000}
+            self.api.resolve("/sounds/play?id=" + ident, times)
+            local.return_value += 0.985
+            self.p.event(PREFIX + "sound", {"busyUntil": 6250})
+            local.return_value += 0.02
+            self.assertEqual(self.state(), "waiting")
+            self.assertAlmostEqual(self.board.phase["left"], 995, delta=1)
+
     def test_own_sound_that_the_server_stopped(self):
         ident = "0000000000000001"
         with patch("matty.soundboard.time.clock_gettime", return_value=1000.0) as local:

@@ -154,7 +154,7 @@ class Soundboard(QObject):
             self.read()
 
     def heard(self, data):
-        """A sound plays in the reader's channel until then, or has ended."""
+        """A sound plays in the reader's channel until then, or has ended. And until when they wait."""
         if isinstance(data.get("payload"), str):
             try:
                 data = _map(loads(data["payload"]))
@@ -164,14 +164,18 @@ class Soundboard(QObject):
         if now > 0:
             self._hear(now)
         elif self._ahead is None:
-            return  # Up to 4.12.0 only an answer tells the server's clock.
+            # Up to 4.12.0 only an answer tells the server's clock. The one on its way may be from before this.
+            self.read()
+            return
         said = now if now > 0 else self._now()
         before, own = self._busy, self._own
         self._told_busy(_number(data.get("busyUntil")), said)
-        if self._busy is before:
+        if "cooldownUntil" in data:
+            self._told_wait(_number(data["cooldownUntil"]), said)
+        elif self._busy is before:
             return  # Said before what is known already, and overtaken by it.
-        # Over, or the reader's own stopped early. What the wait is now is the server's to say.
-        if not self._ahead_of(self._busy[0]) or self._own is not own:
+        # Up to 4.12.0. Over, or the reader's own stopped early. What the wait is now is the server's to say.
+        elif not self._ahead_of(self._busy[0]) or self._own is not own:
             self.read()
         self._changes()
 
@@ -228,7 +232,9 @@ class Soundboard(QObject):
         """
         own, (until, said) = self._own, self._busy
         ended = until - GAP
-        if not own or ended > said or not own["startedAt"] < ended <= own["endsAt"] - 100:
+        # Up to 4.12.0 the event does not say when it was said, and what is taken for that can be a little
+        # early: by less than the shortest sound there is, whose start would read as an end otherwise.
+        if not own or ended > said + 240 or not own["startedAt"] < ended <= own["endsAt"] - 100:
             return
         until = ended + own["cooldownUntil"] - own["endsAt"]
         self._own = {**own, "endsAt": ended, "cooldownUntil": until}
@@ -236,9 +242,14 @@ class Soundboard(QObject):
             self._wait = (until, said)
 
     def _told_wait(self, until, said):
-        """Until when the reader waits, or 0. Sooner than after their own sound, that one was stopped early."""
+        """Until when the reader waits, or 0. Sooner than after their own sound, that one was stopped early.
+
+        Said after that wait, it is about a sound they started on another device. Then it is on no tile.
+        """
         if said < self._wait[1]:
             return
+        if self._own and said >= self._own["cooldownUntil"]:
+            self._own = {}
         own = self._own
         if own and (early := own["cooldownUntil"] - max(until, said)) > 100:
             ends = {name: own[name] - early for name in ("endsAt", "cooldownUntil")}
@@ -350,6 +361,10 @@ class Soundboard(QObject):
             length = max(1, end - own["startedAt"])
             part = min(1, max(0, 1 - (end - now) / length))
             return {"state": "playing", "id": own["id"], "part": part, "left": end - now}
+        if self._pressed:
+            # The word that a sound has begun gets here before the answer to the press that began it. Until
+            # then the tiles stay as they are, or they would say for a moment that something else plays.
+            return {"state": "ready"}
         if until := self._ahead_of(self._wait[0]):
             wait = _number(_map(board.get("limits")).get("cooldownMs")) or COOLDOWN
             if own and own["cooldownUntil"] >= until:
