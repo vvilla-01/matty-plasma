@@ -21,6 +21,19 @@ Item {
         Qt.callLater(() => page.inside ? back.takeFocus() : query.forceActiveFocus(Qt.TabFocusReason))
     }
 
+    // How a test went stands under its button, which may be the last thing in view.
+    function said(line) {
+        if (!line.text) return
+        line.Accessible.announce(line.text)
+        Qt.callLater(() => {
+            if (!line) return
+            // The page only grows for the new line with its next layout, which is too late to scroll to it.
+            line.parent.ensurePolished()
+            line.parent.parent.ensurePolished()
+            sheet.reveal(line)
+        })
+    }
+
     // A drop-down on the desktop. A remote has no key that opens one, so there
     // each press shows the next option. Nothing counts until it is saved.
     component Choice: ColumnLayout {
@@ -167,6 +180,7 @@ Item {
                 readonly property string key: modelData.key
                 readonly property string type: modelData.type
                 readonly property string problem: page.service.problems[key] || ""
+                readonly property var tested: page.info.test.key === key ? page.info.test : ({})
                 property bool removing: modelData.removing
                 property bool ready: false
                 function edit(value) { if (ready) page.service.edit(key, value) }
@@ -177,7 +191,7 @@ Item {
                 enabled: !page.info.saving
 
                 ExtraText {
-                    visible: field.type !== "bool"
+                    visible: !["bool", "test"].includes(field.type)
                     text: field.modelData.name
                     font.weight: Font.DemiBold
                 }
@@ -256,6 +270,26 @@ Item {
                     wrapMode: TextEdit.Wrap
                     textFormat: TextEdit.PlainText
                     onTextChanged: if (field.type === "longtext") field.edit(text)
+                }
+                AdaptiveButton {
+                    objectName: "pluginTest-" + field.key
+                    visible: field.type === "test"
+                    enabled: page.service.testable
+                    title: field.tested.running ? qsTr("Testing…") : field.modelData.name
+                    onTriggered: page.service.test(field.key)
+                }
+                ExtraText {
+                    objectName: "pluginTestDone-" + field.key
+                    visible: !!text
+                    text: field.tested.done || ""
+                    onTextChanged: page.said(this)
+                }
+                ExtraText {
+                    objectName: "pluginTestFailed-" + field.key
+                    visible: !!text
+                    text: field.tested.failed || ""
+                    color: Kirigami.Theme.negativeTextColor
+                    onTextChanged: page.said(this)
                 }
                 ExtraText {
                     visible: !!text
