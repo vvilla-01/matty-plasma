@@ -220,7 +220,7 @@ Item {
                         ExtraText {
                             objectName: "pluginAbout"
                             color: ui.muted
-                            text: listed.matty ? qsTr("Matty’s companion on your server: live streams, clips, plans, voice channels, awards and push notifications.")
+                            text: listed.matty ? qsTr("Matty’s companion on your server: live streams, clips, plans, voice channels and awards.")
                                                : qsTr("Standard integrations")
                         }
                     }
