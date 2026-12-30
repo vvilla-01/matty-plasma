@@ -20,6 +20,12 @@ Control {
             rows.push(all[i].short && all[i+1]?.short ? [all[i],all[++i]] : [all[i]])
         return rows
     }
+    // Work out the height now, as Post.settle() needs it. The rows of pictures and buttons do that for themselves.
+    function settle() {
+        contentItem.ensurePolished()
+        for (const child of contentItem.children) (child.item ?? child).ensurePolished()
+        contentItem.ensurePolished()
+    }
     function drawable(url) {
         // Each of them changes what may be loaded.
         const proxy = client.imageProxyEnabled, copies = plugin.keepsPictures

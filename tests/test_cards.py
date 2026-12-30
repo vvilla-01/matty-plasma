@@ -381,8 +381,8 @@ class CardDrawing(unittest.TestCase):
         self.run_window(check)
 
     @contextmanager
-    def server(self):
-        """The window signed in to a server that has the second picture alone. What it was asked for."""
+    def server(self, *, have="2", other=b"no picture"):
+        """The window signed in to a server that has only the second picture. What it was asked for."""
         image = QImage(640, 176, QImage.Format_RGB32)
         image.fill(Qt.red)
         buffer = QBuffer()
@@ -394,7 +394,7 @@ class CardDrawing(unittest.TestCase):
         def request(method, path, callback, *_, **__):
             if path.startswith(OWN.removeprefix(SITE)[:-15]):
                 asked.append(path[-1])
-                data = raw if path.endswith("2") else b"no picture"
+                data = raw if path[-1] in have else other
                 QTimer.singleShot(0, lambda: callback(data, None, 200, {}))
 
         with (
@@ -434,6 +434,62 @@ class CardDrawing(unittest.TestCase):
                     [words] = self.words(one["name"])
                     self.assertTrue(one["at"].contains(words), one["name"])
                     self.assertLess(words.height(), 40 * scale)
+
+        self.run_window(check)
+
+    def test_a_gif_without_a_frame_gives_way_to_its_words(self):
+        # Its header is whole, and the rest of it is missing.
+        broken = b"GIF89a" + bytes((64, 0, 32, 0, 0x80, 0, 0)) + bytes(11)
+
+        def check():
+            with self.server(other=broken), patch.object(self.client, "openPostLink") as opened:
+                self.write(text=f"![chart]({OWN}1)")
+                for _ in range(100):
+                    [chart] = self.pictures()
+                    if not chart["drawn"]:
+                        break
+                    QTest.qWait(50)
+                self.assertFalse(chart["drawn"])
+                [chart] = self.pictures()
+                QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, chart["at"].center().toPoint())
+                opened.assert_called_once_with(OWN + "1")
+
+        self.run_window(check)
+
+    def test_a_row_knows_its_height_before_it_is_drawn(self):
+        # Otherwise the messages jump while somebody scrolls up to a card.
+        cards = (
+            dict(text=AD),
+            dict(title="Poster", image_url=OWN + "2"),
+            dict(text="Ready?", actions=[dict(id=str(n), name=f"Choice number {n}") for n in range(12)]),
+        )
+
+        def check():
+            with self.server(have="123"):
+                for card in cards:
+                    self.write(**card)
+                    if "actions" not in card:
+                        self.drawn()
+                    code = """(function () {
+                        const last = this.itemAtIndex(this.count-1), row = this.itemAtIndex(this.count-2)
+                        row.post = last.post
+                        row.settle()
+                        return row.implicitHeight
+                    }).call(this)"""
+                    expr = QQmlExpression(QQmlEngine.contextForObject(self.win), self.view, code)
+                    height, _ = expr.evaluate()
+                    self.assertFalse(expr.hasError(), expr.error().toString())
+                    QTest.qWait(400)
+                    [later] = (
+                        QQmlExpression(
+                            QQmlEngine.contextForObject(self.win),
+                            self.view,
+                            "[this.itemAtIndex(this.count-2).implicitHeight]",
+                        )
+                        .evaluate()[0]
+                        .toVariant()
+                    )
+                    self.assertAlmostEqual(height, later, delta=1, msg=str(card)[:60])
 
         self.run_window(check)
 

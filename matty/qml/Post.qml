@@ -59,6 +59,8 @@ Item {
     // can move, drop and reuse the rows around the view for ever.
     function settle() {
         items.ensurePolished()
+        for (let i=0; i<cards.count; ++i) cards.itemAt(i)?.settle()
+        reactions.ensurePolished()
         items.ensurePolished()
     }
     readonly property bool inView: !!(post.inlineGifs?.length || post.files?.length || post.attachments?.length || post.clip || post.plan) &&
@@ -345,6 +347,7 @@ Item {
                     }
                 }
                 Repeater {
+                    id: cards
                     model: row.post.attachments
                     AttachmentCard {
                         required property var modelData
@@ -424,6 +427,7 @@ Item {
                     }
                 }
                 Flow {
+                    id: reactions
                     Layout.fillWidth: true; spacing: 5; visible: row.post.reacts.length>0 || (row.post.reply_count>0 && !client.rootId)
                     Repeater {
                         model: row.post.reacts
