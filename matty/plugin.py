@@ -1513,6 +1513,21 @@ class Plugin(QObject):
         """Another site's picture as this server keeps it. Any error means that there is no copy."""
         return self.api.request("GET", _copy(url), callback, raw=True, media=True)
 
+    @property
+    def searches_gifs(self):
+        """Whether the server asks Giphy for the GIF search, so that this computer need not."""
+        return self._access.get("gifSearch") is True and not self._preview and bool(self.api.token)
+
+    def forget_gifs(self):
+        """It no longer does, until it says so again."""
+        self._access.pop("gifSearch", None)
+
+    def gifs(self, kind, params, callback):
+        """A page of a GIF search, or a preview of what it found, by way of the server."""
+        return self.api.request(
+            "GET", BASE + _query("/gifs/" + kind, **params), callback, raw=True, media=True
+        )
+
     def offer(self, body, handle, callback):
         if self.enabled and self.api.allow_webrtc:
             self._request(

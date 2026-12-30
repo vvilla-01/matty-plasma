@@ -47,6 +47,20 @@ def giphy_asset(url):
     )
 
 
+def passed_on(path):
+    """Giphy's own address of a preview that Matty Plugin passes on. Empty for anything else."""
+    if not isinstance(path, str) or not path.startswith("/"):
+        return ""
+    route, _, query = path.partition("?")
+    try:
+        [(name, address)] = parse_qsl(query, strict_parsing=True, errors="strict")
+    except ValueError:
+        return ""
+    return (
+        address if name == "url" and route.endswith("/plugins/ceo.villa.matty/api/v1/gifs/picture") else ""
+    )
+
+
 def anonymous_request(url):
     request = QNetworkRequest(QUrl(url))
     request.setTransferTimeout(15000)
@@ -74,7 +88,7 @@ IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
 MINIATURES = 1024
 # Moving pictures of other sites: loaded from there, through Mattermost's image
 # proxy, or only as the copy that Matty Plugin keeps. A result of the GIF search
-# comes the first or the second way.
+# comes the first or the second way, or as Matty Plugin passes it on without keeping it.
 EXTERNAL = ("public:", "proxy:", "copy:", "search:")
 # Pictures that Matty Plugin has for the cards of its announcements. Anybody may read them.
 ANNOUNCED = "/plugins/ceo.villa.matty/static/announce/"
@@ -224,6 +238,7 @@ class Media(QObject):
     videoEnded = Signal()
     videoProgress = Signal(float)
     gifs = Signal("QVariantList")
+    gifsFailed = Signal(str)
 
     def __init__(self, client):
         super().__init__()
@@ -410,7 +425,7 @@ class Media(QObject):
 
     @Slot(str, result=str)
     def searchKey(self, url):
-        """The same for a result of the GIF search, which nobody has posted: no copy is kept of it."""
+        """The same for a result of the GIF search, which nobody has posted: no copy is made of it."""
         return "search:" + url if giphy_asset(url) and self.gifKey(url) else ""
 
     def _external_key(self, key):
@@ -599,9 +614,16 @@ class Media(QObject):
                     self._drop(key)
             self.gifs.emit([])
 
+    def _searched_there(self):
+        """The plugin, while it asks Giphy for the GIF search in this computer's place."""
+        plugin = getattr(self.client, "plugin", None)
+        return plugin if plugin and plugin.searches_gifs else None
+
     def _external_gif(self, key, got):
         """The server's own copy first, if it keeps any. Without one, the way it was before."""
         kind, url = key.split(":", 1)
+        if kind == "search" and (plugin := self._searched_there()):
+            return self._watch_external(plugin.gifs("picture", {"url": url}, got))
         if kind == "search" or not self._keeps_copy(url):
             return self._remote_gif(key, got)
         session, epoch = self.session, self.external_epoch
@@ -629,6 +651,10 @@ class Media(QObject):
         kind, url = key.split(":", 1)
         if kind == "search":
             kind = self.gifKey(url).partition(":")[0]
+            # The web server can answer for Mattermost's image proxy with Matty Plugin's copies, and
+            # one would be made of this.
+            if kind == "proxy" and self._keeps_copy(url):
+                kind = "public"
         if kind == "proxy":
             reply = self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
         elif kind != "public":
@@ -1086,9 +1112,34 @@ class Media(QObject):
         ):
             return
         self.generation += 1
+        kind = "search" if term else "trending"
+        params = dict(api_key=self.client._giphy, q=term, rating="g", limit=18)
+        if plugin := self._searched_there():
+            self._search_there(plugin, kind, params)
+        else:
+            self._search_giphy(kind, params)
+
+    def _search_there(self, plugin, kind, params):
+        """The server searches. Whatever it says, Giphy does not hear of it from here."""
         gen = self.generation
-        params = urlencode(dict(api_key=self.client._giphy, q=term, rating="g", limit=18))
-        url = "https://api.giphy.com/v1/gifs/" + ("search" if term else "trending") + "?" + params
+
+        def done(data, error, status, headers):
+            if gen != self.generation or not self.client.canGif:
+                return
+            if status in (307, 404):
+                # Switched off a moment ago, or a plugin that no longer has this.
+                plugin.forget_gifs()
+                return self._search_giphy(kind, params)
+            if error or not isinstance(data, bytes):
+                self.gifsFailed.emit(error or "GIFs aren't loading. Try again.")
+                return
+            self._found(data, passed_on)
+
+        bound_reply(self._watch_external(plugin.gifs(kind, params, done)), 2 * MIB)
+
+    def _search_giphy(self, kind, params):
+        gen = self.generation
+        url = f"https://api.giphy.com/v1/gifs/{kind}?" + urlencode(params)
         reply = self.http.get(anonymous_request(url))
         self.external.add(reply)
         bound_reply(reply, 2 * MIB)
@@ -1106,17 +1157,30 @@ class Media(QObject):
                     or reply.bytesAvailable() > 2 * MIB
                 ):
                     raise ValueError
-                items = json.loads(bytes(reply.readAll()))["data"]
-                if not isinstance(items, list):
-                    raise ValueError
-                result = []
-                for item in items[:18]:
-                    pic = item["images"]["fixed_height"]["url"]
-                    thumb = item["images"]["fixed_height_small"]["url"]
-                    if all(giphy_asset(v) for v in (pic, thumb)):
-                        result.append({"url": pic, "thumb": thumb})
-                self.gifs.emit(result)
-            except (ValueError, TypeError, KeyError, RecursionError):
-                self.client.feedback.emit("Giphy search failed.")
+            except ValueError:
+                self._search_failed()
+                return
+            self._found(bytes(reply.readAll()))
 
         reply.finished.connect(done)
+
+    def _search_failed(self):
+        self.client.feedback.emit("Giphy search failed.")
+        self.gifsFailed.emit("Giphy search failed.")
+
+    def _found(self, data, preview=str):
+        """The GIFs in Giphy's answer. preview makes Giphy's address of the one that stands there."""
+        try:
+            items = json.loads(data)["data"]
+            if not isinstance(items, list):
+                raise ValueError
+            result = []
+            for item in items[:18]:
+                pic = item["images"]["fixed_height"]["url"]
+                thumb = preview(item["images"]["fixed_height_small"]["url"])
+                if all(giphy_asset(v) for v in (pic, thumb)):
+                    result.append({"url": pic, "thumb": thumb})
+        except (ValueError, TypeError, KeyError, RecursionError):
+            self._search_failed()
+            return
+        self.gifs.emit(result)

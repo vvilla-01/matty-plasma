@@ -231,6 +231,12 @@ Popup {
             picker.loading = false
             timeout.stop()
         }
+        function onGifsFailed(why) {
+            if (!picker.visible || !picker.gifMode || search.running) return
+            picker.loading = false
+            picker.loadError = why
+            timeout.stop()
+        }
     }
     Connections {
         target: client

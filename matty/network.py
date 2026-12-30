@@ -15,8 +15,9 @@ from .server_json import loads
 
 REQUEST_HEADERS = {"accept", "content-type", "x-stream-handle", "if-none-match", "range", "accept-encoding"}
 _PLUGIN_API = "/plugins/ceo.villa.matty/api/v1/"
-# Another site's picture, through Matty Plugin's copies or Mattermost's image proxy.
-FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?")
+# Another site's picture, through Matty Plugin's copies or Mattermost's image proxy, and the GIF search
+# by way of the plugin.
+FETCHED = (_PLUGIN_API + "picture?", "/api/v4/image?", _PLUGIN_API + "gifs/")
 
 # The longest answer to a failed request that is read for what went wrong.
 ERROR_LIMIT = 64 * 1024
