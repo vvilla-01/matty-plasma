@@ -270,6 +270,8 @@ class Plugin(QObject):
         self._revision = self._epoch = self._generation = 0
         self._timer = QTimer(self, interval=50000)
         self._timer.timeout.connect(self._periodic)
+        # Whether the server asks Giphy for the GIF search. None until it has said.
+        self._gif_search = None
         self._retry = QTimer(self, singleShot=True)
         self._retry.timeout.connect(self.refreshAccess)
         self._release_ticket = self._access_ticket = 0
@@ -317,6 +319,7 @@ class Plugin(QObject):
         self.in_call = False
         self._preview = self._visible = self._busy = False
         self._access = {}
+        self._gif_search = None
         self._emblem.clear()
         self._section = LIVE
         self._last_check = 0
@@ -810,7 +813,10 @@ class Plugin(QObject):
     @Slot()
     def refreshAccess(self):
         elapsed = time.monotonic() - self._last_check
-        if elapsed < 2:
+        if self._busy:
+            # The answer under way can be older than what this is about.
+            self._retry.start(1000)
+        elif elapsed < 2:
             self._retry.start(max(1, int(2001 - 1000 * elapsed)))
         else:
             self._check(False)
@@ -837,6 +843,11 @@ class Plugin(QObject):
                 return
             self._busy = False
             unknown = not error and _map(data).get("access") == "unknown"
+            if status in (404, 501):
+                # No such plugin, or none at all.
+                self._gif_search = False
+            elif not error and isinstance(data, dict):
+                self._gif_search = data.get("gifSearch") is True
             if unknown and _map(data.get("app")):
                 # The plugin computes app verification separately from stream
                 # membership. Reuse an existing grant only for the latter.
@@ -1544,6 +1555,24 @@ class Plugin(QObject):
     def picture(self, url, callback):
         """Another site's picture as this server keeps it. Any error means that there is no copy."""
         return self.api.request("GET", _copy(url), callback, raw=True, media=True)
+
+    @property
+    def searches_gifs(self):
+        """Whether the server is asked for the GIF search: it asks Giphy, so that this computer need not.
+
+        Also while it has not said yet. Its answer to the search tells it then.
+        """
+        return self._gif_search is not False and not self._preview and bool(self.api.token)
+
+    def forget_gifs(self):
+        """It does not (any more), until it says so."""
+        self._gif_search = False
+
+    def gifs(self, kind, params, callback):
+        """A page of a GIF search, or a preview of what it found, by way of the server."""
+        return self.api.request(
+            "GET", BASE + _query("/gifs/" + kind, **params), callback, raw=True, media=True
+        )
 
     def offer(self, body, handle, callback):
         if self.enabled and self.api.allow_webrtc:
