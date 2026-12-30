@@ -29,9 +29,19 @@ FocusScope {
         if (item) item.forceActiveFocus(Qt.TabFocusReason)
         else if (unlock.visible) unlock.forceActiveFocus(Qt.TabFocusReason)
         else if (retry.visible) retry.forceActiveFocus(Qt.TabFocusReason)
+        else if (ownToken.visible) ownToken.enter()
         else if (unlinkButton.visible) unlinkButton.forceActiveFocus(Qt.TabFocusReason)
         else if (verificationButton.visible) verificationButton.forceActiveFocus(Qt.TabFocusReason)
         else close.forceActiveFocus(Qt.TabFocusReason)
+    }
+    // What had the focus may be gone with the lock, or with an offer of the server's. While the
+    // access is read again, it may only be away for as long as that takes.
+    function refocus() {
+        if (!plugin.busy && root.activeFocus && root.Window.window.activeFocusItem?.visible === false) root.firstFocus()
+    }
+    function showOwnToken() {
+        if (root.section !== 5) plugin.selectSection(5)
+        Qt.callLater(root.firstFocus)
     }
     function focusContent() {
         if (section === 3) voicePane.firstFocus()
@@ -73,10 +83,21 @@ FocusScope {
         syncVisible()
     }
     onVisibleChanged: if (ready) syncVisible()
+    // Unlinked from elsewhere, there is nothing left to ask.
+    onLinkedChanged: if (!linked) unlink.close()
     Component.onDestruction: if (plugin) plugin.panelVisible(false)
     Connections {
         target: plugin
         function onImagesChanged() { root.imageRev++ }
+        function onChanged() { Qt.callLater(root.refocus) }
+    }
+    Connections {
+        target: plugin.ownToken
+        function onUnlinkAsked(after) {
+            if (!root.visible) return
+            unlink.after = after
+            unlink.open()
+        }
     }
     Connections {
         target: client
@@ -115,12 +136,10 @@ FocusScope {
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
                     if (ui.hasBars) ui.focusActivity()
-                } else if (event.key === Qt.Key_Down) root.firstFocus()
-                else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
-            } else if (account.visible) {
-                const controls = [settings, unlock, link, copyAddress, unlinkButton, retry, verificationButton].filter(x => x.visible && x.enabled)
-                const next = controls.indexOf(item) + (forward ? 1 : -1)
-                if (controls[next]) controls[next].forceActiveFocus(Qt.TabFocusReason)
+                } else if (event.key === Qt.Key_Down) {
+                    if (newToken.visible) newToken.forceActiveFocus(Qt.TabFocusReason)
+                    else root.firstFocus()
+                } else header[(index + (forward ? 1 : -1) + header.length) % header.length].forceActiveFocus(Qt.TabFocusReason)
             }
             event.accepted = true
         }
@@ -220,6 +239,46 @@ FocusScope {
                 }
             }
         }
+        QQC.AbstractButton {
+            id: newToken
+            objectName: "tokenReplaced"
+            readonly property bool nativeKeys: true
+            readonly property bool lit: root.tv && activeFocus
+            // The page it leads to says the same.
+            visible: plugin.ownToken.replaced && root.section !== 5
+            Layout.fillWidth: true
+            padding: (root.tv ? 12 : 9) * root.u
+            focusPolicy: Qt.StrongFocus
+            text: ownToken.news
+            onClicked: root.showOwnToken()
+            onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
+            Keys.onReturnPressed: click()
+            Keys.onEnterPressed: click()
+            Keys.onUpPressed: close.forceActiveFocus(Qt.TabFocusReason)
+            Keys.onDownPressed: root.firstFocus()
+            background: Rectangle {
+                radius: (root.tv ? 11 : 7) * root.u
+                color: newToken.lit ? ui.accent : newToken.hovered ? ui.subtle : Qt.alpha(ui.accent, .13)
+                border.color: newToken.lit ? ui.fg : ui.accent
+                border.width: newToken.lit || newToken.visualFocus ? Math.ceil(2*root.u) : 1
+            }
+            contentItem: RowLayout {
+                spacing: 10 * root.u
+                Caption {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    color: newToken.lit ? root.onAccent : ui.fg
+                    text: newToken.text
+                    wrapMode: Text.Wrap
+                }
+                MediaGlyph {
+                    glyph: "go-next"
+                    ink: newToken.lit ? root.onAccent : ui.accent
+                    Layout.preferredHeight: (root.tv ? 26 : 18) * root.u
+                    Layout.preferredWidth: Layout.preferredHeight
+                }
+            }
+        }
         RowLayout {
             visible: plugin.enabled
             Layout.fillWidth: true
@@ -247,7 +306,7 @@ FocusScope {
                     }
                     Keys.onReturnPressed: click()
                     Keys.onEnterPressed: click()
-                    Keys.onUpPressed: close.forceActiveFocus(Qt.TabFocusReason)
+                    Keys.onUpPressed: (newToken.visible ? newToken : close).forceActiveFocus(Qt.TabFocusReason)
                     Keys.onLeftPressed: {
                         const other = tabs.itemAt((index + tabs.count - 1) % tabs.count)
                         other.forceActiveFocus(Qt.TabFocusReason)
@@ -966,6 +1025,34 @@ FocusScope {
             contentHeight: accountPage.implicitHeight
             QQC.ScrollBar.horizontal.policy: QQC.ScrollBar.AlwaysOff
             WheelScroll { area: account }
+            // Here and not above, because the view would scroll with these keys instead.
+            Keys.onPressed: event => {
+                const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Down
+                if (!forward && event.key !== Qt.Key_Left && event.key !== Qt.Key_Up) return
+                const controls = [settings, unlock, link, setUp, copyAddress, ...ownToken.controls, unlinkButton, retry, verificationButton]
+                    .filter(x => x.visible && x.enabled && x.activeFocusOnTab !== false)
+                const next = controls[controls.indexOf(root.Window.window.activeFocusItem) + (forward ? 1 : -1)]
+                if (next) next.forceActiveFocus(Qt.TabFocusReason)
+                event.accepted = true
+            }
+            // A remote goes to what is out of view as well.
+            function reveal(item) {
+                let part = item
+                while (part && part !== accountPage) part = part.parent
+                if (!part) return
+                const top = item.mapToItem(accountPage, 0, 0).y - 8*root.u
+                const bottom = top + item.height + 16*root.u
+                const end = Math.max(0, contentItem.contentHeight - contentItem.height)
+                if (top < contentItem.contentY) contentItem.contentY = Math.max(0, top)
+                else if (bottom > contentItem.contentY + contentItem.height) contentItem.contentY = Math.min(end, bottom - contentItem.height)
+            }
+            Connections {
+                target: root.Window.window
+                // Nothing moves away under a mouse that is pressing it.
+                function onActiveFocusItemChanged() {
+                    if (target.activeFocusItem?.focusReason !== Qt.MouseFocusReason) account.reveal(target.activeFocusItem)
+                }
+            }
             ColumnLayout {
                 id: accountPage
                 width: account.availableWidth - 14
@@ -987,22 +1074,26 @@ FocusScope {
                     visible: !root.linked && plugin.available && !plugin.error
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: qsTr("Use your Broadcast Box stream token to unlock %1.").arg(plugin.name)
+                    text: qsTr("Use your Broadcast Box bearer token to unlock %1.").arg(plugin.name)
                 }
                 QQC.TextField {
                     id: unlock
+                    objectName: "bearerToken"
                     visible: !root.linked && plugin.available && !plugin.error
+                    readOnly: !!plugin.entering
                     Layout.fillWidth: true
                     font.pixelSize: 15 * root.u
                     implicitHeight: 40 * root.u
-                    placeholderText: qsTr("Stream token")
+                    placeholderText: qsTr("Bearer token")
                     echoMode: TextInput.Password
                     onAccepted: if (link.enabled) link.click()
                 }
                 Press {
                     id: link
+                    objectName: "linkAccount"
                     visible: unlock.visible
-                    enabled: !!unlock.text.trim()
+                    // While the server is at work it keeps the focus, and does nothing more.
+                    enabled: plugin.entering === "link" || (!!unlock.text.trim() && !plugin.entering)
                     text: qsTr("Link account")
                     highlighted: true
                     icon.name: "unlock"
@@ -1010,15 +1101,40 @@ FocusScope {
                         plugin.link(unlock.text)
                         unlock.clear()
                     }
+                    // After a refusal there is nothing left to press but the field.
+                    onEnabledChanged: if (!enabled && focus && account.activeFocus && unlock.visible) unlock.forceActiveFocus(Qt.TabFocusReason)
                 }
                 Secondary {
-                    visible: !!plugin.streamAddress
+                    objectName: "setUpHint"
+                    // Behind the lock the token's field stays the first thing.
+                    visible: setUp.visible && plugin.enabled
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: qsTr("Stream to this address from OBS or another WHIP app, with your stream token as the bearer token.")
+                    text: qsTr("No bearer token yet? %1 can make one for you, for OBS or anything else that streams with WHIP.").arg(plugin.name)
+                }
+                Press {
+                    id: setUp
+                    objectName: "setUpStreaming"
+                    visible: unlock.visible && plugin.canSetUp
+                    enabled: plugin.entering !== "link"
+                    text: plugin.entering === "make" ? qsTr("Setting up…") : qsTr("Set up streaming")
+                    onClicked: plugin.setUpStreaming()
+                }
+                OwnToken {
+                    id: ownToken
+                    visible: plugin.ownToken.made
+                    Layout.fillWidth: true
+                    onGone: if (root.visible) Qt.callLater(root.firstFocus)
+                }
+                Secondary {
+                    objectName: "streamAddressHint"
+                    visible: !!plugin.streamAddress && !ownToken.visible
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Stream to this address from OBS or another WHIP app, with your bearer token.")
                 }
                 RowLayout {
-                    visible: !!plugin.streamAddress
+                    visible: !!plugin.streamAddress && !ownToken.visible
                     Layout.fillWidth: true
                     Caption {
                         objectName: "streamAddress"
@@ -1037,12 +1153,14 @@ FocusScope {
                 }
                 Press {
                     id: unlinkButton
+                    objectName: "unlinkAccount"
                     visible: root.linked && !plugin.demoMode && !plugin.appBlocked
                     text: qsTr("Unlink stream account…")
-                    onClicked: unlink.open()
+                    onClicked: plugin.ownToken.askUnlink()
                 }
                 Press {
                     id: retry
+                    objectName: "tryAgain"
                     visible: !!plugin.error && !plugin.busy
                     text: qsTr("Try again")
                     onClicked: plugin.refresh()
@@ -1059,10 +1177,6 @@ FocusScope {
                     icon.name: "security-medium"
                     text: qsTr("Verification")
                     onClicked: ui.showVerification()
-                    onActiveFocusChanged: if (activeFocus) {
-                        const view=account.contentItem
-                        view.contentY=Math.max(0,view.contentHeight-view.height)
-                    }
                 }
             }
         }
@@ -1075,7 +1189,7 @@ FocusScope {
         primary: qsTr("Share")
         onSubmitted: {
             plugin.share(kind, key, channelId)
-            close()
+            share.close()
         }
     }
     StreamEditor {
@@ -1091,11 +1205,22 @@ FocusScope {
     }
     ExtraSheet {
         id: unlink
+        objectName: "unlinkQuestion"
+        // What the reader is without their stream, if the server makes them a token again.
+        property string after: ""
         title: qsTr("Unlink your stream account?")
         primary: qsTr("Unlink")
         onSubmitted: {
             plugin.unlink()
-            close()
+            unlink.close()
+        }
+        // The button that asked may be gone by now.
+        onClosed: if (root.visible && !unlinkButton.visible) Qt.callLater(root.firstFocus)
+        ExtraText {
+            objectName: "unlinkAfter"
+            visible: !!text
+            text: unlink.after === "letIn" ? qsTr("You will be able to watch only, until you set up streaming again or enter a bearer token.") :
+                  unlink.after === "locked" ? qsTr("%1 locks for you until you set up streaming again or enter a bearer token.").arg(plugin.name) : ""
         }
     }
 }

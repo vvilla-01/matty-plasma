@@ -178,7 +178,7 @@ The on-screen keyboard has Latin letters, digits and symbols. **é** shows the a
 ## Joining voice channels
 
 1. Edit the Mattermost server and check **Use direct Mumble for plugin voice channels**. Enter the Mumble hostname and optional port, then save. You can do this offline. While signed in, **Mumble → Save address** does the same thing. Use a verified certificate fingerprint for a self-signed server.
-2. Open the panel named by your administrator, usually **Matty**. Unlock it with your plugin stream token if required. Choose **Voice**, or select a room in the sidebar. Select **Join muted** to connect to that room using the built-in Mumble client. The first attempt uses your Mattermost username. A separate dialog asks for Mumble credentials if needed.
+2. Open the panel named by your administrator, usually **Matty**. Unlock it with your bearer token if required, or have the server [set up streaming](#set-up-streaming) for you. Choose **Voice**, or select a room in the sidebar. Select **Join muted** to connect to that room using the built-in Mumble client. The first attempt uses your Mattermost username. A separate dialog asks for Mumble credentials if needed.
 3. Choose **Unmute**, or enable **Push to talk** and hold **F8** while Matty is active. The call stays available as you chat. Select **Move** to change rooms or **Leave** to disconnect.
 
 With **Voice** highlighted, press **Down** to focus the first available **Join muted** or **Move** button. Browse rooms with **Up** and **Down**, then press **OK** to join. In the two-column TV layout, **Left** goes to Mumble settings or call controls and **Right** returns to the same room.
@@ -239,6 +239,23 @@ With Matty Plugin 4.14.0 or newer, **When everyone’s free** stands above the p
 
 On Bigscreen, the plans come first and the calendar after them. Press **Down** from **Up next** to go through **Plan a stream**, the plans and then the calendar, which stands on top only while nothing is planned. Move through the days with the arrow keys. **OK** on a day plans a stream at its best time, **Up** from the first row leads to your hours, and **Down** from the last row to **Plan it**. **OK** on your own plan changes it. Days and times open as a grid, so that nothing needs typing. On a keyboard you can also type the time, such as 1930. **Back** leaves the grid without a change.
 
+### Set up streaming
+
+To stream with OBS, or anything else that streams with WHIP, you need a Broadcast Box bearer token. If you have none, the server can make you one. This needs Matty Plugin 4.15.0 or newer and an administrator who switched it on. Guests and bots can't have one.
+
+Open the Matty panel and choose **Set up streaming**, on the page that asks for your bearer token or under **Plugin access**. That opens the panel as entering a bearer token does, with everything that comes with a stream of your own, and shows where to find the token:
+
+- **Show** puts the token on the screen for 15 seconds, or for 60 seconds on Bigscreen, in letters you can read from the sofa. It goes sooner with **Hide**, when you leave the page and about a second after you minimize Matty. On the desktop it stays while you are in OBS.
+- **Copy** also works without showing it. Plasma's clipboard history does not keep it, and it leaves the clipboard when you quit Matty. A click on the token selects all of it for **Ctrl+C**, which does the same as **Copy**. A middle click does not paste it.
+- In OBS, under **Settings → Stream**, choose **WHIP**, then enter the address and the token.
+- **Make a new one** replaces the token, and the old one stops working. Do that if somebody else may have seen it.
+
+The token is a password. Whoever has it can stream as you. Matty asks the server for it only when you choose one of these buttons, never saves it, and never puts it in a notification.
+
+The server makes a new token by itself when your password or your account changes, for example after an administrator unlinked you. A notice at the top of the Matty panel says so until you have shown or copied the new one, and beside the token until you leave the page. The same notice comes if you leave the page before a new one you asked for is there.
+
+**Unlink stream account…** says what you can still do afterwards. Unless an administrator unlinked you, you can set up streaming again at any time.
+
 ### Media uploads
 
 On Bigscreen, press **Left** at the start of the composer and **OK** on the paperclip. **Recent** combines Pictures and Videos, including the first level of albums, newest first. Move Left for individual folders, Downloads or the regular file dialog under **Other files**. Press OK on files to select or deselect them across folders. Press **Up** from the top row and **OK** on **Attach** to upload to the draft. Back moves up a folder or cancels the picker. Browsing alone never uploads files. Desktop uses the regular file dialog.
@@ -292,6 +309,7 @@ System admins can change the plugin's settings from here. Open **Server admin** 
 - Under **ntfy**, **Test these settings** sends a test to each topic with what is entered, saved or not, and says what ntfy answered. Nothing is saved by it. This needs Matty Plugin 4.14.0 or newer.
 - Under **App check**, a change that would lock out this copy of Matty, or every browser, asks before it is saved. Undo it in the System Console, which stays open to system admins.
 - If somebody else changes the settings meanwhile, Matty reads them again and keeps your edits for you to review.
+- **Server admin** also lists everybody who **Can’t set up streaming**, because an administrator unlinked them. **Allow again** lets them [set up streaming](#set-up-streaming) once more. Nothing is shown while there is nobody. This needs Matty Plugin 4.15.0 or newer. To unlink somebody, use Matty on Android or the System Console.
 - The birthday list and tools such as backups and clip moderation stay in the System Console. Each section names what it has there.
 
 On TV, press **OK** on a choice to step through its options.
