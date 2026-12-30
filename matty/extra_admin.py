@@ -10,6 +10,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import plugin_bundle, policy
 from .plugin_settings import PluginSettings
+from .streaming_blocks import StreamingBlocks
 
 MM = "/api/v4"
 MAT = "/plugins/ceo.villa.matty/api/v1"
@@ -152,6 +153,7 @@ class Admin(QObject):
     actionDone = Signal()
     adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
     pluginSettings = Property(QObject, lambda self: self._plugin_settings, constant=True)
+    streamingBlocks = Property(QObject, lambda self: self._streaming_blocks, constant=True)
 
     def __init__(self, api):
         super().__init__()
@@ -159,6 +161,7 @@ class Admin(QObject):
         self._epoch = self._update_epoch = 0
         self._watched_plugin = None
         self._plugin_settings = PluginSettings(self)
+        self._streaming_blocks = StreamingBlocks(self)
         self._reset_admin()
 
     def watch_plugin(self, plugin):
@@ -175,6 +178,7 @@ class Admin(QObject):
         if not panel or not panel.appBlocked:
             return False
         self._plugin_settings.refuse(panel.error)
+        self._streaming_blocks.reset()
         # Invalidate even a successful bundle reply issued before a refusal.
         if self._admin.get("update") or self._admin.get("looking") or self._admin.get("installing"):
             self._update_epoch += 1
@@ -190,6 +194,7 @@ class Admin(QObject):
         self._min_length = 0
         self._read = 0
         self._plugin_settings.reset()
+        self._streaming_blocks.reset()
         self.adminChanged.emit()
 
     def _request(self, method, path, done, body=None, **options):
@@ -243,6 +248,8 @@ class Admin(QObject):
                 self.manage(user_id)
             else:
                 self.loadUpdate(False)
+                if not self._update_blocked():
+                    self._streaming_blocks.load()
             self._request("GET", MM + "/config/client?format=old", config)
 
         def config(data, *_):
