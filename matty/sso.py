@@ -13,6 +13,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from . import AGENT_MARK
 from .sso_process import site_line
 
 
@@ -102,6 +103,8 @@ class SignIn(QWebEngineView):
         self.callback = False
         self.tokens = set()
         self.session = QWebEngineProfile(self)
+        # This browser makes the session, not Matty's own requests.
+        self.session.setHttpUserAgent(f"{self.session.httpUserAgent()} {AGENT_MARK}")
         self.guard = SignInRequests(self.session)
         self.session.setUrlRequestInterceptor(self.guard)
         self.setPage(PrivatePage(self.session, self))
