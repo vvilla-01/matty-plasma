@@ -155,7 +155,7 @@ Popup {
                         color: attachButton.enabled ? ui.bg : ui.muted
                         text: picker.library.picked ? qsTr("Attach (%1)").arg(picker.library.picked) : qsTr("Attach")
                     }
-                    TapHandler { onTapped: keys.confirm() }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.confirm() }
                 }
             }
             RowLayout {
@@ -195,7 +195,7 @@ Popup {
                                     font.pixelSize: 17*picker.u; font.bold: location.current
                                 }
                             }
-                            TapHandler { onTapped: keys.openPlace(location.index) }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.openPlace(location.index) }
                         }
                     }
                 }
@@ -282,6 +282,7 @@ Popup {
                                 }
                             }
                             TapHandler {
+                                gesturePolicy: TapHandler.ReleaseWithinBounds
                                 onTapped: {
                                     keys.focusTile(cell.index)
                                     keys.enterGrid=true

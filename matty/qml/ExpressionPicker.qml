@@ -523,7 +523,11 @@ Popup {
                             id: hover
                             onHoveredChanged: if (hovered) grid.currentIndex = cell.index
                         }
-                        TapHandler { onTapped: picker.choose(cell.index) }
+                        TapHandler {
+                            // The press is the picker's alone. Otherwise a button in the chat behind it is pressed too.
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: picker.choose(cell.index)
+                        }
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: picker.tv ? 3*picker.u : 0

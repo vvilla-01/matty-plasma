@@ -1,14 +1,22 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.43.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.44.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.43.0
+## Changes in 0.44.0
 
 - Profiles take less room. The level is a small ring beside the name. Point at it, click it or reach it with the remote to read how far the next level is, the rank and the messages that counted.
 - The services somebody connected show as small Steam, Twitch and Hytale icons beside their @username. Steam and Twitch open their page, Hytale copies the name. Twitch needs Matty Plugin 4.14.0.
 - While somebody streams, their profile shows the picture of the stream, as far as the server takes previews. A click on it watches.
 - The awards on a profile no longer say how many there are in all.
 - **Plugin settings** has a button under **ntfy** that sends a test with what is entered there, before you save it, and says what ntfy answered. It needs Matty Plugin 4.14.0. See [the guide](guide.md#matty-plugin-settings).
+- **When everyone's free** stands above the plans. Add your work hours and holidays, and it shows the best time to start on each of the next two weeks' days, on every person's own clock. Nobody sees the hours you entered. **Plan a stream** makes a plan here, and you can change your own. Taking a plan down is still for Android and the web panel. Free times, work hours and holidays need Matty Plugin 4.14.0. See [the guide](guide.md#plans-and-when-everyones-free).
+- GIF search goes through your server, so Giphy sees the server and not you, unless an administrator switched that off. The server can have a Giphy key and a rating of its own. It needs Matty Plugin 4.14.0. See [the guide](guide.md#chat-and-media).
+- The achievements have two new families, for opening the official Matty for Android and the official Matty Plasma. A signed Matty Plasma earns its own on servers that do not verify computers too. See [verification](verification.md#the-achievement-for-the-official-app).
+- Cards in messages show their pictures as buttons and banners, so the server's ready-made announcement of the Matty apps looks as it does in a browser.
+- A GIF you just picked shows at once on servers with Mattermost's image proxy on. Before, a link stood in its place until the next start.
+- A click on a GIF, an emoji, a sound or something in a profile no longer also presses a link or button in the chat behind it.
+- **Server plugins** lists the Matty Plugin under its own name and icon with a short description, whatever the server calls it.
+- An administrator's list of somebody's devices says **Linux · Matty** and **Android · Matty**. A sign-in made with an older version is named that way here too, except one through GitLab, which gets the name at the next sign-in.
 
 ## Changes in 0.43.0
 

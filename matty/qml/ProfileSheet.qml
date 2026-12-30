@@ -322,6 +322,7 @@ ExtraSheet {
                 status: sheet.about.presence || ""
                 extra: sheet.activity
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: camera.visible && camera.enabled
                     onTapped: camera.click()
                 }
@@ -386,6 +387,7 @@ ExtraSheet {
                     elide: Text.ElideRight
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: !bubble.editable && (bubble.expanded || words.truncated)
                     onTapped: bubble.expanded = !bubble.expanded
                 }
@@ -518,6 +520,7 @@ ExtraSheet {
             elide: expanded ? Text.ElideNone : Text.ElideRight
             text: [sheet.person.position, sheet.person.is_bot ? sheet.person.bot_description : ""].filter(Boolean).join("\n")
             TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 enabled: bioToggle.visible
                 onTapped: biography.expanded = !biography.expanded
             }
@@ -702,7 +705,7 @@ ExtraSheet {
                 objectName: "profileLivePicture"
                 // A new one is taken every so often. The last stays until it is in, and when it fails.
                 property var last: ({})
-                readonly property string held: last.handle === sheet.activity.handle && still.status !== Image.Error ? last.source : ""
+                readonly property string held: last.handle === sheet.activity.handle && still.status !== Image.Error ? last.source || "" : ""
                 readonly property string state: {
                     const told = [plugin.revision, sheet.pictures]
                     return sheet.visible && sheet.activity.handle ? plugin.livePicture(sheet.activity.handle) : ""
@@ -738,7 +741,7 @@ ExtraSheet {
                     y: x
                 }
                 HoverHandler { enabled: watchButton.visible && !client.bigscreen; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: watchButton.visible; onTapped: watchButton.click() }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; enabled: watchButton.visible; onTapped: watchButton.click() }
             }
             Item {
                 id: pictureShape
