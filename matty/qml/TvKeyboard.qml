@@ -28,17 +28,25 @@ C.Popup {
         target: client
         function onPrefs() { if (pad.visible && !client.bigscreen) pad.close() }
     }
-    property bool punctuation: false
+    // "letters", "symbols", "accents" or "signs", which are the other extended ASCII characters.
+    // Every character of a password that Generate makes is on one of them.
+    property string page: "letters"
+    readonly property int eraseKey: 4
+    readonly property int doneKey: 5
     property int row: 1
     property int col: 0
     property int cursor: 0
     property int rangeEnd: 0
+    readonly property var keys: ({
+        letters: upper ? ["QWERTYUIOP", "ASDFGHJKL:", "ZXCVBNM./@"] : ["qwertyuiop", "asdfghjkl:", "zxcvbnm./@"],
+        symbols: ["!@#$%^&*()", "-_=+[]{}|~", "\\;'\"<>,.?`"],
+        accents: upper ? ["ÀÁÂÃÄÅÆÇÈÉ", "ÊËÌÍÎÏÐÑÒÓ", "ÔÕÖØÙÚÛÜÝÞ"] : ["àáâãäåæçèé", "êëìíîïðñòó", "ôõöøùúûüýþ"],
+        signs: ["ßÿ¡¿«»·¶§°", "×÷±¬¦¢£¤¥€", "©®ªº¹²³¼½¾"]
+    })
     readonly property var labels: [
         "1234567890".split(""),
-        (punctuation ? "!@#$%^&*()" : upper ? "QWERTYUIOP" : "qwertyuiop").split(""),
-        (punctuation ? "-_=+[]{}|~" : upper ? "ASDFGHJKL:" : "asdfghjkl:").split(""),
-        (punctuation ? "\\;'\"<>,.?`" : upper ? "ZXCVBNM./@" : "zxcvbnm./@").split(""),
-        [upper ? "abc" : "ABC", punctuation ? "a…z" : "#+=", qsTr("Space"), "⌫", qsTr("Done")]
+        ...keys[page].map(line => line.split("")),
+        [upper ? "abc" : "ABC", page==="letters" ? "#+=" : "a…z", page==="accents" ? "¡¿" : "é", qsTr("Space"), "⌫", qsTr("Done")]
     ]
     readonly property bool secret: !!field && ((field.echoMode !== undefined && field.echoMode !== TextInput.Normal)
         || !!(field.inputMethodHints & (Qt.ImhSensitiveData | Qt.ImhHiddenText)) || field.objectName==="loginMfa")
@@ -59,7 +67,7 @@ C.Popup {
         cursor=target.selectionStart
         rangeEnd=target.selectionEnd
         upper=false
-        punctuation=false
+        page="letters"
         row=1
         col=0
         open()
@@ -69,12 +77,13 @@ C.Popup {
     function choose(r,c) {
         if (!field || !field.visible || !field.enabled || field.readOnly) { close(); return }
         if (r===4) {
-            if (c===0) { upper=!upper; punctuation=false; return }
-            if (c===1) { punctuation=!punctuation; return }
-            if (c===4) { close(); return }
+            if (c===0) { upper=!upper; if (page!=="accents") page="letters"; return }
+            if (c===1) { page=page==="letters" ? "symbols" : "letters"; return }
+            if (c===2) { page=page==="accents" ? "signs" : "accents"; return }
+            if (c===doneKey) { close(); return }
         }
         let current=field
-        const erase=r===4 && c===3
+        const erase=r===4 && c===eraseKey
         if (cursor===rangeEnd) cursor=rangeEnd=current.cursorPosition
         if (erase && cursor===rangeEnd && cursor>0) {
             cursor--
@@ -119,7 +128,7 @@ C.Popup {
             else if (key===Qt.Key_Left) pad.step(-1,0)
             else if (key===Qt.Key_Right) pad.step(1,0)
             else if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter].includes(key)) pad.choose(pad.row,pad.col)
-            else if (key===Qt.Key_Backspace) pad.choose(4,3)
+            else if (key===Qt.Key_Backspace) pad.choose(4,pad.eraseKey)
             else if (key===Qt.Key_Back || key===Qt.Key_Escape) pad.close()
             else return
             event.accepted=true
@@ -175,12 +184,13 @@ C.Popup {
                             Layout.preferredWidth: 1
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            color: chosen ? ui.accent : strip.index===4 && index===4 ? ui.tint : ui.subtle
+                            color: chosen ? ui.accent : strip.index===4 && index===pad.doneKey ? ui.tint : ui.subtle
                             radius: 7*pad.u
                             border.width: chosen ? Math.ceil(2*pad.u) : 1
                             border.color: chosen ? ui.fg : ui.line
                             Accessible.role: Accessible.Button
-                            Accessible.name: index===3 && strip.index===4 ? qsTr("Backspace") : modelData
+                            Accessible.name: strip.index!==4 ? modelData : index===pad.eraseKey ? qsTr("Backspace") :
+                                index!==2 ? modelData : pad.page==="accents" ? qsTr("Other extended characters") : qsTr("Accented letters")
                             Accessible.focused: chosen
                             Accessible.onPressAction: pad.choose(strip.index,index)
                             C.Label {
