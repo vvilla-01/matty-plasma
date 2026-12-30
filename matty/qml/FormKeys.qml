@@ -30,7 +30,9 @@ Item {
         const sign = key === Qt.Key_Down ? 1 : -1
         const beyond = all.filter(x => !beside(x, here) && sign*(x.y - here.y) > 0)
                           .sort((a, b) => sign*(a.y - b.y))
-        return beyond.filter(x => beside(x, beyond[0])).sort(near)[0]?.item ?? past(from, sign > 0)
+        const row = beyond.filter(x => beside(x, beyond[0])).sort(near)
+        // The button that removes a row is at its side, and not on the way to the next.
+        return (row.find(x => !x.item.aside) ?? row[0])?.item ?? past(from, sign > 0)
     }
     function past(from, forward) {
         for (let next = from.nextItemInFocusChain(forward); next && next !== from; next = next.nextItemInFocusChain(forward)) {

@@ -47,7 +47,7 @@ ExtraSheet {
     Connections {
         target: sheet.planning
         function onSaved() { sheet.close() }
-        function onChanged() { if (sheet.visible && !sheet.planning.shown) sheet.close() }
+        function onChanged() { if (!sheet.planning.shown) sheet.dismiss() }
     }
     Connections {
         target: sheet.times
@@ -86,6 +86,29 @@ ExtraSheet {
             // Counted in UTF-16 here, and in characters where it matters.
             maximumLength: 160
             onAccepted: if (!sheet.tv && sheet.canSubmit) sheet.submitted()
+        }
+        RowLayout {
+            visible: !!sheet.planning.linked && sheet.category === sheet.planning.category
+            Layout.leftMargin: 2*sheet.u
+            ExtraText {
+                objectName: "planLinked"
+                text: sheet.planning.linked
+                color: ui.muted
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+            }
+            ActionIcon {
+                objectName: "planUnlink"
+                readonly property bool nativeKeys: true
+                focusPolicy: Qt.StrongFocus
+                glyph: "window-close"
+                tip: qsTr("Unlink %1").arg(sheet.planning.linked)
+                ink: ui.muted
+                onClicked: {
+                    sheet.planning.unlink()
+                    sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
+                }
+            }
         }
         RowLayout {
             spacing: 6*sheet.u

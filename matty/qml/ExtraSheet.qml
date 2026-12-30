@@ -23,6 +23,8 @@ Dialog {
     property bool busy: false
     property bool canSubmit: true
     property string error: ""
+    // Why it can't be submitted yet. Beside the buttons where there is room, so that nothing moves.
+    property string hint: ""
     // A sheet with its own remote navigation can include the footer in
     // that navigation. Other forms keep their default close/cancel button.
     property Item initialFocus: null
@@ -142,13 +144,14 @@ Dialog {
     footer: ColumnLayout {
         spacing: 8
         ExtraText {
-            visible: sheet.error !== ""
+            objectName: "sheetNote"
+            visible: !!text
             Layout.leftMargin: sheet.edge
             Layout.rightMargin: sheet.edge
             Layout.topMargin: sheet.bare ? 8 : 0
             Layout.bottomMargin: buttons.visible ? 0 : sheet.edge
-            text: sheet.error
-            color: Kirigami.Theme.negativeTextColor
+            text: sheet.error || (client.bigscreen ? sheet.hint : "")
+            color: sheet.error ? Kirigami.Theme.negativeTextColor : ui.muted
         }
         RowLayout {
             id: buttons
@@ -164,7 +167,12 @@ Dialog {
                 Layout.preferredHeight: 24
                 Layout.preferredWidth: 24
             }
-            Item { Layout.fillWidth: true; visible: !customClose.active }
+            ExtraText {
+                objectName: "sheetHint"
+                visible: !customClose.active
+                text: client.bigscreen ? "" : sheet.hint
+                color: ui.muted
+            }
             Loader {
                 id: customClose
                 active: client.bigscreen && !!sheet.tvClose
@@ -190,6 +198,7 @@ Dialog {
                 enabled: !sheet.busy && sheet.canSubmit
                 primary: true
                 title: sheet.primary
+                about: sheet.hint
                 onTriggered: sheet.submitted()
             }
         }

@@ -24,11 +24,14 @@ def sentence(error):
     return error[:1].upper() + error[1:] + ("" if error.endswith((".", "!", "?")) else ".") if error else ""
 
 
-def keeps_title(plan, title, category):
-    """The looked up title of a plan stays with its own words and its own kind only."""
-    ref = _map(plan.get("media")).get("ref")
-    same = title == _line(plan.get("title"), TITLE_MOST) and category == (plan.get("category") or "")
-    return ref if same and isinstance(ref, str) and IDENT.fullmatch(ref) else ""
+def looked_up(plan):
+    """The title somebody looked up for a plan, and what the server calls it."""
+    media = _map(plan.get("media"))
+    ref = media.get("ref")
+    if not isinstance(ref, str) or not IDENT.fullmatch(ref):
+        return "", ""
+    title = _line(media.get("title"), TITLE_MOST) or _line(plan.get("title"), TITLE_MOST)
+    return ref, " · ".join(filter(None, (title, _line(media.get("year"), 4))))
 
 
 class Planning(QObject):
@@ -63,6 +66,8 @@ class Planning(QObject):
         lambda self: self._plan["category"] if self._plan.get("category") in KINDS else "",
         notify=changed,
     )
+    # It stays when the words change, and not when the kind does.
+    linked = Property(str, lambda self: looked_up(self._plan)[1], notify=changed)
     start = Property(float, lambda self: self._start.timestamp() * 1000, notify=changed)
     day = Property(str, lambda self: self._start.date().isoformat(), notify=changed)
     time = Property(str, lambda self: self._start.strftime("%H:%M"), notify=changed)
@@ -89,6 +94,11 @@ class Planning(QObject):
             self._shown, self._plan = True, plan
             self._start = datetime.fromtimestamp(start / 1000)
             self._ask()
+        self.changed.emit()
+
+    @Slot()
+    def unlink(self):
+        self._plan = {key: value for key, value in self._plan.items() if key != "media"}
         self.changed.emit()
 
     @Slot()
@@ -132,7 +142,7 @@ class Planning(QObject):
             self._problem = f"A title can have {TITLE_MOST} characters."
         elif self._secret(title):
             self._problem = SECRET
-        elif start <= time.time() * 1000:
+        elif start <= time.time() * 1000 and start != self._plan.get("startsAt"):
             self._problem = "Pick a time in the future."
         else:
             self._problem = ""
@@ -140,8 +150,8 @@ class Planning(QObject):
             self.changed.emit()
             return
         sent = {"title": title, "category": category, "startsAt": start}
-        ref = keeps_title(self._plan, title, category)
-        if ref:
+        ref, _ = looked_up(self._plan)
+        if ref and category == self.category:
             sent["media"] = ref
         ticket, path = self._ticket, "/schedule"
         if self.ident:

@@ -11,6 +11,7 @@ from PySide6.QtCore import Property, QDate, QLocale, QObject, QTime, QTimer, QTi
 from .server_json import line, number
 
 DAYS = 14
+MOST = 100  # People, as many as the server counts.
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 REST = 300  # Milliseconds a time has to stay chosen before the server is asked about it.
 AGAIN = 300  # Seconds before an open page asks again only because time has passed.
@@ -68,15 +69,15 @@ def at(ms, zone):
 
 def _who(row):
     """Who is out, who of them is on holiday, and whose clock reads something else."""
-    out = [uid for uid in _list(row.get("out")) if isinstance(uid, str)]
+    out = [uid for uid in _list(row.get("out"))[:MOST] if isinstance(uid, str)]
     clocks = []
-    for entry in map(_map, _list(row.get("clocks"))):
+    for entry in map(_map, _list(row.get("clocks"))[:MOST]):
         uid, offset = entry.get("userId"), entry.get("offset")
         if isinstance(uid, str) and type(offset) is int and abs(offset) < 1440:
             clocks.append((uid, offset))
     return {
         "out": out,
-        "holiday": [uid for uid in _list(row.get("holiday")) if isinstance(uid, str) and uid in out],
+        "holiday": [uid for uid in _list(row.get("holiday"))[:MOST] if isinstance(uid, str) and uid in out],
         "clocks": clocks,
     }
 
@@ -206,6 +207,15 @@ def note(people, days, me):
     return "" if any(day["best"] for day in days) else NEVER
 
 
+def counting(people, me):
+    """Who everyone is, from two people on."""
+    if len(people) < 2:
+        return ""
+    if len(people) > 3:
+        return f"Counting {len(people)} people"
+    return f"Counting {joined(names(people, people, me))}"
+
+
 def state(best):
     """How a day is drawn: everyone, some or none."""
     return "none" if not best else "some" if best["out"] else "everyone"
@@ -256,7 +266,7 @@ def better_chip(better, people, me, zone, today):
     if not better or len(people) < 2:
         return {}
     start = at(better["start"], zone)
-    day = "Today" if start.date() == today else say_day(start, "ddd")
+    day = {0: "Today", 1: "Tomorrow"}.get((start.date() - today).days) or say_day(start, "ddd")
     return {
         "text": f"{day} {clock(start.hour, start.minute)} · {free_words(better['out'], people, me)}",
         "start": better["start"],
@@ -290,7 +300,8 @@ class FreeTimes(QObject):
     def _quiet(self):
         self._rest.stop()
         self._question += 1
-        self._wanted = None
+        self._wanted = None  # The time in the form, and the plan it would move.
+        self._waiting = False
         self._answer = None
 
     def clear(self):
@@ -315,11 +326,19 @@ class FreeTimes(QObject):
             if self._data is not None:
                 self.clear()
         elif showing and self._word != self._moved():
-            self.read()
+            self._again()
+
+    def _again(self):
+        self.read()
+        if self._wanted and not self._rest.isActive():
+            self._ask()
 
     def tick(self):
-        """The page stays open while a day begins, or the first time of the list passes."""
+        """The page stays open while a read fails, a day begins, or the first time of the list passes."""
         now = time.time()
+        if self._word != self._moved():
+            self._again()
+            return
         if self._data is None or now - self._read_at < AGAIN:
             return
         days = self._data["days"]
@@ -344,7 +363,9 @@ class FreeTimes(QObject):
         def answered(data, error, *_):
             self._reading = False
             fresh = None if error else read(data)
-            if fresh is not None and self._offered():
+            if fresh is None:
+                self._word = None
+            elif self._offered():
                 self._take(fresh, zone_info(name))
             if self._dirty:
                 self._dirty = False
@@ -394,6 +415,10 @@ class FreeTimes(QObject):
     def note(self):
         return note(self._data["people"], self._data["days"], self._me()) if self._data else ""
 
+    @Property(str, notify=changed)
+    def counting(self):
+        return counting(self._data["people"], self._me()) if self._data else ""
+
     @Property("QVariantList", notify=changed)
     def letters(self):
         days = self._data["days"][:7] if self._data else []
@@ -431,7 +456,7 @@ class FreeTimes(QObject):
         if not self._offered():
             return
         self._question += 1
-        self._wanted = (int(start), plan)
+        self._wanted, self._waiting = (int(start), plan), True
         self._rest.start()
         self.askedChanged.emit()
 
@@ -441,8 +466,8 @@ class FreeTimes(QObject):
         self.askedChanged.emit()
 
     def _ask(self):
-        if not self._wanted:
-            return
+        """Once the time has rested, and again when hours or plans move under it."""
+        self._question += 1
         start, plan = self._wanted
         name, question = device_zone(), self._question
 
@@ -450,8 +475,9 @@ class FreeTimes(QObject):
             if question != self._question:
                 return
             fresh = None if error else read(data)
-            self._wanted = None
-            self._answer = (fresh, zone_info(name)) if fresh and fresh["asked"] else None
+            if fresh or self._waiting:  # What is said of this time stays when asking again fails.
+                self._answer = (fresh, zone_info(name)) if fresh and fresh["asked"] else None
+            self._waiting = False
             self.askedChanged.emit()
 
         self._send({"zone": name, "at": start} | ({"plan": plan} if plan else {}), answered)
@@ -459,7 +485,7 @@ class FreeTimes(QObject):
     @Property(bool, notify=askedChanged)
     def asking(self):
         """The line on show is of an earlier time."""
-        return self._wanted is not None
+        return self._waiting
 
     @Property(str, notify=askedChanged)
     def askedLine(self):

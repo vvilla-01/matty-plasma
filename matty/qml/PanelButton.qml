@@ -43,6 +43,7 @@ QQC.Button {
         RowLayout {
             id: label
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 12*ui.scale)
             spacing: 8*ui.scale
             MediaGlyph {
                 objectName: "panelGlyph"
@@ -55,8 +56,10 @@ QQC.Button {
             }
             QQC.Label {
                 visible: !!control.text
+                Layout.fillWidth: true
                 text: control.text
                 textFormat: Text.PlainText
+                elide: Text.ElideRight
                 font.pixelSize: control.font.pixelSize
                 font.weight: Font.DemiBold
                 color: control.ink

@@ -20,6 +20,7 @@ ExtraSheet {
     busy: hours.busy
     canSubmit: hours.canSave
     error: hours.problem
+    hint: hours.missing
     initialFocus: zoneRow
     function edit() {
         now = Date.now()
@@ -27,7 +28,8 @@ ExtraSheet {
         if (hours.shown) open()
     }
     function dismiss() {
-        for (const popup of [clock, calendar, zones, sheet]) ui.dismissForSwitch(popup)
+        if (hours.shown) hours.hide()
+        for (const popup of [clock, calendar, zones, question, leave, sheet]) ui.dismissForSwitch(popup)
     }
     // A new row has the focus, and all of it is on screen until the focus is elsewhere.
     property Item fresh: null
@@ -53,7 +55,10 @@ ExtraSheet {
         next.forceActiveFocus(Qt.TabFocusReason)
     }
     onSubmitted: hours.save()
-    onClosed: plugin.workHours.hide()
+    onClosed: {
+        if (hours.edited) leave.open()
+        else plugin.workHours.hide()
+    }
     Connections {
         target: sheet.hours
         function onOpened() {
@@ -61,7 +66,7 @@ ExtraSheet {
             if (sheet.opened) Qt.callLater(() => zoneRow.forceActiveFocus(Qt.TabFocusReason))
         }
         function onClosed() { sheet.close() }
-        function onChanged() { if (sheet.visible && !sheet.hours.shown) sheet.close() }
+        function onChanged() { if (!sheet.hours.shown) sheet.dismiss() }
     }
     Timer { interval: 15000; repeat: true; running: sheet.visible; onTriggered: sheet.now = Date.now() }
     TimePicker {
@@ -86,6 +91,26 @@ ExtraSheet {
         property int index: -1  // The holiday it is for, or the hours.
         onPicked: zone => index < 0 ? sheet.hours.setZone(zone) : sheet.hours.setHolidayZone(index, zone)
     }
+    ExtraSheet {
+        id: question
+        objectName: "hoursQuestion"
+        title: qsTr("Remove your hours?")
+        primary: qsTr("Remove")
+        onSubmitted: {
+            close()
+            sheet.hours.remove()
+        }
+        ExtraText { text: qsTr("Your work hours and holidays are deleted, and you no longer count for when everyone’s free.") }
+    }
+    ExtraSheet {
+        id: leave
+        objectName: "hoursLeave"
+        title: qsTr("Discard your edits?")
+        primary: qsTr("Discard")
+        onSubmitted: sheet.hours.hide()
+        onClosed: if (sheet.hours.shown) sheet.open()
+        ExtraText { text: qsTr("Nothing you changed here has been saved.") }
+    }
 
     component Quiet: ExtraText { color: ui.muted }
     component Press: PanelButton { mediaAction: true }
@@ -97,6 +122,7 @@ ExtraSheet {
     }
     component Remove: ActionIcon {
         readonly property bool nativeKeys: true
+        readonly property bool aside: true
         mediaAction: true
         focusPolicy: Qt.StrongFocus
         glyph: "window-close"
@@ -119,7 +145,7 @@ ExtraSheet {
 
     ExtraText {
         color: ui.muted
-        text: qsTr("Others see when you’re free or on holiday, never your hours.")
+        text: qsTr("Others see when you’re free or on holiday and your local time, never your hours.")
     }
     BusyIndicator {
         Layout.alignment: Qt.AlignHCenter
@@ -372,6 +398,7 @@ ExtraSheet {
                     Item { Layout.fillWidth: true }
                     Press {
                         objectName: "holiday" + holiday.index + "zone"
+                        visible: !holiday.row.away
                         Layout.maximumWidth: 230*sheet.u
                         flat: true
                         text: holiday.row.zone ? qsTr("in %1").arg(sheet.hours.place(holiday.row.zone).name) : qsTr("Another time zone")
@@ -405,7 +432,7 @@ ExtraSheet {
             visible: sheet.hours.entered
             flat: true
             text: qsTr("Remove my hours")
-            onClicked: sheet.hours.remove()
+            onClicked: question.open()
         }
     }
 }

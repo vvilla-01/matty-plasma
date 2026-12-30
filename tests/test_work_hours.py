@@ -12,7 +12,21 @@ from PySide6.QtWidgets import QApplication
 from matty import work_hours
 from matty.free_times import zone_info
 from matty.plugin import PLANS, Plugin
-from matty.work_hours import body, complete, differs, find, next_day, place, say_days, tidy, week, zones
+from matty.work_hours import (
+    NO_DAY,
+    RENAMED,
+    another,
+    body,
+    complete,
+    differs,
+    find,
+    next_day,
+    place,
+    say_days,
+    tidy,
+    week,
+    zones,
+)
 
 if __package__:
     from .test_plugin import Site, fixture
@@ -65,6 +79,14 @@ class Form(unittest.TestCase):
         # A name that a place had once still finds it.
         if zone_info("Asia/Calcutta"):
             self.assertIn("Asia/Calcutta", find("calcutta"))
+        self.assertEqual(find("São Paulo"), ["America/Sao_Paulo"])
+
+    def test_a_place_goes_by_the_name_it_has_now(self):
+        self.assertLessEqual(set(RENAMED.values()), available_timezones())
+        old = fixture("hours")
+        old["zone"], old["off"][2]["zone"] = "Asia/Calcutta", "Europe/Kiev"
+        form = tidy(old)
+        self.assertEqual((form["zone"], form["off"][2]["zone"]), ("Asia/Kolkata", "Europe/Kyiv"))
 
     def test_a_shift_that_ends_on_the_day_after(self):
         for start, end, after in (
@@ -78,7 +100,7 @@ class Form(unittest.TestCase):
         self.assertTrue(self.saved["set"])
         self.assertEqual(self.saved["zone"], "America/Chicago")
         self.assertEqual(self.saved["shifts"][1], {"days": [6], "from": "22:00", "to": "06:00"})
-        self.assertEqual([row["zone"] for row in self.saved["off"]], ["", "Europe/London"])
+        self.assertEqual([row["zone"] for row in self.saved["off"]], ["", "", "Asia/Tokyo"])
         self.assertEqual(tidy(fixture("hours-none")), {"set": False, "zone": "", "shifts": [], "off": []})
         for odd in (None, [], {}, {"shifts": {}, "off": []}):
             self.assertIsNone(tidy(odd))
@@ -111,8 +133,12 @@ class Form(unittest.TestCase):
         form = deepcopy(self.saved)
         self.assertFalse(differs(form, self.saved))
         form["off"].reverse()  # The server puts them in order.
-        form["off"][1]["zone"] = "America/Chicago"  # And this is where the hours are.
+        form["off"][2]["zone"] = "America/Chicago"  # And this is where the hours are.
+        form["off"][1]["zone"] = "Asia/Tokyo"  # Away has none.
         self.assertFalse(differs(form, self.saved))
+        form["off"][1]["away"] = False
+        self.assertTrue(differs(form, self.saved))
+        form["off"][1]["away"] = True
         form["shifts"][0]["to"] = "17:30"
         self.assertTrue(differs(form, self.saved))
         fresh = tidy(fixture("hours-none"))
@@ -124,6 +150,15 @@ class Form(unittest.TestCase):
         self.assertFalse(complete(self.saved))
         self.assertTrue(complete({"zone": "UTC", "shifts": [], "off": []}))
         self.assertFalse(complete({"zone": "", "shifts": [], "off": []}))
+
+    def test_other_hours_are_for_the_days_without_any(self):
+        usual = another([])
+        self.assertEqual(usual, {"days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00"})
+        rest = another([usual])
+        self.assertEqual(rest, {"days": [0, 6], "from": "09:00", "to": "17:00"})
+        self.assertEqual(another([usual, rest])["days"], [])
+        usual["days"].append(6)  # The next form begins with the usual week all the same.
+        self.assertEqual(another([])["days"], [1, 2, 3, 4, 5])
 
     def test_the_days_of_a_holiday(self):
         self.assertEqual(say_days("2026-12-24", "2027-01-02"), "24 Dec – 2 Jan")
@@ -190,9 +225,11 @@ class Editor(unittest.TestCase):
         self.hours.toggleDay(1, 0)
         self.hours.toggleDay(1, 6)
         self.assertEqual(self.hours.shifts[1]["days"], [0])
-        self.hours.setHolidayZone(1, "America/Chicago")
-        self.assertEqual(self.hours.off[1]["zone"], "")
+        self.hours.setHolidayZone(2, "America/Chicago")
+        self.assertEqual(self.hours.off[2]["zone"], "")
+        self.hours.setHolidayZone(0, "Europe/London")
         self.hours.setAway(0, True)
+        self.assertEqual(self.hours.off[0]["zone"], "Europe/London")  # For when it is Free again.
         self.assertTrue(self.hours.canSave)
         self.hours.save()
         self.assertTrue(self.hours.busy)
@@ -205,6 +242,7 @@ class Editor(unittest.TestCase):
             [
                 {"first": "2026-10-12", "last": "2026-10-14", "away": True},
                 {"first": "2026-12-24", "last": "2027-01-02", "away": True},
+                {"first": "2027-02-12", "last": "2027-02-21", "away": False},
             ],
         )
         self.assertEqual(self.log, ["opened", "closed"])
@@ -213,14 +251,19 @@ class Editor(unittest.TestCase):
     def test_a_refusal_shows_the_servers_sentence_and_keeps_the_form(self):
         self.show()
         self.hours.addShift()
-        self.assertFalse(self.hours.canSave)  # No day is chosen yet.
+        self.assertEqual(self.hours.shifts[2]["days"], [0])
+        self.assertTrue(self.hours.canSave)
+        self.hours.toggleDay(2, 0)
+        refusal = fixture("refusal-hours-days")
+        self.assertEqual((self.hours.missing, NO_DAY), (refusal["error"], refusal["error"]))
+        self.assertFalse(self.hours.canSave)
         self.hours.save()
         self.assertFalse(self.hours.busy)
         self.hours.toggleDay(2, 3)
+        self.assertEqual(self.hours.missing, "")
         self.hours.save()
-        refusal = fixture("refusal-hours-days")
         self.api.resolve("/me/hours", refusal, refusal["error"], 400)
-        self.assertEqual(self.hours.problem, "Choose at least one day of the week for each of your hours.")
+        self.assertEqual(self.hours.problem, refusal["error"])
         self.assertEqual(len(self.hours.shifts), 3)
         self.assertEqual((self.log, self.reads()), (["opened"], []))
         self.hours.removeShift(2)
@@ -251,12 +294,12 @@ class Editor(unittest.TestCase):
         self.hours.setZone("Pacific/Kiritimati")
         self.hours.addHoliday()
         tomorrow = (datetime.now(zone_info("Pacific/Kiritimati")) + timedelta(days=1)).date().isoformat()
-        row = self.hours.off[2]
+        row = self.hours.off[3]
         self.assertEqual((row["first"], row["last"], row["away"]), (tomorrow, tomorrow, False))
-        self.hours.setDates(2, "2026-05-09", "2026-05-02")
-        self.assertEqual(self.hours.off[2]["text"], "2 May – 9 May")
-        self.hours.removeHoliday(2)
-        self.assertEqual(len(self.hours.off), 2)
+        self.hours.setDates(3, "2026-05-09", "2026-05-02")
+        self.assertEqual(self.hours.off[3]["text"], "2 May – 9 May")
+        self.hours.removeHoliday(3)
+        self.assertEqual(len(self.hours.off), 3)
 
     def test_as_many_rows_as_the_server_takes(self):
         self.show("hours-none")
@@ -275,6 +318,28 @@ class Editor(unittest.TestCase):
         self.hours.show()
         self.api.resolve("/me/hours", {"hours": 7})
         self.assertIn("could not be read", self.hours.problem)
+
+    def test_what_closing_would_lose(self):
+        self.show("hours-none")
+        self.assertFalse(self.hours.edited)  # The usual week is not theirs yet.
+        self.hours.toggleDay(0, 6)
+        self.assertTrue(self.hours.edited)
+        self.hours.toggleDay(0, 6)
+        self.assertFalse(self.hours.edited)
+        self.hours.addHoliday()
+        self.hours.save()
+        self.assertTrue(self.hours.edited)
+        self.hours.closed.connect(lambda: self.log.append(self.hours.edited))
+        self.api.resolve("/me/hours", fixture("hours"))
+        self.assertEqual(self.log, ["opened", "closed", False])
+
+    def test_a_form_that_is_gone_takes_no_more_changes(self):
+        self.show()
+        self.hours.hide()
+        self.hours.setTime(0, "from", "10:00")
+        self.hours.setDates(0, "2026-05-02", "2026-05-09")
+        self.hours.setHolidayZone(0, "Asia/Tokyo")
+        self.assertEqual((self.hours.shifts, self.hours.off), ([], []))
 
     def test_an_answer_after_the_sheet_is_closed_is_dropped(self):
         self.hours.show()

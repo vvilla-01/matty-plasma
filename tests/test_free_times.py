@@ -20,6 +20,7 @@ from matty.free_times import (
     cell,
     chosen_day,
     clock_words,
+    counting,
     free_words,
     holiday_words,
     names,
@@ -140,6 +141,19 @@ class Words(unittest.TestCase):
             with self.subTest(words):
                 self.assertEqual(note(people, days, "me"), words)
 
+    def test_who_everyone_is(self):
+        two, three = {"b": "Bob", "me": "Sam"}, {"me": "Sam", "b": "Bob", "c": "Carol"}
+        for people, me, words in (
+            ({}, "me", ""),
+            ({"b": "Bob"}, "me", ""),
+            (two, "me", "Counting Bob and you"),
+            (two, "", "Counting Bob and Sam"),
+            (three, "me", "Counting Bob, Carol and you"),
+            (CREW, "me", "Counting 6 people"),
+        ):
+            with self.subTest(words):
+                self.assertEqual(counting(people, me), words)
+
     def test_the_answer_of_the_contract(self):
         data = read(fixture("free-times"))
         people, days = data["people"], data["days"]
@@ -177,6 +191,8 @@ class Words(unittest.TestCase):
         self.assertEqual(chip, {"text": "Tue 18:30 · Everyone’s free", "start": 1791329400000})
         chip = better_chip(data["asked"]["better"], *said, date(2026, 10, 6))
         self.assertEqual(chip["text"], "Today 18:30 · Everyone’s free")
+        chip = better_chip(data["asked"]["better"], *said, date(2026, 10, 5))
+        self.assertEqual(chip["text"], "Tomorrow 18:30 · Everyone’s free")
 
     def test_a_day_without_a_good_time(self):
         day = {"date": date(2026, 1, 2), "best": None}
@@ -216,6 +232,17 @@ class Words(unittest.TestCase):
         self.assertEqual(odd["people"], {"b": "Somebody"})
         self.assertEqual([state(day["best"]) for day in odd["days"]], ["none", "everyone"])
         self.assertEqual((odd["days"][1]["best"]["clocks"], odd["pick"], odd["asked"]), ([], None, None))
+
+    def test_no_more_people_than_a_server_counts(self):
+        crowd = [f"u{i}" for i in range(50000)]
+        best = {
+            "start": EVENING,
+            "out": crowd,
+            "holiday": crowd[::-1] + crowd,
+            "clocks": [{"userId": uid, "offset": 60} for uid in crowd],
+        }
+        (day,) = read({"people": [], "days": [{"date": "2026-01-02", "best": best}]})["days"]
+        self.assertEqual([len(day["best"][key]) for key in ("out", "holiday", "clocks")], [100, 0, 100])
 
 
 class Asking(unittest.TestCase):
@@ -270,6 +297,7 @@ class Asking(unittest.TestCase):
         self.assertEqual(len(self.times.days), 14)
         self.assertEqual("".join(self.times.letters), "MTWTFSS")
         self.assertEqual(self.times.line["who"], "Everyone’s free")
+        self.assertEqual(self.times.counting, "Counting Bob, Carol and Dave")
 
     def test_the_other_pages_do_not(self):
         self.start(section=CLIPS)
@@ -321,6 +349,21 @@ class Asking(unittest.TestCase):
         self.answer(error="The server is busy.")
         self.assertTrue(self.times.shown)
         self.assertEqual(self.times.line["who"], "Everyone’s free")
+
+    def test_a_failed_read_is_tried_again_while_the_page_is_open(self):
+        self.start()
+        self.answer(error="The server is busy.")
+        self.times.tick()
+        self.answer(error="The server is busy.")
+        self.times.tick()
+        self.answer()
+        self.assertTrue(self.times.shown)
+        self.times.tick()
+        self.assertEqual(self.asked(), [])
+        self.moved(freeTimes={"version": "1"})
+        self.answer(error="The server is busy.")
+        self.times.tick()
+        self.assertEqual(len(self.asked()), 1)
 
     def test_a_chosen_day_stays_while_it_is_there(self):
         self.start()
@@ -374,6 +417,31 @@ class Asking(unittest.TestCase):
         self.assertEqual(self.times.better["start"], data["asked"]["better"]["start"])
         self.times.stopAsking()
         self.assertEqual((self.times.askedLine, self.times.better), ("", {}))
+
+    def test_a_chosen_time_is_asked_about_again_when_hours_or_plans_move(self):
+        self.start()
+        self.answer()
+        data = fixture("free-times")
+        self.times.ask(data["asked"]["start"], "")
+        self.moved(freeTimes={"version": "1"})
+        self.assertEqual(self.answer(), {"zone": "America/Chicago"})
+        self.assertEqual(self.asked(), [])  # It has not rested yet.
+        QTest.qWait(REST + 80)
+        self.answer()
+        self.moved(freeTimes={"version": "2"})
+        self.assertFalse(self.times.asking)
+        self.answer()
+        data["asked"]["out"] = []
+        self.assertEqual(self.answer(data)["at"], str(data["asked"]["start"]))
+        self.assertTrue(self.times.askedLine.startswith("Everyone’s free then"))
+        # What is there stays when that fails.
+        self.moved(freeTimes={"version": "3"})
+        self.answer(error="The server is busy.")
+        self.answer(error="The server is busy.")
+        self.assertTrue(self.times.askedLine.startswith("Everyone’s free then"))
+        self.times.stopAsking()
+        self.moved(freeTimes={"version": "4"})
+        self.assertNotIn("at=", "".join(self.asked()))
 
     def test_an_answer_for_a_time_no_longer_chosen_is_dropped(self):
         self.start()

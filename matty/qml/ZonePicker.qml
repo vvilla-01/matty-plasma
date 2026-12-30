@@ -154,8 +154,11 @@ C.Dialog {
             Words {
                 visible: !list.count
                 anchors.centerIn: parent
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
                 color: ui.muted
-                text: qsTr("No time zone has that name.")
+                text: qsTr("Not in the list. Try a bigger city with the same time.")
             }
         }
     }

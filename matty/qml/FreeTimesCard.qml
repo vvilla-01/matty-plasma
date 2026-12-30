@@ -54,13 +54,29 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10*card.u
-            Words {
+            GridLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: qsTr("When everyone’s free")
-                elide: Text.ElideRight
-                font.pixelSize: Math.round((card.tv ? 20 : 16)*card.u)
-                font.weight: Font.DemiBold
+                columns: card.tv ? 2 : 1
+                rowSpacing: 1
+                columnSpacing: 12*card.u
+                Words {
+                    Layout.fillWidth: !card.tv || !card.times.counting
+                    Layout.minimumWidth: 0
+                    text: qsTr("When everyone’s free")
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.round((card.tv ? 20 : 16)*card.u)
+                    font.weight: Font.DemiBold
+                }
+                Words {
+                    objectName: "freeTimesCounting"
+                    visible: !!text
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.Wrap
+                    color: ui.muted
+                    font.pixelSize: Math.round((card.tv ? 15 : 13)*card.u)
+                    text: card.times.counting
+                }
             }
             PanelButton {
                 id: hours
@@ -201,6 +217,8 @@ FocusScope {
                     }
                     Words {
                         objectName: "freeTimesWho"
+                        width: Math.min(implicitWidth, parent.width)
+                        wrapMode: Text.Wrap
                         text: card.line.who || ""
                         color: card.line.start ? ui.fg : ui.muted
                     }

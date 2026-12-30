@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from matty import free_times
 from matty.my_stream import SECRET
-from matty.planning import keeps_title, sentence, usual_start
+from matty.planning import looked_up, sentence, usual_start
 from matty.plugin import PLANS, Plugin
 
 if __package__:
@@ -130,12 +130,44 @@ class Sheet(unittest.TestCase):
             },
         )
 
-    def test_a_looked_up_title_stays_with_its_own_words(self):
-        plan = {"title": "Arma co-op", "category": "game", "media": {"ref": "igdb:113112"}}
-        self.assertEqual(keeps_title(plan, "Arma co-op", "game"), "igdb:113112")
-        self.assertEqual(keeps_title(plan, "Chess", "game"), "")
-        self.assertEqual(keeps_title(plan, "Arma co-op", "movie"), "")
-        self.assertEqual(keeps_title({"title": "Chess"}, "Chess", ""), "")
+    def test_a_plan_that_has_started_keeps_its_time(self):
+        self.start()
+        started = ms(datetime.now()) - 61234
+        self.p._snapshot["schedule"][0]["startsAt"] = started
+        self.plan.change(PLAN)
+        self.plan.save("Arma co-op, part two", "game")
+        self.assertEqual(self.sent("/schedule/edit")["startsAt"], started)
+        self.plan.change(PLAN)
+        self.plan.take(started - 60000)
+        self.plan.save("Arma co-op", "game")
+        self.assertEqual(self.plan.problem, "Pick a time in the future.")
+
+    def test_a_looked_up_title_stays_with_its_kind_until_it_is_let_go(self):
+        self.start()
+        for title, category, kept in (
+            ("Game night: Arma", "game", "igdb:113112"),
+            ("Arma co-op", "movie", None),
+            ("Arma co-op", "", None),
+        ):
+            self.plan.change(PLAN)
+            self.assertEqual(self.plan.linked, "Arma 3")
+            self.plan.save(title, category)
+            self.assertEqual(self.sent("/schedule/edit").get("media"), kept)
+        self.plan.change(PLAN)
+        self.plan.unlink()
+        self.assertEqual((self.plan.linked, self.plan.title), ("", "Arma co-op"))
+        self.plan.save("Arma co-op", "game")
+        self.assertNotIn("media", self.sent("/schedule/edit"))
+
+    def test_how_a_looked_up_title_is_named(self):
+        media = {"ref": "tmdb:movie:949", "title": "Heat", "year": "1995"}
+        for plan, named in (
+            ({"title": "Movie night", "media": media}, ("tmdb:movie:949", "Heat · 1995")),
+            ({"title": "Movie night", "media": {"ref": "tmdb:tv:1"}}, ("tmdb:tv:1", "Movie night")),
+            ({"title": "Movie night", "media": media | {"ref": "../../me"}}, ("", "")),
+            ({"title": "Movie night"}, ("", "")),
+        ):
+            self.assertEqual(looked_up(plan), named)
 
     def test_only_ones_own_plan_can_be_changed(self):
         self.start(me="u-bob")

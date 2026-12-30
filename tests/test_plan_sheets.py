@@ -144,6 +144,15 @@ class Sheets(unittest.TestCase):
             self.assertEqual(abs(times.chosen - before), 1)
         self.on(f"freeDay{index}")
 
+    def calendar(self):
+        """Down to the calendar, past the plans on TV."""
+        self.until(Qt.Key_Down, f"freeDay{self.plugin.freeTimes.chosen}")
+
+    def snapshot(self, **changes):
+        self.plugin._snapshot = self.plugin._snapshot | changes
+        self.plugin.cardsChanged.emit()
+        QTest.qWait(100)
+
     def day(self, state, later=0):
         return next(
             i for i, day in enumerate(self.plugin.freeTimes.days) if i >= later and day["state"] == state
@@ -151,9 +160,63 @@ class Sheets(unittest.TestCase):
 
     # The card.
 
-    def test_a_remote_goes_through_the_calendar(self):
+    def test_a_remote_goes_through_the_plans_and_then_the_calendar(self):
         def probe():
             times = self.plugin.freeTimes
+            for name in ("planNew", "planJoin0", "planJoin1"):
+                self.shows(name)
+            self.press(Qt.Key_Down, at="planNew")
+            self.press(Qt.Key_Down, at="pluginCard0")
+            self.press(Qt.Key_Down, at="pluginCard1")
+            self.press(Qt.Key_Down, at=f"freeDay{times.chosen}")
+            self.shows("freeTimes")
+            self.go(self.day("some", 7))
+            self.press(Qt.Key_Down, at="freeTimesPlan")
+            self.press(Qt.Key_Down, at="freeTimesPlan")
+            # News of the plans leaves the remote and the page where they are.
+            scroll = self.find("pluginCards").property("contentY")
+            self.snapshot(schedule=[dict(plan, who="Leo Park") for plan in self.plugin.plans])
+            self.on("freeTimesPlan")
+            self.assertAlmostEqual(self.find("pluginCards").property("contentY"), scroll, delta=1)
+            self.press(Qt.Key_Up, at=f"freeDay{times.chosen}")
+            self.press(Qt.Key_Up, Qt.Key_Up, at="freeTimesHours")
+            self.press(Qt.Key_Up, at="pluginCard1")
+            self.press(Qt.Key_Up, at="pluginCard0")
+            self.press(Qt.Key_Up, at="planNew")
+            self.press(Qt.Key_Up, at="pluginTab2")
+
+        self.run_window(probe)
+
+    def test_the_calendar_moves_with_the_first_plan_and_the_remote_with_it(self):
+        def probe():
+            times, plans = self.plugin.freeTimes, self.plugin.plans
+            self.snapshot(schedule=[])
+            self.press(Qt.Key_Down, at=f"freeDay{times.chosen}")
+            self.go(9)
+            self.snapshot(schedule=plans)
+            self.on("freeDay9")
+            self.press(Qt.Key_Up, Qt.Key_Up, Qt.Key_Up, at="pluginCard1")
+            self.press(Qt.Key_Down, at="freeDay2")
+            self.snapshot(schedule=[])
+            self.on("freeDay2")
+            self.press(Qt.Key_Up, Qt.Key_Up, at="pluginTab2")
+            # A plan of one's own does the same.
+            self.press(Qt.Key_Down)
+            self.go(self.day("everyone"))
+            day = self.focus()
+            self.press(OK, at="planMovie")
+            self.find("planTitle").setProperty("text", "Heat")
+            self.qml("submitted()", self.win.findChild(QObject, "planEditor"))
+            self.opened("planEditor", False)
+            self.on(day)
+            self.until(Qt.Key_Up, "pluginCard0")
+
+        self.run_window(probe)
+
+    def test_a_remote_goes_through_the_calendar_while_nothing_is_planned(self):
+        def probe():
+            times = self.plugin.freeTimes
+            self.snapshot(schedule=[])
             self.press(Qt.Key_Down, at=f"freeDay{times.chosen}")
             self.go(6)
             self.press(Qt.Key_Right, at="freeDay7")
@@ -169,10 +232,6 @@ class Sheets(unittest.TestCase):
             self.go(self.day("some", 7))
             self.press(Qt.Key_Down, at="freeTimesPlan")
             self.press(Qt.Key_Down, at="planNew")
-            self.press(Qt.Key_Down, at="pluginCard0")
-            self.press(Qt.Key_Down, at="pluginCard1")
-            self.press(Qt.Key_Up, at="pluginCard0")
-            self.press(Qt.Key_Up, at="planNew")
             self.press(Qt.Key_Up, at="freeTimesPlan")
             self.press(Qt.Key_Up, at=f"freeDay{times.chosen}")
             self.press(Qt.Key_Up, Qt.Key_Up, at="freeTimesHours")
@@ -188,12 +247,13 @@ class Sheets(unittest.TestCase):
             QTest.qWait(100)
             self.assertFalse(self.find("planNew") or self.find("freeTimesPlan"))
             index = self.day("everyone")
-            self.press(Qt.Key_Down)
+            self.press(Qt.Key_Down, at="pluginCard0")
+            self.calendar()
             self.go(index)
             self.press(OK, at=f"freeDay{index}")
             self.assertFalse(self.plugin.planning.shown)
-            self.until(Qt.Key_Down, "pluginCard0")
-            self.press(Qt.Key_Up)
+            self.until(Qt.Key_Up, "pluginCard1")
+            self.press(Qt.Key_Down)
             self.on(f"freeDay{self.plugin.freeTimes.chosen}")
 
         self.run_window(probe)
@@ -233,7 +293,7 @@ class Sheets(unittest.TestCase):
     def test_a_remote_plans_a_stream_and_changes_it(self):
         def probe():
             times, planning = self.plugin.freeTimes, self.plugin.planning
-            self.press(Qt.Key_Down)
+            self.calendar()
             index = self.day("everyone")
             self.go(index)
             self.press(OK, at="planMovie")  # Below the title, which would open the keyboard.
@@ -273,7 +333,7 @@ class Sheets(unittest.TestCase):
             self.assertEqual(self.plugin.plans[mine]["category"], "game")
 
             # OK on one's own plan changes it, and the remote comes back to it.
-            self.until(Qt.Key_Down, f"pluginCard{mine}")
+            self.until(Qt.Key_Up, f"pluginCard{mine}")
             self.press(OK, at="planMovie")
             self.assertEqual(planning.time, f"{hour - 6}:15")
             self.press(OK)
@@ -331,6 +391,10 @@ class Sheets(unittest.TestCase):
             self.type("930")
             self.press(Qt.Key_Return, at="planTime")
             self.assertEqual(planning.time, "09:30")
+            self.press(Qt.Key_Space, at="timePickerGrid")
+            self.type("1907")
+            self.press(Qt.Key_Space, at="planTime")
+            self.assertEqual(planning.time, "19:07")
             # The mouse chooses an hour, then the minutes.
             self.click("planTime")
             self.on("timePickerGrid")
@@ -351,12 +415,65 @@ class Sheets(unittest.TestCase):
 
         self.run_window(probe, "Desktop", (1180, 860))
 
+    def test_a_looked_up_title_is_let_go(self):
+        def probe():
+            media = {"ref": "tmdb:movie:949", "title": "Heat", "year": "1995"}
+            start = (time.time() + 86400) * 1000
+            plan = {"id": "p", "title": "Movie night: Heat", "category": "movie", "startsAt": start}
+            self.snapshot(schedule=[plan | {"userId": self.client.myId, "joined": [], "media": media}])
+            self.click("planChange0")
+            self.on("planTitle")
+            self.assertEqual(self.find("planLinked").property("text"), "Heat · 1995")
+            self.click("planGame")
+            self.assertFalse(self.find("planLinked"))
+            self.click("planMovie")
+            self.click("planUnlink")
+            self.on("planTitle")
+            self.assertFalse(self.find("planLinked"))
+            self.assertEqual(self.find("planTitle").property("text"), "Movie night: Heat")
+
+        self.run_window(probe, "Desktop", (1180, 860))
+
+    def test_long_names_stay_inside(self):
+        def probe():
+            times, planning = self.plugin.freeTimes, self.plugin.planning
+            long = {"mara": "Alexandra Nguyen-Featherstonehaugh", "sofia": "Christopher Okafor-Montgomery"}
+            with patch.object(self.plugin.sample, "PEOPLE", self.plugin.sample.PEOPLE | long):
+                self.plugin.sample.OUT = ((), ("mara", "sofia"), (), ("mara",), (), (), ())
+                times.read()
+                QTest.qWait(100)
+                self.click(f"freeDay{self.day('some')}")
+                self.shows("freeTimesWho")
+                self.click("planNew")
+                self.on("planTitle")
+                day = datetime.now().replace(hour=14, minute=0, second=0, microsecond=0) + timedelta(days=2)
+                while day.weekday() != 2:
+                    day += timedelta(days=1)
+                with patch.object(times, "_send", lambda _, done: done(better, "")):
+                    better = self.plugin.sample.times({"at": day.timestamp() * 1000})
+                    better["asked"]["better"] = better["asked"] | {"out": list(long)}
+                    planning.take(day.timestamp() * 1000)
+                    self.settle(lambda: self.find("planBetter"))
+                QTest.qWait(50)
+                button = self.find("planBetter")
+                label = next(
+                    item
+                    for item in button.findChildren(QObject)
+                    if item.property("truncated") is not None
+                    and item.property("text") == button.property("text")
+                )
+                self.assertTrue(label.property("truncated"))
+                box = label.mapRectToItem(button, label.boundingRect())
+                self.assertTrue(button.boundingRect().contains(box))
+
+        self.run_window(probe, "Desktop", (420, 700))
+
     # The hours.
 
     def test_a_remote_enters_hours(self):
         def probe():
             hours, times = self.plugin.workHours, self.plugin.freeTimes
-            self.press(Qt.Key_Down)
+            self.calendar()
             self.until(Qt.Key_Up, "freeTimesHours")
             self.assertEqual(self.find("freeTimesHours").property("text"), "Add your hours")
             self.press(OK, at="hoursZone")
@@ -365,7 +482,9 @@ class Sheets(unittest.TestCase):
             self.press(Qt.Key_Down, Qt.Key_Down, OK, at="hoursZone")
             self.assertNotEqual(hours.zone, hours.here)
             self.press(Qt.Key_Down, at="hoursHere")
-            self.press(OK, at="hoursZone")
+            self.press(Qt.Key_Down)
+            self.assertIn("shift0day", self.focus())  # And not on the button that removes them.
+            self.press(Qt.Key_Up, OK, at="hoursZone")
             self.assertEqual(hours.zone, hours.here)
             # The days of a shift are one row, and its times the next.
             self.press(Qt.Key_Down)
@@ -383,6 +502,10 @@ class Sheets(unittest.TestCase):
             self.press(Qt.Key_Down, at="hoursAdd")
             self.press(OK, at="shift1day1")
             self.shows("shift1to")
+            self.assertEqual(hours.shifts[1]["days"], [0, 1, 6])
+            self.assertFalse(self.find("sheetNote"))
+            self.press(OK, *[Qt.Key_Right] * 5, OK, Qt.Key_Right, OK)
+            self.shows("sheetNote")
             self.assertFalse(hours.canSave)
             self.press(OK)
             self.assertTrue(hours.canSave)
@@ -393,12 +516,17 @@ class Sheets(unittest.TestCase):
             self.press(OK, at="holiday0dates")
             self.shows("holiday0zone")
             self.press(Qt.Key_Down, at="holiday0free")
-            self.press(Qt.Key_Right, OK, at="holiday0away")
-            self.assertTrue(hours.off[0]["away"])
-            self.press(Qt.Key_Right, at="holiday0zone")
+            self.press(Qt.Key_Right, Qt.Key_Right, at="holiday0zone")
             self.press(OK, at="zone0")  # The zone of the hours.
             self.press(Qt.Key_Down, Qt.Key_Down, OK, at="holiday0zone")
-            self.assertTrue(hours.off[0]["zone"])
+            zone = hours.off[0]["zone"]
+            self.assertTrue(zone)
+            # Away has no time zone, and Free has the one it had.
+            self.press(Qt.Key_Left, OK, at="holiday0away")
+            self.assertTrue(hours.off[0]["away"])
+            self.assertFalse(self.find("holiday0zone"))
+            self.press(Qt.Key_Left, OK, Qt.Key_Right, Qt.Key_Right, at="holiday0zone")
+            self.assertEqual(hours.off[0]["zone"], zone)
             self.press(Qt.Key_Up)
             self.press(*[Qt.Key_Left] * 3, at="holiday0dates")
             self.press(OK, at="dayPickerGrid")
@@ -423,7 +551,90 @@ class Sheets(unittest.TestCase):
             self.opened("hoursEditor", False)
             self.on("freeTimesHours")
 
+            # They are removed after a question, which stands on Cancel.
+            self.press(OK, at="hoursZone")
+            self.opened("hoursEditor")
+            self.until(Qt.Key_Down, "hoursRemove")
+            self.press(OK)
+            self.opened("hoursQuestion")
+            self.press(OK)
+            self.opened("hoursQuestion", False)
+            self.on("hoursRemove")
+            self.press(OK)
+            self.opened("hoursQuestion")
+            self.press(Qt.Key_Right, OK)
+            self.opened("hoursEditor", False)
+            self.on("freeTimesHours")
+            self.assertFalse(times.mine)
+
         self.run_window(probe)
+
+    def test_back_asks_before_edits_are_lost(self):
+        def probe():
+            hours = self.plugin.workHours
+            self.calendar()
+            self.until(Qt.Key_Up, "freeTimesHours")
+            self.press(OK, at="hoursZone")
+            self.press(Qt.Key_Down, OK, Qt.Key_Back)
+            days = hours.shifts[0]["days"]
+            self.opened("hoursLeave")
+            self.press(Qt.Key_Back)
+            self.opened("hoursEditor")
+            self.on("hoursZone")
+            self.assertEqual(hours.shifts[0]["days"], days)
+            self.press(Qt.Key_Back)
+            self.opened("hoursLeave")
+            self.press(Qt.Key_Right, OK)
+            self.opened("hoursLeave", False)
+            self.opened("hoursEditor", False)
+            self.on("freeTimesHours")
+            self.assertFalse(hours.shown)
+
+        self.run_window(probe)
+
+    def test_the_sheets_go_with_the_server(self):
+        def probe():
+            def closed():
+                popups = ("hoursEditor", "hoursLeave", "hoursQuestion", "planEditor")
+                popups += ("zonePicker", "timePicker", "dayPicker")
+                return not any(
+                    item.property("visible")
+                    for name in popups
+                    for item in self.win.findChildren(QObject, name)
+                )
+
+            hours, planning = self.plugin.workHours, self.plugin.planning
+            sheet = self.win.findChild(QObject, "hoursEditor")
+            for opener, change in (
+                ("hoursZone", lambda: None),
+                ("shift0to", lambda: self.click("timeChoice20")),
+                ("holiday0dates", lambda: None),
+            ):
+                with self.subTest(opener):
+                    self.click("freeTimesHours")
+                    self.on("hoursZone")
+                    hours.addHoliday()
+                    QTest.qWait(50)
+                    self.click(opener)
+                    change()
+                    hours.clear()  # As when the server is switched, or access is lost.
+                    self.assertTrue(closed())
+            self.click("freeTimesHours")
+            self.on("hoursZone")
+            hours.addHoliday()
+            self.press(Qt.Key_Escape)
+            self.opened("hoursLeave")
+            self.qml("dismiss()", sheet)
+            self.assertTrue(closed())
+            self.assertFalse(hours.shown)
+            self.click("planNew")
+            self.on("planTitle")
+            self.click("planTime")
+            self.click("timeChoice20")
+            planning.clear()
+            self.assertTrue(closed())
+
+        self.run_window(probe, "Desktop", (1180, 860))
 
     def test_a_time_zone_is_searched_for(self):
         def probe():
@@ -457,6 +668,9 @@ class Sheets(unittest.TestCase):
                 hours.addShift()
                 hours.addHoliday()
             QTest.qWait(100)
+            # All days are taken by now, which leaves the last row without one.
+            self.shows("sheetHint")
+            self.assertEqual(self.find("sheetHint").property("text"), hours.missing)
             seen = set()
             for _ in range(80):
                 self.press(Qt.Key_Tab)

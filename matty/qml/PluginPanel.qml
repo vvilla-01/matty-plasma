@@ -415,7 +415,7 @@ FocusScope {
             highlightMoveDuration: 120
             WheelScroll { view: cards }
             readonly property var board: plugin.boards[order.board] || []
-            model: {
+            readonly property var rows: {
                 if (root.section === 0) return plugin.streams
                 if (root.section === 1) return order.currentIndex === 1 ?
                         plugin.clips.slice().sort((a,b) => b.upvotes-a.upvotes) : plugin.clips
@@ -424,13 +424,31 @@ FocusScope {
                 return []
             }
             property string selectedKey: ""
-            readonly property bool above: headerItem?.activeFocus ?? false
-            onModelChanged: if (activeFocus && selectedKey && !above) Qt.callLater(restoreSelection)
+            readonly property bool timed: root.section === 2 && plugin.canJoin && plugin.freeTimes.shown
+            // On TV what is planned comes first, and when everybody is free after it.
+            readonly property bool timesLast: timed && root.tv && count > 0
+            // The focus is above or below the rows.
+            readonly property bool beside: !!(headerItem?.activeFocus || footerItem?.activeFocus)
+            onModelChanged: if (activeFocus && selectedKey && !beside) Qt.callLater(restoreSelection)
+            // New rows take the focus and go back to the first of them, also from what is beside them.
+            onRowsChanged: {
+                const held = beside ? ui.activeFocusItem : null
+                const reason = held?.focusReason ?? Qt.TabFocusReason
+                model = rows
+                if (!held) return
+                forceLayout()
+                held.forceActiveFocus(reason)
+                followTimes()
+            }
+            // The first plan or the last one moves the free times, and a remote in them goes along.
+            function followTimes() {
+                if (!ui.activeFocusItem.visible) (timesLast ? footerItem : headerItem).enter(false)
+            }
             function indexForKey(key) {
                 return model.findIndex(x => (x.id || x.handle || "") === key)
             }
             function restoreSelection() {
-                if (!activeFocus || above) return
+                if (!activeFocus || beside) return
                 if (!count) { root.firstFocus(); return }
                 const index = indexForKey(selectedKey)
                 if (index >= 0) currentIndex = index
@@ -450,7 +468,8 @@ FocusScope {
                     if (headerItem.visible) headerItem.enter(true)
                     else if (filters.visible) order.forceActiveFocus(Qt.TabFocusReason)
                     else root.firstFocus()
-                } else {
+                } else if (delta > 0 && timesLast && currentIndex === count - 1) footerItem.enter(false)
+                else {
                     currentIndex = Math.max(0, Math.min(count-1, currentIndex+delta))
                     focusCard()
                 }
@@ -471,7 +490,7 @@ FocusScope {
             // What stands above the plans: when everybody is free, and the way to plan a stream.
             header: FocusScope {
                 id: top
-                readonly property bool timed: plugin.canJoin && plugin.freeTimes.shown
+                readonly property bool timed: cards.timed && !cards.timesLast
                 visible: root.section === 2 && (timed || plugin.canPlan)
                 width: cards.width - (root.tv ? 0 : 12)
                 height: visible ? above.implicitHeight + cards.spacing : 0
@@ -536,17 +555,38 @@ FocusScope {
                     }
                 }
             }
-            // Rows scroll by themselves, and what is above them does not.
+            footer: FocusScope {
+                visible: cards.timesLast
+                width: cards.width
+                height: visible ? last.height + cards.spacing : 0
+                function enter(below) { last.item.enter(below) }
+                Loader {
+                    id: last
+                    active: root.tv
+                    y: cards.spacing
+                    width: parent.width
+                    sourceComponent: FreeTimesCard {
+                        onHoursRequested: hoursEditor.edit()
+                        onPlanRequested: start => planEditor.plan(start)
+                        onUpRequested: {
+                            cards.currentIndex = cards.count - 1
+                            cards.focusCard()
+                        }
+                    }
+                }
+            }
+            // Rows scroll by themselves, and what is above and below them does not.
             function reveal(item) {
                 let part = item
-                while (part && part !== headerItem) part = part.parent
+                while (part && part !== headerItem && part !== footerItem) part = part.parent
                 if (!part) return
                 const from = item.mapToItem(contentItem, 0, 0).y - 14*root.u
                 const to = from + item.height + 28*root.u
                 if (from >= contentY && to <= contentY + height) return
-                if (headerItem.height <= height) contentY = originY
+                const end = Math.max(originY, originY + contentHeight - height)
+                if (part.height <= height) contentY = part === headerItem ? originY : end
                 else if (from < contentY) contentY = Math.max(originY, from)
-                else if (to > contentY + height) contentY = to - height
+                else if (to > contentY + height) contentY = Math.min(end, to - height)
             }
             Connections {
                 target: root.Window.window
@@ -586,7 +626,7 @@ FocusScope {
                 readonly property bool embedded: watching && plugin.twitchEmbed && client.settings.embedTwitch &&
                     !client.settings.disposableLinks && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")
                 readonly property bool highlighted: !!plugin.selectedId && modelData.id === plugin.selectedId
-                readonly property bool focused: ListView.isCurrentItem && cards.activeFocus && !cards.above
+                readonly property bool focused: ListView.isCurrentItem && cards.activeFocus && !cards.beside
                 readonly property string imageData: {
                     root.imageRev
                     if (!visible || !root.visible || (!stream && !clipItem)) return ""
@@ -1044,8 +1084,8 @@ FocusScope {
     HoursEditor { id: hoursEditor }
     PlanEditor {
         id: planEditor
-        // A changed plan is a new card, and the one that opened this is gone.
-        onClosed: Qt.callLater(() => { if (!root.activeFocus) root.restoreActivityFocus() })
+        // A changed plan is a new card, and the one that opened this is gone. A first one moves the free times.
+        onClosed: Qt.callLater(() => root.activeFocus ? cards.followTimes() : root.restoreActivityFocus())
     }
     ExtraSheet {
         id: unlink

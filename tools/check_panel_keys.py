@@ -115,7 +115,11 @@ def run(*_):
 
     def up_next():
         times = QQmlEngine.contextForObject(window).contextProperty("plugin").freeTimes
-        # The best day comes first, then the rest of the calendar and what is below it.
+        # The plans come first, and then the calendar, on its best day.
+        press(Qt.Key_Down, "planNew")
+        press(Qt.Key_Down, "pluginCard0")
+        press(Qt.Key_Down, "pluginCard1")
+        press(Qt.Key_Select, "pluginCard1")
         press(Qt.Key_Down, f"freeDay{times.chosen}")
         while times.chosen > 7:
             press(Qt.Key_Left)
@@ -123,12 +127,7 @@ def run(*_):
             press(Qt.Key_Right)
         day = times.chosen
         press(Qt.Key_Down, "freeTimesPlan")
-        press(Qt.Key_Down, "planNew")
-        press(Qt.Key_Down, "pluginCard0")
-        press(Qt.Key_Down, "pluginCard1")
-        press(Qt.Key_Select, "pluginCard1")
-        press(Qt.Key_Left, "pluginTab2")
-        press(Qt.Key_Down, f"freeDay{day}")
+        press(Qt.Key_Up, f"freeDay{day}")
         press(Qt.Key_Select)
         QTest.qWait(300)
         check("planMovie")
@@ -148,6 +147,9 @@ def run(*_):
         press(Qt.Key_Back)
         QTest.qWait(300)
         check("freeTimesHours")
+        press(Qt.Key_Up, "pluginCard1")
+        press(Qt.Key_Up, "pluginCard0")
+        press(Qt.Key_Up, "planNew")
         press(Qt.Key_Up, "pluginTab2")
 
     def test():

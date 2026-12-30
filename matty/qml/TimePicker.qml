@@ -72,12 +72,11 @@ PickerPopup {
             Accessible.name: plugin.workHours.timeText(picker.value)
             Keys.onPressed: event => {
                 const at = picker.current
-                if ([Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return].includes(event.key)) {
+                if ([Qt.Key_Select, Qt.Key_Enter, Qt.Key_Return, Qt.Key_Space].includes(event.key)) {
                     if (event.isAutoRepeat) return
                     if (picker.typed) picker.close()
                     else picker.take(at)
-                } else if (event.key === Qt.Key_Space) picker.take(at)
-                else if (event.key === Qt.Key_Left) picker.current = Math.max(0, at - 1)
+                } else if (event.key === Qt.Key_Left) picker.current = Math.max(0, at - 1)
                 else if (event.key === Qt.Key_Right) picker.current = Math.min(35, at + 1)
                 else if (event.key === Qt.Key_Up) picker.current = at > 5 ? at - 6 : at
                 else if (event.key === Qt.Key_Down) picker.current = at < 30 ? at + 6 : at
