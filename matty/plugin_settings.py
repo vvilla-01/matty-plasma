@@ -9,8 +9,11 @@ import re
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-PATH = "/plugins/ceo.villa.matty/api/v1/admin/settings/form"
-TYPES = ("text", "longtext", "number", "bool", "dropdown", "minimum")
+BASE = "/plugins/ceo.villa.matty/api/v1"
+PATH = BASE + "/admin/settings/form"
+TYPES = ("text", "longtext", "number", "bool", "dropdown", "minimum", "test")
+# The server names where a test is sent. It is only ever one of the plugin's own routes for admins.
+_ROUTE = re.compile(r"/admin(?:/[a-z0-9-]+)+")
 _VERSION = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9}){2}")
 _WHOLE = re.compile(r"-?[0-9]{1,9}")
 
@@ -31,7 +34,13 @@ def setting(row):
     if not words(row.get("key")) or not words(row.get("name")):
         return None
     kind, secret, value = row["type"], row.get("secret") is True, row.get("value")
-    if secret:
+    route = words(row.get("route")) if kind == "test" else ""
+    if kind == "test":
+        # A button, not a setting: it tries the others of its section out.
+        if not _ROUTE.fullmatch(route):
+            return None
+        secret, value = False, ""
+    elif secret:
         value = ""
     elif not isinstance(value, {"bool": bool, "number": int}.get(kind, str)):
         return None
@@ -52,6 +61,7 @@ def setting(row):
         "secret": secret,
         "saved": secret and row.get("set") is True,
         "value": value,
+        "route": route,
     }
 
 
@@ -91,6 +101,8 @@ class PluginSettings(QObject):
     items = Property("QVariantList", lambda self: self._items(), notify=itemsChanged)
     problems = Property("QVariantMap", lambda self: self._problems, notify=changed)
     count = Property(int, lambda self: len(self._drafts), notify=changed)
+    # Whether what the open section shows can be tried out as it stands.
+    testable = Property(bool, lambda self: self._testable(), notify=changed)
 
     def __init__(self, admin):
         super().__init__(admin)
@@ -100,7 +112,14 @@ class PluginSettings(QObject):
     def _clear(self):
         self._revision, self._sections, self._section = "", [], ""
         self._drafts, self._problems, self._filter = {}, {}, ""
-        self._info = {"loading": False, "saving": False, "error": "", "warnings": [], "section": {}}
+        self._info = {
+            "loading": False,
+            "saving": False,
+            "error": "",
+            "warnings": [],
+            "section": {},
+            "test": {},
+        }
 
     def reset(self):
         self._clear()
@@ -162,7 +181,7 @@ class PluginSettings(QObject):
         self._load()
 
     def _load(self, reason=""):
-        self._set(loading=True, error="")
+        self._set(loading=True, error="", test={})
 
         def result(data, error, code, *_):
             if error:
@@ -208,7 +227,7 @@ class PluginSettings(QObject):
     def show(self, key):
         """Open one section, or the list of them for an empty key."""
         self._section = key
-        self._set(section=self._shown())
+        self._set(section=self._shown(), test={})
         self.itemsChanged.emit()
 
     def _check(self, item, value):
@@ -221,7 +240,7 @@ class PluginSettings(QObject):
     @Slot(str, "QVariant")
     def edit(self, key, value):
         item = self._find(key)
-        if not item or self._info["saving"]:
+        if not item or item["type"] == "test" or self._info["saving"]:
             return
         if type(value) is not (bool if item["type"] == "bool" else str):
             return
@@ -230,7 +249,7 @@ class PluginSettings(QObject):
         if value != item["value"]:
             self._drafts[key] = value
         self._check(item, value)
-        self._set(error="")
+        self._set(error="", test={})
 
     @Slot(str)
     def forget(self, key):
@@ -238,12 +257,58 @@ class PluginSettings(QObject):
         item = self._find(key)
         if item and item["saved"] and not self._info["saving"]:
             self._drafts[key] = ""
-            self._set(error="")
+            self._set(error="", test={})
 
     @Slot()
     def discard(self):
         if not self._info["saving"]:
             self.reset()
+
+    def _changes(self, keys):
+        """The edits of these settings, as the server takes them."""
+        return {
+            key: int(value) if self._find(key)["type"] == "number" else value
+            for key, value in self._drafts.items()
+            if key in keys
+        }
+
+    def _keys(self):
+        section = next((s for s in self._sections if s["key"] == self._section), None)
+        return [i["key"] for i in section["items"]] if section else []
+
+    def _testable(self):
+        busy = self._info["saving"] or self._info["loading"]
+        return not busy and not any(key in self._problems for key in self._keys())
+
+    @Slot(str)
+    def test(self, key):
+        """Try the open section out as it stands here, saved or not. Nothing is saved."""
+        item = self._find(key)
+        if (
+            not self.admin._is_admin
+            or not item
+            or item["type"] != "test"
+            or key not in self._keys()
+            or self._info["test"].get("running")
+            or not self._testable()
+        ):
+            return
+        asked = {"key": key, "running": True, "done": "", "failed": ""}
+        self._set(test=asked)
+
+        def result(data, error, *_):
+            # What it says is about the settings as they stood when it was asked.
+            if self._info["test"] is not asked:
+                return
+            data = data if isinstance(data, dict) else {}
+            done = "" if error else words(data.get("done")).strip()
+            failed = error or words(data.get("failed")).strip()
+            if not done and not failed:
+                failed = "The server did not say how the test went."
+            self._set(test={"key": key, "running": False, "done": done, "failed": failed})
+
+        body = {"changes": self._changes(self._keys())}
+        self.admin._request("POST", BASE + item["route"], result, body)
 
     @Slot(bool)
     def save(self, confirm):
@@ -256,11 +321,8 @@ class PluginSettings(QObject):
             or (confirm and not self._info["warnings"])
         ):
             return
-        changes = {
-            key: int(value) if self._find(key)["type"] == "number" else value
-            for key, value in self._drafts.items()
-        }
-        self._set(saving=True, error="", warnings=[])
+        changes = self._changes(self._drafts)
+        self._set(saving=True, error="", warnings=[], test={})
 
         def result(data, error, code, *_):
             data = data if isinstance(data, dict) else {}

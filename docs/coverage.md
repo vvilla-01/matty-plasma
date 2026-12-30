@@ -2,6 +2,10 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.43.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.43.0
+
+- **Plugin settings** has a button under **ntfy** that sends a test with what is entered there, before you save it, and says what ntfy answered. It needs Matty Plugin 4.14.0. See [the guide](guide.md#matty-plugin-settings).
+
 ## Changes in 0.43.0
 
 - Profiles have a new look, on the desktop and on Bigscreen: the banner from edge to edge, the custom status in a bubble beside the picture, **Message**, **Mention** and **Manage** side by side, the level in a ring, a card for a live stream with **Watch**, and the awards as square tiles, with a number on the corner of one won more than once. Without a banner the top takes the person's own color. On the desktop a click beside a profile closes it. What changes or removes a banner is behind the button on the banner. See [the guide](guide.md#profiles).
