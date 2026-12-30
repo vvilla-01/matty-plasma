@@ -138,11 +138,16 @@ class SampleHours:
         ms = int(start.timestamp() * 1000)
         reader = int(start.utcoffset().total_seconds() // 60)
         out = list(self.OUT[start.weekday()])
+        away = [uid for uid in out if uid == "zara"]
         return {
             "start": ms,
             "from": ms - 3 * 3600000,
             "to": int(start.replace(hour=0, minute=0).timestamp() * 1000) + 86400000,
             "out": out,
-            "holiday": [uid for uid in out if uid == "zara"],
-            "clocks": [{"userId": uid, "offset": reader + 60 * h} for uid, h in self.CLOCKS.items()],
+            "holiday": away,
+            "clocks": [
+                {"userId": uid, "offset": reader + 60 * h}
+                for uid, h in self.CLOCKS.items()
+                if uid not in away
+            ],
         }

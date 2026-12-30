@@ -103,10 +103,30 @@ class Words(unittest.TestCase):
             words(("b", 60), ("c", 120), ("d", 180), ("e", 240), ("f", 300)),
             ["21:00 for Bob", "22:00 for Carol", "23:00 for Dave", "and 2 more"],
         )
+        self.assertEqual(words(("b", 60), ("c", 60), ("e", 60)), ["21:00 for 3 people"])
 
     def test_the_quiet_line_has_the_holidays_first(self):
         time = {"start": EVENING, "holiday": ["b"], "clocks": [("e", -300)]}
         self.assertEqual(about(time, CREW, "me", timezone.utc), "Bob is on holiday · 15:00 for Erin")
+
+    def test_a_holiday_that_is_all_there_is_to_say_is_said_once(self):
+        for out, holiday, words in (
+            (["b"], ["b"], "Bob is on holiday then"),
+            (["me"], ["me"], "You’re on holiday then"),
+            (["b", "me"], ["b", "me"], "Bob and you are on holiday then"),
+            (["b", "e"], ["b"], "Bob and Erin aren’t free then · Bob is on holiday"),
+            (["b", "c", "e"], ["b", "c", "e"], "3 of 6 aren’t free then · 3 people are on holiday"),
+        ):
+            with self.subTest(words):
+                asked = {"start": EVENING, "out": out, "holiday": holiday, "clocks": [("d", 60)]}
+                line = asked_line(asked, CREW, "me", timezone.utc)
+                self.assertEqual(line, f"{words} · 21:00 for Dave")
+        two = {"b": "Bob", "me": "Sam"}
+        asked = {"start": EVENING, "out": ["b", "me"], "holiday": ["b", "me"], "clocks": []}
+        self.assertEqual(
+            asked_line(asked, two, "me", timezone.utc),
+            "Nobody’s free then · Bob and you are on holiday",
+        )
 
     def test_one_sentence_while_there_is_no_calendar(self):
         day, none = {"best": {"start": EVENING}}, {"best": None}
@@ -148,9 +168,7 @@ class Words(unittest.TestCase):
                 "start": 1791428400000,
             },
         )
-        self.assertEqual(
-            chosen_day(days[12], *said)["about"], "Carol is on holiday · 18:00 for Carol · 23:00 for Bob"
-        )
+        self.assertEqual(chosen_day(days[12], *said)["about"], "Carol is on holiday · 23:00 for Bob")
         self.assertEqual(
             asked_line(data["asked"], *said),
             "Bob and Carol aren’t free then · 21:00 for Carol · 02:00 Thu for Bob",

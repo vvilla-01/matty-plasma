@@ -141,11 +141,18 @@ def free_words(out, people, me):
     return f"{len(people) - len(out)} of {len(people)} free"
 
 
-def asked_words(out, people, me):
+def only_away(out, holiday, people):
+    """Whether the one or two who aren’t free are all on holiday. Then that is said of them, and once."""
+    return 0 < len(out) <= 2 and len(out) < len(people) and len(holiday) == len(out)
+
+
+def asked_words(out, people, me, holiday=()):
     if not out:
         return "Everyone’s free then"
     if len(out) >= len(people):
         return "Nobody’s free then"
+    if only_away(out, holiday, people):
+        return holiday_words(out, people, me) + " then"
     if len(out) > 2:
         return f"{len(out)} of {len(people)} aren’t free then"
     if out == [me]:
@@ -173,9 +180,9 @@ def clock_words(start, clocks, people, me, zone):
     for offset in sorted(groups):
         there = at(start, timezone(timedelta(minutes=offset)))
         weekday = "" if there.date() == here else " " + say_day(there, "ddd")
-        said.append(
-            f"{clock(there.hour, there.minute)}{weekday} for {joined(names(groups[offset], people, me))}"
-        )
+        those = groups[offset]
+        whose = joined(names(those, people, me)) if len(those) <= 2 else f"{len(those)} people"
+        said.append(f"{clock(there.hour, there.minute)}{weekday} for {whose}")
     return said[:3] + ([f"and {len(said) - 3} more"] if len(said) > 3 else [])
 
 
@@ -239,8 +246,10 @@ def chosen_day(day, people, me, zone):
 def asked_line(asked, people, me, zone):
     if not asked or len(people) < 2:
         return ""
-    more = about(asked, people, me, zone)
-    return asked_words(asked["out"], people, me) + (f" · {more}" if more else "")
+    out, holiday = asked["out"], asked["holiday"]
+    rest = asked | {"holiday": []} if only_away(out, holiday, people) else asked
+    more = about(rest, people, me, zone)
+    return asked_words(out, people, me, holiday) + (f" · {more}" if more else "")
 
 
 def better_chip(better, people, me, zone, today):
