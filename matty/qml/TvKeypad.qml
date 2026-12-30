@@ -184,7 +184,7 @@ Item {
             if (pending && (field.cursorPosition!==end || field.selectionStart!==end ||
                             field.getText(end-current.length,end)!==current)) finish()
             if (!pending && (action==="delete" || action==="clear")) {
-                if (inKeyboard) keyboard.choose(4,3)
+                if (inKeyboard) keyboard.choose(4,keyboard.eraseKey)
                 else remotePad.backspace(field)
                 return true
             }
