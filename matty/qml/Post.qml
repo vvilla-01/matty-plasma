@@ -61,7 +61,7 @@ Item {
         items.ensurePolished()
         items.ensurePolished()
     }
-    readonly property bool inView: !!(post.inlineGifs?.length || post.files?.length || post.clip || post.plan) &&
+    readonly property bool inView: !!(post.inlineGifs?.length || post.files?.length || post.attachments?.length || post.clip || post.plan) &&
         !pooled && visible && ui.visible && ui.visibility!==Window.Minimized &&
         !!ListView.view && (y+height>ListView.view.contentY && y<ListView.view.contentY+ListView.view.height)
     property var readyGifs: []
@@ -346,7 +346,15 @@ Item {
                 }
                 Repeater {
                     model: row.post.attachments
-                    AttachmentCard { required property var modelData; Layout.fillWidth: true; attachment: modelData; postId: row.post.id }
+                    AttachmentCard {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: (row.tv ? 820 : 700)*row.u
+                        attachment: modelData
+                        postId: row.post.id
+                        inView: row.inView
+                        measured: row.post.metadata?.images || {}
+                    }
                 }
                 Loader {
                     id: galleryTiles

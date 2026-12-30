@@ -8,7 +8,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
-from matty.formatting import MAX_TEXT, Tables, decorate, markdown
+from matty.formatting import MAX_TEXT, Tables, card_words, decorate, markdown
 from matty.server_json import LEVELS, loads
 
 app = QApplication.instance() or QApplication([])
@@ -58,7 +58,12 @@ class StrangePosts(unittest.TestCase):
         cards = attachments(*[dict(text=table(5, 100))] * 20)
         html = "".join(markdown(card["text"]) for card in cards)
         self.assertLess(html.count("<td"), 1500)
-        self.assertLess(time.monotonic() - begun, 3)
+        card = attachments(
+            dict(pretext=table(2, 200), text=table(2, 200), fields=[dict(value=table(2, 240))] * 33)
+        )[0]
+        texts = [card["pretext"], card["text"], *(field["value"] for field in card["fields"])]
+        self.assertLess(sum(card_words(text).count("<td") for text in texts), 1500)
+        self.assertLess(time.monotonic() - begun, 4)
 
     def test_code_keeps_its_lines(self):
         code = table(3, 900)

@@ -11,7 +11,7 @@ from PySide6.QtCore import Property, QLocale, QTime, QTimer, Signal, Slot
 from .emoji import EMOJI, variant
 from .extra_admin import MM, Admin, key, multipart
 from .files import desktop_files
-from .formatting import markdown
+from .formatting import card_parts, card_words, markdown
 from .image_compression import compress_image
 from .media_privacy import private_name
 from .outgoing import sanitize
@@ -259,6 +259,14 @@ class Extras(Admin):
     @Slot(str, result=str)
     def render(self, message):
         return markdown(message) if message else ""
+
+    @Slot(str, int, result="QVariantList")
+    def cardParts(self, message, room):
+        return list(card_parts(message, room))
+
+    @Slot(str, result=str)
+    def cardWords(self, message):
+        return card_words(message) if message else ""
 
     def _set(self, **fields):
         self._state.update(fields)
