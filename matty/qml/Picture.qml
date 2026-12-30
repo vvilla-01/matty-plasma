@@ -12,6 +12,8 @@ Item {
     property string source: ""
     property bool warm: false
     property bool failed: false
+    // In the chat and the GIF picker, a mark in the corner says which way the picture came.
+    property bool marked: false
     readonly property bool animated: source.startsWith("movie:")
     readonly property bool gifReady: status === Image.Ready && animated
     readonly property var frame: animated ? animation.item : still
@@ -46,6 +48,23 @@ Item {
         fillMode: root.fillMode
         horizontalAlignment: root.horizontalAlignment
         mipmap: root.mipmap
+    }
+    // The picture can be smaller than its room, or cut off by it.
+    Loader {
+        id: seen
+        width: Math.min(root.width, root.paintedWidth)
+        height: Math.min(root.height, root.paintedHeight)
+        x: root.horizontalAlignment===Image.AlignLeft ? 0 : (root.width-width)/2
+        y: (root.height-height)/2
+        z: 1
+        active: root.marked && root.status===Image.Ready && Math.min(width, height)>=36*ui.scale
+        sourceComponent: Item {
+            WayMark {
+                anchors { left: parent.left; bottom: parent.bottom; margins: Math.round((width<18*ui.scale ? 3 : 5)*ui.scale) }
+                way: root.source ? media.way(root.path) : ""
+                room: Math.min(seen.width, seen.height)
+            }
+        }
     }
     Loader {
         id: animation

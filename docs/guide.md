@@ -211,7 +211,7 @@ Matty Plugin streams use a 300 ms network jitter buffer. Matty smooths correctio
 
 For a local playback check, quit Matty and start `matty-plasma --bigscreen --live-timing` from a terminal. While watching a Matty Plugin stream, the terminal shows counters every ten seconds. `samples_add` and `samples_drop` count audio samples inserted or removed to repair a timing gap. `opusdec_plc-num-samples` counts decoder concealment, and `rtpjitterbuffer_num-lost` and `rtpjitterbuffer_num-late` cover both tracks. Look for increases while you hear a skip. The counters restart with each stream. They exclude media, user identifiers and URLs. The check is off on normal launches.
 
-Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end, press **OK** to replay from the selected start.
+Matty clips open full screen with focus on the picture. **OK** pauses or resumes. **Left/Right** jumps ten seconds. Press **Down** to reach the controls, including voting, saving and sharing when permitted. **Info** hides or reveals the controls while the picture has focus. They also hide after 3.5 seconds of uninterrupted viewing. At the end the clip's thumbnail is shown. Press **OK** to replay from the selected start.
 
 **Back** stops the clip and returns to the card. The last dismissed clip has a **Replay** badge. Selecting it checks access again. Clips stay full screen during a server switch and actions for the source server are hidden in a different workspace. Live streams and separate attachment videos still support compact playback. **Back** from a full-screen live stream returns to the chat beside it on the desktop. On Bigscreen it returns to its card or to the current panel if the card is gone. From the compact controls, press **Down** or **Back** to return to the panel.
 
@@ -259,7 +259,7 @@ Each media upload gets a fresh 128-bit random name with the final format’s ext
 
 While the administrators of a server test AVIF with Matty Plugin, **Settings → Chat → Send photos as AVIF (test)** appears. When it is on, Matty also makes an AVIF of each photo that it would otherwise compress to WebP, at a quality that looks the same. It sends the smaller one and then shows both sizes and the extra time there. Small or already efficient photos keep their format and are not compared. The switch is off by default, needs the package `kf6-kimageformats` and has no effect on servers without the test. Mattermost’s website shows an AVIF photo as a file without a picture.
 
-Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to see its filename or save it. On desktop you can also hover over a preview to save it directly. On Bigscreen, a picture that makes its post slightly taller than the chat is shown smaller, so that one press moves on to the next post. Press **OK** to see it in full.
+Chat previews hide photo, GIF, video and audio filenames. Captions and document names stay visible. Pictures and video previews fit their own proportions, including when a portrait and a landscape share a row. If a server supplies incorrect dimensions, the row can resize once the preview loads. Open a gallery item to save it. On desktop the gallery shows its filename, and you can also hover over a preview to save it directly. On Bigscreen, a picture that makes its post slightly taller than the chat is shown smaller, so that one press moves on to the next post. Press **OK** to see it in full.
 
 ### Organize conversations
 
@@ -340,11 +340,20 @@ From Dolphin choose **Share with Matty…** for up to ten local files. Select a 
 
 Photos and videos from one post open in a shared gallery. With a mouse, turn the wheel to zoom in and out at the pointer and drag to look around in an enlarged picture. Double-click to fit the picture in the window. That only ever makes it smaller, so a small picture keeps its own size. Drag left or right to swipe to the next picture of the post. In an enlarged picture, start the swipe at its edge. On TV a picture fills the screen, and a double click or **OK** switches between that and twice the size.
 
-During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. The Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG, WebP, AVIF or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
+During playback the controls fade after four idle seconds, including after a seek. Press DVD Menu to toggle them manually. A video that has ended shows its thumbnail until you play it again or go to another place in it. The Matty player keeps a live stream open while you chat. Starting an attachment video pauses a clip or mutes a live stream. To change your profile banner, choose a JPEG, PNG, WebP, AVIF or animated GIF, position the crop and review it before uploading. GIF cropping shares the full animation with display coordinates.
 
 **Settings → Voice and video → Normalize media volume** is on by default. Matty reduces loud passages in chat videos, clips and native live streams. The volume returns gradually as the sound gets quieter, up to the original level. Switching this off restores original playback volume immediately, including for a player in another workspace. It keeps mute, system volume, calls and browser playback unchanged. An offline defaults file can set `settings.normalizeMedia` to `false`.
 
 The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200 conversations, within 96 MiB. If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
+
+### The mark on a picture
+
+Pictures, GIFs, videos and the covers of links have a small mark in their bottom left corner, in the chat and in the GIF picker. It says which way the picture came to this computer:
+
+- **A faint shield**: from your Mattermost server. It is a file on the server, or a picture of another site that the server passed on, through its image proxy, from the copies its Matty Plugin keeps or through its GIF search. The site it is from did not see your network address for it. A GIF search itself can still go straight to Giphy, as described under [Reading messages](#reading-messages).
+- **A yellow triangle**: straight from another site, which saw your network address. Resting the pointer on it says so too. That happens to a GIF from Giphy or Tenor and to the cover of a YouTube or Spotify link when the server has no image proxy and no copy of it. It also happens to the previews of a GIF search on a server that keeps copies but leaves the search to your computer.
+
+The mark goes by where the picture was really loaded from. It is drawn over the picture and never in it, so a picture you open, copy or save has none. Very small pictures have no mark, and neither has the full-screen view. To load nothing from other sites, turn off **Allow remote GIFs and Giphy searches** and **Show link preview cards** in the settings.
 
 ## Profiles
 

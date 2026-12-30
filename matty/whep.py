@@ -26,6 +26,7 @@ from shiboken6 import isValid
 from .decoder import sealed
 from .film import Film
 from .live import REASONS, LivePeer, follow, load_gst, sound
+from .media import _frame_poster, image_source
 from .normalization import PlaybackGain
 from .sdp import answer_lines
 
@@ -146,6 +147,7 @@ class Player(QObject):
     changed = Signal()
     opening = Signal()
     progress = Signal()
+    pictured = Signal()
     _heard = Signal(int, str, object)
     _problem = Signal(int, str)
     _picture_ready = Signal(int)
@@ -159,6 +161,7 @@ class Player(QObject):
         self.handle = self._clip_path = self._title = self._error = ""
         self._reply = None
         self._clip_info = {}
+        self._poster = ""
         self._replay_id = ""
         self._lead = 0
         self._ended = False
@@ -192,6 +195,8 @@ class Player(QObject):
     title = Property(str, lambda self: self._title, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
     ended = Property(bool, lambda self: self._ended, notify=changed)
+    resting = Property(bool, lambda self: bool(self.media and self.media.resting), notify=changed)
+    poster = Property(str, lambda self: self._poster, notify=pictured)
     replayId = Property(str, lambda self: self._replay_id, notify=changed)
     clipInfo = Property("QVariantMap", lambda self: self._clip_info, notify=changed)
 
@@ -337,7 +342,19 @@ class Player(QObject):
         self._dispose()
         self._error = self.handle = self._clip_path = self._title = ""
         self._clip_info = {}
+        if self._poster:
+            self._poster = ""
+            self.pictured.emit()
         self.changed.emit()
+
+    @Slot()
+    def find_poster(self):
+        """The clip's own picture, for when it has ended. Once found it stays, also behind another server."""
+        thumb = self._clip_info.get("thumb")
+        if thumb and not self._poster:
+            self._poster = self.plugin.clip_picture(self._clip_info["id"], thumb)
+            if self._poster:
+                self.pictured.emit()
 
     @Slot()
     def dismiss(self):
@@ -431,9 +448,20 @@ class Player(QObject):
                     self._ended = media.ended
                     self.changed.emit()
 
+            def picture():
+                # The server takes up to a minute to make the thumbnail of a
+                # new clip. Until then the picture it starts with is one.
+                frame = self.sink.videoFrame() if media.playing and self.sink else None
+                if frame and frame.isValid():
+                    media.progress.disconnect(picture)
+                    self._poster = image_source(_frame_poster(frame))
+                    self.pictured.emit()
+
             media.loaded.connect(loaded)
             media.changed.connect(changed)
             media.progress.connect(self.progress)
+            if not self._clip_info.get("thumb"):
+                media.progress.connect(picture)
             media.failed.connect(lambda message: self._problem.emit(serial, message))
             try:
                 fd = sealed(data)
@@ -453,6 +481,7 @@ class Player(QObject):
                 return
             self._clip_info = dict(row)
             self._title = str(row.get("title") or title)
+            self.find_poster()
             self.changed.emit()
             if serial == self.serial:
                 self._reply = self.plugin.load_media(path, loaded)

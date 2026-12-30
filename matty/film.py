@@ -68,7 +68,8 @@ class Film(QObject):
 
     def _forget(self):
         self._ready = self._playing = self._ended = self._seekable = self._sound = False
-        self._position = self._duration = 0
+        self._resting = False
+        self._position = self._duration = self._from = 0
         self._turn = 0
         self._sought = None  # Set while the helper moves. A list holds the newest position asked for since.
         self._latest = None
@@ -77,6 +78,8 @@ class Film(QObject):
     ready = Property(bool, lambda self: self._ready, notify=changed)
     playing = Property(bool, lambda self: self._playing, notify=changed)
     ended = Property(bool, lambda self: self._ended, notify=changed)
+    # From the end until a picture from elsewhere in the video is there. A replay has no gap before it.
+    resting = Property(bool, lambda self: self._resting, notify=changed)
     seekable = Property(bool, lambda self: self._seekable, notify=changed)
     duration = Property("qint64", lambda self: self._duration, notify=changed)
 
@@ -173,7 +176,10 @@ class Film(QObject):
     def seek(self, position):
         if not self.peer or not self._ready or not self._seekable:
             return
-        self._position = max(0, min(int(position), self._duration))
+        position = max(0, min(int(position), self._duration))
+        if self._ended and position >= self._duration > 0:
+            return  # Already there, and resting. Its very last picture is no other place.
+        self._position = position
         if self._ended:
             self._ended = False
             self.changed.emit()
@@ -186,6 +192,7 @@ class Film(QObject):
     def _move(self):
         self._turn += 1
         self._sought = []
+        self._from = self._position
         # Its samples belong to the old position.
         self._silence()
         self.peer.tell("seek", ms=self._position, turn=self._turn)
@@ -282,10 +289,13 @@ class Film(QObject):
         elif kind == "at":
             if self._sought is None and not self._ended:
                 self._position = min(value["ms"], self._duration) if self._duration else value["ms"]
+                if self._resting and self._playing and self._position > self._from + 500:
+                    self._resting = False  # Only its sound goes on from there.
+                    self.changed.emit()
                 self.progress.emit()
         elif kind == "end":
             self._playing = False
-            self._ended = True
+            self._ended = self._resting = True
             self._position = self._duration
             self._silence()
             self.changed.emit()
@@ -299,3 +309,7 @@ class Film(QObject):
         if peer is self.peer and latest and latest[1] == self._turn:
             if self._sink is not None and isValid(self._sink):
                 self._sink.setVideoFrame(latest[0])
+            # The very last picture can arrive after the end. A video that cannot seek plays on as ended.
+            if self._resting and (self._playing or not self._ended):
+                self._resting = False
+                self.changed.emit()

@@ -240,6 +240,26 @@ class CoverArt(unittest.TestCase):
         self.until(lambda: self.received)
         self.assertEqual(self.received.pop(), (key, m.image(key)))
 
+    def test_which_way_artwork_came(self):
+        c, m = self.client, self.media
+        self.load()(image("JPEG"), "", 200, {})
+        self.until(lambda: self.received)
+        key, _ = self.received.pop()
+        self.assertEqual(m.way(key), "server")
+        m.clear()
+        c.imageProxyEnabled = False
+        with patch.object(m, "_anonymous", return_value=None) as anonymous:
+            m.image(key)
+            url, got = anonymous.call_args.args
+            self.assertEqual(url, YOUTUBE)
+            got(image("JPEG"), "", 200)
+            self.until(lambda: self.received)
+            self.assertEqual(m.way(key), "site")
+            # An answer that comes after everything was let go says nothing anymore.
+            m.clear()
+            got(image("JPEG"), "", 200)
+            self.assertFalse(m.straight)
+
     def test_without_a_proxy_the_site_is_asked_without_the_session(self):
         c, m = self.client, self.media
         c.imageProxyEnabled = False

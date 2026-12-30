@@ -43,6 +43,7 @@ Item {
         Picture {
             id: still
             anchors.fill: parent
+            marked: true
             property string missing: ""
             path: tile.file.video && missing===tile.file.preview ? "files/"+tile.file.id+"/still" : tile.file.preview
             onStatusChanged: if (status===Image.Error && tile.file.video && path===tile.file.preview) missing=path
