@@ -256,6 +256,24 @@ class LinkMenu(unittest.TestCase):
                 QTest.qWait(50)
                 self.assertEqual(choice.property("displayText"), app, apps)
 
+            # The switch of OpenTubeX is there with the app. Off, it stays: an older version of
+            # Matty can't read the settings then.
+            self.qml("settings()", self.win)
+            switch = self.win.findChild(QObject, "option_useOpenTubeX")
+            for apps, on, shown in (
+                ("OpenTubeX", True, True),
+                ("", True, False),
+                ("OpenTubeX", False, True),
+                ("", False, True),
+                ("", True, False),
+            ):
+                there.clear()
+                there.update(apps.split())
+                client.checkPlayers()
+                client.setting("useOpenTubeX", on)
+                QTest.qWait(50)
+                self.assertEqual(switch.property("visible"), shown, (apps, on))
+
         self.run_window(check)
 
     def test_copies_only_links(self):
