@@ -53,6 +53,19 @@ def short_date(ms):
         return ""
 
 
+def made_by_matty(os, browser):
+    """Whether Matty signed in, from what Mattermost noted. The same rule as Matty Android's."""
+    if browser == "Desktop App/Matty":  # AGENT_MARK
+        return True
+    # Sessions outlive the version that made them. Mattermost noted Matty
+    # Android up to 0.1.45 as a desktop app, which nothing else on Android is,
+    # and Matty Plasma up to 0.43.0 as a browser without a name or version.
+    # GitLab sign-ins of those versions cannot be told from Chrome.
+    return (os == "Android" and browser.partition("/")[0].strip() == "Desktop App") or (
+        os == "Linux" and browser == "Unknown/0.0"
+    )
+
+
 def session_row(s):
     """Never pass tokens, device IDs or unrelated session metadata to the view."""
     props = s.get("props")
@@ -61,15 +74,13 @@ def session_row(s):
     os = props.get("os")
     browser = props.get("browser")
     os = os.strip() if isinstance(os, str) else ""
-    browser = browser.partition("/")[0].strip() if isinstance(browser, str) else ""
+    browser = browser.strip() if isinstance(browser, str) else ""
     pat = props.get("type") == "UserAccessToken"
     if pat:
         device = "Personal access token"
-    elif os == "Android" and browser == "Desktop App":
-        # Match Matty Android's sessionDeviceWords. Mattermost classifies its agent as a desktop app.
-        device = "Matty on Android"
     else:
-        device = " · ".join(v for v in (os, browser) if v and v != "Unknown") or "Unknown device"
+        program = "Matty" if made_by_matty(os, browser) else browser.partition("/")[0].strip()
+        device = " · ".join(v for v in (os, program) if v and v != "Unknown") or "Unknown device"
     return {
         "id": s.get("id"),
         "device": device,
