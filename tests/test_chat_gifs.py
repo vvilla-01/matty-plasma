@@ -510,6 +510,9 @@ class ChatGifs(unittest.TestCase):
             self.m.searchGif("cat")
             self.c.api.request.assert_not_called()
             self.assertEqual(self.m.http.get.call_args.args[0].url().host(), "api.giphy.com")
+        # Another sign-in has heard nothing yet.
+        plugin.reset()
+        self.assertTrue(plugin.searches_gifs)
 
     def test_a_gif_without_a_preview_is_left_out(self):
         ask = self.searching()

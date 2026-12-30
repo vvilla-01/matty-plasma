@@ -78,6 +78,7 @@ class ContractTests(unittest.TestCase):
         self.linked()
         self.api.calls.clear()
         self.p.refresh()
+        self.p._last_check -= 5
         self.p.refreshAccess()
         self.assertEqual([call[1] for call in self.api.calls], ["/access"])
         self.api.resolve("/access", {}, "Not found", 404)
