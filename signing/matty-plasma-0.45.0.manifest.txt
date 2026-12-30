@@ -251,7 +251,7 @@ d005fe71f7a5999412ba10bc258e7d1cd9b6737ccc6d3a8ab3c6e6b304e5bfd8 6976 usr/share/
 e072dffcee5099fa8975ebb91ffd64db5ca809f0d7d918d066677b78ac0513b6 2440 usr/share/matty-plasma/matty/qml/TvButton.qml
 4cc1b0907d4cdad2e723b38660c15709f842c4ac06b543a3b8f00bfb37403861 3564 usr/share/matty-plasma/matty/qml/TvEmojiSections.qml
 3648ae810db618e44ce8a2a51c3f40d4eda9c94af03fa64e6ef3580cf3901567 846 usr/share/matty-plasma/matty/qml/TvHint.qml
-b2d401fbd1298e3aad050175135406036a1e2ffdcc60fcf25540890fc80a981c 27110 usr/share/matty-plasma/matty/qml/TvHome.qml
+cfad9d83f651e4dd01a8445948406587b7997138ef827d2e3d1f7ef7e739146e 27197 usr/share/matty-plasma/matty/qml/TvHome.qml
 a32c9b65da54990e6888c9ce3e433e2ac32a9f18a984a97589a57e15a334c243 9900 usr/share/matty-plasma/matty/qml/TvKeyboard.qml
 92f8a39887497f5963d938341636fdba8b83cadc8f0b3dda035642a1cb451602 15510 usr/share/matty-plasma/matty/qml/TvKeypad.qml
 b856309eb04546756bd323202432e9ea3e00b4bab657b497c559062b85070d21 15930 usr/share/matty-plasma/matty/qml/TvMediaPicker.qml
