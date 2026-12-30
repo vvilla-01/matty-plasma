@@ -346,6 +346,15 @@ During playback the controls fade after four idle seconds, including after a see
 
 The [encrypted cache](cache.md) can retain up to 400 recent posts in each of 200 conversations, within 96 MiB. If you enable encrypted history with the desktop wallet, Matty also caches recently viewed authenticated pictures, GIFs and video previews for the saved conversations. It keeps at most 400 cached media files or 96 MiB per account. Turning storage off clears the saved history. External images, full videos and downloads are outside this cache.
 
+### The mark on a picture
+
+Pictures, GIFs, videos and the covers of links have a small mark in their bottom left corner, in the chat and in the GIF picker. It says which way the picture came to this computer:
+
+- **A faint shield**: from your Mattermost server. It is a file on the server, or a picture of another site that the server passed on, through its image proxy, from the copies its Matty Plugin keeps or through its GIF search. The site it is from did not see your network address for it. A GIF search itself can still go straight to Giphy, as described under [Reading messages](#reading-messages).
+- **A yellow triangle**: straight from another site, which saw your network address. Resting the pointer on it says so too. That happens to a GIF from Giphy or Tenor and to the cover of a YouTube or Spotify link when the server has no image proxy and no copy of it. It also happens to the previews of a GIF search on a server that keeps copies but leaves the search to your computer.
+
+The mark goes by where the picture was really loaded from. It is drawn over the picture and never in it, so a picture you open, copy or save has none. Very small pictures have no mark, and neither has the full-screen view. To load nothing from other sites, turn off **Allow remote GIFs and Giphy searches** and **Show link preview cards** in the settings.
+
 ## Profiles
 
 A click on a picture or a name opens that person's profile, with **Message** selected. Your own opens from your picture. There, the bubble beside your picture sets your custom status, and the choices under your name set your presence. The button on the banner changes it, adjusts the part of a GIF that shows, or removes it. For system admins, the button on somebody else's banner removes their banner or their look. Each award is a square tile. The number on its corner is how many times the person has it, such as the months they won. Click a tile to read what it is for and when it was won. On the desktop, Escape, the round button at the top or a click beside the profile closes it.

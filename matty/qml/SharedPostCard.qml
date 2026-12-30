@@ -80,6 +80,7 @@ Rectangle {
             radius: 8*card.u
             color: share.clip ? "#101b31" : ui.tint
             Image {
+                id: poster
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
                 clip: true
@@ -87,6 +88,12 @@ Rectangle {
                     const revision = card.imageRev
                     return card.watch && share.ready && card.info.thumb ? plugin.sharedPoster(card.watch) : ""
                 }
+            }
+            WayMark {
+                anchors { left: parent.left; bottom: parent.bottom; margins: 5*card.u }
+                visible: poster.status===Image.Ready
+                way: "server"
+                room: cover.height
             }
             Rectangle {
                 visible: !!share.clip || !share.ready
