@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QObject, Qt
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMetaObject, QObject, Qt
 from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
@@ -255,6 +255,37 @@ class ServerEmojiTests(unittest.TestCase):
             self.wait_picker(picker, False)
             self.assertFalse(picker.property("visible"))
             self.assertEqual(client.currentDraft(), ":good:")
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_why_there_are_no_gifs_is_shown(self):
+        def probe(win, client):
+            win.showNormal()
+            win.resize(960, 540)
+            client.demo()
+            win.requestActivate()
+            QTest.qWait(240)
+            picker = win.findChild(QObject, "chatExpressions")
+            media = QQmlEngine.contextForObject(win).contextProperty("media")
+            why = "This server can't reach GIPHY."
+            media.gifsFailed.emit(why)
+            self.assertEqual(picker.property("loadError"), "")
+            client._giphy = "key"
+            client._preferences()
+            QMetaObject.invokeMethod(picker, "open")
+            self.wait_picker(picker, True)
+            picker.setProperty("gifMode", True)
+            picker.setProperty("loading", True)
+            media.gifsFailed.emit(why)
+            self.assertEqual(picker.property("loadError"), why)
+            self.assertFalse(picker.property("loading"))
+            QTest.qWait(60)
+            shown = [
+                item
+                for item in picker.findChildren(QObject)
+                if item.property("visible") and item.property("text") == why
+            ]
+            self.assertTrue(shown)
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 

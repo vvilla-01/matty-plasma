@@ -487,6 +487,13 @@ class Account(QObject):
             self._mutes.clear()
         if event == "config_changed" and self.system_wide.hear(decoded(data.get("config"))):
             self.client.system_wide_heard(self)
+        if (
+            event == "plugin_enabled"
+            and self.panel_running
+            and decoded(data.get("manifest")).get("id") == "ceo.villa.matty"
+        ):
+            # Started again, and maybe another version: what it does is asked anew.
+            self.plugin.refreshAccess()
         if not self.active and self.panel_running and event.startswith("custom_ceo.villa.matty_"):
             self.plugin.event(event, data)
         if self.active:

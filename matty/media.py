@@ -61,6 +61,16 @@ def passed_on(path):
     )
 
 
+def searches_no_longer(status, data):
+    """Whether a server that answers a GIF search so asks Giphy for nobody (any more).
+
+    It was switched off a moment ago, has no such route or runs no plugins. To a reader who has not
+    linked a stream, an older plugin says of any route it doesn't know that it is for those who have.
+    """
+    code = data.get("code") if isinstance(data, dict) else ""
+    return status in (307, 404, 501) or (status == 403 and code in ("locked", "watch_only"))
+
+
 def anonymous_request(url):
     request = QNetworkRequest(QUrl(url))
     request.setTransferTimeout(15000)
@@ -1126,8 +1136,7 @@ class Media(QObject):
         def done(data, error, status, headers):
             if gen != self.generation or not self.client.canGif:
                 return
-            if status in (307, 404):
-                # Switched off a moment ago, or a plugin that no longer has this.
+            if searches_no_longer(status, data):
                 plugin.forget_gifs()
                 return self._search_giphy(kind, params)
             if error or not isinstance(data, bytes):
@@ -1174,13 +1183,17 @@ class Media(QObject):
             items = json.loads(data)["data"]
             if not isinstance(items, list):
                 raise ValueError
-            result = []
-            for item in items[:18]:
-                pic = item["images"]["fixed_height"]["url"]
-                thumb = preview(item["images"]["fixed_height_small"]["url"])
-                if all(giphy_asset(v) for v in (pic, thumb)):
-                    result.append({"url": pic, "thumb": thumb})
         except (ValueError, TypeError, KeyError, RecursionError):
             self._search_failed()
             return
+        result = []
+        for item in items[:18]:
+            try:
+                pic = item["images"]["fixed_height"]["url"]
+                thumb = preview(item["images"]["fixed_height_small"]["url"])
+            except (TypeError, KeyError):
+                # Giphy has not made every GIF in every size.
+                continue
+            if all(giphy_asset(v) for v in (pic, thumb)):
+                result.append({"url": pic, "thumb": thumb})
         self.gifs.emit(result)

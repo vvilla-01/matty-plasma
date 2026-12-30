@@ -74,6 +74,15 @@ class ContractTests(unittest.TestCase):
     def tearDown(self):
         self.p.reset()
 
+    def test_what_changes_while_it_is_asked_is_asked_for_again(self):
+        self.linked()
+        self.api.calls.clear()
+        self.p.refresh()
+        self.p.refreshAccess()
+        self.assertEqual([call[1] for call in self.api.calls], ["/access"])
+        self.api.resolve("/access", {}, "Not found", 404)
+        self.assertTrue(self.p._retry.isActive())
+
     def linked(self):
         self.p.start()
         self.api.resolve("/access", dict(fixture("access"), access="linked", name="Game nights"))
