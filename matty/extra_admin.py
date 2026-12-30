@@ -94,6 +94,22 @@ def made_by_matty(os, browser):
     )
 
 
+def sign_in_words(service):
+    """How somebody signs in, in the words of Matty Android's signInWords."""
+    names = {
+        "": "Email and password",
+        "email": "Email and password",
+        "gitlab": "GitLab",
+        "google": "Google",
+        "office365": "Entra ID",
+        "openid": "OpenID Connect",
+        "saml": "SAML",
+        "ldap": "AD/LDAP",
+        "magic_link": "Magic link",
+    }
+    return names.get(service or "", service)
+
+
 def session_row(s):
     """Never pass tokens, device IDs or unrelated session metadata to the view."""
     props = s.get("props")
@@ -109,12 +125,19 @@ def session_row(s):
     else:
         program = "Matty" if made_by_matty(os, browser) else browser.partition("/")[0].strip()
         device = " · ".join(v for v in (os, program) if v and v != "Unknown") or "Unknown device"
+    at = s.get("last_activity_at") or s.get("create_at")
     return {
         "id": s.get("id"),
         "device": device,
         "pat": pat,
-        "used": short_date(s.get("last_activity_at") or s.get("create_at")),
+        "phone": not pat and os in ("Android", "iOS", "Windows Phone", "BlackBerry"),
+        "at": at,
+        "used": short_date(at),
     }
+
+
+def team_row(t):
+    return {"id": t["id"], "name": t.get("display_name") or t.get("name")}
 
 
 def update_info(data):
@@ -144,13 +167,27 @@ def update_info(data):
     )
 
 
+_DONE = {
+    "activate": "Account reactivated.",
+    "deactivate": "Account deactivated.",
+    "promote": "System admin added.",
+    "demote": "System admin removed.",
+    "mfa": "Two-factor turned off.",
+    "reset": "Reset email sent.",
+    "password": "Password set.",
+    "revoke": "Device signed out.",
+    "revokeAll": "All devices signed out.",
+    "remove": "Removed from the team.",
+}
+
+
 class Admin(QObject):
     notice = Signal(str)
     adminChanged = Signal()
     pluginInstalled = Signal()
     pluginInstalling = Signal()
     adminReady = Signal(str)
-    actionDone = Signal()
+    actionDone = Signal(str)
     adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
     pluginSettings = Property(QObject, lambda self: self._plugin_settings, constant=True)
     streamingBlocks = Property(QObject, lambda self: self._streaming_blocks, constant=True)
@@ -187,7 +224,7 @@ class Admin(QObject):
 
     def _reset_admin(self):
         self._epoch += 1
-        self._admin = {"people": [], "user": {}, "sessions": [], "teams": [], "update": {}}
+        self._admin = {"people": [], "user": {}, "sessions": None, "teams": None, "update": {}}
         self._term = ""
         self._is_admin = False
         self._target = ""
@@ -229,10 +266,13 @@ class Admin(QObject):
 
     @Slot(str)
     def openAdmin(self, user_id=""):
+        # Whoever was asked for last, also while it is still being checked.
+        self._wanted = user_id
         if self._admin.get("checking"):
             return
 
         def checked(user, err, *_):
+            user_id = self._wanted
             self._is_admin = (
                 not err
                 and user
@@ -243,13 +283,14 @@ class Admin(QObject):
             if not self._is_admin:
                 self.notice.emit(err or "Server administration requires a system admin account.")
                 return
-            self.adminReady.emit(user_id)
+            # First of all nothing of whoever was open before.
             if user_id:
                 self.manage(user_id)
             else:
                 self.loadUpdate(False)
                 if not self._update_blocked():
                     self._streaming_blocks.load()
+            self.adminReady.emit(user_id)
             self._request("GET", MM + "/config/client?format=old", config)
 
         def config(data, *_):
@@ -265,10 +306,13 @@ class Admin(QObject):
     def findPeople(self, term):
         if not self._is_admin:
             return
-        self._term = term = term.strip()
-        self._change(people=[], result="Searching…" if term else "")
-        if not term:
-            return
+        self._term = term.strip()
+        self._change(people=[], result="Searching…" if self._term else "")
+        if self._term:
+            self._find()
+
+    def _find(self):
+        term = self._term
 
         def found(data, error, *_):
             if term == self._term:
@@ -276,7 +320,10 @@ class Admin(QObject):
                     []
                     if error
                     else [
-                        {k: row.get(k) for k in ("id", "username", "nickname", "delete_at")}
+                        {
+                            k: row.get(k)
+                            for k in ("id", "username", "nickname", "first_name", "last_name", "delete_at")
+                        }
                         for row in (data or [])
                         if not row.get("is_bot") and key(row.get("id"))
                     ]
@@ -289,54 +336,70 @@ class Admin(QObject):
 
     @Slot(str)
     def manage(self, uid):
-        if not self._is_admin or self._admin.get("saving"):
-            return
+        if self._is_admin and not self._admin.get("saving"):
+            self._read_account(uid)
+
+    @Slot()
+    def readAgain(self):
+        """For what could not be read of an account that is open."""
+        if self._admin["user"] and not self._admin.get("saving") and not self._admin.get("refreshing"):
+            self._read_account(self._target, again=True)
+
+    def _read_account(self, uid, again=False):
+        """What is known of the account stays on screen while it is read again."""
         self._read += 1
         read = self._read
         self._target = uid
-        self._change(user={}, sessions=[], teams=[], error="", loading=False)
+        if not again:
+            # None: not read yet, unlike an empty list.
+            self._change(user={}, sessions=None, teams=None, error="", loading=False, refreshing=False)
+            self._change(sessionsError="", teamsError="")
         if not key(uid):
             return
         if uid == self.api.my_id:
             self._change(error="Open your own profile to edit this account.")
             return
         prefix = f"{MM}/users/{uid}"
-        self._change(loading=True)
+        waiting = {"teams", "sessions"}
+        self._change(**{"refreshing" if again else "loading": True})
 
         def account(user, error, *_):
             if read != self._read:
                 return
             if error or not user or user.get("id") != uid or user.get("is_bot"):
-                self._change(loading=False, error=error or "This account cannot be managed here.")
+                self._change(
+                    user={},
+                    sessions=None,
+                    teams=None,
+                    loading=False,
+                    refreshing=False,
+                    error=error or "This account cannot be managed here.",
+                )
                 return
             fields = ("id", "username", "email", "roles", "auth_service", "mfa_active", "delete_at")
+            fields += ("nickname", "first_name", "last_name", "last_picture_update")
             safe = {k: user.get(k) for k in fields}
             safe["admin"] = "system_admin" in (safe["roles"] or "").split()
             safe["guest"] = "system_guest" in (safe["roles"] or "").split()
             safe["local"] = (safe["auth_service"] or "") in ("", "email")
+            safe["signIn"] = sign_in_words(safe["auth_service"])
             self._change(user=safe, loading=False)
-            self._request("GET", prefix + "/teams", teams)
-            self._request("GET", prefix + "/sessions", sessions)
+            self._request("GET", prefix + "/teams", listed("teams", team_row))
+            self._request("GET", prefix + "/sessions", listed("sessions", session_row))
 
-        def teams(data, error, *_):
-            if read == self._read:
-                if error:
-                    self._change(error=error)
-                else:
-                    self._change(
-                        teams=[
-                            {"id": t["id"], "name": t.get("display_name") or t.get("name")}
-                            for t in (data or [])
-                            if key(t.get("id"))
-                        ]
-                    )
+        def listed(name, row):
+            def answer(data, error, *_):
+                if read != self._read:
+                    return
+                waiting.discard(name)
+                rows = data if isinstance(data, list) else []
+                rows = [row(r) for r in rows if isinstance(r, dict) and key(r.get("id"))]
+                self._change(
+                    **{name: None if error else rows, name + "Error": error or ""},
+                    refreshing=self._admin.get("refreshing", False) and bool(waiting),
+                )
 
-        def sessions(data, error, *_):
-            if read == self._read:
-                if error:
-                    self._change(error=error)
-                else:
-                    self._change(sessions=[session_row(s) for s in (data or []) if s.get("id")])
+            return answer
 
         self._request("GET", prefix, account)
 
@@ -350,6 +413,7 @@ class Admin(QObject):
         if (
             not self._is_admin
             or self._admin.get("saving")
+            or self._admin.get("refreshing")
             or not key(uid)
             or uid != self._target
             or uid == self.api.my_id
@@ -381,9 +445,9 @@ class Admin(QObject):
                 prefix + "/roles",
                 {"roles": roles_for(user["roles"], not user["admin"])},
             )
-        if any(s["id"] == ref and not s["pat"] for s in self._admin["sessions"]):
+        if any(s["id"] == ref and not s["pat"] for s in self._admin["sessions"] or []):
             choices["revoke"] = ("POST", prefix + "/sessions/revoke", {"session_id": ref})
-        if key(ref) and any(t["id"] == ref for t in self._admin["teams"]):
+        if key(ref) and any(t["id"] == ref for t in self._admin["teams"] or []):
             choices["remove"] = ("DELETE", f"{MM}/teams/{ref}/members/{uid}", None)
         if action not in choices:
             self._change(error="This action is unavailable. Reopen the account to check its current state.")
@@ -391,26 +455,33 @@ class Admin(QObject):
         method, path, body = choices[action]
         self._change(saving=True, error="")
 
-        def finished(data, error, *_):
-            self._change(saving=False)
+        def finished(_, error, *_meta):
             if error:
-                self._change(error=error)
-                return
-            self.notice.emit("Account updated.")
-            self.actionDone.emit()
-            self.manage(uid)
-            if self._term:
-                self.findPeople(self._term)
-
-        def result(data, error, *_):
-            if not error and action == "password" and sign_out:
-                self._request(
-                    "POST",
-                    revoke,
-                    lambda d, e, *_: finished(d, f"Password changed. Sign-out failed. {e}" if e else ""),
-                )
+                self._change(saving=False, error=error)
             else:
-                finished(data, error)
+                self.notice.emit(_DONE[action])
+                changed()
+
+        def changed(problem=""):
+            self._change(saving=False, error=problem)
+            self.actionDone.emit(action)
+            if problem:  # Another one from reading the account again would take its place.
+                return
+            self._read_account(uid, again=True)
+            if self._term:
+                self._find()
+
+        def signed_out(_, error, *_meta):
+            if error:
+                changed(f"Password changed. Sign-out failed. {error}")
+            else:
+                finished(None, "")
+
+        def result(_, error, *_meta):
+            if not error and action == "password" and sign_out:
+                self._request("POST", revoke, signed_out)
+            else:
+                finished(None, error)
 
         self._request(method, path, result, body)
 

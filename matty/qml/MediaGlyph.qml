@@ -80,6 +80,12 @@ Loader {
         case "wallet-open": return "M3 8 V6 Q3 4 5 4 H17 V8 M21 12 V8 H3 V18 Q3 20 5 20 H21 V16 M21 12 H16 A2 2 0 1 0 16 16 H21 Z"
         case "security-medium": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M14 10 A2 2 0 1 1 10 10 A2 2 0 1 1 14 10 M12 12 V15"
         case "security-high": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M8.5 11 L11 13.5 15.5 9"
+        case "user": return "M16 8 A4 4 0 1 1 8 8 A4 4 0 1 1 16 8 M4 21 C4 13.5 20 13.5 20 21"
+        case "smartphone": return "M8 2.5 H16 Q18 2.5 18 4.5 V19.5 Q18 21.5 16 21.5 H8 Q6 21.5 6 19.5 V4.5 Q6 2.5 8 2.5 Z M11 18 H13"
+        case "dialog-password": return "M11 12 A4.5 4.5 0 1 1 2 12 A4.5 4.5 0 1 1 11 12 M11 12 H22 V16 M17.5 12 V15"
+        case "system-log-out": return "M14 4 H5 Q3 4 3 6 V18 Q3 20 5 20 H14 M9 12 H21 M17 8 L21 12 17 16"
+        case "action-unavailable": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M5.5 5.5 L18.5 18.5"
+        case "internet-mail": return "M5 5 H19 Q21 5 21 7 V17 Q21 19 19 19 H5 Q3 19 3 17 V7 Q3 5 5 5 Z M3.5 6.5 L12 13 20.5 6.5"
         case "mail-message": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H10 L4 21 V17 Q3 17 3 15 Z M8 9 H16 M8 13 H13"
         default: return ""
         }
