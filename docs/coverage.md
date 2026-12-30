@@ -2,6 +2,11 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.44.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.44.0
+
+- A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
+- **Quote** puts the quote on lines of its own with a blank line below. Before, the answer became part of the quote.
+
 ## Changes in 0.44.0
 
 - Profiles take less room. The level is a small ring beside the name. Point at it, click it or reach it with the remote to read how far the next level is, the rank and the messages that counted.

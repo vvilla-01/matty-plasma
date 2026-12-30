@@ -120,7 +120,8 @@ class ThreadTimeline(unittest.TestCase):
             self.assertIn("Otto", c.posts[2]["replyTo"])
             self.assertEqual(c.posts[3]["replyTo"], "")
             self.assertFalse(c.loading)
-            self.assertEqual(fetch.call_count, 1)
+            # The page is not asked for again, only the thread that no reply on it belongs to.
+            self.assertEqual([call.args[1] for call in fetch.call_args_list[1:]], ["/posts/older/thread"])
 
     def test_inline_replies_interleave_across_pages_live_events_and_cache(self):
         c = self.client

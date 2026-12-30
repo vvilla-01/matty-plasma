@@ -1035,7 +1035,8 @@ def decorate_people(row, users):
         ]
 
 
-def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
+def decorate(post, users, saved, body=None, custom=None, *, link_previews=True, own_words=None):
+    """A post as a row of the chat. Own words are those to draw if its quote is shown elsewhere."""
     p = dict(post)
     p["metadata"] = meta = _mapping(p.get("metadata"))
     p["props"] = props = _mapping(p.get("props"))
@@ -1057,14 +1058,13 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
         p["message"] = p["type"].replace("_", " ")
         p["body"] = markdown(p["message"])
     # The client caches body by the original text. Two identical messages can have different embeds.
-    p["linkCard"], shown = (
-        _preview(p["message"], meta.get("embeds")) if link_previews else ({}, p["message"])
-    )
+    text = p["message"] if own_words is None else own_words
+    p["linkCard"], shown = _preview(text, meta.get("embeds")) if link_previews else ({}, text)
     shown_body = p["body"] if shown == p["message"] else markdown(shown, custom) if shown else ""
     p["parts"] = rich_parts(shown, shown_body, custom)
     p["inlineGifs"] = []
     if "http" in shown.lower() or "/api/v4/files/" in shown or meta.get("embeds"):
-        if not shown.strip() and not p["linkCard"].get("provider"):
+        if not shown.strip() and own_words is None and not p["linkCard"].get("provider"):
             # Some integrations send only an image embed. Always leave a usable fallback.
             previews = inline_gifs("", meta)
             if previews:
@@ -1083,7 +1083,7 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 for item in gifs:
                     if item not in p["inlineGifs"] and len(p["inlineGifs"]) < 8:
                         p["inlineGifs"].append(item)
-    p["largeEmoji"] = emoji_only(p["message"], custom)
+    p["largeEmoji"] = emoji_only(text, custom)
     # A normal message, or the plugin's *_copy fallback, can carry arbitrary
     # props. Only the two canonical types replace their text with an active card.
     p["clip"] = p["plan"] = ""
@@ -1099,7 +1099,10 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
                 ms = str(props.get("villanet_clip_duration_ms") or "")
                 p["clipDuration"] = int(ms) if re.fullmatch("[0-9]{1,10}", ms) else 0
             break
-    p["links"], p["mentionNames"] = message_links(p["parts"])
+    # The links and mentions of a quote count wherever it is shown.
+    p["links"], p["mentionNames"] = message_links(
+        p["parts"] if own_words is None else [{"html": p["body"]}]
+    )
     # The card replaces its matching bare address in the rendered prose.
     # Keep that destination available to remote users, without duplicating
     # a short link or a Markdown link already represented by the same card.
