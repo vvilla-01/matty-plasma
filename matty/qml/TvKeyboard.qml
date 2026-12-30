@@ -191,7 +191,7 @@ C.Popup {
                                 textFormat: Text.PlainText
                                 text: keycap.modelData
                             }
-                            TapHandler { onTapped: {pad.row=strip.index; pad.col=keycap.index; pad.choose(strip.index,keycap.index)} }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: {pad.row=strip.index; pad.col=keycap.index; pad.choose(strip.index,keycap.index)} }
                         }
                     }
                 }

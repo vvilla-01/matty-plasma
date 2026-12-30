@@ -191,12 +191,14 @@ C.Dialog {
                 Accessible.onPressAction: board.play(index)
                 HoverHandler { id: hover }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: {
                         grid.go(tile.index)
                         board.play(tile.index)
                     }
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     acceptedButtons: Qt.RightButton
                     enabled: board.keysOffered
                     onTapped: {

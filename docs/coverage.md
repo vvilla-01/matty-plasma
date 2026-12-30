@@ -14,6 +14,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - The achievements have two new families, for opening the official Matty for Android and the official Matty Plasma. A signed Matty Plasma earns its own on servers that do not verify computers too. See [verification](verification.md#the-achievement-for-the-official-app).
 - Cards in messages show their pictures as buttons and banners, so the server's ready-made announcement of the Matty apps looks as it does in a browser.
 - A GIF you just picked shows at once on servers with Mattermost's image proxy on. Before, a link stood in its place until the next start.
+- A click on a GIF, an emoji, a sound or something in a profile no longer also presses a link or button in the chat behind it.
 - **Server plugins** lists the Matty Plugin under its own name and icon with a short description, whatever the server calls it.
 - An administrator's list of somebody's devices says **Linux · Matty** and **Android · Matty**. A sign-in made with an older version is named that way here too, except one through GitLab, which gets the name at the next sign-in.
 

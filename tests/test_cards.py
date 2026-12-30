@@ -5,11 +5,12 @@ import tempfile
 import time
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QBuffer, QObject, Qt, QTimer
+from PySide6.QtCore import QBuffer, QMetaObject, QObject, Qt, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
@@ -380,6 +381,29 @@ class CardDrawing(unittest.TestCase):
 
         self.run_window(check)
 
+    def test_choosing_an_emoji_leaves_the_card_behind_it_alone(self):
+        def check():
+            self.write(text="\n\n".join([AD] * 6))
+            picker = self.win.findChild(QObject, "chatExpressions")
+            message = self.win.findChild(QObject, "composer")
+            behind = 0
+            with patch.object(self.client, "openPostLink") as opened:
+                for one in self.pictures():
+                    message.setProperty("text", "")
+                    QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
+                    QTest.qWait(400)
+                    self.assertTrue(picker.property("opened"))
+                    QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, one["at"].center().toPoint())
+                    QTest.qWait(400)
+                    behind += bool(message.property("text"))
+                    if picker.property("visible"):
+                        QMetaObject.invokeMethod(picker, "close")
+                        QTest.qWait(400)
+                opened.assert_not_called()
+            self.assertGreater(behind, 0, "No link was behind an emoji")
+
+        self.run_window(check)
+
     @contextmanager
     def server(self, *, have="2", other=b"no picture"):
         """The window signed in to a server that has only the second picture. What it was asked for."""
@@ -536,6 +560,23 @@ class CardDrawing(unittest.TestCase):
             self.assertEqual(third.x(), fourth.x())
 
         self.run_window(check)
+
+
+class Popups(unittest.TestCase):
+    def test_a_click_in_a_popup_stays_there(self):
+        """With the default policy a click also reaches the names, links and buttons in the chat behind it."""
+        policy = "gesturePolicy: TapHandler.ReleaseWithinBounds"
+        for name in (
+            "ExpressionPicker",
+            "ProfileSheet",
+            "Soundboard",
+            "TvEmojiSections",
+            "TvKeyboard",
+            "TvMediaPicker",
+        ):
+            code = (Path(__file__).parents[1] / "matty/qml" / f"{name}.qml").read_text()
+            self.assertGreater(code.count("TapHandler {"), 0, name)
+            self.assertEqual(code.count("TapHandler {"), code.count(policy), name)
 
 
 if __name__ == "__main__":

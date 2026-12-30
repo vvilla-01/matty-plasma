@@ -322,6 +322,7 @@ ExtraSheet {
                 status: sheet.about.presence || ""
                 extra: sheet.activity
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: camera.visible && camera.enabled
                     onTapped: camera.click()
                 }
@@ -386,6 +387,7 @@ ExtraSheet {
                     elide: Text.ElideRight
                 }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     enabled: !bubble.editable && (bubble.expanded || words.truncated)
                     onTapped: bubble.expanded = !bubble.expanded
                 }
@@ -518,6 +520,7 @@ ExtraSheet {
             elide: expanded ? Text.ElideNone : Text.ElideRight
             text: [sheet.person.position, sheet.person.is_bot ? sheet.person.bot_description : ""].filter(Boolean).join("\n")
             TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 enabled: bioToggle.visible
                 onTapped: biography.expanded = !biography.expanded
             }
@@ -738,7 +741,7 @@ ExtraSheet {
                     y: x
                 }
                 HoverHandler { enabled: watchButton.visible && !client.bigscreen; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: watchButton.visible; onTapped: watchButton.click() }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; enabled: watchButton.visible; onTapped: watchButton.click() }
             }
             Item {
                 id: pictureShape

@@ -53,7 +53,7 @@ ListView {
         Accessible.selected: current
         Accessible.focused: lit
         Accessible.onPressAction: rail.choose(modelData.value)
-        TapHandler { onTapped: rail.choose(tab.modelData.value) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rail.choose(tab.modelData.value) }
         HoverHandler { id: hover }
         Rectangle {
             anchors.fill: parent
