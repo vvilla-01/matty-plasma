@@ -8,6 +8,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - The services somebody connected show as small Steam, Twitch and Hytale icons beside their @username. Steam and Twitch open their page, Hytale copies the name. Twitch needs Matty Plugin 4.14.0.
 - While somebody streams, their profile shows the picture of the stream, as far as the server takes previews. A click on it watches.
 - The awards on a profile no longer say how many there are in all.
+- **Plugin settings** has a button under **ntfy** that sends a test with what is entered there, before you save it, and says what ntfy answered. It needs Matty Plugin 4.14.0. See [the guide](guide.md#matty-plugin-settings).
 
 ## Changes in 0.43.0
 
