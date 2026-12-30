@@ -1,8 +1,10 @@
 """Simulated signed-in GIF responses. No third-party requests are made."""
 
 import base64
+import json
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, call, patch
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -14,7 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.formatting import beside_gifs, decorate
-from matty.media import Media, anonymous_request, giphy_asset, image_source
+from matty.media import Media, anonymous_request, giphy_asset, image_source, passed_on
 from matty.network import Transport
 from matty.pictures import moving
 from matty.plugin import BASE, Plugin
@@ -22,6 +24,7 @@ from matty.plugin import BASE, Plugin
 URL = "https://media3.giphy.com/media/xyz123/200.gif?cid=abc"
 SITE = "https://chat.example.org/site"
 PICTURE = BASE + "/picture"
+FIXTURES = Path(__file__).parent / "fixtures/plugin"
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
 # One that moves, and one that doesn't.
 WEBP = base64.b64decode(
@@ -37,6 +40,7 @@ STILL = base64.b64decode(
 class Client(QObject):
     sessionEnded = Signal()
     prefs = Signal()
+    feedback = Signal(str)
 
 
 class ChatGifs(unittest.TestCase):
@@ -233,6 +237,7 @@ class ChatGifs(unittest.TestCase):
         self.c.plugin = Plugin(self.c.api)
         self.addCleanup(self.c.plugin.reset)
         self.c.plugin._access = {"access": "letIn", "contract": 4, "pictures": {"except": list(left)}}
+        self.c.plugin._gif_search = False
         return self.c.api.request
 
     def test_the_servers_own_copy_comes_first(self):
@@ -326,27 +331,34 @@ class ChatGifs(unittest.TestCase):
                 self.assertFalse(self.m.pending or self.c.req.called or self.m.http.get.called)
 
     def test_a_search_is_nothing_anybody_posted(self):
-        ask = self.keeping()
         thumb = "https://media3.giphy.com/media/xyz123/100.gif?cid=abc"
+        # Through Mattermost's image proxy while it is on and nothing is kept, and otherwise from GIPHY.
+        self.c.imageProxyEnabled = True
         key = self.m.searchKey(thumb)
         self.assertEqual(key, "search:" + thumb)
-        # Through Mattermost's image proxy while it is on, and otherwise from GIPHY.
-        self.c.imageProxyEnabled = True
+        ask = self.keeping("giphy.com")
         self.m.image(key)
         self.assertEqual(self.c.req.call_args.args[:2], ("GET", "/image?url=" + quote(thumb, safe="")))
         self.c.req.call_args.args[2](GIF, "", 200, {})
         self.assertIn(key, self.m.cache)
         self.m.clear()
         self.c.req.reset_mock()
-        self.c.imageProxyEnabled = False
         self.m.http = Mock()
         self.m.http.get.return_value.header.return_value = 0
-        self.m.image(key)
-        self.assertEqual(self.m.http.get.call_args.args[0].url().toString(), thumb)
-        self.assertIn(key, self.m.pending)
-        ask.assert_not_called()
-        self.c.req.assert_not_called()
+        for proxy, sites in ((False, ("giphy.com",)), (False, ()), (True, ())):
+            # A web server set up for the copies would have Matty Plugin answer for the image proxy,
+            # and keep what nobody posted.
+            ask = self.keeping(*sites)
+            self.c.imageProxyEnabled = proxy
+            self.m.http.get.reset_mock()
+            self.m.image(key)
+            self.assertEqual(self.m.http.get.call_args.args[0].url().toString(), thumb)
+            self.assertIn(key, self.m.pending)
+            self.m.clear()
+            ask.assert_not_called()
+            self.c.req.assert_not_called()
         # Nothing but GIPHY's, and nothing at all once remote GIFs are off.
+        self.m.http.get.reset_mock()
         for address in (
             "",
             "https://media.example.org/a.gif",
@@ -358,7 +370,215 @@ class ChatGifs(unittest.TestCase):
         self.c.settings["remoteGifs"] = False
         self.c.prefs.emit()
         self.assertFalse(self.m.searchKey(thumb) or self.m.image(key) or self.m.pending)
-        self.assertEqual(self.m.http.get.call_count, 1)
+        self.m.http.get.assert_not_called()
+
+    def searching(self):
+        """A Matty Plugin that asks GIPHY itself, as well as keeping copies."""
+        ask = self.keeping()
+        self.told({"access": "letIn", "contract": 4, "pictures": {"except": []}, "gifSearch": True})
+        ask.reset_mock()
+        self.c.canGif, self.c._giphy = True, "the-key"
+        self.m.http = Mock()
+        self.m.http.get.return_value.header.return_value = 0
+        self.m.http.get.return_value.bytesAvailable.return_value = 0
+        self.found, self.failed = Mock(), Mock()
+        self.m.gifs.connect(self.found)
+        self.m.gifsFailed.connect(self.failed)
+        return ask
+
+    def told(self, data, error="", status=200):
+        """What the plugin answers when it is asked what it does."""
+        self.c.plugin.refresh()
+        asked = [c.args for c in self.c.api.request.call_args_list if c.args[1] == BASE + "/access"]
+        asked[-1][2](data, error, status, {})
+
+    def answered(self, code, body=b""):
+        """GIPHY itself answers this computer."""
+        reply = self.m.http.get.return_value
+        reply.error.return_value.value = 0
+        reply.property.return_value = None
+        reply.attribute.return_value = code
+        reply.readAll.return_value = body
+        reply.finished.connect.call_args_list[-1].args[0]()
+
+    def test_the_server_searches_in_this_computers_place(self):
+        ask = self.searching()
+        self.c.imageProxyEnabled = True
+        self.m.searchGif("tired cat")
+        method, path, answer = ask.call_args.args
+        self.assertEqual((method, urlsplit(path).path), ("GET", BASE + "/gifs/search"))
+        self.assertEqual(
+            parse_qs(urlsplit(path).query),
+            {"api_key": ["the-key"], "q": ["tired cat"], "rating": ["g"], "limit": ["18"]},
+        )
+        answer((FIXTURES / "gifs-search.json").read_bytes(), "", 200, {})
+        posted = "https://media2.giphy.com/media/v1.Y2lkPTc5/JIX9t2j0ZTN9S/200.gif?rid=200.gif"
+        thumb = "https://media2.giphy.com/media/v1.Y2lkPTc5/JIX9t2j0ZTN9S/100.gif?rid=100.gif"
+        self.found.assert_called_once_with([{"url": posted, "thumb": thumb}])
+        # The previews come the same way, and are no copies.
+        key = self.m.searchKey(thumb)
+        self.assertEqual(self.m.image(key), "")
+        method, path, answer = ask.call_args.args
+        self.assertEqual((method, urlsplit(path).path), ("GET", BASE + "/gifs/picture"))
+        self.assertEqual(parse_qs(urlsplit(path).query), {"url": [thumb]})
+        self.assertEqual(ask.call_args.kwargs, {"raw": True, "media": True})
+        answer(GIF, "", 200, {"cache-control": "private, max-age=3600"})
+        self.assertEqual(self.m.cache[key], image_source(GIF))
+        self.m.searchGif("")
+        self.assertEqual(urlsplit(ask.call_args.args[1]).path, BASE + "/gifs/trending")
+        self.m.http.get.assert_not_called()
+        self.c.req.assert_not_called()
+
+    def test_a_refused_search_is_not_taken_to_giphy(self):
+        ask = self.searching()
+        busy = "Too many GIFs are being loaded right now. Try again in a moment."
+        for answer, said in (
+            (({"error": busy}, busy, 503, {}), busy),
+            (({}, "This server can't reach GIPHY.", 502, {}), "This server can't reach GIPHY."),
+            ((None, "Connection timed out.", 0, {}), "Connection timed out."),
+            ((None, "", 204, {}), "GIFs aren't loading. Try again."),
+        ):
+            self.failed.reset_mock()
+            self.m.searchGif("cat")
+            ask.call_args.args[2](*answer)
+            self.failed.assert_called_once_with(said)
+        # Nor is a preview, whatever is said of it.
+        key = self.m.searchKey("https://media3.giphy.com/media/xyz123/100.gif")
+        for status in (0, 307, 404, 503):
+            self.m.image(key)
+            ask.call_args.args[2](None, "No", status, {})
+            self.assertFalse(self.m.pending or self.m.cache)
+        self.m.http.get.assert_not_called()
+        self.c.req.assert_not_called()
+        # An answer that nobody waits for any more says nothing.
+        self.failed.reset_mock()
+        self.m.searchGif("cat")
+        late = ask.call_args.args[2]
+        self.c.settings["remoteGifs"] = False
+        self.c.prefs.emit()
+        late({}, "Busy", 503, {})
+        late((FIXTURES / "gifs-search.json").read_bytes(), "", 200, {})
+        self.failed.assert_not_called()
+        self.assertNotIn(call([{"url": URL}]), self.found.call_args_list)
+
+    def test_a_server_that_no_longer_searches(self):
+        for status, code in ((307, ""), (404, ""), (501, ""), (403, "locked"), (403, "watch_only")):
+            ask = self.searching()
+            self.m.searchGif("tired cat")
+            ask.call_args.args[2]({"code": code}, "HTTP " + str(status), status, {})
+            asked = self.m.http.get.call_args.args[0]
+            self.assertEqual(asked.url().host(), "api.giphy.com")
+            self.assertFalse(asked.hasRawHeader("Authorization"))
+            self.failed.assert_not_called()
+            # What it finds comes from there too, until the server says otherwise.
+            ask.reset_mock()
+            self.m.image(self.m.searchKey("https://media3.giphy.com/media/xyz123/100.gif"))
+            ask.assert_not_called()
+            self.assertEqual(self.m.http.get.call_args.args[0].url().host(), "media3.giphy.com")
+            # It says so once it runs again.
+            self.told({"access": "letIn", "contract": 4, "gifSearch": True})
+            self.m.http.get.reset_mock()
+            self.m.searchGif("tired cat")
+            self.assertEqual(urlsplit(ask.call_args.args[1]).path, BASE + "/gifs/search")
+            self.m.http.get.assert_not_called()
+            self.m.clear()
+
+    def test_a_server_that_has_not_said_yet_is_asked(self):
+        self.searching()
+        plugin = self.c.plugin
+        for tell in (
+            lambda: None,
+            lambda: self.told({}, "Busy", 503),
+            lambda: self.told(None, "Timed out", 0),
+        ):
+            plugin.reset()
+            tell()
+            self.c.api.request.reset_mock()
+            self.m.http.get.reset_mock()
+            self.m.searchGif("cat")
+            self.assertEqual(urlsplit(self.c.api.request.call_args.args[1]).path, BASE + "/gifs/search")
+            self.m.http.get.assert_not_called()
+        # Having heard that there is no plugin, or no such thing in it, nobody needs to ask it.
+        for answer in (
+            ({}, "Not found", 404),
+            ({}, "Disabled", 501),
+            ({"access": "letIn", "contract": 4},),
+        ):
+            plugin.reset()
+            self.told(*answer)
+            self.c.api.request.reset_mock()
+            self.m.searchGif("cat")
+            self.c.api.request.assert_not_called()
+            self.assertEqual(self.m.http.get.call_args.args[0].url().host(), "api.giphy.com")
+        # Another sign-in has heard nothing yet.
+        plugin.reset()
+        self.assertTrue(plugin.searches_gifs)
+
+    def test_a_gif_without_a_preview_is_left_out(self):
+        ask = self.searching()
+        whole = json.loads((FIXTURES / "gifs-search.json").read_text())
+        bare = json.loads(json.dumps(whole["data"][0]))
+        del bare["images"]["fixed_height_small"]
+        self.m.searchGif("cat")
+        ask.call_args.args[2](json.dumps({"data": [bare, None, *whole["data"]]}).encode(), "", 200, {})
+        self.assertEqual(len(self.found.call_args.args[0]), 1)
+        self.failed.assert_not_called()
+
+    def test_giphys_own_failure_is_said(self):
+        self.searching()
+        self.told({"access": "letIn", "contract": 4})
+        said = Mock()
+        self.c.feedback.connect(said)
+        for code, body in ((429, b"{}"), (200, b"<html>"), (200, b'{"data": {}}')):
+            self.failed.reset_mock()
+            self.m.searchGif("cat")
+            self.answered(code, body)
+            self.failed.assert_called_once_with("Giphy search failed.")
+            said.assert_called_with("Giphy search failed.")
+        self.found.assert_not_called()
+
+    def test_only_giphys_addresses_are_taken_from_the_server(self):
+        gif = "https://media0.giphy.com/a.gif"
+        route = "/site" + BASE + "/gifs/picture?url="
+        self.assertEqual(passed_on(route + quote(gif, safe="")), gif)
+        for address in (
+            None,
+            7,
+            "",
+            gif,
+            "https://example.org" + route + quote(gif, safe=""),
+            "/site/api/v4/image?url=" + quote(gif, safe=""),
+            route + quote(gif, safe="") + "&url=" + quote(gif, safe=""),
+            route,
+            route.replace("url=", "u=") + quote(gif, safe=""),
+            route + "%ff",
+        ):
+            self.assertEqual(passed_on(address), "", address)
+        ask = self.searching()
+        self.m.searchGif("cat")
+        answer = (FIXTURES / "gifs-search.json").read_text()
+        for real, other in (
+            ("media2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F100.gif", "example.org%2F100.gif"),
+            ("https://media2.giphy.com/media", "https://example.org/media"),
+        ):
+            self.assertIn(real, answer)
+            self.found.reset_mock()
+            ask.call_args.args[2](answer.replace(real, other).encode(), "", 200, {})
+            self.found.assert_called_once_with([])
+
+    def test_who_asks_giphy(self):
+        self.searching()
+        plugin = self.c.plugin
+        self.assertTrue(plugin.searches_gifs)
+        for word in (None, False, "yes", 1):
+            self.told({"access": "letIn", "contract": 4, "gifSearch": word})
+            self.assertFalse(plugin.searches_gifs)
+        self.told({"access": "letIn", "contract": 4, "gifSearch": True})
+        # A server that refuses this copy of Matty says so to a search as well.
+        plugin._refusal = "app_unverified"
+        self.assertTrue(plugin.searches_gifs)
+        self.c.api.token = ""
+        self.assertFalse(plugin.searches_gifs)
 
     def test_only_a_public_key_is_loaded_from_its_site(self):
         self.m.http = Mock()

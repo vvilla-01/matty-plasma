@@ -1000,6 +1000,28 @@ class SessionTests(unittest.TestCase):
         c._alert(dict(post, id="new6"), elsewhere)
         self.assertEqual((heard, len(asked)), ([True, False], 3))
 
+    def test_a_plugin_that_starts_again_is_asked_what_it_does(self):
+        self.login()
+        account = self.client._active
+        asked = self.enterContext(patch.object(account.plugin, "refreshAccess"))
+        ours = {"id": "ceo.villa.matty", "version": "4.14.0"}
+        for manifest in (ours, json.dumps(ours)):
+            asked.reset_mock()
+            account._event("plugin_enabled", {"manifest": manifest})
+            asked.assert_called_once_with()
+        asked.reset_mock()
+        for event, data in (
+            ("plugin_enabled", {"manifest": {"id": "com.example.other"}}),
+            ("plugin_enabled", {"manifest": None}),
+            ("plugin_enabled", {}),
+            ("plugin_disabled", {"manifest": ours}),
+        ):
+            account._event(event, data)
+        account.panel_running = False
+        account._event("plugin_enabled", {"manifest": ours})
+        account.panel_running = True
+        asked.assert_not_called()
+
     def test_inline_notification_opens_channel_and_replies_in_thread(self):
         self.login()
         c = self.client
