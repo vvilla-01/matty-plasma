@@ -1531,6 +1531,11 @@ class Client(QObject):
         QGuiApplication.clipboard().setText(text)
         self.feedback.emit("Code copied.")
 
+    @Slot(str)
+    def copyName(self, name):
+        QGuiApplication.clipboard().setText(name)
+        self.feedback.emit("Copied to clipboard")
+
     @Slot(str, str)
     def copyDestination(self, post, target):
         row = next((p for p in self._posts if p.get("id") == post), None)

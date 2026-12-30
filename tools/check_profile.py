@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from test_banner import GIF, VERSION
 
 from matty.__main__ import main
+from matty.looks import rank
 from matty.plugin import _query
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -176,8 +177,8 @@ def run(*_):
         focused("profileAdmin", Qt.Key_Up)
 
     def guest_actions():
-        # Message, Mention and Manage side by side, two activity controls
-        # and two lines of awards.
+        # The services and the level, Message, Mention and Manage side by side,
+        # the live card and two lines of awards.
         uid = "mara"
         plugin._snapshot["people"][uid] = {"live": "demo-stream"}
         plugin._snapshot["streams"] = [{"handle": "demo-stream", "source": "twitch", "twitchLogin": uid}]
@@ -186,12 +187,18 @@ def run(*_):
             "game": "Hades II",
             "url": "https://steamcommunity.com/profiles/12345678901234567",
         }
-        plugin._accounts = {"steam": {"on": True}, "people": {uid: {"steam": steam}}}
+        plugin._accounts = {
+            "steam": {"on": True},
+            "twitch": {"on": True},
+            "people": {uid: {"steam": steam, "twitch": {"login": uid}}},
+        }
         rows = [{"title": "Champion", "kind": "months", "gold": [f"2026-{i:02}" for i in range(7, 0, -1)]}]
         rows.extend({"title": f"Achievement {i}", "rank": i} for i in range(1, 10))
         plugin._boards = {"people": {uid: {"rows": rows}}}
         plugin.cardsChanged.emit()
         qml("ui.profile({id:'mara',username:'mara',first_name:'Mara',status:'online'})")
+        plugin._rank = {uid: rank({"level": 7, "levelXP": 125, "nextXP": 295, "rank": 4, "messages": 1})}
+        plugin._people_updated()
         QTest.qWait(350)
         focused("profileMessage")
         focused("profileMention", Qt.Key_Right)
@@ -199,8 +206,15 @@ def run(*_):
         focused("profileMention", Qt.Key_Left)
         focused("watchProfile", Qt.Key_Down)
         focused("profileMention", Qt.Key_Up)  # the column is kept past the short rows
+        # The services and the level, on the line of the name.
+        focused("profileLink-twitch", Qt.Key_Up)
+        focused("profileLink-steam", Qt.Key_Left)
+        focused("profileLink-twitch", Qt.Key_Right)
+        focused("profileLevel", Qt.Key_Right)
+        assert win.activeFocusItem().property("telling")
+        focused("profileLink-twitch", Qt.Key_Left)
+        focused("profileMention", Qt.Key_Down)
         focused("watchProfile", Qt.Key_Down)
-        focused("profileSteam", Qt.Key_Down)
         ranks = win.findChild(QObject, "profileRanks")
         words = win.findChild(QObject, "awardWords")
         across = ranks.property("across")
@@ -218,7 +232,7 @@ def run(*_):
         award(1, Qt.Key_Down)  # from Mention, the second of its row
         award(0, Qt.Key_Left)
         award(0, Qt.Key_Left)
-        focused("profileSteam", Qt.Key_Up)
+        focused("watchProfile", Qt.Key_Up)
         award(0, Qt.Key_Down)
         for i in range(1, across):
             award(i, Qt.Key_Right)

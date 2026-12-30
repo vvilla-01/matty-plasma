@@ -15,7 +15,14 @@ Item {
         const chosen = ui.onDark(ui.bg) ? look.accentOnDark : look.accentOnLight
         return chosen || ui.accent
     }
-    readonly property var rank: { const revision = plugin.peopleRevision; return person.id ? plugin.rankCard(person.id) : ({}) }
+    readonly property var rank: {
+        const revision = plugin.peopleRevision
+        if (!person.id) return {}
+        const card = plugin.rankCard(person.id)
+        if (card.level !== undefined) return card
+        const listed = ui.levelOf(person)
+        return listed < 0 ? {} : {level: listed}
+    }
     readonly property bool canSetBanner: mine && plugin.bannersAvailable && !client.me?.is_bot
                                            && !(client.me?.roles || "").split(" ").includes("system_guest")
     readonly property var activity: {

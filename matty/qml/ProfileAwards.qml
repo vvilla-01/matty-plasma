@@ -18,8 +18,6 @@ Item {
     signal reading(Item square)
     readonly property string text: records.map(r => r.says).join("\n")
     readonly property real unit: ui.scale
-    // Three months won are three awards. Their own biggest fan isn't one of theirs.
-    readonly property int held: records.reduce((n, r) => n + (r.fan ? 0 : r.count), 0)
     // By its key, so that the records can change while one is chosen.
     property string chosen: ""
     readonly property int current: Math.max(0, records.findIndex(r => r.key === chosen))
