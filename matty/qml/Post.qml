@@ -310,6 +310,7 @@ Item {
                         }
                         readonly property int tileIndex: key ? row.galleryFiles.findIndex(f => f.gif && f.preview === key) : -1
                         path: tileIndex < 0 ? key : ""
+                        marked: true
                         readonly property bool decoded: !!path && gifReady
                         onDecodedChanged: row.scheduleGifUpdate()
                         onTileIndexChanged: row.scheduleGifUpdate()

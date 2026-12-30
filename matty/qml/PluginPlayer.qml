@@ -382,6 +382,12 @@ Item {
                 fillMode: VideoOutput.PreserveAspectFit
             }
             PlayerFallback { anchors.fill: parent; sink: video.videoSink }
+            EndPicture {
+                objectName: "clipEndPicture"
+                anchors.fill: parent
+                shown: root.player.resting
+                source: root.player.poster
+            }
             QQC.BusyIndicator {
                 anchors.centerIn: parent
                 running: root.player.active && !root.player.ready && !root.player.error
