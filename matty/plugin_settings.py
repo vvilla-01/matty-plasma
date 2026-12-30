@@ -1,8 +1,9 @@
 """Matty Plugin's own settings, for system administrators.
 
 The plugin describes each setting and checks each change. Edits stay here until
-they are saved, and only the edited settings are sent. A saved password never
-leaves the server: this page only learns that there is one.
+they are saved, and only the edited settings are sent. A test is the exception:
+it sends the open section's edits to try them out, and saves nothing. A saved
+password never leaves the server: this page only learns that there is one.
 """
 
 import re
