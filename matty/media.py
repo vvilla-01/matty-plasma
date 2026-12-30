@@ -76,6 +76,8 @@ MINIATURES = 1024
 # proxy, or only as the copy that Matty Plugin keeps. A result of the GIF search
 # comes the first or the second way.
 EXTERNAL = ("public:", "proxy:", "copy:", "search:")
+# Pictures that Matty Plugin has for the cards of its announcements. Anybody may read them.
+ANNOUNCED = "/plugins/ceo.villa.matty/static/announce/"
 _still_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="matty-still")
 
 
@@ -392,6 +394,19 @@ class Media(QObject):
         ):
             return "public:" + url
         return "copy:" + url if self._keeps_copy(url) else ""
+
+    @Slot(str, result=str)
+    def cardKey(self, url):
+        """The same for a picture in a card, which can also be one that Matty Plugin has for announcements."""
+        api = self.client.api
+        if url and api.my_id and not (api.demo or api.offline):
+            for root in (api.base + ANNOUNCED, ANNOUNCED):
+                if url.startswith(root) and re.fullmatch("[0-9a-f]{16}", ident := url[len(root) :]):
+                    return "announce/" + ident
+        # From another site only a GIF is drawn, so nothing else is asked for. That keeps the address of
+        # another server of the user's from this one, too.
+        key = self.gifKey(url)
+        return "" if key.startswith(EXTERNAL) and not re.search(r"\.gif(?:[?#]|$)", key, re.I) else key
 
     @Slot(str, result=str)
     def searchKey(self, url):
@@ -778,6 +793,7 @@ class Media(QObject):
                 self._next_still()
             return ""
         if not external and not re.fullmatch(
+            r"announce/[0-9a-f]{16}|"
             r"(?:users|files|emoji|teams)/[a-zA-Z0-9]+(?:/(?:preview|thumbnail|image))?(?:\?_=\d+)?",
             key,
         ):
@@ -788,6 +804,9 @@ class Media(QObject):
 
         def fetch(path, whole=False):
             callback = partial(got, whole=whole)
+            if key.startswith("announce/"):
+                path = ANNOUNCED + key.removeprefix("announce/")
+                return self.client.api.request("GET", path, callback, raw=True, media=True)
             return self.client.req("GET", "/" + path, callback, raw=True, media=True)
 
         def got(data, error, status=0, headers=None, whole=False):

@@ -3,11 +3,12 @@
 import html
 import json
 import re
+from functools import lru_cache
 from itertools import takewhile
 from urllib.parse import parse_qs, urlsplit
 
 from PySide6.QtCore import QRegularExpression
-from PySide6.QtGui import QTextDocument, QTextDocumentFragment
+from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat
 
 from .clip_cards import SHARE_ID
 from .composer import POST_PATH, TAG_NAME, TOKENS, units
@@ -74,23 +75,69 @@ def _token(match, custom, people=True):
     return match[0]
 
 
-# The text and the address of a picture. The title that can follow is not shown anywhere.
+# What can follow an address: a title, which is not shown anywhere.
+_TITLE = r"""(?:\s++(?:"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+'|\([^()]*+\)))?\s*+\)"""
+# A picture with its words, its address and its size, which Mattermost writes as "=300x100", "=300"
+# or "=x100". It can be all there is in a link, and then where that leads follows it.
 _PICTURE = re.compile(
-    r"!\[([^\[\]]*)\]\((https?://[^\s)]++)"
-    r"""(?:\s++(?:"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+'|\([^()]*+\)))?\s*+\)"""
+    r"(?P<open>\[)?!\[(?P<name>(?:[^\[\]\n]|\n(?![ \t]*\n))*+)\]\((?P<url>https?://[^\s)]{1,4096}+)"
+    r"(?:\s++=(?P<width>\d{1,4})?(?:x(?P<height>\d{1,4})?)?(?=[\s)]))?"
+    + _TITLE
+    + r"(?(open)\]\((?P<link>https?://[^\s)]{1,4096}+)"
+    + _TITLE
+    + ")"
 )
+# What Qt reads in place of a picture: a link with the number of it. Nobody writes these characters.
+_MARK, _DRAWN = "\ufdd2", "\ufdd3"
+_LINKED = f"[{_MARK}%d{_MARK}](matty:picture)"
+_NUMBER = re.compile(f"{_MARK}([0-9]+){_MARK}")
+_IN_CODE = re.compile(rf"\[{_NUMBER.pattern}\]\(matty:picture\)")
+_IN_BODY = re.compile(rf'<a href="matty:picture"([^>]*>(?:<[^>]*>)*){_NUMBER.pattern}')
+
+
+def _marked(text):
+    """The text with a mark for each picture, and the pictures."""
+    pictures = []
+    if "![" in text:
+
+        def mark(match):
+            pictures.append(match)
+            return _LINKED % (len(pictures) - 1)
+
+        text = _PICTURE.sub(mark, text.replace(_MARK, "").replace(_DRAWN, ""))
+    return text, pictures
+
+
+def _name(picture):
+    return " ".join(picture["name"].split()) or "Image"
+
+
+def _unmarked(body, pictures):
+    """The same body with a link for each picture, named with its words. In a link it is that link.
+
+    Markdown has found out by now what is code, and there a picture is what its writer wrote."""
+    if not pictures:
+        return body
+
+    def link(match):
+        picture = pictures[int(match[2])]
+        address = html.escape(picture["link"] or picture["url"])
+        return f'<a href="{address}"{match[1]}{html.escape(_name(picture))}'
+
+    body = _IN_CODE.sub(lambda m: html.escape(pictures[int(m[1])][0]), body)
+    return _IN_BODY.sub(link, body)
 
 
 def _document(text, dialect=QTextDocument.MarkdownFeature.MarkdownDialectGitHub):
-    # No raw HTML and no image sources. Even reference-style images must not cause
-    # a request from a TextEdit, so remove all images from the parsed document.
-    text = _PICTURE.sub(lambda m: f"[{m[1] or 'Image'}]({m[2]})", text)
+    # No raw HTML.
     doc = QTextDocument()
     doc.setMarkdown(text, dialect | QTextDocument.MarkdownFeature.MarkdownNoHTML)
     return doc
 
 
 def _body(doc):
+    # And no image sources. Even reference-style images must not cause a request from a TextEdit,
+    # so remove all images from the parsed document.
     body = doc.toHtml().split("<body", 1)[-1].partition(">")[2].split("</body>", 1)[0]
     body = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
     return re.sub(r"margin-(top|bottom):[\d.]+px;", r"margin-\1:0px;", body)
@@ -99,8 +146,8 @@ def _body(doc):
 def markdown(text, custom=None, tables=None):
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT] + "…"
-    text = TOKENS.sub(lambda match: _token(match, custom), (tables or Tables()).limit(text))
-    return _body(_document(text))
+    text, pictures = _marked((tables or Tables()).limit(text))
+    return _unmarked(_body(_document(TOKENS.sub(lambda match: _token(match, custom), text))), pictures)
 
 
 # Markdown takes this for white space around emphasis, but not in front of a block. A line that
@@ -120,9 +167,13 @@ def _lines(text):
 def one_line(text):
     """The words of a text with inline Markdown, for a label that cuts off what does not fit."""
     text = text.strip()
-    joined = " ".join(filter(None, _lines(text[:MAX_LINE])))
+    joined, pictures = _marked(" ".join(filter(None, _lines(text[:MAX_LINE]))))
     doc = _document(TOKENS.sub(lambda match: _token(match, None, False), _FLAT + joined), _INLINE)
-    words = " ".join(doc.toPlainText().replace("\ufffc", " ").split())
+    words = doc.toPlainText().replace("\ufffc", " ")
+    if pictures:
+        words = _IN_CODE.sub(lambda m: pictures[int(m[1])][0], words)
+        words = _NUMBER.sub(lambda m: _name(pictures[int(m[1])]), words)
+    words = " ".join(words.split())
     return words + "…" if len(text) > MAX_LINE else words
 
 
@@ -133,8 +184,9 @@ def inline_markdown(text, custom=None):
     lines = _lines(text)
     if len(lines) > MAX_LINES:
         lines[MAX_LINES:] = [" ".join(lines[MAX_LINES:])]
-    text = "  \n".join(_FLAT + line for line in lines)
+    text, pictures = _marked("  \n".join(_FLAT + line for line in lines))
     body = _body(_document(TOKENS.sub(lambda match: _token(match, custom, False), text), _INLINE))
+    body = _unmarked(body, pictures)
 
     def link(match):
         if match[1].startswith("matty-emoji:") or is_link(html.unescape(match[1])):
@@ -787,6 +839,136 @@ def beside_gifs(text, ready):
     return _GIF_TOKEN.sub(omit, text).strip()
 
 
+# How many pictures the cards of one message can show.
+CARD_PICTURES = 20
+# In a list Qt needs far more time for each of them.
+MAX_BREAKS = 1000
+_BREAK = re.compile(
+    r"(?m)(?P<fence>^[ \t]{0,3}(?P<mark>`{3,}+|~{3,}+)[^\n]*\n[\s\S]*?"
+    r"(?:^[ \t]{0,3}(?P=mark)[`~]*[ \t]*(?:\n|$)|\Z))|(?<=[^ \t\n])[ \t]*+\\?\n(?=[^\n])"
+    rf"(?P<pictures>(?=(?:{_IN_CODE.pattern}[ \t]*)++$))?"
+)
+_PICTURES = re.compile(rf"\s*(?:{_NUMBER.pattern}\s*)+")
+_ROW = re.compile(rf"<(p|h[1-6])\b[^>]*>(?:<span[^>]*>)?{_DRAWN}([0-9 ]+){_DRAWN}(?:</span>)?</\1>")
+
+
+def _in_lines(text):
+    """Read the Markdown of a card. Each of its lines begins a new one, as in Mattermost."""
+
+    def read(line_break):
+        def between(match):
+            if match["fence"]:
+                return match[0]
+            # A line of pictures stands alone, also right below a list.
+            return line_break if match["pictures"] is None else "\n\n"
+
+        return _document(_BREAK.sub(between, text))
+
+    def blocks(doc):
+        block = doc.begin()
+        while block.isValid():
+            yield block.position(), "".join(block.text().split()), block.textList() is not None
+            block = block.next()
+
+    plain = read("\n")
+    items = list(blocks(plain))
+    if not any(listed for _, _, listed in items):
+        return read("  \n")
+    if text.count("\n") > MAX_BREAKS:
+        return plain
+    # Qt takes a new line in a list for a new item of it. The text without them tells which are items.
+    doc = read("  \n")
+    lines, joins = blocks(doc), []
+    for _, whole, listed in items:
+        _, found, _ = next(lines, (0, "", False))
+        while len(found) < len(whole):
+            position, more, _ = next(lines, (0, None, False))
+            if more is None:
+                return plain
+            found += more
+            if listed:
+                joins.append(position)
+        if found != whole:
+            return plain
+    cursor = QTextCursor(doc)
+    cursor.beginEditBlock()
+    for position in joins:
+        # One character takes the place of another, so the other positions stay right.
+        cursor.setPosition(position)
+        cursor.deletePreviousChar()
+        cursor.insertText("\u2028")
+    cursor.endEditBlock()
+    return doc
+
+
+def _draw(doc, pictures, room):
+    """Set apart the lines with nothing but pictures, for as many as there is room for."""
+    block = doc.begin()
+    while block.isValid():
+        text = block.text()
+        if _MARK in text and _PICTURES.fullmatch(text) and not block.textList():
+            numbers = _NUMBER.findall(text)
+            cursor = QTextCursor(block)
+            quoted = block.blockFormat().hasProperty(QTextFormat.Property.BlockQuoteLevel)
+            if len(numbers) <= room and not quoted and not cursor.currentTable():
+                room -= len(numbers)
+                cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+                cursor.insertText(_DRAWN + " ".join(numbers) + _DRAWN, QTextCharFormat())
+        block = block.next()
+
+
+@lru_cache(maxsize=256)
+def card_parts(text, room=CARD_PICTURES):
+    """The text of a card in order: its words as HTML, and the pictures on lines of their own.
+
+    A line with more pictures than there is room for stays text, with a link for each."""
+    if not text.strip():
+        return ()
+    if len(text) > MAX_TEXT:
+        text = text[:MAX_TEXT] + "…"
+    text, pictures = _marked(Tables().limit(text))
+    doc = _in_lines(TOKENS.sub(lambda match: _token(match, None), text))
+    if pictures and room > 0:
+        _draw(doc, pictures, room)
+    parts = []
+    pieces = _ROW.split(_body(doc)) if pictures else [_body(doc)]
+    for i, piece in enumerate(pieces):
+        if i % 3 == 0 and re.sub(r"<(?!hr\b)[^>]*>", "", piece).strip():
+            parts.append({"html": _unmarked(piece, pictures)})
+        elif i % 3 == 2:
+            parts.append({"pictures": [_shown(pictures[int(number)]) for number in piece.split()]})
+    return tuple(parts)
+
+
+def _shown(picture):
+    return {
+        "name": _name(picture),
+        "url": picture["url"],
+        "link": picture["link"] or "",
+        "width": int(picture["width"] or 0),
+        "height": int(picture["height"] or 0),
+    }
+
+
+def card_words(text):
+    """The words of a card alone, with a link for each picture."""
+    return "".join(part["html"] for part in card_parts(text, 0))
+
+
+def _card_links(cards):
+    """Where the links in the cards of a post lead, for the keyboard and the remote."""
+    for card in cards:
+        yield from (card["title_link"], card["author_link"])
+        main = card["text"] or ("" if card["title"] else card["fallback"])
+        texts = [(card["pretext"], 0), (main, card["room"])]
+        for text, room in (*texts, *((field["value"], 0) for field in card["fields"])):
+            # Every address that opens has one of these.
+            if "/" in text or "www." in text:
+                for part in card_parts(text, room):
+                    yield from (html.unescape(url) for url in _ANCHOR.findall(part.get("html", "")))
+                    yield from (one["link"] or one["url"] for one in part.get("pictures", ()))
+
+
 def _mapping(value):
     return value if isinstance(value, dict) else {}
 
@@ -798,7 +980,7 @@ def _rows(value, limit):
 
 def _attachments(value):
     """The cards of an integration, or of any member who writes the same into a message."""
-    left, tables = 2 * MAX_TEXT, Tables()
+    left, room, tables = 2 * MAX_TEXT, CARD_PICTURES, Tables()
 
     def short(row, *keys):
         nonlocal left
@@ -812,8 +994,16 @@ def _attachments(value):
     result = []
     for card in _rows(value, 20):
         card = short(dict(card), "pretext", "author_name", "title", "text", "fallback", "footer")
-        card.update({key: tables.limit(card[key]) for key in ("text", "fallback")})
+        card.update({key: tables.limit(card[key]) for key in ("pretext", "text", "fallback")})
+        # A message shows so many pictures, however many cards they are in.
+        card["room"] = room
+        room = max(0, room - (card["text"] or card["fallback"]).count("!["))
+        for key in ("author_icon", "author_link", "footer_icon", "image_url", "thumb_url", "title_link"):
+            address = card.get(key)
+            card[key] = address if isinstance(address, str) and len(address) <= 4096 else ""
         card["fields"] = [short(dict(field), "title", "value") for field in _rows(card.get("fields"), 50)]
+        for field in card["fields"]:
+            field["value"] = tables.limit(field["value"])
         card["actions"] = [
             dict(act, options=_rows(act.get("options"), 200)) for act in _rows(card.get("actions"), 25)
         ]
@@ -919,6 +1109,11 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True):
             (media := _media_link(_web(link))) and media[2] == card["url"] for link in p["links"]
         ):
             p["links"].append(card["url"])
+    for url in _card_links(p["attachments"]):
+        if len(p["links"]) >= 64:
+            break
+        if url not in p["links"] and is_link(url):
+            p["links"].append(url)
     reactions = {}
     for r in _rows(meta.get("reactions"), 10_000):
         name, person = r.get("emoji_name"), r.get("user_id")
