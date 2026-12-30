@@ -115,6 +115,57 @@ class FilmTests(unittest.TestCase):
         self.assertFalse(f.ready or f.playing or f.position or self.sink.videoFrame().isValid())
         self.until(lambda: process.returncode is not None, 3)
 
+    def test_rests_from_the_end_until_another_picture_is_there(self):
+        f = self.film
+        self.open(plain(1))
+        f.play()
+        self.until(lambda: f.ended)
+        pause(200)  # Its last pictures may come after the end.
+        self.assertTrue(f.resting)
+        last = self.luma()
+        seen = []
+        f.changed.connect(lambda: seen.append((f.resting, self.luma())))
+        f.play()
+        self.assertTrue(f.playing and f.resting and not f.ended)
+        self.until(lambda: not f.resting)
+        self.assertEqual({luma for resting, luma in seen if resting}, {last})
+        self.assertLess(seen[-1][1], last)
+        self.until(lambda: f.ended)
+        f.seek(500)  # Paused, to look at one picture.
+        self.assertTrue(f.resting)
+        self.until(lambda: not f.resting)
+        self.assertLess(self.luma(), last)
+        f.play()
+        self.until(lambda: f.ended)
+        f.seek(5000)  # Skipping on at the end goes nowhere, not back to its last picture.
+        pause(300)
+        self.assertTrue(f.resting and f.ended and not f.playing)
+        f.seek(900)
+        f.play()
+        self.until(lambda: f.ended)
+        f._seekable = False  # Plays again from its start, without a seek.
+        f.play()
+        self.until(lambda: not f.resting)
+        f.close()
+        self.assertFalse(f.resting or self.problems)
+
+    def test_does_not_rest_where_only_the_sound_goes_on(self):
+        movie = Path(self.enterContext(tempfile.TemporaryDirectory())) / "short-picture.mkv"
+        inputs = ["-f", "lavfi", "-i", "color=red:s=64x36:r=10:d=1", "-f", "lavfi", "-i", "sine=f=330:d=4"]
+        codecs = ["-c:v", "libvpx-vp9", "-c:a", "libopus"]
+        subprocess.run(["ffmpeg", "-v", "error", *inputs, *codecs, str(movie)], check=True, timeout=10)
+        f = self.film
+        self.open(movie.read_bytes())
+        self.until(lambda: f.ready)
+        f.seek(3500)
+        f.play()
+        self.until(lambda: f.ended)
+        self.assertTrue(f.resting)
+        f.seek(2000)
+        f.play()
+        self.until(lambda: not f.resting)
+        self.assertTrue(f.playing and not f.ended)
+
     def test_unreadable_videos_and_a_stopped_helper_are_reported_once(self):
         self.open(b"\0\0\0\x18ftypisom" + b"garbage" * 2000)
         self.film.play()

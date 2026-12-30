@@ -250,6 +250,9 @@ class ContractTests(unittest.TestCase):
         self.p.playSharedClip(ident)
         self.api.resolve(details, dict(clip, leadMs=200))
         self.assertEqual(self.p.player.clipInfo["leadMs"], 200)
+        # Its picture for the end. Usually the card has loaded it already.
+        self.api.resolve(f"/clips/thumb?id={ident}&v={clip['thumb']}", None, "Unavailable", 503)
+        self.assertFalse(self.p.player.poster)
         self.p.vote(ident, False)
         self.api.resolve("/clips/vote?id=" + ident, dict(voted=False, upvotes=1))
         self.assertFalse(self.p.player.clipInfo["voted"])

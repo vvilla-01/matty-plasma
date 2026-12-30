@@ -185,6 +185,12 @@ class ViewerTests(unittest.TestCase):
                     self.assertAlmostEqual(place.center().y(), 250, delta=1)
                     self.gallery.reset()
 
+    def test_the_desktop_names_the_file(self):
+        self.present()
+        name = self.win.findChild(QQuickItem, "galleryName")
+        self.assertTrue(name.isVisible())
+        self.assertEqual(name.property("text"), "0.png")
+
     def test_wheel_zooms_about_the_pointer(self):
         self.present()
         spot = QPointF(600, 150)
