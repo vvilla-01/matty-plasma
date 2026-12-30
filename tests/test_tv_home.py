@@ -102,10 +102,11 @@ class Home(Page):
                 self.assertEqual(self.focus(), name)
                 now = self.settle()
                 menu, picture = (new[0] - old[0] for new, old in zip(now, before, strict=True))
-                # Subtle, but not lost on a TV of 1920 pixels, where this is half as much again.
-                self.assertGreaterEqual(menu, 2)
-                self.assertLess(menu, 0.01 * win.width())
-                self.assertLessEqual(picture, -5)
+                # Very subtle, but not lost on a TV of 1920 pixels, where this is half as much again.
+                self.assertGreaterEqual(menu, 1)
+                self.assertLess(menu, 0.0025 * win.width())
+                self.assertLessEqual(picture, -3)
+                self.assertGreater(picture, -0.006 * win.width())
                 before = now
             # All of the menu is still on the screen, with some room beside it.
             voice = win.findChild(QObject, "homeVoice")
@@ -143,7 +144,7 @@ class Home(Page):
             self.assertEqual(self.focus(), "homeVoice")
             self.assertEqual(self.lean(), HOME)
             before = self.settle()
-            self.assertGreater(before[0][0], 10)
+            self.assertGreater(before[0][0], 5)
             # A new size changes the goal several times. Nothing is ever on its way there.
             win.resize(1920, 1080)
             while self.menu.width() < 1700:
@@ -167,7 +168,7 @@ class Home(Page):
             QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, point + QPointF(0, 200).toPoint())
             self.press(Qt.Key_Right)
             self.assertEqual(self.focus(), "homeActivity")
-            self.assertGreater(self.settle()[0][0], 5)
+            self.assertGreater(self.settle()[0][0], 2)
 
         self.run_home(probe)
 
@@ -175,7 +176,7 @@ class Home(Page):
         def probe(win, client):
             self.press(Qt.Key_Down, Qt.Key_Down, *[Qt.Key_Right] * 3)
             self.assertEqual(self.focus(), "homeRoom3")
-            self.assertGreater(self.settle()[0][0], 5)
+            self.assertGreater(self.settle()[0][0], 2)
             # A narrow window has room for three.
             win.resize(680, 720)
             self.until(lambda: self.focus() == "homeResume")
@@ -191,7 +192,7 @@ class Home(Page):
             # Matty Plugin is turned off on the server. The remote must still work.
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeLive")
-            self.assertGreater(self.settle()[0][0], 5)
+            self.assertGreater(self.settle()[0][0], 2)
             client.plugin._access = {}
             client.plugin.changed.emit()
             self.until(lambda: self.focus() == "homeResume")

@@ -86,8 +86,8 @@ FocusScope {
     // the other way, so that the one seems to float in front of the other. Both are at home
     // while Open conversation has the focus, which is where the page starts.
     readonly property bool animated: K.Units.longDuration>0 && K.Units.shortDuration>0
-    readonly property real near: .015
-    readonly property real far: -.034
+    readonly property real near: .0075
+    readonly property real far: -.017
     readonly property real reach: 900*u
     readonly property point lean: {
         if (!animated) return Qt.point(0,0)
