@@ -24,7 +24,7 @@ C.Dialog {
         {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,messageSounds,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
-        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,useVacuumTube,useSpotify]},
+        {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,youTubeApp,useOpenTubeX,useSpotify]},
         {title: qsTr("Chat"), icon: "mail-message", controls: [showThreadReplies,compact,previewCards,showTyping,sendTyping,enterSends,gifSend,avifPhotos,favorite,quickReactions]},
         {title: qsTr("Controller"), icon: "input-keyboard", controls: [controllers,keypadMode,vimKeys]},
         {title: qsTr("Verification"), icon: "security-medium", controls: [recheck,prove,copyComputer]}
@@ -101,8 +101,8 @@ C.Dialog {
                 view.contentY=Math.min(bound,Math.max(0,y-margin))
                 return
             }
-            const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===useVacuumTube ? tubeHint :
-                item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint : controllers.activeFocus ? controllers : item
+            const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===youTubeApp ? tubeHint :
+                item===useOpenTubeX ? sitesHint : item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -192,7 +192,7 @@ C.Dialog {
     onAboutToShow: {
         restoreItem=ui.activeFocusItem
         channel=client.channelId
-        if (!tv) { client.checkVacuumTube(); client.checkSpotify() }
+        if (!tv) client.checkPlayers()
     }
     onOpened: {
         viewport.contentItem.contentY = 0
@@ -345,7 +345,11 @@ C.Dialog {
             }
         }
         onActiveFocusChanged: if (!activeFocus && editing) prefs.editor=null
-        onModelChanged: if (editing) prefs.editor=null
+        onModelChanged: {
+            if (editing) prefs.editor=null
+            // A new list puts the box back on its first entry.
+            currentIndex=Qt.binding(()=>saved)
+        }
         Accessible.description: !prefs.tv ? "" : editing
             ? qsTr("Left or Right to choose. OK to save. Back to cancel.") : qsTr("Press OK to edit.")
         Layout.minimumHeight: prefs.tv ? 50 * ui.scale : 0
@@ -736,25 +740,60 @@ C.Dialog {
                         text: client.settings.disposableLinks ? qsTr("Twitch uses the Media destination in Privacy and Qubes OS.") :
                               qsTr("Opening the player connects to Twitch.")
                     }
-                    Option {
-                        id: useVacuumTube
+                    GridLayout {
                         visible: !prefs.tv || prefs.section===4
-                        key: "useVacuumTube"
-                        enabled: !client.settings.disposableLinks
-                        text: qsTr("Open YouTube links directly in VacuumTube")
-                        Accessible.description: tubeHint.text
-                        onVisibleChanged: if (visible && prefs.tv) client.checkVacuumTube()
+                        columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
+                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Open YouTube in") }
+                        Choice {
+                            id: youTubeApp
+                            readonly property var apps: ["VacuumTube","OpenTubeX","FreeTube"]
+                            readonly property bool elsewhere: client.template || client.isDemo
+                            readonly property var there: apps.filter(app=>client.playerStatus[app]==="installed")
+                            readonly property bool known: elsewhere || apps.every(app=>!!client.playerStatus[app])
+                            readonly property string wanted: client.settings.youTubeApp
+                            // Only what can be chosen here, and what was chosen before.
+                            readonly property var values: ["Automatic",...apps.filter(app=>elsewhere || there.includes(app) || app===wanted),"Browser"]
+                            readonly property string opens: wanted==="Automatic" ? there[0] || "" : there.includes(wanted) ? wanted : ""
+                            key: "youTubeApp"
+                            enabled: !client.settings.disposableLinks
+                            Accessible.name: qsTr("Open YouTube links in")
+                            Accessible.description: tubeHint.text
+                            model: values.map(value=>value==="Automatic" ? qsTr("Automatic") : value==="Browser" ? qsTr("Browser") : value)
+                            saved: values.indexOf(wanted)
+                            chosen: index=>client.setting("youTubeApp",values[index])
+                            onVisibleChanged: if (visible && prefs.tv) client.checkPlayers()
+                        }
                     }
                     Hint {
                         id: tubeHint
-                        objectName: "vacuumTubeHint"
+                        objectName: "youTubeHint"
                         visible: !prefs.tv || prefs.section===4
-                        onHeightChanged: if (useVacuumTube.activeFocus) Qt.callLater(prefs.reveal)
+                        onHeightChanged: if (youTubeApp.activeFocus) Qt.callLater(prefs.reveal)
                         text: client.settings.disposableLinks ? qsTr("YouTube uses the destination set in Privacy and Qubes OS.") :
-                              client.template || client.isDemo ? qsTr("For TV playback, install VacuumTube from Flathub in the viewing environment.") :
-                              client.vacuumTubeStatus==="installed" ? qsTr("VacuumTube is installed. Turn this off to use your browser.") :
-                              client.vacuumTubeStatus==="missing" ? qsTr("For TV playback, install VacuumTube from Flathub in Discover. Until then, YouTube opens in your browser.") :
-                              qsTr("Checking for VacuumTube…")
+                              youTubeApp.elsewhere ? qsTr("For TV playback, install VacuumTube from Flathub in the viewing environment. OpenTubeX and FreeTube work too.") :
+                              youTubeApp.wanted==="Browser" ? qsTr("YouTube links open in your browser.") :
+                              youTubeApp.opens ? qsTr("YouTube links open in %1.").arg(youTubeApp.opens)+
+                                  (youTubeApp.wanted==="Automatic" && youTubeApp.there.length>1 ? " "+qsTr("Automatic takes the first of VacuumTube, OpenTubeX and FreeTube.") : "") :
+                              !youTubeApp.known ? qsTr("Checking for VacuumTube, OpenTubeX and FreeTube…") :
+                              youTubeApp.wanted==="Automatic" ? qsTr("For TV playback, install VacuumTube from Flathub in Discover. OpenTubeX and FreeTube work too. Until then, YouTube opens in your browser.") :
+                              qsTr("%1 isn’t installed. Until it is, YouTube opens in your browser.").arg(youTubeApp.wanted)
+                    }
+                    Option {
+                        id: useOpenTubeX
+                        key: "useOpenTubeX"
+                        visible: (!prefs.tv || prefs.section===4) && !client.settings.disposableLinks &&
+                                 (youTubeApp.elsewhere || client.playerStatus.OpenTubeX==="installed")
+                        text: qsTr("Open other video links directly in OpenTubeX")
+                        Accessible.description: sitesHint.text
+                        // The app can be removed while somebody is on this row.
+                        onVisibleChanged: if (!visible && activeFocus) youTubeApp.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    Hint {
+                        id: sitesHint
+                        objectName: "openTubeXHint"
+                        visible: useOpenTubeX.visible
+                        text: prefs.tv ? qsTr("Twitch, Rumble, Kick, Odysee, PeerTube, SoundCloud, TikTok and the other sites it plays. Hold OK on a message to open its link somewhere else.") :
+                              qsTr("Twitch, Rumble, Kick, Odysee, PeerTube, SoundCloud, TikTok and the other sites it plays. Right-click a link to open it somewhere else.")
                     }
                     Option {
                         id: useSpotify
@@ -763,7 +802,6 @@ C.Dialog {
                         enabled: !client.settings.disposableLinks
                         text: qsTr("Open Spotify links directly in Spotify")
                         Accessible.description: spotifyHint.text
-                        onVisibleChanged: if (visible && prefs.tv) client.checkSpotify()
                     }
                     Hint {
                         id: spotifyHint
@@ -772,8 +810,8 @@ C.Dialog {
                         onHeightChanged: if (useSpotify.activeFocus) Qt.callLater(prefs.reveal)
                         text: client.settings.disposableLinks ? qsTr("Spotify uses the Media destination in Privacy and Qubes OS.") :
                               client.template || client.isDemo ? qsTr("Install the Spotify Flatpak in the viewing environment to open music and podcasts.") :
-                              client.spotifyStatus==="installed" ? qsTr("Spotify is installed. Turn this off to use your browser.") :
-                              client.spotifyStatus==="missing" ? qsTr("Install Spotify from Flathub in Discover. Until then, Spotify links open in your browser.") :
+                              client.playerStatus.Spotify==="installed" ? qsTr("Spotify is installed. Turn this off to use your browser.") :
+                              client.playerStatus.Spotify==="missing" ? qsTr("Install Spotify from Flathub in Discover. Until then, Spotify links open in your browser.") :
                               qsTr("Checking for Spotify…")
                     }
                     Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }

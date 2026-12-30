@@ -182,6 +182,10 @@ FocusScope {
     property string editReason: ""
     property var target: ({})
     property string targetLink: ""
+    // What the menu offers other apps for: that link, or else the only one of
+    // the message that an app can open.
+    property string appLink: ""
+    readonly property var linkApps: client.settings && client.playerStatus && appLink ? client.linkApps(appLink) : []
     readonly property alias viewer: galleryView
     readonly property bool galleryOpen: galleryView.visible
     readonly property bool pasteOpen: pasteDialog.visible
@@ -344,6 +348,8 @@ FocusScope {
             if (post.sendError) delivery.open()
             return
         }
+        chat.appLink = link || client.appLink(post.links || [])
+        client.checkLinkApps(chat.appLink)
         chat.editReason=client.editReason(post.id)
         if (tv) {
             const overlay=C.Overlay.overlay
@@ -1134,10 +1140,39 @@ FocusScope {
             }
         }
     }
+    component LinkAppAction: WorkspaceAction {
+        required property string app
+        required property bool wanted
+        text: app==="Browser" ? qsTr("Open in the browser") : qsTr("Open in %1").arg(ui.plain(app))
+        icon.name: app==="Browser" ? "internet-web-browser" : "media-playback-start"
+        visible: wanted && chat.linkApps.includes(app)
+        height: visible ? implicitHeight : 0
+        enabled: visible
+        onTriggered: {
+            actions.chosenApp=app
+            actions.openChosen()
+        }
+    }
+    // Which apps there are takes a moment to find out. A menu that opens later has them at once.
+    Timer {
+        interval: 4000
+        running: chat.visible && client.signedIn && !client.isDemo
+        onTriggered: client.checkPlayers()
+    }
     WorkspaceMenu {
         id: actions
         objectName: "messageActions"
+        // Open it once the menu is gone. A closing menu hands focus back to the
+        // messages, which would take it from the question about the link.
+        property string chosenApp: ""
+        function openChosen() {
+            if (!chosenApp || visible) return
+            const app=chosenApp
+            chosenApp=""
+            client.openLinkIn(chat.appLink,app)
+        }
         onOpened: {
+            chosenApp=""
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
                 y=Math.max(8,Math.round((parent.height-height)/2))
@@ -1150,8 +1185,11 @@ FocusScope {
                 }
             }
         }
-        onClosed: if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                      !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+        onClosed: {
+            if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
+                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+            openChosen()
+        }
         WorkspaceAction {
             objectName: "openTargetLink"
             text: qsTr("Open link")
@@ -1161,6 +1199,11 @@ FocusScope {
             enabled: visible
             onTriggered: client.openPostLink(chat.targetLink)
         }
+        LinkAppAction { app: "VacuumTube"; wanted: !!chat.targetLink }
+        LinkAppAction { app: "OpenTubeX"; wanted: !!chat.targetLink }
+        LinkAppAction { app: "FreeTube"; wanted: !!chat.targetLink }
+        LinkAppAction { app: "Spotify"; wanted: !!chat.targetLink }
+        LinkAppAction { app: "Browser"; wanted: !!chat.targetLink }
         WorkspaceAction {
             objectName: "copyTargetLink"
             text: qsTr("Copy link")
@@ -1203,6 +1246,11 @@ FocusScope {
             enabled: visible
             onTriggered: links.show(chat.target.id)
         }
+        LinkAppAction { app: "VacuumTube"; wanted: !chat.targetLink }
+        LinkAppAction { app: "OpenTubeX"; wanted: !chat.targetLink }
+        LinkAppAction { app: "FreeTube"; wanted: !chat.targetLink }
+        LinkAppAction { app: "Spotify"; wanted: !chat.targetLink }
+        LinkAppAction { app: "Browser"; wanted: !chat.targetLink }
         WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.quote(chat.target.message) }
         WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }

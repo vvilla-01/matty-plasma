@@ -32,7 +32,10 @@ DEFAULTS = {
     "confirmLinks": True,
     "disposableLinks": QUBES,
     **dict.fromkeys(QUBE_ROUTES, ""),
+    # youTubeApp says which app. This is what an older Matty knows of it, on or off.
     "useVacuumTube": True,
+    "youTubeApp": "Automatic",
+    "useOpenTubeX": True,
     "useSpotify": True,
     "allowWebRTC": not QUBES,
     "voiceSounds": True,
@@ -65,7 +68,7 @@ DEFAULTS = {
 PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "streamShare": 0}
 # Newer than Matty 0.41.0, which refuses a whole file, with its list of servers, for one
 # setting it does not know. Written only where they say something, for a step back to it.
-NEWER = ("messageSounds",)
+NEWER = ("messageSounds", "useOpenTubeX")
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
@@ -73,7 +76,15 @@ CHOICES = {
     "theme": ("System", "Light", "Dim", "OLED"),
     "accent": ("System", "Blue", "Red"),
     "messageSounds": ("All", "Mentions", "Off"),
+    "youTubeApp": ("Automatic", "VacuumTube", "OpenTubeX", "FreeTube", "Browser"),
 }
+
+
+def youtube_app(base, use):
+    """The app for YouTube where only the older switch says something, on top of other settings."""
+    if use == base["useVacuumTube"]:
+        return base["youTubeApp"]
+    return "Automatic" if use else "Browser"
 
 
 def valid_qube_target(value):
@@ -384,7 +395,10 @@ class Config:
         self.set_logins([url for url in self._logins() if url != site] if site else [])
 
     def load(self, data):
-        self.settings.update(data["settings"])
+        new = data["settings"]
+        if "youTubeApp" not in new and "useVacuumTube" in new:
+            self.settings["youTubeApp"] = youtube_app(self.settings, new["useVacuumTube"])
+        self.settings.update(new)
         if "accountReactions" in data:
             self.account_reactions = data["accountReactions"]
         if "accountFavorites" in data:
@@ -400,6 +414,12 @@ class Config:
         for key in NEWER:
             if settings[key] == DEFAULTS[key] == self.inherited[key]:
                 del settings[key]
+        # The older switch says enough for the browser and for the app that Matty picks.
+        if all(
+            youtube_app(base, settings["useVacuumTube"]) == settings["youTubeApp"]
+            for base in (DEFAULTS, self.inherited)
+        ):
+            del settings["youTubeApp"]
         data = {"version": 1, "servers": self.servers, "default": self.default, "settings": settings}
         if personal and self.account_reactions:
             data["accountReactions"] = self.account_reactions

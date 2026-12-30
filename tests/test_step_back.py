@@ -45,6 +45,37 @@ class StepBackTests(unittest.TestCase):
         self.assertEqual(self.saved(config)["settings"]["messageSounds"], "All")
         self.assertEqual(Config(defaults).settings["messageSounds"], "All")
 
+    def test_the_browser_for_youtube_needs_no_new_setting(self):
+        config = Config()
+        config.load(dict(SITE, default="", settings={"useVacuumTube": False}))
+        self.assertEqual(config.settings["youTubeApp"], "Browser")
+        self.assertEqual(self.saved(config)["settings"]["useVacuumTube"], False)
+        for text in (config.path.read_text(), config.public()):
+            self.assertNotIn("youTubeApp", json.loads(text)["settings"])
+        config = Config()
+        self.assertEqual((config.warning, config.settings["youTubeApp"]), ("", "Browser"))
+        config.settings.update(youTubeApp="Automatic", useVacuumTube=True)
+        self.assertNotIn("youTubeApp", self.saved(config)["settings"])
+        self.assertEqual(Config().settings["youTubeApp"], "Automatic")
+        config.settings["youTubeApp"] = "FreeTube"
+        self.assertEqual(self.saved(config)["settings"]["youTubeApp"], "FreeTube")
+        self.assertEqual(Config().settings["youTubeApp"], "FreeTube")
+
+    def test_a_site_can_choose_the_app_and_a_person_another(self):
+        defaults = self.root / "defaults.json"
+        defaults.write_text(json.dumps(dict(SITE, settings={"youTubeApp": "OpenTubeX"})))
+        config = Config(defaults)
+        self.assertEqual(config.settings["youTubeApp"], "OpenTubeX")
+        self.assertIn("youTubeApp", json.loads(config.public())["settings"])
+        for app, on in (("Automatic", True), ("Browser", False), ("OpenTubeX", True)):
+            config.settings.update(youTubeApp=app, useVacuumTube=on)
+            config.save()
+            self.assertEqual(Config(defaults).settings["youTubeApp"], app)
+        # What an older Matty saved: the switch as it is by itself, or switched off.
+        for on, app in ((True, "OpenTubeX"), (False, "Browser")):
+            config.path.write_text(json.dumps(dict(SITE, settings={"useVacuumTube": on})))
+            self.assertEqual(Config(defaults).settings["youTubeApp"], app)
+
 
 if __name__ == "__main__":
     unittest.main()

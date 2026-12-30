@@ -229,7 +229,7 @@ def run(*_):
                 *(
                     []
                     if client.settings["disposableLinks"]
-                    else ["embedTwitch", "useVacuumTube", "useSpotify"]
+                    else ["embedTwitch", "youTubeApp", "useSpotify"]
                 ),
                 "showThreadReplies",
                 "compactMessages",
@@ -240,10 +240,19 @@ def run(*_):
                 "sendGifsImmediately",
             ):
                 key(Qt.Key_Down, 90)
-                focused("option_" + name)
-                if name == "useVacuumTube":
-                    hint = window.findChild(QObject, "vacuumTubeHint")
+                if name == "youTubeApp":
+                    focused("choice_youTubeApp")
+                    hint = window.findChild(QObject, "youTubeHint")
                     assert hint.isVisible() and "VacuumTube" in hint.property("text")
+                    # Left from the first choice is the last one, the browser.
+                    for press in (Qt.Key_Select, Qt.Key_Left, Qt.Key_Select):
+                        key(press)
+                    assert client.settings["youTubeApp"] == "Browser"
+                    for press in (Qt.Key_Select, Qt.Key_Right, Qt.Key_Select):
+                        key(press)
+                    assert client.settings["youTubeApp"] == "Automatic"
+                    continue
+                focused("option_" + name)
                 if name == "useSpotify":
                     hint = window.findChild(QObject, "spotifyHint")
                     assert hint.isVisible() and "Spotify" in hint.property("text")

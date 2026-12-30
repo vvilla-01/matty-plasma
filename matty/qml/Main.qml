@@ -470,11 +470,8 @@ C.ApplicationWindow {
             openLink.message = ""
             setup.reset()
         }
-        function onLinkRequest(url) {
-            if (openLink.visible) return
-            openLink.message=url
-            openLink.open()
-        }
+        function onLinkRequest(url) { openLink.ask(url,"") }
+        function onLinkChoice(url,app) { openLink.ask(url,app) }
     }
     Soundboard { id: soundboard }
     TvQuit { id: quitTv }
@@ -846,13 +843,21 @@ C.ApplicationWindow {
     ConfirmAction {
         id: openLink
         objectName: "confirmLink"
+        // The app that was picked for this link. Empty takes the usual one.
+        property string app: ""
+        readonly property string player: client.playerStatus ? app || client.linkApp(message) || "Browser" : ""
+        function ask(url, picked) {
+            if (visible) return
+            app=picked
+            message=url
+            open()
+        }
         title: client.settings.disposableLinks ? client.qubes.linkTitle(message) :
-               client.usesVacuumTube(message) ? qsTr("Open in VacuumTube?") :
-               client.usesSpotify(message) ? qsTr("Open in Spotify?") : qsTr("Open in the browser?")
+               player==="Browser" ? qsTr("Open in the browser?") : qsTr("Open in %1?").arg(player)
         message: ""
         action: qsTr("Open")
-        onAccepted: client.launch(message)
-        onClosed: message=""
+        onAccepted: client.launch(message,player)
+        onClosed: { message=""; app="" }
     }
     C.Popup {
         id: alert

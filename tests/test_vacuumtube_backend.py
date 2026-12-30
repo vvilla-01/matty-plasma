@@ -1,7 +1,9 @@
-"""Check the VacuumTube and Spotify bridge without playing real media."""
+"""Check the bridge to VacuumTube, OpenTubeX, FreeTube and Spotify without playing real media."""
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QUrl
@@ -116,12 +118,12 @@ class VacuumTube(unittest.TestCase):
             ):
                 self.assertTrue(broker.launch(target))
                 self.assertEqual(
-                    run.call_args.args[0], ["/usr/bin/flatpak", "run", "rocks.shy.VacuumTube", "--", target]
+                    run.call_args.args[0], ("/usr/bin/flatpak", "run", "rocks.shy.VacuumTube", "--", target)
                 )
                 self.assertFalse(run.call_args.kwargs.get("shell"))
 
 
-class SpotifyBroker(unittest.TestCase):
+class Broker(unittest.TestCase):
     song = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
 
     def setUp(self):
@@ -139,6 +141,8 @@ class SpotifyBroker(unittest.TestCase):
         invocation.return_value.assert_called_once()
         return invocation.return_value.call_args.args[0].unpack()[0]
 
+
+class SpotifyBroker(Broker):
     def test_exact_dbus_signatures_and_credential_gate(self):
         node = broker.Gio.DBusNodeInfo.new_for_xml(broker.XML)
         interface = node.interfaces[0]
@@ -156,6 +160,10 @@ class SpotifyBroker(unittest.TestCase):
                 "Launch": ("s", "b"),
                 "SpotifyAvailable": ("", "b"),
                 "SpotifyLaunch": ("s", "b"),
+                "OpenTubeXAvailable": ("", "b"),
+                "OpenTubeXLaunch": ("s", "b"),
+                "FreeTubeAvailable": ("", "b"),
+                "FreeTubeLaunch": ("s", "b"),
             },
         )
         self.allowed.return_value = False
@@ -175,7 +183,7 @@ class SpotifyBroker(unittest.TestCase):
             uri = self.song.replace("track", kind)
             self.assertTrue(self.call("SpotifyLaunch", uri))
             self.assertEqual(
-                self.run.call_args.args[0], ["/usr/bin/flatpak", "run", "com.spotify.Client", uri]
+                self.run.call_args.args[0], ("/usr/bin/flatpak", "run", "com.spotify.Client", uri)
             )
             self.assertFalse(self.run.call_args.kwargs.get("shell"))
         self.assertEqual(self.run.call_count, 8)
@@ -212,3 +220,101 @@ class SpotifyBroker(unittest.TestCase):
         self.run.assert_not_called()
         self.query.side_effect = FileNotFoundError()
         self.assertFalse(self.call("SpotifyAvailable"))
+
+
+class TubeBroker(Broker):
+    """OpenTubeX and FreeTube come as a Flatpak or as an RPM."""
+
+    twitch = "https://www.twitch.tv/monstercat"
+    apps = (("OpenTubeX", "org.opentubex.OpenTubeX"), ("FreeTube", "io.freetubeapp.FreeTube"))
+
+    def test_the_flatpak_gets_the_link_as_its_only_argument(self):
+        for name, app in self.apps:
+            self.query.return_value.stdout = f"app/{app}/x86_64/stable\n".encode()
+            self.assertTrue(self.call(name + "Available"))
+            self.assertEqual(self.query.call_args.args[0], ["/usr/bin/flatpak", "info", "--show-ref", app])
+            self.run.assert_not_called()
+            for target in (WATCH, WATCH + "&t=5s", PLAYLIST, "https://www.youtube.com/@matty/videos"):
+                self.assertTrue(self.call(name + "Launch", target))
+                self.assertEqual(self.run.call_args.args[0], ("/usr/bin/flatpak", "run", app, target))
+                self.assertFalse(self.run.call_args.kwargs.get("shell"))
+            self.run.reset_mock()
+
+    def test_only_opentubex_takes_the_other_sites(self):
+        self.query.return_value.stdout = b"app/org.opentubex.OpenTubeX/x86_64/stable\n"
+        self.assertTrue(self.call("OpenTubeXLaunch", self.twitch))
+        self.assertEqual(
+            self.run.call_args.args[0],
+            ("/usr/bin/flatpak", "run", "org.opentubex.OpenTubeX", self.twitch),
+        )
+        self.query.return_value.stdout = b"app/io.freetubeapp.FreeTube/x86_64/stable\n"
+        self.assertFalse(self.call("FreeTubeLaunch", self.twitch))
+        self.assertEqual(self.run.call_count, 1)
+
+    def test_validation_comes_before_looking_for_the_app(self):
+        for bad in (
+            "",
+            WATCH + "&t=86401s",
+            WATCH + "&list=x",
+            "--command=sh",
+            "https://example.org/watch",
+            "https://example.org/w/kkGMgK9ZtnKfYAgnEtQxb",
+            "https://127.0.0.1/w/kkGMgK9ZtnKfYAgnEtQxbv",
+            "http://www.twitch.tv/monstercat",
+            "https://www.twitch.tv",
+            "https://www.twitch.tv/",
+            "https://www.twitch.tv.example.org/monstercat",
+            "https://evil@www.twitch.tv/monstercat",
+            "https://www.twitch.tv:8443/monstercat",
+            self.twitch + "?next=https://example.org",
+            self.twitch + "\n",
+            self.twitch + " --gpu-launcher=sh",
+            self.twitch + "#x",
+            'https://rumble.com/v1";x.html',
+            "https://a.b.bandcamp.com/track/x",
+            "https://odysee.com/@a/" + "b" * 480,
+            "file:///etc/passwd",
+            "opentubex://" + self.twitch,
+        ):
+            for name, _ in self.apps:
+                self.assertFalse(self.call(name + "Launch", bad), bad)
+        self.query.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_a_program_of_a_package_is_used_without_the_flatpak(self):
+        self.query.side_effect = FileNotFoundError()
+        with tempfile.TemporaryDirectory() as temp:
+            real, link = Path(temp, "opentubex"), Path(temp, "link")
+            real.write_text("")
+            link.symlink_to(real)
+            self.enterContext(patch.object(broker, "OPENTUBEX", ("org.opentubex.OpenTubeX", str(link))))
+            look = broker.os.stat
+            owner = 0
+
+            def stat(path):
+                info = list(look(path))
+                info[4] = owner
+                return os.stat_result(info)
+
+            self.enterContext(patch.object(broker.os, "stat", stat))
+            for mode, uid, there in (
+                (0o755, 0, True),
+                (0o644, 0, False),
+                (0o775, 0, False),
+                (0o757, 0, False),
+                (0o755, 1000, False),
+            ):
+                real.chmod(mode)
+                owner = uid
+                self.assertEqual(self.call("OpenTubeXAvailable"), there, (oct(mode), uid))
+                self.assertEqual(self.call("OpenTubeXLaunch", self.twitch), there)
+            self.run.assert_called_once()
+            self.assertEqual(self.run.call_args.args[0], (str(real), self.twitch))
+            real.unlink()
+            self.assertFalse(self.call("OpenTubeXAvailable"))
+            real.mkdir()
+            self.assertFalse(self.call("OpenTubeXAvailable"))
+
+
+if __name__ == "__main__":
+    unittest.main()
