@@ -227,6 +227,16 @@ While the tray icon shows, its menu lets you mute the microphone, leave a call, 
 
 Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a plan from its card or from the TV message menu. Locked or expired items respect the server's access rules.
 
+### Plans and when everyone’s free
+
+**Up next** in the Matty panel lists the planned streams. With a linked stream account, **Plan a stream** asks for a title, whether it is a movie or show or a game, the day and the time. **Change** on your own plan opens the same sheet again. A plan can be up to 90 days ahead. To look up a title with its cover, or to take a plan down, use Matty on Android or the web panel.
+
+With Matty Plugin 4.14.0 or newer, **When everyone’s free** stands above the plans, for members who are linked or may join plans. It shows the next fourteen days in your time zone, each with the best time to start: tinted when everybody is free then, outlined when most are, and faint when no time suits enough people. Choose a day to read who isn’t free, who is on holiday, and what the clock says for people elsewhere. **Plan it** opens the sheet with that time. While you choose a time in the sheet, a line below it says who isn’t free then. If there is a better time close by, one press takes it.
+
+**Add your hours** says when you work, in your own time zone: the days of the week and the times, several if they differ. Work that ends in the morning counts as **next day**. With no fixed hours you count as free all day. Under **Holidays**, add the days off. **Free** means off work and up for plans, and **Away** not free at all. A holiday can be in another time zone. Others see when you’re free or on holiday, never your hours. **Remove my hours** takes them off the server, and you no longer count.
+
+On Bigscreen, press **Down** from **Up next** to reach the calendar, and move through the days with the arrow keys. **OK** on a day plans a stream at its best time, **Up** from the first row leads to your hours, and **Down** from the last row to **Plan it**, **Plan a stream** and the plans. **OK** on your own plan changes it. Days and times open as a grid, so that nothing needs typing. On a keyboard you can also type the time, such as 1930. **Back** leaves the grid without a change.
+
 ### Media uploads
 
 On Bigscreen, press **Left** at the start of the composer and **OK** on the paperclip. **Recent** combines Pictures and Videos, including the first level of albums, newest first. Move Left for individual folders, Downloads or the regular file dialog under **Other files**. Press OK on files to select or deselect them across folders. Press **Up** from the top row and **OK** on **Attach** to upload to the draft. Back moves up a folder or cancels the picker. Browsing alone never uploads files. Desktop uses the regular file dialog.
