@@ -20,7 +20,7 @@ class RecentPageTests(unittest.TestCase):
         for channel in range(7):
             self.store(str(channel))
         self.assertIsNone(self.pages.get("0"))
-        raw, rendered = self.pages.get("1")
+        raw, rendered, _ = self.pages.get("1")
         self.assertEqual(raw["0"]["message"], "text")
         self.assertEqual(rendered, {"text": "html"})
         raw["0"]["message"] = "modified"
@@ -28,7 +28,7 @@ class RecentPageTests(unittest.TestCase):
         self.store("new")
         self.assertIsNone(self.pages.get("2"))
         self.store("long", PAGE + 1)
-        raw, _ = self.pages.get("long")
+        raw, *_ = self.pages.get("long")
         self.assertEqual(len(raw), 100)
         self.assertNotIn("0", raw)
 
@@ -40,7 +40,7 @@ class RecentPageTests(unittest.TestCase):
         raw["103"]["type"] = "system_ephemeral"
         rows[-1]["localOnly"] = True
         self.pages.remember("chat", rows, raw)
-        posts, _ = self.pages.get("chat")
+        posts, *_ = self.pages.get("chat")
         self.assertEqual(list(posts), [str(i) for i in range(1, 101)])
 
     def test_reuse_throughout_session_until_invalidated(self):
@@ -56,7 +56,7 @@ class RecentPageTests(unittest.TestCase):
         raw = {str(i): dict(id=str(i), channel_id="chat", message="text") for i in range(100)}
         rows = [dict(id=pid, body="html" * 100) for pid in raw]
         self.pages.remember("chat", rows, raw)
-        posts, markup = self.pages.get("chat")
+        posts, markup, _ = self.pages.get("chat")
         self.assertEqual(posts, raw)
         self.assertFalse(markup)
 

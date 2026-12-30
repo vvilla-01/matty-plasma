@@ -338,12 +338,14 @@ class History:
                         snapshot["people"],
                         collapsed=snapshot["collapsed"],
                         watermark=snapshot["watermark"],
+                        gap=snapshot.get("gap"),
                     )
                 return
         with self._commit:
             self._discard(self.path(channel))
 
-    def put(self, channel, posts, users, *, collapsed=False, watermark=0, custom=None):
+    def put(self, channel, posts, users, *, collapsed=False, watermark=0, gap=None, custom=None):
+        """Keep the newest posts. After the time of a gap some may be missing."""
         eligible = (
             p
             for p in posts
@@ -355,7 +357,7 @@ class History:
         )
         recent = sorted(eligible, key=lambda p: p["create_at"])[-POSTS:]
         snapshot = _snapshot(recent, ChainMap(users, self.names()), custom or {})
-        snapshot.update(collapsed=collapsed, watermark=number(watermark), page_size=PAGE)
+        snapshot.update(collapsed=collapsed, watermark=number(watermark), gap=gap, page_size=PAGE)
         data = json.dumps(snapshot, separators=(",", ":")).encode()
         if len(data) > 7 * 1024 * 1024:
             self.remove(channel)

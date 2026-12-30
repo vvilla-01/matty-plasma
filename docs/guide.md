@@ -298,7 +298,9 @@ On TV, press **OK** on a choice to step through its options.
 
 ### Reading messages
 
-By default, the main chat shows thread replies in time order alongside other messages. Select the reply context to open its thread. On TV, hold **OK** and choose **Reply in thread**. Thread drafts stay separate. To group replies under the original message, turn off **Settings → Chat → Show thread replies in main chat**.
+By default, the main chat shows thread replies in time order alongside other messages. Above a reply stands the first post of its thread. If the reply quotes a message of the thread, the quoted words and their writer stand there instead, in up to three lines. To quote one, open the thread and choose **Quote** in the menu of the message. Select the reply context to open its thread, at the quoted message if there is one. On TV, hold **OK** and choose **Reply in thread**. Thread drafts stay separate. To group replies under the original message, turn off **Settings → Chat → Show thread replies in main chat**.
+
+A quote names nobody if two people wrote the same words, or until the whole thread has loaded. If its message was changed or deleted since, is not in the thread or could not be loaded, the quote stays in the reply and **View original message** stands above it. The quote also stays in a reply that has other words before it.
 
 Earlier versions wrote the grouped default into every personal settings file. On upgrade Matty treats that value as unset, so the new default or your template setting applies. Your next choice persists. An explicit setting in an older public defaults file still works.
 

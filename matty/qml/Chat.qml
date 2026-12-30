@@ -377,6 +377,14 @@ FocusScope {
         if (!keepPicker) compose.forceActiveFocus()
         if (!chat.editing) client.draft(emojiEditor.message())
     }
+    // On lines of its own, with a blank one below. Without it the answer
+    // would belong to the quote.
+    function quote(message) {
+        const before=compose.text.slice(0,compose.cursorPosition)
+        const gap=!before.trim() || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n"
+        const lines=message.replace(/^(?:[ \t]*\n)+|\s+$/g,"").split("\n")
+        append(gap+lines.map(line=>("> "+line).replace(/\s+$/,"")).join("\n")+"\n\n")
+    }
     function submit() {
         if (dictation.busy) return
         if (!compose.text.trim() && !client.attachments.length) return
@@ -1195,7 +1203,7 @@ FocusScope {
             enabled: visible
             onTriggered: links.show(chat.target.id)
         }
-        WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.append("> "+chat.target.message.replace(/\n/g,"\n> ")+"\n") }
+        WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.quote(chat.target.message) }
         WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
         WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
         WorkspaceAction { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
