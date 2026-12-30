@@ -173,7 +173,7 @@ In chat, pressing OK in an empty message stays in the editor. To open the D-pad 
 
 In a thread, the new reply count falls as you read. Edits, deletions and system messages do not add to the count. In the attachment gallery, use Left and Right on photos, DVD Menu to switch to an unobstructed view, and OK on a photo indicator to jump directly to it. Video controls hide during playback.
 
-The on-screen keyboard has Latin letters, digits and symbols. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
+The on-screen keyboard has Latin letters, digits and symbols. **é** shows the accented letters, and there **¡¿** shows the other characters of extended ASCII, so every password that Matty generates can be typed with the remote. Use **Done** to return to the field, then navigate to the action to send a message or sign in. Back keeps the text already entered. A physical keyboard still works. Some remotes report OK only as a regular Enter key. These use normal Enter actions, including sending a chat message. Use **Quit Matty** in the workspace menu to exit a TV session.
 
 ## Joining voice channels
 
