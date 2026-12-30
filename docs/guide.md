@@ -314,7 +314,7 @@ On Bigscreen, **Delete** opens a confirmation with **Cancel** focused. To delete
 
 Uploads show progress with a picture or video frame when supported. Select a pending tile to cancel its upload, or remove a finished attachment from your draft. On TV press Up from the composer, move Left or Right and press OK. Canceling cannot recall bytes already received by the server.
 
-For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In the admin session list, **Matty on Android** uses the same device label as the Android app.
+For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In the admin session list, Matty appears as **Android · Matty** and **Linux · Matty**, next to devices such as **Windows 10 · Chrome**. The Android app uses the same labels. A GitLab sign-in from Matty Plasma 0.43.0 or Matty for Android 0.1.45 and older shows as Chrome until that person signs in again.
 
 Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 

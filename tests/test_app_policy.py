@@ -64,7 +64,7 @@ class AppPolicy(unittest.TestCase):
             agent = (
                 f"Matty/{__version__} (Linux; KDE Plasma)"
                 if plugin
-                else f"MattyPlasma/{__version__} (Linux; KDE)"
+                else f"MattyPlasma/{__version__} (Linux; KDE) Mattermost/Matty"
             )
             self.assertEqual(bytes(req.rawHeader("User-Agent")), agent.encode())
             reply = api.http.sendCustomRequest.return_value
