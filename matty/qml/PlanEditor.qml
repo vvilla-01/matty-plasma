@@ -14,6 +14,7 @@ ExtraSheet {
     property string category: ""
     // Once there was a better time, its place stays. Taking it then moves nothing else.
     property bool chipSeen: false
+    property real tallest: 0  // The same for the line above it, which can be of two lines.
     title: planning.ident ? qsTr("Change plan") : qsTr("Plan a stream")
     primary: qsTr("Save")
     flush: true
@@ -33,6 +34,7 @@ ExtraSheet {
     function show() {
         if (!planning.shown) return
         chipSeen = false
+        tallest = 0
         titleField.text = planning.title
         category = planning.category
         open()
@@ -116,6 +118,8 @@ ExtraSheet {
         }
         ExtraText {
             objectName: "planAsked"
+            Layout.minimumHeight: sheet.tallest
+            onImplicitHeightChanged: if (visible) sheet.tallest = Math.max(sheet.tallest, implicitHeight)
             visible: !!sheet.times.askedLine || sheet.times.asking
             text: sheet.times.askedLine || " "
             color: ui.muted

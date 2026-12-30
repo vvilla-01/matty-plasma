@@ -18,6 +18,16 @@ from matty.__main__ import _window
 from matty.config import Config
 
 OK = Qt.Key_Select
+FIND = """
+(function look(item) {
+    if (item.objectName === "%s" && item.visible) return item
+    for (const child of item.children) {
+        const found = look(child)
+        if (found) return found
+    }
+    return null
+})((function top(item) { return item.parent ? top(item.parent) : item })(ui.contentItem))
+"""
 
 
 class Sheets(unittest.TestCase):
@@ -59,11 +69,9 @@ class Sheets(unittest.TestCase):
             QTest.qWait(20)
         self.assertTrue(done())
 
-    def find(self, name, item=None):
-        item = item or self.win.contentItem()
-        if item.objectName() == name and item.isVisible():
-            return item
-        return next((found for child in item.childItems() if (found := self.find(name, child))), None)
+    def find(self, name):
+        """The item on screen with this name. Asked in QML, so that Python keeps no part of what comes and goes."""
+        return self.qml(FIND % name, self.win)
 
     def qml(self, code, item):
         expr = QQmlExpression(QQmlEngine.contextForObject(item), item, code)
@@ -299,7 +307,7 @@ class Sheets(unittest.TestCase):
             self.press(OK, at="planTime")
             self.assertEqual(planning.start, better)
             self.settle(lambda: not times.asking and not self.find("planBetter"))
-            self.assertAlmostEqual(sheet.property("height"), height, delta=40)
+            self.assertAlmostEqual(sheet.property("height"), height, delta=1)
 
         self.run_window(probe)
 
