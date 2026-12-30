@@ -1,5 +1,6 @@
 """The TV home has depth: its menu leans after the focus, and the picture behind leans the other way."""
 
+import math
 import os
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from matty.__main__ import _window
 from matty.config import Config
 
 STILL = "MATTY_TEST_STILL"
+HOME = [(0, 0), (0, 0)]  # The menu and the picture in their own places.
 
 
 class Page(unittest.TestCase):
@@ -42,35 +44,41 @@ class Page(unittest.TestCase):
             win.requestActivate()
             client.demo()
             self.win = win
-            QTest.qWait(300)
             self.menu, self.emblem = (win.findChild(QObject, name) for name in ("homeMenu", "homeEmblem"))
-            self.assertEqual(self.focus(), "homeResume")
-            self.start = [QPointF(), QPointF()]
-            self.settle()
-            self.start = self.places()
+            self.until(lambda: self.focus() == "homeResume" and self.menu.width() > size[0] / 2)
+            self.assertEqual(self.settle(), HOME)
             probe(win, client)
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=wrapped), 0)
 
-    def focus(self):
-        return self.win.activeFocusItem().objectName()
+    def until(self, check):
+        end = time.monotonic() + 20
+        while not check():
+            self.assertLess(time.monotonic(), end)
+            QTest.qWait(10)
 
-    def places(self):
-        """Where the menu and the picture are on the screen."""
-        return [item.mapToScene(QPointF()) for item in (self.menu, self.emblem)]
+    def focus(self):
+        item = self.win.activeFocusItem()
+        return item.objectName() if item else ""
 
     def lean(self):
-        """How far both are from where they started."""
-        return [now - start for now, start in zip(self.places(), self.start, strict=True)]
+        """How far the menu and the picture are from their places on the page."""
+        moved = [item.mapToItem(item.parentItem(), QPointF()) - item.position() for item in self.planes()]
+        return [(round(at.x(), 3), round(at.y(), 3)) for at in moved]
 
-    def settle(self, check=lambda: True):
-        """Wait until nothing moves any more."""
-        until = time.monotonic() + 8
-        last = None
-        while (now := self.places()) != last or not check():
-            self.assertLess(time.monotonic(), until, self.lean())
-            last = now
-            QTest.qWait(60)
+    def planes(self):
+        return self.menu, self.emblem
+
+    def goal(self):
+        """Where the focus wants them. Text is sharp only on whole pixels."""
+        way = self.qml("home.lean")
+        return [
+            tuple(math.floor(part * self.qml(depth) + 0.5) for part in (way.x(), way.y()))
+            for depth in ("home.near", "home.far")
+        ]
+
+    def settle(self):
+        self.until(lambda: self.lean() == self.goal())
         return self.lean()
 
     def press(self, *keys):
@@ -92,14 +100,12 @@ class Home(Page):
             for name in ("homeDirect", "homeLive", "homeClips", "homeVoice"):
                 self.press(Qt.Key_Right)
                 self.assertEqual(self.focus(), name)
-                menu, picture = now = self.settle()
+                now = self.settle()
+                menu, picture = (new[0] - old[0] for new, old in zip(now, before, strict=True))
                 # Subtle, but not lost on a TV of 1920 pixels, where this is half as much again.
-                self.assertGreaterEqual(menu.x() - before[0].x(), 2)
-                self.assertLessEqual(picture.x() - before[1].x(), -5)
-                self.assertLess(menu.x() - before[0].x(), 0.01 * win.width())
-                for plane in now:
-                    # Text is sharp only on whole pixels.
-                    self.assertEqual((plane.x(), plane.y()), (round(plane.x()), round(plane.y())))
+                self.assertGreaterEqual(menu, 2)
+                self.assertLess(menu, 0.01 * win.width())
+                self.assertLessEqual(picture, -5)
                 before = now
             # All of the menu is still on the screen, with some room beside it.
             voice = win.findChild(QObject, "homeVoice")
@@ -109,7 +115,7 @@ class Home(Page):
             self.assertEqual(self.focus(), "homeChannels")
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeResume")
-            self.assertEqual(self.settle(), [QPointF(), QPointF()])
+            self.assertEqual(self.settle(), HOME)
 
         self.run_home(probe)
 
@@ -117,14 +123,14 @@ class Home(Page):
         def probe(win, client):
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeServers")
-            menu, picture = self.settle()
-            self.assertLess(menu.y(), 0)
-            self.assertGreater(picture.y(), 0)
+            (_, menu), (_, picture) = self.settle()
+            self.assertLess(menu, 0)
+            self.assertGreater(picture, 0)
             self.press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down)
             self.assertEqual(self.focus(), "homeRoom0")
-            menu, picture = self.settle()
-            self.assertGreater(menu.y(), 0)
-            self.assertLess(picture.y(), 0)
+            (_, menu), (_, picture) = self.settle()
+            self.assertGreater(menu, 0)
+            self.assertLess(picture, 0)
 
         self.run_home(probe)
 
@@ -132,19 +138,19 @@ class Home(Page):
         def probe(win, client):
             if not self.qml("home.animated"):
                 self.skipTest("This desktop has animations turned off")
-            self.press(Qt.Key_Down, *[Qt.Key_Right] * 4)
+            win.findChild(QObject, "homeVoice").forceActiveFocus(Qt.TabFocusReason)
             # The focus is there at once. The page follows it.
             self.assertEqual(self.focus(), "homeVoice")
-            self.assertLess(self.lean()[0].x(), 3)
-            self.assertGreater(self.settle(lambda: self.lean()[0].x() > 3)[0].x(), 10)
-            seen = set()
+            self.assertEqual(self.lean(), HOME)
+            before = self.settle()
+            self.assertGreater(before[0][0], 10)
+            # A new size changes the goal several times. Nothing is ever on its way there.
             win.resize(1920, 1080)
-            until = time.monotonic() + 0.6
-            while time.monotonic() < until:
-                seen.add(self.menu.mapToScene(QPointF()).x())
-                QTest.qWait(5)
-            self.assertGreater(max(seen), min(seen) + 10)
-            self.assertLess(len(seen), 5)
+            while self.menu.width() < 1700:
+                self.assertEqual(self.lean(), self.goal())
+                self.until(lambda: self.goal() != before or self.menu.width() > 1700)
+            self.assertEqual(self.lean(), self.goal())
+            self.assertGreater(self.lean()[0][0], before[0][0])
 
         self.run_home(probe)
 
@@ -154,29 +160,54 @@ class Home(Page):
             point = tile.mapToScene(tile.boundingRect().center()).toPoint()
             QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, point)
             self.assertEqual(self.focus(), "homeSettings")
-            QTest.qWait(120)
-            self.assertEqual(self.lean(), [QPointF(), QPointF()])
+            self.assertEqual(self.goal(), HOME)
+            self.assertEqual(self.lean(), HOME)
             # Let go elsewhere, so that nothing opens. The next key leads on from there.
             QTest.mouseMove(win, point + QPointF(0, 200).toPoint())
             QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, point + QPointF(0, 200).toPoint())
             self.press(Qt.Key_Right)
             self.assertEqual(self.focus(), "homeActivity")
-            self.assertGreater(self.settle(lambda: self.lean()[0].x() > 0)[0].x(), 5)
+            self.assertGreater(self.settle()[0][0], 5)
 
         self.run_home(probe)
 
-    def test_a_conversation_that_goes_away_brings_the_page_home(self):
+    def test_the_page_comes_home_when_a_tile_goes_away(self):
         def probe(win, client):
             self.press(Qt.Key_Down, Qt.Key_Down, *[Qt.Key_Right] * 3)
             self.assertEqual(self.focus(), "homeRoom3")
-            self.settle(lambda: self.lean()[0].x() > 5)
-            # The page lets its list go while something else is open.
-            self.qml("ui.resumeChat()")
-            QTest.qWait(50)
+            self.assertGreater(self.settle()[0][0], 5)
+            # A narrow window has room for three.
+            win.resize(680, 720)
+            self.until(lambda: self.focus() == "homeResume")
+            self.assertEqual(self.settle(), HOME)
+            # One more leaves the focus where it is.
+            self.press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Right)
+            self.assertEqual(self.focus(), "homeRoom1")
+            win.resize(1280, 720)
+            self.until(lambda: self.qml("home.others.length") == 4)
+            self.assertEqual(self.focus(), "homeRoom1")
+            self.press(Qt.Key_Right)
+            self.assertEqual(self.focus(), "homeRoom2")
+            # Matty Plugin is turned off on the server. The remote must still work.
+            self.press(Qt.Key_Up)
+            self.assertEqual(self.focus(), "homeLive")
+            self.assertGreater(self.settle()[0][0], 5)
+            client.plugin._access = {}
+            client.plugin.changed.emit()
+            self.until(lambda: self.focus() == "homeResume")
+            self.assertEqual(self.settle(), HOME)
+
+        self.run_home(probe)
+
+    def test_a_conversation_opened_from_the_page_is_the_one_to_resume(self):
+        def probe(win, client):
+            self.press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Right)
+            self.assertEqual(self.focus(), "homeRoom1")
+            self.press(Qt.Key_Return)
+            self.until(lambda: not self.qml("home.visible"))
             self.qml("ui.openHome()")
-            QTest.qWait(300)
-            self.assertEqual(self.focus(), "homeResume")
-            self.assertEqual(self.settle(), [QPointF(), QPointF()])
+            self.until(lambda: self.focus() == "homeResume")
+            self.assertEqual(self.settle(), HOME)
 
         self.run_home(probe)
 
@@ -187,7 +218,8 @@ class Home(Page):
             client.plugin.emblem.heard(WITH)
             words.setProperty("text", "Everything in between. " * 20)
             self.press(Qt.Key_Down, *[Qt.Key_Right] * 4)
-            self.settle(lambda: words.property("width") > 200)
+            self.until(lambda: words.property("width") > 200)
+            self.settle()
             end = words.mapToScene(words.boundingRect().bottomRight()).x()
             self.assertLess(end, self.emblem.mapToScene(QPointF()).x())
 
@@ -210,12 +242,11 @@ class Still(Page):
     @unittest.skipUnless(os.environ.get(STILL), "Started by the test below")
     def test_nothing_leans(self):
         def probe(win, client):
-            if self.qml("home.animated"):
-                self.skipTest("This style does not follow the desktop's animation setting")
+            self.assertFalse(self.qml("home.animated"))
             self.press(Qt.Key_Down, *[Qt.Key_Right] * 4)
             self.assertEqual(self.focus(), "homeVoice")
-            QTest.qWait(100)
-            self.assertEqual(self.lean(), [QPointF(), QPointF()])
+            self.assertEqual(self.lean(), HOME)
+            self.assertEqual(self.goal(), HOME)
 
         (Path(self.home) / "kdeglobals").write_text("[KDE]\nAnimationDurationFactor=0\n")
         self.run_home(probe)
@@ -228,7 +259,9 @@ class Calm(unittest.TestCase):
             str(Path(__file__).parent),
             os.environ.get("PYTHONPATH", ""),
         ]
-        env = {**os.environ, STILL: "1", "PYTHONPATH": os.pathsep.join(filter(None, paths))}
+        # Only this style follows the setting. The package requires it.
+        style = {"QT_QUICK_CONTROLS_STYLE": "org.kde.desktop"}
+        env = {**os.environ, **style, STILL: "1", "PYTHONPATH": os.pathsep.join(filter(None, paths))}
         run = subprocess.run(
             [sys.executable, __file__, "Still"], env=env, capture_output=True, text=True, timeout=120
         )

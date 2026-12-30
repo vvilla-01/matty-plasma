@@ -50,7 +50,11 @@ FocusScope {
         const key=event.key
         const groups=screen.groups()
         const row=groups.findIndex(list=>list.includes(item))
-        if (row<0) return
+        if (row<0) {
+            // The tile is gone, but still had the focus.
+            event.accepted=true
+            return enter()
+        }
         const list=groups[row], col=list.indexOf(item)
         let next=null
         if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space].includes(key)) {
@@ -101,6 +105,15 @@ FocusScope {
         gliding=visible
         leader=tile
         gliding=false
+    }
+    function lost(tile) {
+        if (tile===leader) {
+            gliding=visible
+            leader=resume
+            gliding=false
+        }
+        // A hidden item keeps the focus, and then the remote would do nothing.
+        if (tile.activeFocus) Qt.callLater(enter)
     }
     // Where an item is on the page while nothing leans. It follows every part that can move it,
     // which mapToItem() does not.
@@ -189,12 +202,14 @@ FocusScope {
 
     // The software renderer has neither blur nor soft shadows. The tiles are solid there.
     readonly property bool glass: GraphicsInfo.api!==GraphicsInfo.Software
-    // The page as frosted glass shows it, a quarter as large, because it has no detail left.
+    // The page as frosted glass shows it, a quarter as wide and high, because it has no detail left.
     ShaderEffectSource {
         id: smaller
+        readonly property real ratio: screen.Screen.devicePixelRatio
         visible: false
         sourceItem: screen.glass && screen.visible ? scenery : null
         width: Math.ceil(screen.width/4); height: Math.ceil(screen.height/4)
+        textureSize: Qt.size(Math.ceil(width*ratio),Math.ceil(height*ratio))
     }
     MultiEffect {
         id: frost
@@ -204,8 +219,10 @@ FocusScope {
         autoPaddingEnabled: false
         blurEnabled: true
         blur: 1
-        blurMax: Math.max(2,Math.round(12*screen.u))
+        // Counted in pixels of the texture. 64 is the most there is.
+        blurMax: Math.max(2,Math.min(64,Math.round(12*screen.u*smaller.ratio)))
         layer.enabled: screen.glass && screen.visible
+        layer.smooth: true
     }
     // Shadows fall on the page and stay there while the menu leans.
     Item { id: ground; anchors.fill: parent }
@@ -273,6 +290,7 @@ FocusScope {
         rightPadding: leftPadding
         hoverEnabled: true
         onActiveFocusChanged: if (activeFocus) screen.follow(tile)
+        onVisibleChanged: if (!visible && screen.visible) screen.lost(tile)
         Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onPressed: event=>screen.navigate(tile,event)
         scale: down ? .98 : activeFocus ? 1.025 : 1
@@ -433,7 +451,7 @@ FocusScope {
                 Layout.preferredWidth: Math.min(325*screen.u,screen.width*.36)
                 implicitHeight: summary.implicitHeight+(screen.compact ? 16 : 30)*screen.u
                 radius: 16*screen.u
-                color: Qt.alpha(ui.panel,screen.glass ? .75 : .96)
+                color: Qt.alpha(ui.panel,!screen.glass ? .96 : ui.dark ? .75 : .88)
                 border.color: Qt.alpha(ui.fg,.16)
                 Pane { z: -1; of: unreadSummary; radius: parent.radius }
                 ColumnLayout {
@@ -502,11 +520,16 @@ FocusScope {
                 Layout.maximumHeight: Layout.preferredHeight
                 Repeater {
                     id: roomButtons
-                    model: screen.others.length
+                    // Each keeps its place and the focus while the number of conversations changes.
+                    model: 4
                     Tile {
+                        id: other
                         required property int index
                         readonly property var room: screen.others[index] || ({})
                         objectName: "homeRoom"+index
+                        visible: index<screen.others.length
+                        // This can be another conversation by the time the page is back.
+                        onVisibleChanged: if (!screen.visible && screen.restore===other) screen.restore=screen.leader=resume
                         text: (["O","P"].includes(room.type) ? "# " : "") + (room.display_name || room.name || "")
                         detail: room.mentions ? qsTr("Mentions") : room.unread ? qsTr("Unread") : room.type==="D" ? qsTr("Direct message") : qsTr("Channel")
                         unread: !!room.unread; badge: room.mentions || 0
