@@ -500,9 +500,20 @@ class Plugin(QObject):
             ),
         ]
         self._accounts = {
+            "steam": {"on": True},
+            "twitch": {"on": True},
+            "hytale": {"on": True},
             "people": {
-                "mara": {"activity": {"title": "Hades II", "kind": "streaming"}},
-                "finn": {"activity": {"title": "Balatro", "kind": "playing"}},
+                "mara": {
+                    "activity": {"title": "Hades II", "kind": "streaming"},
+                    "steam": {"name": "maramoon", "state": "online"},
+                    "twitch": {"login": "maramoon", "name": "MaraMoon"},
+                    "hytale": {"name": "MaraMoon"},
+                },
+                "finn": {
+                    "activity": {"title": "Balatro", "kind": "playing"},
+                    "steam": {"name": "finnegan", "state": "away"},
+                },
                 "sofia": {"activity": {"title": "Stardew Valley", "kind": "streaming"}},
             }
         }
@@ -1660,6 +1671,7 @@ class Plugin(QObject):
         """Interface pictures come from here once another process has decoded them."""
         self._gallery = provider
         provider.ready.connect(self._decoded)
+        provider.missing.connect(self._undecoded)
         self._emblem.show_pictures(provider)
 
     def _picture_key(self, path=""):
@@ -1673,6 +1685,13 @@ class Plugin(QObject):
     def _decoded(self, key, _):
         if key.startswith(self._picture_key()):
             self._notify()
+            self.imagesChanged.emit()
+
+    def _undecoded(self, key):
+        """What arrived is no picture: as good as one that didn't."""
+        path = key.removeprefix(self._picture_key())
+        if path != key and path in self._cache:
+            self._cache[path] = ""
             self.imagesChanged.emit()
 
     def _retry_pictures(self):
@@ -1705,7 +1724,27 @@ class Plugin(QObject):
             ):
                 if row.get(prop):
                     return self._shown(_query(route, handle=key, v=row[prop]), still=True)
+        elif kind == "live":
+            return self._shown(self._live_picture(key), still=True)
         return ""
+
+    @Slot(str, result=str)
+    def livePicture(self, handle):
+        """What to expect of preview("live", handle): "due" or there, "failed", or nothing at all."""
+        path = self._live_picture(handle) if self.enabled and not self._preview else ""
+        return "" if not path else "failed" if self._cache.get(path) == "" else "due"
+
+    def _live_picture(self, handle):
+        """Where a stream's own picture is, taken while it runs. A channel that never ends has a fixed one."""
+        row = next((s for s in self.streams if handle and s.get("handle") == handle), {})
+        prop, route = (
+            ("thumbnailVersion", "/channel/thumbnail")
+            if row.get("alwaysOn")
+            else ("previewVersion", "/twitch/preview")
+            if row.get("source") == "twitch"
+            else ("stillVersion", "/stills")
+        )
+        return _query(route, handle=handle, v=row[prop]) if row.get(prop) else ""
 
     def _banner_row(self):
         row = _map(_map(self._banners.get("people")).get(self._profile))
@@ -1791,6 +1830,38 @@ class Plugin(QObject):
 
         self._request("GET", _query("/people/seen", id=uid), seen)
 
+    def _connected(self, account, service):
+        """What is known of somebody's account at a service, while the server has that one on."""
+        return _map(account.get(service)) if _map(self._accounts.get(service)).get("on") is True else {}
+
+    def _links(self, account):
+        """The services somebody connected. A Matty Plugin before 4.14.0 doesn't say who connected Twitch."""
+        links = []
+        steam = self._connected(account, "steam")
+        name, url = str(steam.get("name") or "").strip(), str(steam.get("url") or "")
+        if not re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", url):
+            url = ""
+        if name or url:
+            # Offline, private and not known read the same, so nothing is said of them.
+            state = "game" if steam.get("inGame") is True else steam.get("state")
+            links.append(
+                dict(
+                    service="steam",
+                    name=name,
+                    state=state if state in ("game", "online", "busy", "away") else "",
+                    url=url,
+                )
+            )
+        twitch = self._connected(account, "twitch")
+        login = str(twitch.get("login") or "")
+        if re.fullmatch("[a-z0-9_]{1,25}", login):
+            name = str(twitch.get("name") or "").strip() or login
+            links.append(dict(service="twitch", name=name, state="", url="https://www.twitch.tv/" + login))
+        name = str(self._connected(account, "hytale").get("name") or "").strip()
+        if name:
+            links.append(dict(service="hytale", name=name, state="", url=""))
+        return links
+
     @Slot(str, result="QVariantMap")
     def person(self, uid):
         banner = self._banner_row() if self._profile == uid and uid else {}
@@ -1802,9 +1873,8 @@ class Plugin(QObject):
             kind = ""
         title = str(activity.get("title") or "").strip() if kind else ""
         line = "Streaming" if kind == "streaming" else "Playing" if kind == "playing" else ""
-        steam = _map(account.get("steam"))
-        in_game = _map(self._accounts.get("steam")).get("on") is True and steam.get("inGame") is True
-        steam_url = str(steam.get("url") or "")
+        steam = self._connected(account, "steam")
+        in_game = steam.get("inGame") is True
         fan = self._profile_fan(uid)
         return {
             "live": bool(record.get("live")),
@@ -1816,11 +1886,8 @@ class Plugin(QObject):
             "game": title,
             "kind": kind,
             "activity": f"{line} {title}" if title else "In a game" if kind == "playing" else "",
-            "steamName": str(steam.get("name") or "") if in_game else "",
             "steamGame": (str(steam.get("game") or "").strip() or "In a game") if in_game else "",
-            "steamUrl": steam_url
-            if in_game and re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", steam_url)
-            else "",
+            "links": self._links(account),
             "awards": [str(x["label"]) for x in _rows(record.get("awards")) if x.get("label")],
             "badges": beside(record.get("awards")) if self.enabled else [],
             "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),

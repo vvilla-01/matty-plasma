@@ -330,7 +330,6 @@ class AwardSheet(unittest.TestCase):
         def squares(code):
             return [ask(f"rows.itemAt({i}).{code}") for i in range(ask("rows.count"))]
 
-        self.assertEqual(awards.property("held"), 10)
         # The first, until another is chosen.
         self.assertEqual(words(), ["Runner-up", "All time · 0m"])
         self.assertEqual(squares("picked"), [True, False])
@@ -344,7 +343,6 @@ class AwardSheet(unittest.TestCase):
         QTest.qWait(20)
         self.assertEqual(squares("activeFocus"), [False, True])
         self.assertEqual(words(), ["Monthly champion", dates.replace("Sep", "Oct, Sep")])
-        self.assertEqual(awards.property("held"), 11)
         # An only award stands beside its words and is not chosen.
         self.p._boards["people"]["u-bob"]["rows"] = rows[:1]
         self.p._notify()

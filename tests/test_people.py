@@ -150,13 +150,14 @@ class Profiles(unittest.TestCase):
         account = self.plugin._accounts["people"][uid]
         result = self.plugin.person(uid)
         self.assertEqual(result["steamGame"], "Factorio")
-        self.assertEqual(result["steamUrl"], account["steam"]["url"])
+        self.assertEqual(result["links"][0]["url"], account["steam"]["url"])
+        self.assertEqual(result["links"][0]["state"], "game")
         account["steam"]["url"] += "?next=https://invalid.example"
         account["activity"] = {"kind": "playing"}
-        self.assertFalse(self.plugin.person(uid)["steamUrl"])
+        self.assertFalse(self.plugin.person(uid)["links"][0]["url"])
         self.assertEqual(self.plugin.person(uid)["activity"], "In a game")
         account["activity"] = {"kind": "new", "title": "unrecognized"}
         self.assertFalse(self.plugin.person(uid)["activity"])
         self.plugin._access["access"] = "locked"
         self.assertFalse(self.plugin.person(uid)["steamGame"])
-        self.assertFalse(self.plugin.person(uid)["steamName"])
+        self.assertFalse(self.plugin.person(uid)["links"])
