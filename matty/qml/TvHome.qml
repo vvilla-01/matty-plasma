@@ -1,5 +1,8 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
+import QtQuick.Window
 import QtQuick.Controls as C
 import org.kde.kirigami as K
 
@@ -47,7 +50,11 @@ FocusScope {
         const key=event.key
         const groups=screen.groups()
         const row=groups.findIndex(list=>list.includes(item))
-        if (row<0) return
+        if (row<0) {
+            // The tile is gone, but still had the focus.
+            event.accepted=true
+            return enter()
+        }
         const list=groups[row], col=list.indexOf(item)
         let next=null
         if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space].includes(key)) {
@@ -75,53 +82,162 @@ FocusScope {
         function onSessionEnded() { screen.restore=resume }
     }
 
+    // The page has depth. As the focus moves, the picture leans the other way, so that the menu
+    // seems to float in front of it. The menu itself stays still. The picture is at home while
+    // Open conversation has the focus, which is where the page starts.
+    readonly property bool animated: K.Units.longDuration>0 && K.Units.shortDuration>0
+    readonly property real depth: .017
+    readonly property real reach: 900*u
+    readonly property point lean: {
+        if (!animated) return Qt.point(0,0)
+        const from=middle(resume), to=middle(restore || resume)
+        const away=way=>-depth*Math.max(-reach,Math.min(reach,way))
+        return Qt.point(away(to.x-from.x),away(to.y-from.y))
+    }
+    // Only a move of the focus glides. A new layout takes its place at once.
+    property bool gliding: false
+    function follow(tile) {
+        gliding=visible
+        restore=tile
+        gliding=false
+    }
+    // Where an item is on the page. A binding follows every part that can move it, which it does
+    // not with mapToItem().
+    function corner(item) {
+        let x=0, y=0
+        for (let part=item; part && part!==screen; part=part.parent) { x+=part.x; y+=part.y }
+        return Qt.point(x,y)
+    }
+    function middle(item) {
+        const at=corner(item)
+        return Qt.point(at.x+item.width/2,at.y+item.height/2)
+    }
+    component Glide: NumberAnimation { duration: 2*K.Units.longDuration; easing.type: Easing.OutCubic }
+
     // One picture behind the whole page: the server's emblem, which the web panel
     // has in its corner, or a landscape. The gradients preserve contrast
     // without putting the channel name or program guide in separate dialogs.
-    Rectangle { anchors.fill: parent; color: ui.bg }
-    Loader {
-        objectName: "homeLandscape"
-        active: screen.visible && plugin.emblem.absent
-        anchors { right: parent.right; top: parent.top }
-        width: Math.min(parent.width, height*2.15)
-        height: parent.height*.72
-        sourceComponent: Landscape {}
-    }
-    Image {
-        id: emblem
-        objectName: "homeEmblem"
-        // Its middle is on the upper right crossing of a camera's grid of thirds.
-        width: Math.min(parent.height*.62,parent.width*.5); height: width
-        x: parent.width*2/3-width/2
-        y: parent.height/3-height/2
-        source: {
-            const revision=plugin.emblem.revision
-            return screen.visible ? plugin.emblem.picture(ui.dark) : ""
-        }
-        cache: false
-        mipmap: true
-        fillMode: Image.PreserveAspectFit
-        // Its bright lines never leave their place either.
-        opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
-        Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
-    }
-    Rectangle {
+    Item {
+        id: scenery
         anchors.fill: parent
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: ui.bg }
-            GradientStop { position: .31; color: ui.bg }
-            GradientStop { position: .68; color: Qt.alpha(ui.bg,.19) }
-            GradientStop { position: 1; color: Qt.alpha(ui.bg,.07) }
+        clip: true
+        Rectangle { anchors.fill: parent; color: ui.bg }
+        Item {
+            objectName: "homePicture"
+            anchors.fill: parent
+            transform: Translate {
+                x: screen.lean.x
+                y: screen.lean.y
+                Behavior on x { enabled: screen.gliding; Glide {} }
+                Behavior on y { enabled: screen.gliding; Glide {} }
+            }
+            Loader {
+                objectName: "homeLandscape"
+                active: screen.visible && plugin.emblem.absent
+                // It goes on beyond the page, so that no edge shows when it leans.
+                readonly property real spare: Math.ceil(screen.depth*screen.reach)
+                anchors { right: parent.right; top: parent.top; rightMargin: -spare; topMargin: -spare }
+                width: Math.min(parent.width, parent.height*1.55)+spare
+                height: parent.height*.72+2*spare
+                sourceComponent: Landscape {}
+            }
+            Image {
+                id: emblem
+                objectName: "homeEmblem"
+                // Its middle is on the upper right crossing of a camera's grid of thirds.
+                width: Math.min(parent.height*.62,parent.width*.5); height: width
+                x: parent.width*2/3-width/2
+                y: parent.height/3-height/2
+                source: {
+                    const revision=plugin.emblem.revision
+                    return screen.visible ? plugin.emblem.picture(ui.dark) : ""
+                }
+                cache: false
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+                // Its bright lines never go far from their place either.
+                opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
+                Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: ui.bg }
+                GradientStop { position: .31; color: ui.bg }
+                GradientStop { position: .68; color: Qt.alpha(ui.bg,.19) }
+                GradientStop { position: 1; color: Qt.alpha(ui.bg,.07) }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha(ui.bg,.78) }
+                GradientStop { position: .25; color: Qt.alpha(ui.bg,.02) }
+                GradientStop { position: .47; color: Qt.alpha(ui.bg,.04) }
+                GradientStop { position: .72; color: ui.bg }
+            }
         }
     }
-    Rectangle {
+
+    // The software renderer has neither blur nor soft shadows. The tiles are solid there.
+    readonly property bool glass: GraphicsInfo.api!==GraphicsInfo.Software
+    // The page as frosted glass shows it, a quarter as wide and high, because it has no detail left.
+    ShaderEffectSource {
+        id: smaller
+        readonly property real ratio: screen.Screen.devicePixelRatio
+        visible: false
+        sourceItem: screen.glass && screen.visible ? scenery : null
+        width: Math.ceil(screen.width/4); height: Math.ceil(screen.height/4)
+        textureSize: Qt.size(Math.ceil(width*ratio),Math.ceil(height*ratio))
+    }
+    MultiEffect {
+        id: frost
+        visible: false
+        source: smaller
+        width: smaller.width; height: smaller.height
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blur: 1
+        // Counted in pixels of the texture. 64 is the most there is.
+        blurMax: Math.max(2,Math.min(64,Math.round(12*screen.u*smaller.ratio)))
+        layer.enabled: screen.glass && screen.visible
+        layer.smooth: true
+    }
+    // Shadows fall on the page, below every pane, so that none falls on another.
+    Item { id: ground; anchors.fill: parent }
+
+    // What makes a part of the menu a pane of glass in front of the page.
+    component Pane: Shape {
+        id: pane
+        required property Item of
+        property real radius: 0
+        property bool lifted: false
+        readonly property point at: screen.corner(of)
+        // The higher it is, the lower and softer its shadow.
+        property real rise: lifted ? 1 : 0
+        Behavior on rise { NumberAnimation { duration: 105; easing.type: Easing.OutQuad } }
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(ui.bg,.78) }
-            GradientStop { position: .25; color: Qt.alpha(ui.bg,.02) }
-            GradientStop { position: .47; color: Qt.alpha(ui.bg,.04) }
-            GradientStop { position: .72; color: ui.bg }
+        visible: screen.glass
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: "transparent"
+            fillItem: frost
+            fillTransform: PlanarTransform.fromAffineMatrix(screen.width/frost.width,0,0,screen.height/frost.height,
+                                                            -pane.at.x,-pane.at.y)
+            PathRectangle { width: pane.width; height: pane.height; radius: pane.radius }
+        }
+        RectangularShadow {
+            parent: ground
+            visible: screen.glass && pane.of.visible
+            x: pane.at.x; y: pane.at.y
+            width: pane.of.width; height: pane.of.height
+            scale: pane.of.scale
+            radius: pane.radius
+            offset: Qt.vector2d(0,(7+5*pane.rise)*screen.u)
+            blur: (22+12*pane.rise)*screen.u
+            color: Qt.rgba(0,0,0,ui.dark ? .6 : .22)
         }
     }
 
@@ -154,14 +270,21 @@ FocusScope {
         leftPadding: (small ? 13 : 16)*screen.u
         rightPadding: leftPadding
         hoverEnabled: true
-        onActiveFocusChanged: if (activeFocus) screen.restore=tile
+        onActiveFocusChanged: if (activeFocus) screen.follow(tile)
+        // A hidden item keeps the focus, and then the remote would do nothing.
+        onVisibleChanged: if (!visible && activeFocus) Qt.callLater(screen.enter)
         Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onPressed: event=>screen.navigate(tile,event)
         scale: down ? .98 : activeFocus ? 1.025 : 1
         Behavior on scale { NumberAnimation { duration: 105; easing.type: Easing.OutQuad } }
         background: Rectangle {
             radius: (tile.small ? 23 : 14)*screen.u
-            color: tile.lit ? ui.accent : tile.small ? Qt.alpha(ui.panel,.92) : Qt.tint(ui.panel,Qt.alpha(tile.tone,ui.dark ? .09 : .06))
+            color: {
+                if (tile.lit) return ui.accent
+                const tint=tile.small ? ui.panel : Qt.tint(ui.panel,Qt.alpha(tile.tone,ui.dark ? .09 : .06))
+                return screen.glass ? Qt.alpha(tint,.6) : tile.small ? Qt.alpha(tint,.92) : tint
+            }
+            Pane { z: -1; of: tile; radius: parent.radius; lifted: tile.activeFocus }
             border.width: Math.max(1,screen.u)
             border.color: tile.lit ? "transparent" : Qt.alpha(tile.tone,.21)
             Rectangle {
@@ -279,8 +402,9 @@ FocusScope {
                     visible: !screen.compact && !!text; text: screen.description
                     textFormat: Text.RichText; color: ui.muted
                     // The words that fit on one line. Rich text cannot be elided, and its thin gray
-                    // letters would be hard to read on an emblem.
-                    Layout.maximumWidth: plugin.emblem.absent ? screen.width*.57 : emblem.x-ui.tvSafe-12*screen.u
+                    // letters would be hard to read on an emblem, also when that leans toward them.
+                    Layout.maximumWidth: plugin.emblem.absent ? screen.width*.57 :
+                        emblem.x-ui.tvSafe-12*screen.u-screen.depth*screen.reach
                     Layout.maximumHeight: Math.ceil(1.4*font.pixelSize)
                     wrapMode: Text.Wrap; clip: true
                 }
@@ -307,8 +431,9 @@ FocusScope {
                 Layout.preferredWidth: Math.min(325*screen.u,screen.width*.36)
                 implicitHeight: summary.implicitHeight+(screen.compact ? 16 : 30)*screen.u
                 radius: 16*screen.u
-                color: Qt.alpha(ui.panel,.96)
+                color: Qt.alpha(ui.panel,!screen.glass ? .96 : ui.dark ? .75 : .88)
                 border.color: Qt.alpha(ui.fg,.16)
+                Pane { z: -1; of: unreadSummary; radius: parent.radius }
                 ColumnLayout {
                     id: summary
                     anchors.verticalCenter: parent.verticalCenter
@@ -375,11 +500,16 @@ FocusScope {
                 Layout.maximumHeight: Layout.preferredHeight
                 Repeater {
                     id: roomButtons
-                    model: screen.others.length
+                    // Each keeps its place and the focus while the number of conversations changes.
+                    model: 4
                     Tile {
+                        id: other
                         required property int index
                         readonly property var room: screen.others[index] || ({})
                         objectName: "homeRoom"+index
+                        visible: index<screen.others.length
+                        // This can be another conversation by the time the page is back.
+                        onVisibleChanged: if (!screen.visible && screen.restore===other) screen.restore=resume
                         text: (["O","P"].includes(room.type) ? "# " : "") + (room.display_name || room.name || "")
                         detail: room.mentions ? qsTr("Mentions") : room.unread ? qsTr("Unread") : room.type==="D" ? qsTr("Direct message") : qsTr("Channel")
                         unread: !!room.unread; badge: room.mentions || 0

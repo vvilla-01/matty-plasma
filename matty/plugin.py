@@ -243,6 +243,7 @@ class Plugin(QObject):
         self._account = weakref.ref(account) if account is not None else None
         self._voice = None
         self._player = Player(self)
+        self.imagesChanged.connect(self._player.find_poster)
         self._share_owner = secrets.token_hex(16)
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
@@ -1433,7 +1434,9 @@ class Plugin(QObject):
     def sharedPoster(self, ident):
         if ident not in self._shared.visible:
             return ""
-        thumb = self.sharedClip(ident).get("thumb")
+        return self.clip_picture(ident, self.sharedClip(ident).get("thumb"))
+
+    def clip_picture(self, ident, thumb):
         return self._shown(_query("/clips/thumb", id=ident, v=thumb), still=True) if thumb else ""
 
     @Slot(str)
@@ -1773,8 +1776,7 @@ class Plugin(QObject):
     def preview(self, kind, key):
         if kind == "clip":
             row = next((c for c in self._clips if c.get("id") == key), {})
-            if row.get("thumb"):
-                return self._shown(_query("/clips/thumb", id=key, v=row["thumb"]), still=True)
+            return self.clip_picture(key, row.get("thumb"))
         elif kind == "stream":
             row = next((s for s in self.streams if s.get("handle") == key), {})
             for prop, route in (

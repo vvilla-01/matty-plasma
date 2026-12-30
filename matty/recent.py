@@ -26,7 +26,7 @@ class RecentPages:
             if post_id in ids:
                 self.drop(channel)
 
-    def remember(self, channel, rows, raw):
+    def remember(self, channel, rows, raw, beside=None):
         self.drop(channel)
         # Reuse the expensive Markdown conversion. Other fields, including
         # grouping, authors and flags, are derived again from the current state.
@@ -52,12 +52,12 @@ class RecentPages:
         try:
             # Packing severs all references to mutable REST/model data and
             # gives an exact byte budget even for posts with large metadata.
-            data = json.dumps(page, separators=(",", ":"), ensure_ascii=False).encode()
+            data = json.dumps([page, beside], separators=(",", ":"), ensure_ascii=False).encode()
             if len(data) > self.MAX_BYTES // 2:
                 # Expanded markup can exceed the limit even when all 100
                 # messages fit. Rebuild the formatting on the next visit.
                 data = json.dumps(
-                    [(post, None) for post, _ in page], separators=(",", ":"), ensure_ascii=False
+                    [[(post, None) for post, _ in page], None], separators=(",", ":"), ensure_ascii=False
                 ).encode()
         except (ValueError, RecursionError, TypeError):
             return
@@ -78,10 +78,12 @@ class RecentPages:
             return None
         self._pages.move_to_end(channel)
         try:
-            page = json.loads(entry[1])
+            page, beside = json.loads(entry[1])
         except (ValueError, RecursionError):
             self.drop(channel)
             return None
-        return {p["id"]: p for p, _ in page}, {
-            p["message"]: body for p, body in page if p.get("message") and body is not None
-        }
+        return (
+            {p["id"]: p for p, _ in page},
+            {p["message"]: body for p, body in page if p.get("message") and body is not None},
+            beside,
+        )

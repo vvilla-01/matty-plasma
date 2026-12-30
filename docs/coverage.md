@@ -4,6 +4,9 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 ## Changes after 0.44.0
 
+- A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
+- **Quote** puts the quote on lines of its own with a blank line below. Before, the answer became part of the quote.
+- Pictures, GIFs, videos and covers in the chat and in the GIF picker have a small mark in their corner that says which way they came: a faint shield for what your server handed out, a yellow triangle for what came straight from another site. See [the guide](guide.md#the-mark-on-a-picture).
 - On Bigscreen, **Manage** on somebody's profile opens a page made for the remote instead of the desktop's dialog. It fills the screen like Settings, with **Account**, **Password**, **Devices** and **Teams** on the left and one wide row for each thing you can do. Signing out one device or removing somebody from a team was out of the remote's reach before. A line at the bottom says what was done. **Back** leads to the sections and then to the profile. See [the guide](guide.md#somebodys-account).
 - The people found under **Server admin** can be reached with the remote and with **Tab**.
 - The button that approves a change to somebody's account says what it does. A quick second **OK** or **Space** no longer approves a question that has only just opened.
