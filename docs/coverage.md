@@ -10,6 +10,8 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - **Server admin** lists whom an administrator kept from setting up streaming, and can allow it again. It needs Matty Plugin 4.15.0.
 - What Matty called your stream token is now your bearer token everywhere, as OBS and the other Matty apps call it.
 - The question before you share a clip or unlink your stream account closes once you confirm it, and the arrow keys and a remote reach everything on the page of your stream account.
+- When a system admin has a password made for somebody, it has 43 characters, with extended ones such as Æ and ¶ among them, and at least 300 bits of entropy. Before, it had 16 characters and under 100 bits, unless the server asked for longer ones.
+- The on-screen keyboard on Bigscreen has accented letters and the other characters of extended ASCII. See [the guide](guide.md#hp-media-center-number-pad).
 - Pictures, GIFs, videos and covers in the chat and in the GIF picker have a small mark in their corner that says which way they came: a faint shield for what your server handed out, a yellow triangle for what came straight from another site. See [the guide](guide.md#the-mark-on-a-picture).
 
 ## Changes in 0.44.0
