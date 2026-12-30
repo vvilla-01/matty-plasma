@@ -188,6 +188,30 @@ class Home(Page):
 
         self.run_home(probe)
 
+    def test_the_remote_works_when_the_focus_comes_back_to_a_page_that_is_gone(self):
+        def probe(win, client):
+            resume = win.findChild(QObject, "homeResume")
+            self.press(Qt.Key_Return)
+            self.until(lambda: not self.qml("home.visible"))
+            # A dialog that closes late gives the focus to what had it before.
+            resume.forceActiveFocus()
+            self.assertEqual(self.focus(), "homeResume")
+            self.press(Qt.Key_Down)
+            self.assertTrue(win.activeFocusItem().isVisible(), self.focus())
+            self.qml("ui.openHome()")
+            self.until(lambda: self.focus() == "homeResume" and self.qml("home.visible"))
+            self.press(Qt.Key_Up)
+            self.assertEqual(self.focus(), "homeServers")
+            self.press(Qt.Key_Return)
+            self.until(lambda: self.focus() == "mainActionButton")
+            resume.forceActiveFocus()
+            self.press(Qt.Key_Select)
+            self.assertEqual(self.focus(), "mainActionButton")
+            self.press(Qt.Key_Down)
+            self.assertEqual(self.focus(), "demoButton")
+
+        self.run_home(probe)
+
     def test_a_conversation_opened_from_the_page_is_the_one_to_resume(self):
         def probe(win, client):
             self.press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Right)
