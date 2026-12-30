@@ -84,6 +84,12 @@ In **Qubes Tools → Qubes Update**, select the template and apply available upd
 
 If an update fails, check the template's updates proxy, the release URL, key validity and package versions. Stop on any unexpected key change or signature error. Confirm a replacement fingerprint independently before replacing a key.
 
+## Go back to an older version
+
+Matty leaves settings that an older version does not know out of its settings file for as long as they have their first value. Two choices of 0.45.0 can't be left out: **Open YouTube in** when it names an app, and **Open other video links directly in OpenTubeX** when it is off. 0.44.0 then can't read the file, starts without your servers, and replaces the file at the next change.
+
+Before you install 0.44.0, open **Settings → Voice and video**, set the first to **Automatic** or **Browser** and turn the second on. Then quit Matty, including the tray. If you are there already, quit Matty before you change anything, remove the entries `youTubeApp` and `useOpenTubeX` from `~/.config/matty-plasma/settings.json` and start it again.
+
 ## Make the package key
 
 This was done on 2026-12-22 and is only repeated to replace a lost or exposed key. It runs on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.
@@ -97,19 +103,19 @@ The new directory holds `secret.asc`, `revocation.asc` and the public `RPM-GPG-K
 
 ## Sign and publish a release
 
-Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.44.0 run the following from the source tree.
+Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.45.0 run the following from the source tree.
 
 ```bash
 base=https://vvilla-01.github.io/matty-plasma/fedora/45/
 tools/package_signing.sh sign ~/.local/share/matty-package-signing "$base" \
-    https://github.com/vvilla-01/matty-plasma/releases/download/v0.44.0/ ../signed-0.44.0 \
-    ../matty-plasma-0.44.0-1.fc45.noarch.rpm \
-    ../matty-plasma-selinux-0.44.0-1.fc45.noarch.rpm
+    https://github.com/vvilla-01/matty-plasma/releases/download/v0.45.0/ ../signed-0.45.0 \
+    ../matty-plasma-0.45.0-1.fc45.noarch.rpm \
+    ../matty-plasma-selinux-0.45.0-1.fc45.noarch.rpm
 ```
 
 It checks the RPM headers, versions and digests, signs copies, verifies them against the exported key in a temporary RPM database, then writes and signs the metadata. The result has two parts and nothing is uploaded.
 
-1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.44.0` and publish it **first**.
+1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.45.0` and publish it **first**.
 2. `repo/` holds the metadata, the public key and `matty-plasma.repo`. It replaces `fedora/45/` on the `gh-pages` branch. It points at the release from step 1, so the branch never carries the RPMs.
 
 Upload the files unchanged. Afterwards check the new release from a disposable Fedora 45 system, both as an update and as a first installation. Never replace the RPMs of a published release, because the metadata carries their checksums. Raise the version or the RPM release instead, and keep the same address and key.

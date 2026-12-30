@@ -1,10 +1,10 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.44.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.45.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.44.0
+## Changes in 0.45.0
 
-- A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
+- A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. Nobody is named when two people wrote the same, or when the words are not quite those of the message. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
 - **Quote** puts the quote on lines of its own with a blank line below. Before, the answer became part of the quote.
 - **Set up streaming** has the server make you a bearer token for OBS, without asking an administrator for one. The page of your stream account then shows it for a moment, copies it or replaces it, and says when the server made another one. It needs Matty Plugin 4.15.0. See [the guide](guide.md#set-up-streaming).
 - **Server admin** lists whom an administrator kept from setting up streaming, and can allow it again. It needs Matty Plugin 4.15.0.
@@ -12,8 +12,12 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - The question before you share a clip or unlink your stream account closes once you confirm it, and the arrow keys and a remote reach everything on the page of your stream account.
 - When a system admin has a password made for somebody, it has 43 characters, with extended ones such as Æ and ¶ among them, and at least 300 bits of entropy. Before, it had 16 characters and under 100 bits, unless the server asked for longer ones.
 - The on-screen keyboard on Bigscreen has accented letters and the other characters of extended ASCII. See [the guide](guide.md#hp-media-center-number-pad).
+- YouTube links open in VacuumTube, OpenTubeX or FreeTube, whichever is installed, or in the one you choose under **Open YouTube in**. With OpenTubeX, videos and music from Twitch, Rumble, Kick, Odysee, SoundCloud and other sites open there too. The menu of a link offers the other apps and the browser. See [the guide](guide.md#chat-and-media).
+- When a video or clip ends, its thumbnail shows behind the play button instead of its last picture, which is often black. On Bigscreen the viewer no longer names the file.
 - Pictures, GIFs, videos and covers in the chat and in the GIF picker have a small mark in their corner that says which way they came: a faint shield for what your server handed out, a yellow triangle for what came straight from another site. See [the guide](guide.md#the-mark-on-a-picture).
 - On Bigscreen, **Manage** on somebody's profile opens a page made for the remote instead of the desktop's dialog. It fills the screen like Settings, with **Account**, **Password**, **Devices** and **Teams** on the left and one wide row for each thing you can do. Signing out one device or removing somebody from a team was out of the remote's reach before. A line at the bottom says what was done. **Back** leads to the sections and then to the profile. See [the guide](guide.md#somebodys-account).
+- The picture on the TV home moves a little away from the focus, and the tiles above it look like frosted glass with a soft shadow. The menu stands still, and nothing moves where Plasma's animations are off.
+- A custom status that never clears can be saved again. With a remote, **Clear after** steps through its choices.
 - The people found under **Server admin** can be reached with the remote and with **Tab**.
 - The button that approves a change to somebody's account says what it does. A quick second **OK** or **Space** no longer approves a question that has only just opened.
 

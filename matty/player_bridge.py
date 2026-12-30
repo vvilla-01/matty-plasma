@@ -21,7 +21,7 @@ class Player:
         self._expires = 0.0
         self._callbacks = []
 
-    def _request(self, method, args, done):
+    def _request(self, method, args, done, limit=3500):
         app = QCoreApplication.instance()
         if app is None or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
             return False
@@ -30,7 +30,7 @@ class Player:
             return False
         call = QDBusMessage.createMethodCall(SERVICE, PATH, SERVICE, method)
         call.setArguments(args)
-        watcher = QDBusPendingCallWatcher(bus.asyncCall(call, 3500), app)
+        watcher = QDBusPendingCallWatcher(bus.asyncCall(call, limit), app)
 
         def finished(result):
             reply = result.reply()
@@ -59,7 +59,9 @@ class Player:
                 self._callbacks.append(refresh_callback)
             if not self._checking:
                 self._checking = True
-                if not self._request(self.prefix + "Available", [], self._checked):
+                # The helper asks Flatpak about one app at a time, for 1.5 s at the most, and is asked
+                # about all of them at once.
+                if not self._request(self.prefix + "Available", [], self._checked, 7500):
                     self._checked(False)
         return self._present
 

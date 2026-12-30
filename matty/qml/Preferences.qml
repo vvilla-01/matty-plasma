@@ -782,7 +782,9 @@ C.Dialog {
                         id: useOpenTubeX
                         key: "useOpenTubeX"
                         visible: (!prefs.tv || prefs.section===4) && !client.settings.disposableLinks &&
-                                 (youTubeApp.elsewhere || client.playerStatus.OpenTubeX==="installed")
+                                 (youTubeApp.elsewhere || client.playerStatus.OpenTubeX==="installed" ||
+                                  // Off, it has to be turned on again before going back to an older version.
+                                  client.settings.useOpenTubeX===false)
                         text: qsTr("Open other video links directly in OpenTubeX")
                         Accessible.description: sitesHint.text
                         // The app can be removed while somebody is on this row.

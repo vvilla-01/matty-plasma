@@ -116,6 +116,29 @@ class Reading(unittest.TestCase):
         flyer = post("flyer", "The flyer:\n\n> Doors at eight\n\nSo after nine", 40)
         self.assertEqual(self.source("> after nine", root, one, flyer), ("flyer", False))
 
+    def test_nobody_is_named_for_words_that_are_not_quite_theirs(self):
+        root = post("root", "I took the money from the register", 0, user="mia")
+        one = post("one", "> I took the money from the register\n\nI see.", 10, user="finn")
+        two = post("two", "My therapist is now here, near this place", 20, user="ana")
+        for quote, wanted in (
+            # What the message quotes and its answer, selected together: with all of the marks, with
+            # none and with some.
+            ("> > I took the money from the register\n>\n> I see.", ("one", True)),
+            ("> I took the money from the register\n> I see.", ("one", False)),
+            ("> > I took the money\n> from the register\n> I see.", ("one", False)),
+            ("> from the register\n> I see.", ("one", False)),
+            ("> > from the register\n>\n> I see.", ("one", True)),
+            # The same letters, with other spaces between them.
+            ("> My the rapist is now here", ("two", False)),
+            ("> My therapist is nowhere, near this", ("two", False)),
+            ("> y therapist is now here, ne", ("two", True)),
+            ("> therapist is **now** here", ("two", True)),
+        ):
+            with self.subTest(quote=quote):
+                self.assertEqual(self.source(quote, root, one, two), wanted)
+        stars = post("stars", "***", 0)
+        self.assertEqual(self.source("> ***\n\nWhy?", stars), ("stars", True))
+
     def test_few_letters_are_not_found_inside_other_words(self):
         know, plus = post("know", "I know a place", 0), post("plus", "-1", 10)
         self.assertEqual(self.source("> no", know), (None, False))

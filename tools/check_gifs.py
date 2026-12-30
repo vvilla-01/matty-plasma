@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlEngine
-from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_banner import GIF
@@ -56,6 +56,9 @@ def run(*_):
             QTest.qWait(250)
             client = context.contextProperty("client")
             media = context.contextProperty("media")
+            # Python gets an object for every item it walks over. With all of the TV layout's items
+            # PySide 6.12 aborts sooner or later, and the messages are all this needs.
+            timeline = win.findChild(QQuickItem, "timeline")
             if client.bigscreen:
                 assert win.property("tvLanding")
                 QTest.keyClick(win, Qt.Key.Key_Select)
@@ -121,7 +124,7 @@ def run(*_):
 
             def state():
                 out = []
-                for c in cards(win.contentItem()):
+                for c in cards(timeline):
                     v = c.property("readyGifs")
                     out.append(v.toVariant() if hasattr(v, "toVariant") else v)
                 return out
@@ -134,13 +137,13 @@ def run(*_):
                 for c in item.childItems():
                     yield from gifs(c)
 
-            settled(lambda: len(list(gifs(win.contentItem()))) == 3)
-            active = list(gifs(win.contentItem()))
+            settled(lambda: len(list(gifs(timeline))) == 3)
+            active = list(gifs(timeline))
             assert len(active) == 3 and all(i.property("playing") for i in active)
             assert len([x for x in calls if "url=" in x]) == 1
             assert len([x for x in calls if "/files/xyz" in x]) == 1
             assert all(i.property("frameCount") > 1 for i in active)
-            rows = list(cards(win.contentItem()))
+            rows = list(cards(timeline))
             for row in rows:
                 row.setProperty("pooled", True)
             QTest.qWait(40)
@@ -153,7 +156,6 @@ def run(*_):
             QTest.qWait(40)
             assert any(not i.property("paused") for i in active)
             if client.bigscreen:
-                timeline = win.findChild(QObject, "timeline")
                 timeline.setProperty("currentIndex", 2)
                 timeline.forceActiveFocus()
                 QTest.keyClick(win, Qt.Key_Select)
@@ -208,7 +210,7 @@ def run(*_):
                     for child in item.childItems():
                         yield from walk(child)
 
-            post = next(card for card in cards(win.contentItem()) if card.property("galleryFiles"))
+            post = next(card for card in cards(timeline) if card.property("galleryFiles"))
             items = list(walk(post))
             labels = " ".join(str(item.property("text") or "") for item in items)
             assert "Keep the caption" in labels and "Schedule.pdf" in labels and "Audio ·" in labels

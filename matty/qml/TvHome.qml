@@ -51,9 +51,9 @@ FocusScope {
         const groups=screen.groups()
         const row=groups.findIndex(list=>list.includes(item))
         if (row<0) {
-            // The tile is gone, but still had the focus.
+            // The tile is gone, but still had the focus. With the whole page gone it belongs to another.
             event.accepted=true
-            return enter()
+            return visible ? enter() : ui.restoreWorkspaceFocus()
         }
         const list=groups[row], col=list.indexOf(item)
         let next=null
