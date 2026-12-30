@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -121,6 +122,24 @@ class ProofTests(unittest.TestCase):
         self.assertFalse(attest.wanted(refused, "1.0.0"))
         self.assertTrue(attest.wanted(refused, "1.0.0", again=True))
 
+    def test_when_a_proof_earns_the_achievement(self):
+        app = {"check": "report", "state": "none", "earn": "plasma"}
+        self.assertTrue(attest.earns(app))
+        self.assertFalse(
+            attest.wanted(app, "1.0.0", again=True), "a server without computers offers no retry"
+        )
+        for change in (
+            {"earn": ""},
+            {"earn": "android"},
+            {"earn": ["plasma"]},
+            {"check": "off"},
+            {"minimum": "999.0.0"},
+            {"desktop": "approved"},
+            {"desktop": "signed"},
+        ):
+            self.assertFalse(attest.earns(dict(app, **change)))
+        self.assertFalse(attest.earns(None))
+
     def test_server_words_are_plain_and_bounded(self):
         self.assertEqual(attest.reason({"reason": "One\n\u202etwo\x00 three"}), "One two three")
         self.assertLessEqual(len(attest.reason({"reason": "a" * 9000})), attest.REASON_LIMIT)
@@ -237,6 +256,111 @@ class SessionTests(unittest.TestCase):
         self.api.resolve("/access", doc)
         self.settle()
         self.assertEqual(self.paths(), [])
+
+    def earn(self, **app):
+        """A server where no computer may pass, and an achievement to earn."""
+        doc = fixture("access-app-earn")
+        doc["app"].update(app)
+        self.panel.refresh()
+        self.api.resolve("/access", doc)
+        self.settle()
+
+    def test_the_achievement_is_earned_without_a_word(self):
+        self.earn()
+        before = self.report()
+        self.assertTrue(self.panel.enabled)
+        self.assertNotEqual(before["sessionState"], "checking")
+        self.api.resolve("/app/challenge", fixture("app-challenge"))
+        call = self.api.resolve(
+            "/app/attest",
+            {"state": "unverified", "reason": "This server does not accept Matty on a computer."},
+        )
+        self.assertIn("manifest", call[2]["desktop"])
+        self.assertEqual(self.report(), before)
+        self.assertEqual(before["fingerprint"], "")
+        # Asked for again, it is not tried again. The copy of the release is the same.
+        for _ in range(3):
+            self.panel._last_check = 0
+            self.panel._busy = False
+            self.earn()
+            self.assertEqual(self.paths(), [])
+
+    def test_an_achievement_that_is_not_answered_is_tried_later(self):
+        self.earn()
+        before = self.report()
+        self.api.resolve("/app/challenge", None, "Busy", 503)
+        self.assertEqual(self.report(), before)
+        self.earn()
+        self.assertEqual(self.paths(), [])
+        self.panel._earn_after = 0
+        self.earn()
+        self.assertEqual(self.paths(), ["/app/challenge"])
+
+    def test_the_achievement_leaves_the_wallet_and_this_computers_key_alone(self):
+        account = unittest.mock.Mock()
+        account.client.settings = {"remember": True}
+        self.panel._account = lambda: account
+        own = computer_key.Key()
+        with patch.object(plugin, "Wallet") as wallet:
+            wallet.return_value.computer.return_value = own
+            self.earn()
+            self.api.resolve("/app/challenge", fixture("app-challenge"))
+            call = self.api.resolve("/app/attest", {"state": "unverified"})
+            self.assertNotEqual(call[2]["desktop"]["key"], base64.b64encode(own.public).decode())
+            wallet.assert_not_called()
+
+    def test_a_server_that_accepts_computers_gets_no_second_proof(self):
+        verdict = fixture("app-attest-desktop-unapproved")
+        self.grant(state="unverified", reason=verdict["reason"], earn="plasma")
+        self.assertEqual(self.report()["sessionState"], "blocked")
+        self.assertEqual(self.paths(), [])
+
+    def test_a_proof_that_opens_the_server_is_never_the_silent_one(self):
+        self.grant(earn="plasma")
+        self.assertEqual(self.report()["sessionState"], "checking")
+        self.assertRegex(self.report()["fingerprint"], r"\A(?:[0-9A-F]{2}:){31}")
+        self.api.resolve("/app/challenge", None, "Busy", 503)
+        self.assertEqual(self.report()["serverReason"], "Busy")
+
+    def test_the_silent_one_delays_no_other(self):
+        self.earn()
+        self.api.resolve("/app/challenge", None, "Busy", 503)
+        # An administrator lets computers in.
+        self.grant()
+        self.assertEqual(self.paths(), ["/app/challenge"])
+        self.assertEqual(self.report()["sessionState"], "checking")
+
+    def test_a_proof_that_something_waits_for_takes_over_from_the_silent_one(self):
+        self.earn()
+        late = next(call for call in self.api.calls if call[1] == "/app/challenge")
+        self.api.calls.remove(late)
+        # An administrator lets computers in while the server has not answered yet.
+        self.grant()
+        self.assertEqual(self.report()["sessionState"], "checking")
+        self.assertRegex(self.report()["fingerprint"], r"\A(?:[0-9A-F]{2}:){31}")
+        self.assertEqual(self.paths(), ["/app/challenge"])
+        late[4](None, "Busy", 503, {})
+        self.assertEqual(self.report()["sessionState"], "checking")
+        self.api.resolve("/app/challenge", fixture("app-challenge"))
+        self.assertEqual(self.paths(), ["/app/attest"])
+
+    def test_the_achievement_can_be_offered_after_another_proof(self):
+        self.grant()
+        self.api.resolve("/app/challenge", fixture("app-challenge"))
+        self.api.resolve("/app/attest", fixture("app-attest-desktop-unapproved"))
+        # An administrator takes computers off again, and this account now counts.
+        self.api.calls.clear()
+        self.panel._busy = False
+        self.earn()
+        self.assertEqual(self.paths(), ["/app/challenge"])
+
+    def test_an_unsigned_copy_earns_nothing(self):
+        self.release = ("unsigned", "", None)
+        self.earn()
+        before = self.report()
+        self.assertEqual(self.paths(), [])
+        self.assertEqual(before["sessionDetail"], self.report()["sessionDetail"])
+        self.assertNotIn("no signed release", before["sessionDetail"])
 
     def test_late_answers_do_not_cross_sessions(self):
         self.grant()

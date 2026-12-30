@@ -2,6 +2,7 @@
 
 import base64
 import collections
+import math
 import random
 import re
 import secrets
@@ -317,6 +318,7 @@ class Plugin(QObject):
         self._proving, self._fingerprint = False, ""
         self._proof_problem = self._proof_reason = ""
         self._proof_after, self._proof_gap = 0, 60
+        self._earning, self._earn_after, self._earn_gap = False, 0, 60
         self._invalidate("disconnected")
         self._pending = set()
         self._tags = {}
@@ -513,7 +515,7 @@ class Plugin(QObject):
                     "steam": {"name": "finnegan", "state": "away"},
                 },
                 "sofia": {"activity": {"title": "Stardew Valley", "kind": "streaming"}},
-            }
+            },
         }
         self._boards = {
             "people": {
@@ -541,6 +543,8 @@ class Plugin(QObject):
                             steps=[
                                 dict(id="streamed", tier=3, name="Streamed 100 hours"),
                                 dict(id="podium", tier=2, name="On the podium 3 months"),
+                                dict(id="android", tier=1, name="Official Matty for Android"),
+                                dict(id="plasma", tier=1, name="Official Matty Plasma"),
                             ],
                         ),
                     ]
@@ -591,7 +595,7 @@ class Plugin(QObject):
             self._release_result,
             self._refusal,
             dict(
-                busy=self._proving,
+                busy=self._proving and not self._earning,
                 problem=self._proof_problem,
                 reason=self._proof_reason,
                 fingerprint=self._fingerprint,
@@ -919,20 +923,26 @@ class Plugin(QObject):
 
     def _prove(self, again=False):
         """Answer the server's app check from an installed, signed release. Unsigned copies stay silent."""
-        now = time.monotonic()
-        if (
-            self._proving
-            or self._preview
-            or not self.api.my_id
-            or not attest.wanted(self._access.get("app"), __version__, again=again)
-            or (now < self._proof_after and not again)
-        ):
+        now, app = time.monotonic(), self._access.get("app")
+        if self._preview or not self.api.my_id or (self._proving and not self._earning):
             return
         # A server that keeps answering "none" must not turn every refresh into a proof.
-        self._proof_after = now + self._proof_gap
-        self._proof_gap = min(2 * self._proof_gap, 1800)
+        if attest.wanted(app, __version__, again=again):
+            if now < self._proof_after and not again:
+                return
+            # This takes over from a proof for the achievement alone, whose answers then come too late.
+            self._proof_after = now + self._proof_gap
+            self._proof_gap = min(2 * self._proof_gap, 1800)
+            self._earning = False
+            self._proof_problem = self._proof_reason = ""
+        elif not self._proving and attest.earns(app) and now >= self._earn_after:
+            # For the achievement alone: nothing waits for it, so nothing is said of it either.
+            self._earn_after = now + self._earn_gap
+            self._earn_gap = min(2 * self._earn_gap, 1800)
+            self._earning = True
+        else:
+            return
         self._proving = True
-        self._proof_problem = self._proof_reason = ""
         self._proof_ticket += 1
         target, ticket = weakref.ref(self), self._proof_ticket
 
@@ -949,12 +959,16 @@ class Plugin(QObject):
         if ticket != self._proof_ticket or not self._proving:
             return
         if release is None:
+            self._earn_after = math.inf
             return self._proved(
                 "This copy has no signed release to show."
                 if state == "unsigned"
                 else "The installed files did not pass their own release check."
             )
         site, uid = self.api.base, self.api.my_id
+        if self._earning:
+            # The server keeps nothing of this computer, so its own key and the wallet stay out of it.
+            return self._send_proof(ticket, Key(), site, uid, release)
         try:
             key = self._computer_key(site, uid)
         except Exception:
@@ -982,6 +996,8 @@ class Plugin(QObject):
             if _map(data).get("state") in ("verified", "unverified"):
                 # An administrator's change makes a verdict "none" again. Answer that soon.
                 self._proof_after, self._proof_gap = time.monotonic() + 10, 60
+                if self._earning:
+                    self._earn_after = math.inf  # It is there now, or this copy cannot earn it.
             self._proved("")
             self._check(False)
 
@@ -1002,7 +1018,10 @@ class Plugin(QObject):
         self._request("POST", "/app/challenge", challenged)
 
     def _proved(self, problem, reason=""):
-        self._proving, self._proof_problem = False, problem
+        self._proving = False
+        if self._earning:
+            return
+        self._proof_problem = problem
         self._proof_reason = attest.reason({"reason": reason})
         self._notify()
 
