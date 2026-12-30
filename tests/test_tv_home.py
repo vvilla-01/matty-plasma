@@ -1,6 +1,5 @@
-"""The TV home has depth: its menu leans after the focus, and the picture behind leans the other way."""
+"""The TV home has depth: its menu stays still, and the picture behind leans away from the focus."""
 
-import math
 import os
 import subprocess
 import sys
@@ -23,7 +22,16 @@ from matty.__main__ import _window
 from matty.config import Config
 
 STILL = "MATTY_TEST_STILL"
-HOME = [(0, 0), (0, 0)]  # The menu and the picture in their own places.
+HOME = (0, 0)  # The picture in its own place.
+MENU = (
+    "homeServers",
+    "homeActivity",
+    "homeDescription",
+    "homeUnreadSummary",
+    "homeResume",
+    "homeChannels",
+    "homeVoice",
+)
 
 
 class Page(unittest.TestCase):
@@ -44,8 +52,8 @@ class Page(unittest.TestCase):
             win.requestActivate()
             client.demo()
             self.win = win
-            self.menu, self.emblem = (win.findChild(QObject, name) for name in ("homeMenu", "homeEmblem"))
-            self.until(lambda: self.focus() == "homeResume" and self.menu.width() > size[0] / 2)
+            self.picture = win.findChild(QObject, "homePicture")
+            self.until(lambda: self.focus() == "homeResume" and self.qml("home.width") == win.width())
             self.assertEqual(self.settle(), HOME)
             probe(win, client)
 
@@ -62,24 +70,28 @@ class Page(unittest.TestCase):
         return item.objectName() if item else ""
 
     def lean(self):
-        """How far the menu and the picture are from their places on the page."""
-        moved = [item.mapToItem(item.parentItem(), QPointF()) - item.position() for item in self.planes()]
-        return [(round(at.x(), 3), round(at.y(), 3)) for at in moved]
-
-    def planes(self):
-        return self.menu, self.emblem
+        """How far the picture is from its place on the page, to a tenth of a pixel."""
+        return self.tenths(self.picture.mapToItem(self.picture.parentItem(), QPointF()))
 
     def goal(self):
-        """Where the focus wants them. Text is sharp only on whole pixels."""
-        way = self.qml("home.lean")
-        return [
-            tuple(math.floor(part * self.qml(depth) + 0.5) for part in (way.x(), way.y()))
-            for depth in ("home.near", "home.far")
-        ]
+        """Where the focus wants it."""
+        return self.tenths(self.qml("home.lean"))
+
+    def tenths(self, point):
+        return round(point.x(), 1), round(point.y(), 1)
+
+    def there(self):
+        return all(abs(now - goal) < 0.15 for now, goal in zip(self.lean(), self.goal(), strict=True))
 
     def settle(self):
-        self.until(lambda: self.lean() == self.goal())
-        return self.lean()
+        self.until(self.there)
+        return self.goal()
+
+    def menu(self):
+        """Where its parts are on the page. The one with the focus grows around its middle."""
+        page = self.qml("home")
+        parts = (self.win.findChild(QObject, name) for name in MENU)
+        return [self.tenths(part.mapToItem(page, part.boundingRect().center())) for part in parts]
 
     def press(self, *keys):
         for key in keys:
@@ -93,45 +105,39 @@ class Page(unittest.TestCase):
 
 
 class Home(Page):
-    def test_the_menu_goes_with_the_focus_and_the_picture_against_it(self):
+    def test_the_picture_leans_away_from_the_focus_and_the_menu_stays_still(self):
         def probe(win, client):
+            menu = self.menu()
             self.press(Qt.Key_Down)
             before = self.settle()
             for name in ("homeDirect", "homeLive", "homeClips", "homeVoice"):
                 self.press(Qt.Key_Right)
                 self.assertEqual(self.focus(), name)
                 now = self.settle()
-                menu, picture = (new[0] - old[0] for new, old in zip(now, before, strict=True))
                 # Very subtle, but not lost on a TV of 1920 pixels, where this is half as much again.
-                self.assertGreaterEqual(menu, 1)
-                self.assertLess(menu, 0.0025 * win.width())
-                self.assertLessEqual(picture, -3)
-                self.assertGreater(picture, -0.006 * win.width())
+                self.assertLess(now[0] - before[0], -3)
+                self.assertGreater(now[0] - before[0], -0.006 * win.width())
+                self.assertEqual(self.menu(), menu)
                 before = now
-            # All of the menu is still on the screen, with some room beside it.
-            voice = win.findChild(QObject, "homeVoice")
-            edge = voice.mapToScene(voice.boundingRect().bottomRight()).x()
-            self.assertLess(edge, win.width() - 0.015 * win.width())
             self.press(*[Qt.Key_Left] * 4)
             self.assertEqual(self.focus(), "homeChannels")
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeResume")
             self.assertEqual(self.settle(), HOME)
+            self.assertEqual(self.menu(), menu)
 
         self.run_home(probe)
 
-    def test_up_and_down_lean_too(self):
+    def test_it_leans_up_and_down_too(self):
         def probe(win, client):
+            menu = self.menu()
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeServers")
-            (_, menu), (_, picture) = self.settle()
-            self.assertLess(menu, 0)
-            self.assertGreater(picture, 0)
+            self.assertGreater(self.settle()[1], 2)
             self.press(Qt.Key_Down, Qt.Key_Down, Qt.Key_Down)
             self.assertEqual(self.focus(), "homeRoom0")
-            (_, menu), (_, picture) = self.settle()
-            self.assertGreater(menu, 0)
-            self.assertLess(picture, 0)
+            self.assertLess(self.settle()[1], -2)
+            self.assertEqual(self.menu(), menu)
 
         self.run_home(probe)
 
@@ -140,43 +146,25 @@ class Home(Page):
             if not self.qml("home.animated"):
                 self.skipTest("This desktop has animations turned off")
             win.findChild(QObject, "homeVoice").forceActiveFocus(Qt.TabFocusReason)
-            # The focus is there at once. The page follows it.
+            # The focus is there at once. The picture follows it.
             self.assertEqual(self.focus(), "homeVoice")
             self.assertEqual(self.lean(), HOME)
             before = self.settle()
-            self.assertGreater(before[0][0], 5)
-            # A new size changes the goal several times. Nothing is ever on its way there.
+            self.assertLess(before[0], -10)
+            # A new size changes the goal several times. The picture is never on its way there.
             win.resize(1920, 1080)
-            while self.menu.width() < 1700:
-                self.assertEqual(self.lean(), self.goal())
-                self.until(lambda: self.goal() != before or self.menu.width() > 1700)
-            self.assertEqual(self.lean(), self.goal())
-            self.assertGreater(self.lean()[0][0], before[0][0])
+            while self.goal()[0] > 1.4 * before[0]:
+                self.assertTrue(self.there())
+                QTest.qWait(5)
+            self.assertTrue(self.there())
 
         self.run_home(probe)
 
-    def test_a_button_stays_under_the_mouse_that_presses_it(self):
-        def probe(win, client):
-            tile = win.findChild(QObject, "homeSettings")
-            point = tile.mapToScene(tile.boundingRect().center()).toPoint()
-            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, point)
-            self.assertEqual(self.focus(), "homeSettings")
-            self.assertEqual(self.goal(), HOME)
-            self.assertEqual(self.lean(), HOME)
-            # Let go elsewhere, so that nothing opens. The next key leads on from there.
-            QTest.mouseMove(win, point + QPointF(0, 200).toPoint())
-            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, point + QPointF(0, 200).toPoint())
-            self.press(Qt.Key_Right)
-            self.assertEqual(self.focus(), "homeActivity")
-            self.assertGreater(self.settle()[0][0], 2)
-
-        self.run_home(probe)
-
-    def test_the_page_comes_home_when_a_tile_goes_away(self):
+    def test_the_picture_comes_home_when_a_tile_goes_away(self):
         def probe(win, client):
             self.press(Qt.Key_Down, Qt.Key_Down, *[Qt.Key_Right] * 3)
             self.assertEqual(self.focus(), "homeRoom3")
-            self.assertGreater(self.settle()[0][0], 2)
+            self.assertLess(self.settle()[0], -5)
             # A narrow window has room for three.
             win.resize(680, 720)
             self.until(lambda: self.focus() == "homeResume")
@@ -192,7 +180,7 @@ class Home(Page):
             # Matty Plugin is turned off on the server. The remote must still work.
             self.press(Qt.Key_Up)
             self.assertEqual(self.focus(), "homeLive")
-            self.assertGreater(self.settle()[0][0], 2)
+            self.assertLess(self.settle()[0], -5)
             client.plugin._access = {}
             client.plugin.changed.emit()
             self.until(lambda: self.focus() == "homeResume")
@@ -222,7 +210,8 @@ class Home(Page):
             self.until(lambda: words.property("width") > 200)
             self.settle()
             end = words.mapToScene(words.boundingRect().bottomRight()).x()
-            self.assertLess(end, self.emblem.mapToScene(QPointF()).x())
+            emblem = win.findChild(QObject, "homeEmblem")
+            self.assertLess(end, emblem.mapToScene(QPointF()).x())
 
         for size in ((1280, 720), (1024, 600), (2560, 1080)):
             with self.subTest(size):
@@ -254,7 +243,7 @@ class Still(Page):
 
 
 class Calm(unittest.TestCase):
-    def test_the_page_stays_put_while_the_desktops_animations_are_off(self):
+    def test_the_picture_stays_put_while_the_desktops_animations_are_off(self):
         paths = [
             str(Path(__file__).parents[1]),
             str(Path(__file__).parent),

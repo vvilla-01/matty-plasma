@@ -79,44 +79,30 @@ FocusScope {
     onVisibleChanged: if (visible) Qt.callLater(enter)
     Connections {
         target: client
-        function onSessionEnded() { screen.restore=screen.leader=resume }
+        function onSessionEnded() { screen.restore=resume }
     }
 
-    // The page has depth. As the focus moves, the menu leans after it and the picture leans
-    // the other way, so that the one seems to float in front of the other. Both are at home
-    // while Open conversation has the focus, which is where the page starts.
+    // The page has depth. As the focus moves, the picture leans the other way, so that the menu
+    // seems to float in front of it. The menu itself stays still. The picture is at home while
+    // Open conversation has the focus, which is where the page starts.
     readonly property bool animated: K.Units.longDuration>0 && K.Units.shortDuration>0
-    readonly property real near: .0075
-    readonly property real far: -.017
+    readonly property real depth: .017
     readonly property real reach: 900*u
     readonly property point lean: {
         if (!animated) return Qt.point(0,0)
-        const from=middle(resume), to=middle(leader || resume)
-        const limit=way=>Math.max(-reach,Math.min(reach,way))
-        return Qt.point(limit(to.x-from.x),limit(to.y-from.y))
+        const from=middle(resume), to=middle(restore || resume)
+        const away=way=>-depth*Math.max(-reach,Math.min(reach,way))
+        return Qt.point(away(to.x-from.x),away(to.y-from.y))
     }
-    property var leader: resume
     // Only a move of the focus glides. A new layout takes its place at once.
     property bool gliding: false
     function follow(tile) {
-        restore=tile
-        // A button must stay under the mouse or finger that presses it.
-        if (tile.focusReason===Qt.MouseFocusReason) return
         gliding=visible
-        leader=tile
+        restore=tile
         gliding=false
     }
-    function lost(tile) {
-        if (tile===leader) {
-            gliding=visible
-            leader=resume
-            gliding=false
-        }
-        // A hidden item keeps the focus, and then the remote would do nothing.
-        if (tile.activeFocus) Qt.callLater(enter)
-    }
-    // Where an item is on the page while nothing leans. It follows every part that can move it,
-    // which mapToItem() does not.
+    // Where an item is on the page. A binding follows every part that can move it, which it does
+    // not with mapToItem().
     function corner(item) {
         let x=0, y=0
         for (let part=item; part && part!==screen; part=part.parent) { x+=part.x; y+=part.y }
@@ -127,19 +113,6 @@ FocusScope {
         return Qt.point(at.x+item.width/2,at.y+item.height/2)
     }
     component Glide: NumberAnimation { duration: 2*K.Units.longDuration; easing.type: Easing.OutCubic }
-    component Lean: Translate {
-        id: plane
-        required property real depth
-        // It comes to rest on whole device pixels, which keep text sharp.
-        function rest(way) {
-            const ratio=screen.Screen.devicePixelRatio
-            return Math.round(way*depth*ratio)/ratio
-        }
-        x: rest(screen.lean.x)
-        y: rest(screen.lean.y)
-        Behavior on x { enabled: screen.gliding; Glide {} }
-        Behavior on y { enabled: screen.gliding; Glide {} }
-    }
 
     // One picture behind the whole page: the server's emblem, which the web panel
     // has in its corner, or a landscape. The gradients preserve contrast
@@ -149,35 +122,43 @@ FocusScope {
         anchors.fill: parent
         clip: true
         Rectangle { anchors.fill: parent; color: ui.bg }
-        Loader {
-            objectName: "homeLandscape"
-            active: screen.visible && plugin.emblem.absent
-            // It goes on beyond the page, so that no edge shows when it leans.
-            readonly property real spare: Math.ceil(-screen.far*screen.reach)
-            anchors { right: parent.right; top: parent.top; rightMargin: -spare; topMargin: -spare }
-            width: Math.min(parent.width, parent.height*1.55)+spare
-            height: parent.height*.72+2*spare
-            transform: Lean { depth: screen.far }
-            sourceComponent: Landscape {}
-        }
-        Image {
-            id: emblem
-            objectName: "homeEmblem"
-            // Its middle is on the upper right crossing of a camera's grid of thirds.
-            width: Math.min(parent.height*.62,parent.width*.5); height: width
-            x: parent.width*2/3-width/2
-            y: parent.height/3-height/2
-            transform: Lean { depth: screen.far }
-            source: {
-                const revision=plugin.emblem.revision
-                return screen.visible ? plugin.emblem.picture(ui.dark) : ""
+        Item {
+            objectName: "homePicture"
+            anchors.fill: parent
+            transform: Translate {
+                x: screen.lean.x
+                y: screen.lean.y
+                Behavior on x { enabled: screen.gliding; Glide {} }
+                Behavior on y { enabled: screen.gliding; Glide {} }
             }
-            cache: false
-            mipmap: true
-            fillMode: Image.PreserveAspectFit
-            // Its bright lines never go far from their place either.
-            opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
-            Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
+            Loader {
+                objectName: "homeLandscape"
+                active: screen.visible && plugin.emblem.absent
+                // It goes on beyond the page, so that no edge shows when it leans.
+                readonly property real spare: Math.ceil(screen.depth*screen.reach)
+                anchors { right: parent.right; top: parent.top; rightMargin: -spare; topMargin: -spare }
+                width: Math.min(parent.width, parent.height*1.55)+spare
+                height: parent.height*.72+2*spare
+                sourceComponent: Landscape {}
+            }
+            Image {
+                id: emblem
+                objectName: "homeEmblem"
+                // Its middle is on the upper right crossing of a camera's grid of thirds.
+                width: Math.min(parent.height*.62,parent.width*.5); height: width
+                x: parent.width*2/3-width/2
+                y: parent.height/3-height/2
+                source: {
+                    const revision=plugin.emblem.revision
+                    return screen.visible ? plugin.emblem.picture(ui.dark) : ""
+                }
+                cache: false
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+                // Its bright lines never go far from their place either.
+                opacity: status!==Image.Ready ? 0 : ui.sparePanel ? .2 : .5
+                Behavior on opacity { NumberAnimation { duration: K.Units.longDuration } }
+            }
         }
         Rectangle {
             anchors.fill: parent
@@ -224,7 +205,7 @@ FocusScope {
         layer.enabled: screen.glass && screen.visible
         layer.smooth: true
     }
-    // Shadows fall on the page and stay there while the menu leans.
+    // Shadows fall on the page, below every pane, so that none falls on another.
     Item { id: ground; anchors.fill: parent }
 
     // What makes a part of the menu a pane of glass in front of the page.
@@ -244,7 +225,7 @@ FocusScope {
             strokeColor: "transparent"
             fillItem: frost
             fillTransform: PlanarTransform.fromAffineMatrix(screen.width/frost.width,0,0,screen.height/frost.height,
-                                                            -pane.at.x-ahead.x,-pane.at.y-ahead.y)
+                                                            -pane.at.x,-pane.at.y)
             PathRectangle { width: pane.width; height: pane.height; radius: pane.radius }
         }
         RectangularShadow {
@@ -290,7 +271,8 @@ FocusScope {
         rightPadding: leftPadding
         hoverEnabled: true
         onActiveFocusChanged: if (activeFocus) screen.follow(tile)
-        onVisibleChanged: if (!visible && screen.visible) screen.lost(tile)
+        // A hidden item keeps the focus, and then the remote would do nothing.
+        onVisibleChanged: if (!visible && activeFocus) Qt.callLater(screen.enter)
         Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onPressed: event=>screen.navigate(tile,event)
         scale: down ? .98 : activeFocus ? 1.025 : 1
@@ -368,8 +350,6 @@ FocusScope {
     }
 
     ColumnLayout {
-        objectName: "homeMenu"
-        transform: Lean { id: ahead; depth: screen.near }
         anchors.fill: parent
         anchors { leftMargin: ui.tvSafe; rightMargin: ui.tvSafe; topMargin: (screen.compact ? 11 : 22)*screen.u; bottomMargin: 17*screen.u }
         spacing: (screen.compact ? 10 : 16)*screen.u
@@ -422,9 +402,9 @@ FocusScope {
                     visible: !screen.compact && !!text; text: screen.description
                     textFormat: Text.RichText; color: ui.muted
                     // The words that fit on one line. Rich text cannot be elided, and its thin gray
-                    // letters would be hard to read on an emblem, also when both lean toward each other.
+                    // letters would be hard to read on an emblem, also when that leans toward them.
                     Layout.maximumWidth: plugin.emblem.absent ? screen.width*.57 :
-                        emblem.x-ui.tvSafe-12*screen.u-(screen.near-screen.far)*screen.reach
+                        emblem.x-ui.tvSafe-12*screen.u-screen.depth*screen.reach
                     Layout.maximumHeight: Math.ceil(1.4*font.pixelSize)
                     wrapMode: Text.Wrap; clip: true
                 }
@@ -529,7 +509,7 @@ FocusScope {
                         objectName: "homeRoom"+index
                         visible: index<screen.others.length
                         // This can be another conversation by the time the page is back.
-                        onVisibleChanged: if (!screen.visible && screen.restore===other) screen.restore=screen.leader=resume
+                        onVisibleChanged: if (!screen.visible && screen.restore===other) screen.restore=resume
                         text: (["O","P"].includes(room.type) ? "# " : "") + (room.display_name || room.name || "")
                         detail: room.mentions ? qsTr("Mentions") : room.unread ? qsTr("Unread") : room.type==="D" ? qsTr("Direct message") : qsTr("Channel")
                         unread: !!room.unread; badge: room.mentions || 0
