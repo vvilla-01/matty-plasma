@@ -702,7 +702,7 @@ ExtraSheet {
                 objectName: "profileLivePicture"
                 // A new one is taken every so often. The last stays until it is in, and when it fails.
                 property var last: ({})
-                readonly property string held: last.handle === sheet.activity.handle && still.status !== Image.Error ? last.source : ""
+                readonly property string held: last.handle === sheet.activity.handle && still.status !== Image.Error ? last.source || "" : ""
                 readonly property string state: {
                     const told = [plugin.revision, sheet.pictures]
                     return sheet.visible && sheet.activity.handle ? plugin.livePicture(sheet.activity.handle) : ""
