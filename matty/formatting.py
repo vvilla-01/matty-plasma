@@ -704,9 +704,13 @@ def inline_gifs(text, meta):
         # While the server's image proxy is on, every picture's address in a message leads through it. A post
         # loaded later has its metadata under those addresses too, but one posted just now still under the
         # pictures' own: Mattermost reads it first and changes the addresses after.
-        return isinstance(url, str) and any(
-            re.search(r"\.gif(?:[?#]|$)", address, re.I) or address in sources
-            for address in (url, _unproxied(url))
+        return (
+            isinstance(url, str)
+            and len(url) <= 4096  # A link preview's pictures come with addresses of any length.
+            and any(
+                re.search(r"\.gif(?:[?#]|$)", address, re.I) or address in sources
+                for address in (url, _unproxied(url))
+            )
         )
 
     embeds = meta.get("embeds")

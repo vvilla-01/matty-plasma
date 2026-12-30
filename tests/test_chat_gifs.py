@@ -3,7 +3,7 @@
 import base64
 import os
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 from urllib.parse import parse_qs, quote, urlsplit
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -161,6 +161,20 @@ class ChatGifs(unittest.TestCase):
             url = SITE + "/api/v4/image?" + query
             row = decorate({"id": "p", "message": f"![wave]({url})"}, {}, set())
             self.assertFalse(row["inlineGifs"], query)
+
+    def test_endless_addresses_in_a_link_preview_are_not_read(self):
+        link = "https://media.example.org/page"
+        start = SITE + "/api/v4/image?url=" + quote("https://media.example.org/200.gif?a=1", safe="")
+
+        def previews(address):
+            pictures = [{"secure_url": address}] * 4
+            meta = {"embeds": [{"type": "opengraph", "url": link, "data": {"images": pictures}}]}
+            return decorate({"id": "p", "message": link, "metadata": meta}, {}, set())["inlineGifs"]
+
+        self.assertEqual(previews(start), [{"url": link, "source": start}])
+        with patch("matty.formatting.parse_qs") as read:
+            self.assertFalse(previews(start + "&a=1" * 250_000))
+            read.assert_not_called()
 
     def test_address_rewritten_to_the_image_proxy_of_this_server(self):
         address = "https://media.example.org/image.gif?size=2&v=a%20b"
