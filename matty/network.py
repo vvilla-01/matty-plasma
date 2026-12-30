@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QHttpMultiPart, QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebSockets import QWebSocket
 
-from . import __version__
+from . import AGENT_MARK, __version__
 from .config import normalize
 from .offline import direct
 from .server_json import loads
@@ -177,7 +177,7 @@ class Transport(QObject):
         agent = (
             f"Matty/{__version__} (Linux; KDE Plasma)"
             if plugin
-            else f"MattyPlasma/{__version__} (Linux; KDE)"
+            else f"MattyPlasma/{__version__} (Linux; KDE) {AGENT_MARK}"
         )
         req.setRawHeader(b"User-Agent", agent.encode("ascii"))
         if token:

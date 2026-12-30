@@ -354,6 +354,8 @@ class MovieFeed(QObject):
             return
         if image.isNull():
             self._ended = True
+            if not self._url:
+                self._fail()  # Not one frame of it can be read.
             return
         if "frames" in reply:
             frames = reply["frames"]
