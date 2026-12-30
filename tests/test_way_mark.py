@@ -59,7 +59,11 @@ class Marks(unittest.TestCase):
                 property real scale: 1
                 property QtObject client: QtObject {{ property bool bigscreen: false }}
                 width: 400; height: 300; visible: true; color: "white"
-                Picture {{ objectName: "picture"; width: 300; height: 200; marked: true }}
+                Item {{
+                    objectName: "list"
+                    width: 300; height: 200; clip: true
+                    Picture {{ objectName: "picture"; width: 300; height: 200; marked: true }}
+                }}
             }}
             """)
         # Not loadData(): with Plasma's controls that waits for itself.
@@ -117,6 +121,16 @@ class Marks(unittest.TestCase):
             shot = self.win.grabWindow().copy(50, 170, 30, 30)
             looks.append([shot.pixelColor(x, y).lightness() for x in range(30) for y in range(30)])
         self.assertGreater(sum(abs(a - b) > 40 for a, b in zip(*looks, strict=True)), 25)
+        self.assertFalse(self.warnings)
+
+    def test_a_mark_that_is_scrolled_out_of_its_list_is_not_drawn(self):
+        self.show("site/900")
+        self.win.findChild(QQuickItem, "list").setHeight(150)
+        QTest.qWait(60)
+        self.assertIsNotNone(self.mark())
+        below = self.win.grabWindow().copy(50, 152, 60, 60)
+        colors = {below.pixelColor(x, y).name() for x in range(60) for y in range(60)}
+        self.assertEqual(colors, {"#ffffff"})
         self.assertFalse(self.warnings)
 
     def test_what_has_no_mark(self):
