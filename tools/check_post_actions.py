@@ -115,7 +115,7 @@ def check(win, client, video):
 
     calls = []
 
-    def broker(method, args, done):
+    def broker(method, args, done, _limit=0):
         calls.append((method, args))
         QTimer.singleShot(40, lambda: done(True))
         return True
