@@ -9,10 +9,13 @@ Dialog {
     property int preferred: 480
     // Keep wrapping independent of scrollbar visibility. Otherwise a taller
     // form can make its own width oscillate during Qt's layout pass.
-    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - Math.ceil(20 * ui.scale))
+    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - (flush ? edge : Math.ceil(20 * ui.scale)))
     // No title bar, the content from edge to edge, and on the desktop no
     // button at the foot: the sheet brings a way to close of its own there.
     property bool bare: false
+    // Rows with a face of their own end where the buttons at the foot do, and
+    // the scroll bar is in the margin beside them.
+    property bool flush: false
     readonly property real edge: 18 * ui.scale
     readonly property Flickable flick: view.contentItem as Flickable
     property bool squareTop: false
@@ -33,6 +36,7 @@ Dialog {
     height: Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
     padding: bare ? 0 : edge
+    rightPadding: flush ? 0 : padding
     modal: true
     focus: true
     // A press beside it while the desktop's file dialog is open only brings Matty forward.
@@ -81,6 +85,7 @@ Dialog {
         id: view
         clip: true
         contentWidth: availableWidth
+        Binding on rightPadding { value: 0; when: sheet.flush }
         contentHeight: body.implicitHeight
         implicitHeight: body.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

@@ -113,6 +113,43 @@ def run(*_):
         check("pluginTab0")
         print("PASS — live refresh, Back, full screen, mini-player, voice and stream ending")
 
+    def up_next():
+        times = QQmlEngine.contextForObject(window).contextProperty("plugin").freeTimes
+        # The best day comes first, then the rest of the calendar and what is below it.
+        press(Qt.Key_Down, f"freeDay{times.chosen}")
+        while times.chosen > 7:
+            press(Qt.Key_Left)
+        while times.chosen < 7 or times.days[times.chosen]["state"] == "none":
+            press(Qt.Key_Right)
+        day = times.chosen
+        press(Qt.Key_Down, "freeTimesPlan")
+        press(Qt.Key_Down, "planNew")
+        press(Qt.Key_Down, "pluginCard0")
+        press(Qt.Key_Down, "pluginCard1")
+        press(Qt.Key_Select, "pluginCard1")
+        press(Qt.Key_Left, "pluginTab2")
+        press(Qt.Key_Down, f"freeDay{day}")
+        press(Qt.Key_Select)
+        QTest.qWait(300)
+        check("planMovie")
+        press(Qt.Key_Down, "planDay")
+        press(Qt.Key_Right, "planTime")
+        press(Qt.Key_Select, "timePickerGrid")
+        press(Qt.Key_Back, "planTime")
+        press(Qt.Key_Back)
+        QTest.qWait(300)
+        press(Qt.Key_Up, f"freeDay{day - 7}")
+        press(Qt.Key_Up, "freeTimesHours")
+        press(Qt.Key_Select)
+        QTest.qWait(300)
+        press(Qt.Key_Select, "zone0")
+        press(Qt.Key_Down, "zone1")
+        press(Qt.Key_Back, "hoursZone")
+        press(Qt.Key_Back)
+        QTest.qWait(300)
+        check("freeTimesHours")
+        press(Qt.Key_Up, "pluginTab2")
+
     def test():
         try:
             window.requestActivate()
@@ -141,10 +178,7 @@ def run(*_):
             press(Qt.Key_Left, "pluginCard1")
             press(Qt.Key_Left, "pluginTab1")
             press(Qt.Key_Right, "pluginTab2")
-            press(Qt.Key_Down, "pluginCard0")
-            press(Qt.Key_Down, "pluginCard1")
-            press(Qt.Key_Select, "pluginCard1")
-            press(Qt.Key_Left, "pluginTab2")
+            up_next()
             press(Qt.Key_Right, "pluginTab3")
             press(Qt.Key_Down, "voiceRoom0")
             press(Qt.Key_Down, "voiceRoom2")
@@ -157,7 +191,7 @@ def run(*_):
             press(Qt.Key_Up, "pluginTab4")
             press(Qt.Key_Back)
             assert not window.property("showingPlugin")
-            print("PASS — tabs, lists, clip order, voting, plans, voice rooms and Back")
+            print("PASS — tabs, lists, clip order, voting, free times, plans, voice rooms and Back")
         except Exception as error:
             failed.append(error)
         finally:

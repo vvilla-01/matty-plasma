@@ -1,6 +1,7 @@
 """A completely local session to exercise navigation and composition without a server."""
 
 import time
+from datetime import datetime, timedelta
 
 
 def sample(client):
@@ -80,3 +81,68 @@ def sample(client):
     add("lounge", "finn", "Perfect. See you there! 🎮", 2, [("heart", "mara"), ("heart", "sofia")])
     for uid in ("mara", "finn", "sofia"):
         add("dm" + uid, uid, "See you in the lounge!", 35)
+
+
+class SampleHours:
+    """What a server would answer about work hours, for a week that repeats. Nothing of it is saved."""
+
+    PEOPLE = {"finn": "Finn Ross", "mara": "Mara Chen", "sofia": "Sofia Vale", "zara": "Zara Khan"}
+    # Who isn't free in the evening, by day of the week from Monday. All of them are on Wednesday.
+    OUT = ((), ("finn",), ("finn", "mara", "sofia", "zara"), ("mara", "sofia", "zara"), (), (), ("zara",))
+    CLOCKS = {"finn": -6, "zara": 9}  # Hours from the reader's clock.
+
+    def __init__(self, me):
+        self.me = me
+        self.kept = {"set": False, "shifts": [], "off": []}
+
+    def hours(self, method, sent):
+        if method == "DELETE":
+            self.kept = {"set": False, "shifts": [], "off": []}
+        elif method == "PUT":
+            self.kept = {"set": True, **sent}
+        return self.kept
+
+    def times(self, question):
+        now = datetime.now().astimezone()
+        people = self.PEOPLE | ({self.me: "Leo Park"} if self.kept["set"] else {})
+        days = [self._day(now + timedelta(days=i), people) for i in range(14)]
+        best = [day for day in days if "best" in day]
+        answer = {
+            "people": [{"userId": uid, "who": who} for uid, who in people.items()],
+            "days": days,
+            "pick": min(best, key=lambda day: len(day["best"]["out"]))["date"],
+        }
+        if "at" in question:
+            start = datetime.fromtimestamp(question["at"] / 1000).astimezone()
+            asked = self._start(start)
+            if start.hour < 17 and start.weekday() < 5:
+                asked["out"] = ["mara", "sofia"]
+            near = [self._start(self._evening(start + timedelta(days=i))) for i in (0, 1, -1, 2, -2)]
+            better = min(near, key=lambda time: len(time["out"]))
+            if len(better["out"]) < len(asked["out"]) and better["start"] > now.timestamp() * 1000:
+                asked["better"] = better
+            answer["asked"] = asked
+        return answer
+
+    @staticmethod
+    def _evening(day):
+        return day.replace(hour=20 if day.weekday() < 5 else 18, minute=0, second=0, microsecond=0)
+
+    def _day(self, day, people):
+        start = self._start(self._evening(day))
+        row = {"date": day.date().isoformat()}
+        enough = 2 * len(start["out"]) <= len(people)
+        return row | ({"best": start} if enough and start["start"] > time.time() * 1000 else {})
+
+    def _start(self, start):
+        ms = int(start.timestamp() * 1000)
+        reader = int(start.utcoffset().total_seconds() // 60)
+        out = list(self.OUT[start.weekday()])
+        return {
+            "start": ms,
+            "from": ms - 3 * 3600000,
+            "to": int(start.replace(hour=0, minute=0).timestamp() * 1000) + 86400000,
+            "out": out,
+            "holiday": [uid for uid in out if uid == "zara"],
+            "clocks": [{"userId": uid, "offset": reader + 60 * h} for uid, h in self.CLOCKS.items()],
+        }

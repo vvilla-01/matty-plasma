@@ -8,8 +8,12 @@ QQC.Button {
     id: control
     property bool mediaAction: false
     readonly property bool mediaFace: mediaAction && client.bigscreen
+    // Also draw the button on the desktop, where the native one hardly shows that it is chosen.
+    property bool drawn: false
+    readonly property bool face: drawn || client.bigscreen
+    readonly property bool quiet: flat && !highlighted && !client.bigscreen
     readonly property bool nativeKeys: true
-    readonly property bool lit: activeFocus || down
+    readonly property bool lit: down || (activeFocus && client.bigscreen)
     readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : highlighted ? ui.accent : ui.fg
     font.pixelSize: (mediaFace ? 18 : client.bigscreen ? 16 : 14) * ui.scale
     implicitHeight: Math.max((mediaFace ? 50 : client.bigscreen ? 43 : 34) * ui.scale, implicitContentHeight + 10)
@@ -18,22 +22,23 @@ QQC.Button {
     Keys.onReturnPressed: event=>{ if (!event.isAutoRepeat) click() }
     Keys.onEnterPressed: event=>{ if (!event.isAutoRepeat) click() }
     Keys.onSelectPressed: event=>{ event.accepted=event.isAutoRepeat }
-    Binding { target: control.background; property: "visible"; value: false; when: client.bigscreen }
-    Binding { target: control.contentItem; property: "visible"; value: false; when: client.bigscreen }
+    Binding { target: control.background; property: "visible"; value: false; when: control.face }
+    Binding { target: control.contentItem; property: "visible"; value: false; when: control.face }
     Binding {
         target: control
         property: "implicitWidth"
         value: Math.max(control.implicitHeight, label.implicitWidth + (control.mediaFace ? 32 : 26) * ui.scale)
-        when: client.bigscreen
+        when: control.face
     }
     Rectangle {
         anchors.fill: parent
-        visible: client.bigscreen
-        radius: control.mediaFace ? 11*ui.scale : height/2
-        color: control.lit ? ui.accent : control.mediaFace ?
+        visible: control.face
+        radius: client.bigscreen ? control.mediaFace ? 11*ui.scale : height/2 : 6*ui.scale
+        color: control.lit ? ui.accent : control.quiet ? (control.hovered ? ui.subtle : "transparent") : control.mediaFace || (control.drawn && control.highlighted) ?
             (control.highlighted ? Qt.tint(ui.panel,ui.tint) : ui.subtle) : control.hovered ? ui.subtle : ui.panel
-        border.color: control.lit ? ui.fg : control.highlighted ? ui.accent : ui.line
-        border.width: control.lit ? Math.ceil(2*ui.scale) : 1
+        border.color: control.lit || (control.drawn && control.visualFocus) ? ui.fg :
+                      control.highlighted ? ui.accent : control.quiet ? "transparent" : ui.line
+        border.width: control.lit || (control.drawn && control.visualFocus) ? Math.ceil(2*ui.scale) : 1
         opacity: control.enabled ? 1 : .55
         RowLayout {
             id: label
