@@ -268,12 +268,15 @@ class Twitch(QObject):
         self.detailsChanged.emit()
         self.client._schedule_trim()
 
-    def _outside(self):
+    def _outside(self, picked=False):
         url = "https://www.twitch.tv/" + self._login
         # The player's own button counts wherever Matty is. A late answer to a request does not.
         current = self._browser is not None or self._foreground()
         self.stop()
-        if current:
+        if current and picked:
+            # Its button says Twitch, also where another app takes such links.
+            self.client.openLinkIn(url, "Browser")
+        elif current:
             self.client.openLink(url)
 
     @Slot(str)
@@ -318,7 +321,7 @@ class Twitch(QObject):
             if serial != self._serial:
                 return
             if outside:
-                return self._outside()
+                return self._outside(picked=True)
             # Only a self-closing player should restore its workspace. Stop,
             # account changes and replacement playback leave focus alone, and
             # so does a player that was put away earlier.

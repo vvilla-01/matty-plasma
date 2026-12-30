@@ -15,7 +15,7 @@ from PySide6.QtNetwork import QHostAddress, QTcpServer
 from PySide6.QtWebSockets import QWebSocketServer
 from PySide6.QtWidgets import QApplication
 
-from matty.client import Client
+from matty.client import PLAYERS, Client
 from matty.config import Config
 from matty.extras import Extras
 from matty.formatting import decorate
@@ -498,7 +498,7 @@ class SessionTests(unittest.TestCase):
             patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser,
         ):
             client.openPostLink(url)
-            self.assertTrue(client.usesSpotify(url))
+            self.assertEqual(client.linkApp(url), "Spotify")
             launch.assert_called_once()
             self.assertFalse(prompts)
             browser.assert_not_called()
@@ -509,13 +509,13 @@ class SessionTests(unittest.TestCase):
             client.openPostLink(url)
             client.config.settings.update(disposableLinks=False, useSpotify=False)
             client.openPostLink(url)
-            self.assertFalse(client.usesSpotify(url))
+            self.assertEqual(client.linkApp(url), "")
             self.assertEqual(prompts, [url] * 3)
             installed.assert_not_called()
             client.config.settings.update(useSpotify=True, confirmLinks=False)
             installed.return_value = False
             client.openPostLink(url)
-            self.assertEqual(client.spotifyStatus, "missing")
+            self.assertEqual(client.playerStatus["Spotify"], "missing")
             browser.assert_called_once_with(QUrl(url))
             youtube.assert_not_called()
             launch.assert_called_once()
@@ -549,7 +549,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(prompts, [])
             c.config.settings["disposableLinks"] = True
             c.openPostLink(url)
-            c.config.settings.update(disposableLinks=False, useVacuumTube=False)
+            c.config.settings.update(disposableLinks=False, youTubeApp="Browser")
             c.openPostLink(url)
             self.assertEqual(prompts, [url, url])
             launch.assert_called_once()
@@ -562,13 +562,15 @@ class SessionTests(unittest.TestCase):
         client.config.settings.update(disposableLinks=False, confirmLinks=True)
         with (
             patch("matty.vacuumtube.available", return_value=True) as installed,
+            patch("matty.opentubex.available", return_value=False),
+            patch("matty.freetube.available", return_value=False),
             patch("matty.vacuumtube.launch", return_value=True) as launch,
             patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser,
             patch("matty.qubes._request", return_value=True) as qube,
         ):
             client.openLink(url)
             self.assertEqual(prompts, [url])
-            self.assertTrue(client.usesVacuumTube(url))
+            self.assertEqual(client.linkApp(url), "VacuumTube")
             launch.assert_not_called()
             client.launch(url)
             self.assertEqual(launch.call_args.args[0], QUrl(url))
@@ -576,13 +578,13 @@ class SessionTests(unittest.TestCase):
             installed.reset_mock()
             client.openLink(url)
             qube.assert_called_once_with("OpenURL", ["@dispvm", url], client.qubes._result)
-            client.config.settings.update(disposableLinks=False, useVacuumTube=False)
+            client.config.settings.update(disposableLinks=False, youTubeApp="Browser")
             client.openLink(url)
             installed.assert_not_called()
-            client.config.settings["useVacuumTube"] = True
+            client.config.settings["youTubeApp"] = "Automatic"
             installed.return_value = False
             client.openLink(url)
-            self.assertEqual(client.vacuumTubeStatus, "missing")
+            self.assertEqual(client.playerStatus["VacuumTube"], "missing")
             client.openLink("https://www.youtube.com.example.org/watch?v=fjEtMxir3xI")
             self.assertEqual(browser.call_count, 3)
             launch.assert_called_once()
@@ -598,7 +600,7 @@ class SessionTests(unittest.TestCase):
             patch("matty.client.QDesktopServices.openUrl") as browser,
         ):
             template = self.make_client(template=True)
-            template.checkVacuumTube()
+            template.checkPlayers()
             template.openLink(url)
             installed.assert_not_called()
             client.openLink(url)
@@ -608,6 +610,170 @@ class SessionTests(unittest.TestCase):
             reply()
             launch.assert_not_called()
             browser.assert_not_called()
+
+    def installed(self, *names):
+        """Fake the launcher: these apps are there. Returns what each was asked to open."""
+        opened = []
+        for name, player in PLAYERS.items():
+
+            def available(done=None, *, refresh=False, name=name):
+                if done:
+                    done()
+                return name in names
+
+            self.enterContext(patch.object(player, "available", side_effect=available))
+            self.enterContext(patch.object(player, "checking", return_value=False))
+            self.enterContext(
+                patch.object(
+                    player,
+                    "launch",
+                    lambda url, done, name=name: opened.append((name, url.toString())) or True,
+                )
+            )
+        return opened
+
+    def test_an_export_brings_every_choice_of_apps_back(self):
+        c = self.client
+        file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "matty.json"
+        choices = (("Automatic", True), ("Browser", True), ("FreeTube", False))
+        for app, sites in choices:
+            c.setting("youTubeApp", app)
+            c.setting("useOpenTubeX", sites)
+            file.write_bytes(c.config.public())
+            for other, switch in choices:
+                c.setting("youTubeApp", other)
+                c.setting("useOpenTubeX", switch)
+                c._import(file)
+                self.assertEqual((c.settings["youTubeApp"], c.settings["useOpenTubeX"]), (app, sites))
+        # A short profile leaves alone what it says nothing of.
+        for settings in ({"theme": "Dim"}, {"theme": "OLED", "useVacuumTube": True}):
+            file.write_text(json.dumps({"settings": settings}))
+            c._import(file)
+            self.assertEqual(c.settings["theme"], settings["theme"])
+            self.assertEqual((c.settings["youTubeApp"], c.settings["useOpenTubeX"]), choices[-1])
+
+    def test_youtube_opens_in_the_first_app_there_is_or_in_the_chosen_one(self):
+        c = self.client
+        url = "https://youtu.be/fjEtMxir3xI"
+        c.config.settings.update(disposableLinks=False, confirmLinks=True)
+        prompts = []
+        c.linkRequest.connect(prompts.append)
+        opened = self.installed("OpenTubeX", "FreeTube")
+        c.openPostLink(url)
+        self.assertEqual(c.linkApp(url), "OpenTubeX")
+        self.assertEqual(c.linkApps(url), ["FreeTube", "Browser"])
+        for app in ("FreeTube", "OpenTubeX"):
+            c.setting("youTubeApp", app)
+            self.assertTrue(c.settings["useVacuumTube"])
+            c.openPostLink(url)
+        self.assertEqual(opened, [("OpenTubeX", url), ("FreeTube", url), ("OpenTubeX", url)])
+        self.assertEqual(prompts, [])
+        # An app that was chosen and isn't there leaves the link to the browser.
+        c.setting("youTubeApp", "VacuumTube")
+        c.openPostLink(url)
+        self.assertEqual((c.linkApp(url), c.linkApps(url)), ("", ["OpenTubeX", "FreeTube"]))
+        c.setting("youTubeApp", "Browser")
+        self.assertFalse(c.settings["useVacuumTube"])
+        c.openPostLink(url)
+        self.assertEqual((prompts, len(opened)), ([url, url], 3))
+        c.setting("youTubeApp", "mpv")
+        self.assertEqual(c.settings["youTubeApp"], "Browser")
+
+    def test_other_sites_open_in_opentubex_and_unknown_servers_are_asked_about(self):
+        c = self.client
+        c.config.settings.update(disposableLinks=False, confirmLinks=True)
+        prompts = []
+        c.linkRequest.connect(prompts.append)
+        opened = self.installed("VacuumTube", "OpenTubeX", "FreeTube")
+        videos = ["https://www.twitch.tv/monstercat", "https://rumble.com/v6abc1-a-title.html"]
+        for url in videos:
+            c.openPostLink(url)
+            self.assertEqual(c.linkApps(url), ["Browser"])
+        self.assertEqual(opened, [("OpenTubeX", url) for url in videos])
+        self.assertEqual(prompts, [])
+        # Elsewhere in the window the question comes first, as for every other app.
+        c.openLink(videos[0])
+        tube = "https://tube.example.net/w/kkGMgK9ZtnKfYAgnEtQxbv"
+        c.openPostLink(tube)
+        self.assertEqual((prompts, len(opened)), ([videos[0], tube], 2))
+        self.assertEqual(c.linkApp(tube), "OpenTubeX")
+        # A post on a social network may be text alone. It goes there only when asked to.
+        post = "https://x.com/somebody/status/123"
+        c.openPostLink(post)
+        self.assertEqual((c.linkApp(post), c.linkApps(post)), ("", ["OpenTubeX"]))
+        self.assertEqual((prompts[2:], len(opened)), ([post], 2))
+        c.setting("useOpenTubeX", False)
+        c.openPostLink(videos[1])
+        self.assertEqual((prompts[3:], len(opened)), ([videos[1]], 2))
+        self.assertEqual(c.linkApps(videos[1]), ["OpenTubeX"])
+        self.assertEqual(c.linkApps("https://example.org/"), [])
+
+    def test_a_link_can_be_sent_to_another_app_or_to_the_browser(self):
+        c = self.client
+        url = "https://youtu.be/fjEtMxir3xI"
+        tube = "https://tube.example.net/w/kkGMgK9ZtnKfYAgnEtQxbv"
+        c.config.settings.update(disposableLinks=False, confirmLinks=True)
+        asked = []
+        c.linkChoice.connect(lambda *args: asked.append(args))
+        opened = self.installed("VacuumTube", "OpenTubeX", "FreeTube")
+        c.checkPlayers()
+        with patch("matty.client.QDesktopServices.openUrl", return_value=True) as browser:
+            c.openLinkIn(url, "FreeTube")
+            self.assertEqual((opened, asked), ([("FreeTube", url)], []))
+            c.openLinkIn(url, "Browser")
+            self.assertEqual(asked, [(url, "Browser")])
+            browser.assert_not_called()
+            c.launch(*asked[0])
+            browser.assert_called_once_with(QUrl(url))
+            c.setting("useOpenTubeX", False)
+            c.openLinkIn(tube, "OpenTubeX")
+            self.assertEqual(asked[1:], [(tube, "OpenTubeX")])
+            c.launch(*asked[1])
+            self.assertEqual(opened[1:], [("OpenTubeX", tube)])
+            # Neither the app that gets it anyway, nor one that can't open it.
+            for link, app in ((url, "VacuumTube"), (url, "Spotify"), (url, "sh"), (tube, "FreeTube")):
+                c.openLinkIn(link, app)
+            c.setting("confirmLinks", False)
+            c.openLinkIn(url, "Browser")
+            self.assertEqual((len(asked), len(opened), browser.call_count), (2, 2, 2))
+            # Another qube takes every link, whatever was picked a moment before.
+            c.setting("disposableLinks", True)
+            self.assertEqual((c.linkApp(url), c.linkApps(url)), ("", []))
+            c.openLinkIn(url, "FreeTube")
+            with patch("matty.qubes._request", return_value=True) as qube:
+                c.launch(url, "FreeTube")
+                qube.assert_called_once()
+            self.assertEqual((len(opened), browser.call_count), (2, 2))
+
+    def test_an_app_that_comes_first_is_waited_for_and_a_later_one_is_not(self):
+        c = self.client
+        url = "https://youtu.be/fjEtMxir3xI"
+        c.config.settings.update(disposableLinks=False, confirmLinks=False)
+        opened = self.installed("VacuumTube", "OpenTubeX", "FreeTube")
+        waiting = dict(VacuumTube=True, OpenTubeX=False, FreeTube=True)
+        answers = {}
+        for name, busy in waiting.items():
+            PLAYERS[name].checking.return_value = busy
+            PLAYERS[name].available.side_effect = lambda done=None, name=name, **_: (
+                answers.setdefault(name, done) is None or True
+            )
+        c.openPostLink(url)
+        self.assertEqual(opened, [])
+        answers["VacuumTube"]()
+        self.assertEqual(opened, [("VacuumTube", url)])
+        answers["FreeTube"]()
+        self.assertEqual(len(opened), 1)
+
+    def test_the_only_video_link_of_a_message(self):
+        c = self.client
+        c.config.settings.update(disposableLinks=False)
+        video, other = "https://youtu.be/fjEtMxir3xI", "https://rumble.com/v6abc1.html"
+        plain = ["matty:@anna", "https://example.org/", "text"]
+        self.assertEqual(c.appLink([*plain, video, video]), video)
+        self.assertEqual(c.appLink([video, *plain, other]), "")
+        self.assertEqual(c.appLink(plain), "")
+        c.config.settings["disposableLinks"] = True
+        self.assertEqual(c.appLink([video]), "")
 
     def test_local_permalinks_use_own_authenticated_ids_and_focus_linked_reply(self):
         self.login()

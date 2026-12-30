@@ -915,13 +915,15 @@ FocusScope {
                                 id: outside
                                 objectName: "twitchExternal" + tile.index
                                 visible: tile.embedded
+                                readonly property string page: "https://www.twitch.tv/" + modelData.twitchLogin
+                                readonly property string app: visible && client.settings && client.playerStatus ? client.linkApp(page) : ""
                                 icon.name: "internet-web-browser"
-                                text: root.tv || root.narrow ? "" : qsTr("Open on Twitch")
-                                hint: root.tv ? "" : qsTr("Open in browser")
-                                Accessible.name: qsTr("Open Twitch in browser")
+                                text: root.tv || root.narrow ? "" : app ? qsTr("Open in %1").arg(app) : qsTr("Open on Twitch")
+                                hint: root.tv ? "" : app ? qsTr("Open the channel in %1").arg(app) : qsTr("Open in browser")
+                                Accessible.name: app ? qsTr("Open the channel in %1").arg(app) : qsTr("Open Twitch in browser")
                                 onClicked: {
                                     if (tile.here) client.twitch.stop()
-                                    client.openLink("https://www.twitch.tv/" + modelData.twitchLogin)
+                                    client.openLink(page)
                                 }
                             }
                             Tool {

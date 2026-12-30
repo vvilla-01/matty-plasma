@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 import weakref
+from functools import partial
 from pathlib import Path
 from threading import Event
 from urllib.parse import quote, unquote, urlsplit
@@ -14,11 +15,20 @@ from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QHttpMultiPart, QHttpPart
 
 from . import conversations as conv
-from . import reactions, spotify, unreads, vacuumtube
+from . import freetube, opentubex, reactions, spotify, unreads, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
-from .config import PERSONAL, normalize, read, valid_qube_target, validate
+from .config import (
+    DEFAULTS,
+    NEWER,
+    PERSONAL,
+    normalize,
+    read,
+    valid_qube_target,
+    validate,
+    youtube_app,
+)
 from .desktop import bigscreen_mode
 from .emoji import EMOJI, PICKABLE
 from .files import desktop_files
@@ -66,6 +76,8 @@ from .wallet import Wallet
 API = "/api/v4"
 MAP = "QVariantMap"
 LIST = "QVariantList"
+# The apps that Matty can open links in, in the order in which it takes them by itself.
+PLAYERS = {"VacuumTube": vacuumtube, "OpenTubeX": opentubex, "FreeTube": freetube, "Spotify": spotify}
 PRESENCE = ("online", "away", "dnd", "offline")
 THREAD_FIELDS = ("id", "root_id", "channel_id", "user_id", "create_at", "update_at", "message")
 
@@ -86,8 +98,7 @@ def postlist(doc):
 class Client(QObject):
     changed = Signal()
     prefs = Signal()
-    vacuumTubeChanged = Signal()
-    spotifyChanged = Signal()
+    playersChanged = Signal()
     userData = Signal()
     navigation = Signal()
     timeline = Signal()
@@ -124,6 +135,8 @@ class Client(QObject):
     notify = Signal(str, str, str)
     notification = Signal(str, str, str, str, str, str, float)
     linkRequest = Signal(str)
+    # The same for a link and the app that was picked for it.
+    linkChoice = Signal(str, str)
     searchHashtag = Signal(str)
     showProfile = Signal(dict)
     showPanel = Signal(str, str)
@@ -389,7 +402,7 @@ class Client(QObject):
         self.config, self.api, self.plugin, self.voice, self.extras = config, api, plugin, voice, extras
         self.mode = mode
         self._template = config.template
-        self._player_status = {vacuumtube: "", spotify: ""}
+        self._player_status = dict.fromkeys(PLAYERS, "")
         self._error = config.warning
         self._avifResult = ""
         self.window = None
@@ -731,8 +744,9 @@ class Client(QObject):
             elif account_key := self._reaction_account():
                 self.config.account_favorites.pop(account_key, None)
         if key == "disposableLinks" and not value:
-            self.checkVacuumTube()
-            self.checkSpotify()
+            self.checkPlayers()
+        if key == "youTubeApp":
+            self.config.settings["useVacuumTube"] = value != "Browser"
         if key == "remember" and value:
             self.config.settings["autoConnect"] = True
         if key == "mode":
@@ -882,6 +896,11 @@ class Client(QObject):
                 s for s in self._servers if s["url"] in self._accounts and s["url"] not in urls
             )
             previous_layout = self._collapsed_threads
+            settings = data["settings"]
+            if "useVacuumTube" in settings and len(settings) > len(DEFAULTS) / 2:
+                # An export has all but a few, and leaves these out where they say nothing special.
+                app = youtube_app(DEFAULTS, settings["useVacuumTube"])
+                data["settings"] = {**{key: DEFAULTS[key] for key in NEWER}, "youTubeApp": app, **settings}
             self.config.load(data)
             self.config.settings["startMinimized"] = False
             if not self._template and not self._demo:
@@ -4305,29 +4324,33 @@ class Client(QObject):
             if match:
                 self.showPanel.emit(*match.groups())
                 return
-        if player := self._link_player(text):
+        if players := self._link_players(text):
             # Defer the first prompt until it can name the actual destination.
             # Closing the workspace or clicking a newer link cancels the old one.
             lookup = self._link_lookup = object()
+            waiting = set(players)
 
-            def resolved():
-                self._player_checked(player)
-                if self._link_lookup is lookup:
-                    self._link_lookup = None
-                    # The fixed player accepts only canonical YouTube destinations.
-                    # Browser and disposable-qube requests keep their confirmation.
-                    if (
-                        direct_player
-                        and self._player_status[player] == "installed"
-                        and self._link_player(text) is player
-                    ):
-                        self.launch(text)
-                    else:
-                        self._external_link(text)
+            def checked(name):
+                self._player_checked(name)
+                waiting.discard(name)
+                if self._link_lookup is not lookup:
+                    return
+                # Those that come first decide. A later one doesn't keep the link waiting.
+                found = next((n for n in players if n in waiting or self._installed(n)), "")
+                if found in waiting:
+                    return
+                self._link_lookup = None
+                # The fixed players accept only canonical addresses of sites that they
+                # name. Browser and disposable-qube requests keep their confirmation.
+                if direct_player and found and self.linkApp(text) == found and self._fixed(found, text):
+                    self.launch(text)
+                else:
+                    self._external_link(text)
 
-            player.available(resolved)
-            if self._link_lookup is lookup and not player.checking():
-                resolved()
+            for name in players:
+                PLAYERS[name].available(partial(checked, name))
+                if not PLAYERS[name].checking():
+                    checked(name)
             return
         self._external_link(text)
 
@@ -4337,55 +4360,90 @@ class Client(QObject):
         else:
             self.launch(text)
 
-    @Property(str, notify=vacuumTubeChanged)
-    def vacuumTubeStatus(self):
-        return self._player_status[vacuumtube]
+    @Property(MAP, notify=playersChanged)
+    def playerStatus(self):
+        """Whether each app is installed or missing. Empty while nobody has looked."""
+        return dict(self._player_status)
 
-    @Property(str, notify=spotifyChanged)
-    def spotifyStatus(self):
-        return self._player_status[spotify]
+    def _installed(self, name):
+        return self._player_status[name] == "installed"
 
-    def _player_checked(self, player):
-        status = "installed" if player.available() else "missing"
-        if self._player_status[player] != status:
-            self._player_status[player] = status
-            signal = self.spotifyChanged if player is spotify else self.vacuumTubeChanged
-            signal.emit()
+    def _player_checked(self, name):
+        status = "installed" if PLAYERS[name].available() else "missing"
+        if self._player_status[name] != status:
+            self._player_status[name] = status
+            self.playersChanged.emit()
 
     def _local_players(self):
         return not (self._template or self._demo or self._settings["disposableLinks"])
 
     @Slot()
-    def checkVacuumTube(self):
+    def checkPlayers(self):
         if self._local_players():
-            vacuumtube.available(lambda: self._player_checked(vacuumtube), refresh=True)
+            for name, player in PLAYERS.items():
+                player.available(partial(self._player_checked, name), refresh=True)
 
-    @Slot()
-    def checkSpotify(self):
-        if self._local_players():
-            spotify.available(lambda: self._player_checked(spotify), refresh=True)
+    def _taken_by(self, text):
+        """Every app that could open a link, installed or not."""
+        if not self._local_players():
+            return []
+        url = QUrl(text, QUrl.ParsingMode.StrictMode)
+        return [name for name, player in PLAYERS.items() if player.destination(url)]
 
-    def _link_player(self, text):
-        if self._local_players():
-            url = QUrl(text, QUrl.ParsingMode.StrictMode)
-            if self._settings["useSpotify"] and spotify.destination(url):
-                return spotify
-            if self._settings["useVacuumTube"] and vacuumtube.destination(url):
-                return vacuumtube
-        return None
+    def _link_players(self, text):
+        """The apps that a link opens in by itself. The first that is installed gets it."""
+        able = self._taken_by(text)
+        if "Spotify" in able:
+            return ["Spotify"] if self._settings["useSpotify"] else []
+        chosen = self._settings["youTubeApp"]
+        if video := opentubex.site(QUrl(text, QUrl.ParsingMode.StrictMode)):
+            return able if video.media and self._settings["useOpenTubeX"] else []
+        return [name for name in able if chosen in ("Automatic", name)]
 
-    @Slot(str, result=bool)
-    def usesVacuumTube(self, text):
-        return self.vacuumTubeStatus == "installed" and self._link_player(text) is vacuumtube
+    @staticmethod
+    def _fixed(name, text):
+        """Whether an app takes this link to a site that Matty knows, not to somebody's server."""
+        video = opentubex.site(QUrl(text, QUrl.ParsingMode.StrictMode)) if name == "OpenTubeX" else None
+        return not video or video.known
 
-    @Slot(str, result=bool)
-    def usesSpotify(self, text):
-        return self.spotifyStatus == "installed" and self._link_player(text) is spotify
+    @Slot(str, result=str)
+    def linkApp(self, text):
+        """The app that opens a link by itself. Empty for the browser."""
+        return next((name for name in self._link_players(text) if self._installed(name)), "")
 
-    def _player_result(self, player, ok):
+    @Slot(str)
+    def checkLinkApps(self, text):
+        """Look again for the apps that a menu can offer for this link."""
+        for name in self._taken_by(text):
+            PLAYERS[name].available(partial(self._player_checked, name))
+
+    @Slot(LIST, result=str)
+    def appLink(self, links):
+        """The one link of a message that an app can open. Empty when there are more."""
+        able = [link for link in dict.fromkeys(links) if self._taken_by(link)]
+        return able[0] if len(able) == 1 else ""
+
+    @Slot(str, result=LIST)
+    def linkApps(self, text):
+        """The other ways to open a link, for its menu. Browser stands for the browser."""
+        usual = self.linkApp(text)
+        others = [name for name in self._taken_by(text) if name != usual and self._installed(name)]
+        return others + ["Browser"] if usual else others
+
+    @Slot(str, str)
+    def openLinkIn(self, text, app):
+        """Somebody picked one of linkApps for a link, or a button that names the site itself."""
+        self._link_lookup = None
+        if app != "Browser" and app not in self.linkApps(text):
+            return
+        if self._settings["confirmLinks"] and (app == "Browser" or not self._fixed(app, text)):
+            self.linkChoice.emit(text, app)
+        else:
+            self.launch(text, app)
+
+    def _player_result(self, name, ok):
         if not ok:
-            self._player_checked(player)
-            name = "Spotify" if player is spotify else "VacuumTube"
+            self._player_checked(name)
             self.feedback.emit(f"{name} could not open this link. Check Voice and video in Settings.")
 
     @Property(QObject, constant=True)
@@ -4395,7 +4453,8 @@ class Client(QObject):
         return self._qubes
 
     @Slot(str)
-    def launch(self, text):
+    @Slot(str, str)
+    def launch(self, text, app=""):
         url = QUrl(text, QUrl.ParsingMode.StrictMode)
         if (
             self._template
@@ -4409,9 +4468,9 @@ class Client(QObject):
             return
         if self._settings["disposableLinks"]:
             self.qubes.open_url(url)
-        elif (player := self._link_player(text)) and self._player_status[player] == "installed":
-            if not player.launch(url, lambda ok: self._player_result(player, ok)):
-                self._player_result(player, False)
+        elif (app := app or self.linkApp(text)) in PLAYERS:
+            if not PLAYERS[app].launch(url, lambda ok: self._player_result(app, ok)):
+                self._player_result(app, False)
         else:
             with portal_links():
                 opened = QDesktopServices.openUrl(url)
