@@ -515,7 +515,7 @@ class Plugin(QObject):
                     "steam": {"name": "finnegan", "state": "away"},
                 },
                 "sofia": {"activity": {"title": "Stardew Valley", "kind": "streaming"}},
-            }
+            },
         }
         self._boards = {
             "people": {
