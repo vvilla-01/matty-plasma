@@ -1,9 +1,11 @@
 """The passwords an administrator has Matty make: what the server takes, and how much chance is in them."""
 
+import secrets
 import string
 import unicodedata
 import unittest
 from math import comb, log2
+from unittest.mock import patch
 
 from matty import extra_admin
 from matty.extra_admin import MM, Admin, make_password
@@ -70,6 +72,16 @@ class MadePasswords(unittest.TestCase):
         self.assertAlmostEqual(bits(5), 311.5, delta=0.1)
         # What is left when a server insists on all 72 bytes.
         self.assertAlmostEqual(bits(72), 305.3, delta=0.1)
+
+    def test_every_draw_is_the_systems_and_from_all_characters_alike(self):
+        # What the count of bits above rests on.
+        with patch.object(extra_admin.secrets, "choice", wraps=secrets.choice) as choice:
+            made = make_password()
+        self.assertEqual(
+            {call.args for call in choice.call_args_list}, {(PLAIN + extra_admin.PASSWORD_EXTENDED,)}
+        )
+        drawn = choice.call_count
+        self.assertTrue(drawn and drawn % len(made) == 0, "nothing of a refused one is kept")
 
     def test_every_character_has_its_turn_in_every_place(self):
         many = [make_password() for _ in range(2000)]
