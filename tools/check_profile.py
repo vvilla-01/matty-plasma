@@ -159,6 +159,7 @@ def run(*_):
         assert not menu.property("visible")
         focused("profileBannerMenu")
         focused("profileStatus", Qt.Key_Down)
+        focused("profileLevel", Qt.Key_Down)  # everybody's list gives it before the rank is read
         if win.findChild(QObject, "expandProfileBio").property("visible"):
             focused("expandProfileBio", Qt.Key_Down)
         focused("profilePresence", Qt.Key_Down)
