@@ -27,17 +27,21 @@ from .clip_cards import SHARE_ID, ClipCards
 from .computer_key import Key, fingerprint
 from .emblem import Emblem
 from .files import desktop_files
+from .free_times import FreeTimes
 from .my_stream import MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
 from .picture_encoding import avif_ready
 from .picture_info import probe
+from .planning import Planning
 from .profile_awards import beside, profile_awards
 from .release import check_release
+from .sample import SampleHours
 from .selfcheck import installed_release
 from .server_json import loads
 from .soundboard import Soundboard
 from .wallet import Wallet
 from .whep import Player
+from .work_hours import WorkHours
 
 BASE = "/plugins/ceo.villa.matty/api/v1"
 PREFIX = "custom_ceo.villa.matty_"
@@ -245,6 +249,10 @@ class Plugin(QObject):
         self._row_editor = BannerEditor(self, ROW)
         self._soundboard = Soundboard(self)
         self._my_stream = MyStream(self, looks_like_token)
+        self._free_times = FreeTimes(self)
+        self._work_hours = WorkHours(self)
+        self._planning = Planning(self, looks_like_token)
+        self.sample = None
         self._emblem = Emblem(self, _image)
         self._cache = collections.OrderedDict()
         self._gallery = None
@@ -366,6 +374,9 @@ class Plugin(QObject):
         self._roster()
         self._soundboard.clear()
         self._my_stream.clear()
+        self._free_times.clear()
+        self._work_hours.clear()
+        self._planning.clear()
         self.shareChanged.emit()
         self.cardsChanged.emit()
         self.imagesChanged.emit()
@@ -378,6 +389,8 @@ class Plugin(QObject):
         self._row_editor.cancel()
         self._soundboard.show(False)
         self._my_stream.clear()
+        self._work_hours.clear()
+        self._planning.hide()
         self.closeProfile()
         self._target = ""
 
@@ -398,6 +411,7 @@ class Plugin(QObject):
         )
         self._emblem.heard(self._access)
         self._invalidate("preview")
+        self.sample = SampleHours(self.api.my_id)
         self._snapshot = {
             "configured": True,
             "people": {
@@ -466,6 +480,7 @@ class Plugin(QObject):
             "clips": {"enabled": True, "keepTop": True},
             "levels": {"version": "demo"},
             "looks": {"version": "demo"},
+            "freeTimes": {"version": "demo"},
         }
         self._people = {
             "levels": {"version": "demo", "people": {"mara": 12, "finn": 7, "sofia": 9, "zara": 3}},
@@ -639,6 +654,9 @@ class Plugin(QObject):
     bannerEditor = Property(QObject, lambda self: self._banner_editor, constant=True)
     soundboard = Property(QObject, lambda self: self._soundboard, constant=True)
     myStream = Property(QObject, lambda self: self._my_stream, constant=True)
+    freeTimes = Property(QObject, lambda self: self._free_times, constant=True)
+    workHours = Property(QObject, lambda self: self._work_hours, constant=True)
+    planning = Property(QObject, lambda self: self._planning, constant=True)
     emblem = Property(QObject, lambda self: self._emblem, constant=True)
     # Profile banners are available independently of streaming setup and link status.
     bannersAvailable = Property(
@@ -666,6 +684,7 @@ class Plugin(QObject):
     )
     canVote = Property(bool, lambda self: self._may("vote"), notify=changed)
     canJoin = Property(bool, lambda self: self._may("join"), notify=changed)
+    canPlan = Property(bool, lambda self: self.enabled and self.access == "linked", notify=changed)
     streamAddress = Property(
         str,
         lambda self: looks.stream_address(self._access.get("whip")) if self.enabled else "",
@@ -763,6 +782,8 @@ class Plugin(QObject):
             self._read("streams")
             if self._visible and self._section == BOARDS:
                 self._read("boards")
+            if self._visible and self._section == PLANS:
+                self._free_times.tick()
 
     def _request(self, method, path, callback, body=None, **options):
         bootstrap = path[1:] in BOOTSTRAP
@@ -1053,6 +1074,8 @@ class Plugin(QObject):
             self._read("clips")
         elif self._section == BOARDS:
             self._read("boards")
+        elif self._section == PLANS:
+            self._free_times.read()
 
     def _plugin_history(self):
         """Only a currently authorized reader in the active, cached account."""
@@ -1189,6 +1212,7 @@ class Plugin(QObject):
         self._follow_people()
         if self._boards and self._boards.get("version") != _map(snapshot.get("boards")).get("version"):
             self._read("boards")
+        self._free_times.follow(self._visible and self._section == PLANS)
         self._roster()
         self.cardsChanged.emit()
 
@@ -1483,6 +1507,14 @@ class Plugin(QObject):
             self._action(
                 "/schedule/join", {"id": ident, "join": joining}, done=lambda _: self._read("streams")
             )
+
+    def demo_plan(self, sent):
+        """Keep a plan of the demo in this session."""
+        plans = [p for p in self._snapshot["schedule"] if p["id"] != sent.get("id")]
+        mine = {"id": f"plan{len(plans) + 1}", "who": "You", "userId": self.api.my_id, "joined": []}
+        plans.append(mine | sent)
+        self._snapshot["schedule"] = sorted(plans, key=lambda p: p["startsAt"])
+        self.cardsChanged.emit()
 
     @Slot(str, str, str)
     def share(self, kind, ident, channel):

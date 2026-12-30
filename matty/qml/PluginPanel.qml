@@ -36,6 +36,7 @@ FocusScope {
     function focusContent() {
         if (section === 3) voicePane.firstFocus()
         else if (filters.visible) order.forceActiveFocus(Qt.TabFocusReason)
+        else if (cards.visible && cards.headerItem.visible) cards.headerItem.enter(false)
         else if (cards.visible && cards.count) cards.focusCard()
     }
     function requestShare(type, item) {
@@ -84,6 +85,8 @@ FocusScope {
             ui.dismissForSwitch(share)
             ui.dismissForSwitch(unlink)
             ui.dismissForSwitch(streamEditor)
+            hoursEditor.dismiss()
+            planEditor.dismiss()
             share.title = share.kind = share.key = share.channelId = ""
             unlock.clear()
             order.popup.close()
@@ -412,7 +415,7 @@ FocusScope {
             highlightMoveDuration: 120
             WheelScroll { view: cards }
             readonly property var board: plugin.boards[order.board] || []
-            model: {
+            readonly property var rows: {
                 if (root.section === 0) return plugin.streams
                 if (root.section === 1) return order.currentIndex === 1 ?
                         plugin.clips.slice().sort((a,b) => b.upvotes-a.upvotes) : plugin.clips
@@ -421,12 +424,33 @@ FocusScope {
                 return []
             }
             property string selectedKey: ""
-            onModelChanged: if (activeFocus && selectedKey) Qt.callLater(restoreSelection)
+            readonly property bool timed: root.section === 2 && plugin.canJoin && plugin.freeTimes.shown
+            // On TV what is planned comes first, and when everybody is free after it.
+            readonly property bool timesLast: timed && root.tv && count > 0
+            // The focus is above or below the rows.
+            readonly property bool beside: !!(headerItem?.activeFocus || footerItem?.activeFocus)
+            onModelChanged: if (activeFocus && selectedKey && !beside) Qt.callLater(restoreSelection)
+            // New rows take the focus and go back to the first of them, also from what is beside them.
+            onRowsChanged: {
+                const held = beside ? ui.activeFocusItem : null
+                const reason = held?.focusReason ?? Qt.TabFocusReason
+                model = rows
+                if (!held) return
+                forceLayout()
+                held.forceActiveFocus(reason)
+                followTimes()
+            }
+            // The first plan or the last one moves the free times, and a remote in them goes along.
+            // It can come back to them from a sheet that was open meanwhile.
+            onActiveFocusChanged: Qt.callLater(followTimes)
+            function followTimes() {
+                if (beside && !ui.activeFocusItem.visible) (timesLast ? footerItem : headerItem).enter(false)
+            }
             function indexForKey(key) {
                 return model.findIndex(x => (x.id || x.handle || "") === key)
             }
             function restoreSelection() {
-                if (!activeFocus) return
+                if (!activeFocus || beside) return
                 if (!count) { root.firstFocus(); return }
                 const index = indexForKey(selectedKey)
                 if (index >= 0) currentIndex = index
@@ -443,9 +467,11 @@ FocusScope {
             }
             function advance(delta) {
                 if (delta < 0 && currentIndex <= 0) {
-                    if (filters.visible) order.forceActiveFocus(Qt.TabFocusReason)
+                    if (headerItem.visible) headerItem.enter(true)
+                    else if (filters.visible) order.forceActiveFocus(Qt.TabFocusReason)
                     else root.firstFocus()
-                } else {
+                } else if (delta > 0 && timesLast && currentIndex === count - 1) footerItem.enter(false)
+                else {
                     currentIndex = Math.max(0, Math.min(count-1, currentIndex+delta))
                     focusCard()
                 }
@@ -461,6 +487,112 @@ FocusScope {
                     currentItem.activate()
                     event.accepted = true
                 }
+            }
+
+            // What stands above the plans: when everybody is free, and the way to plan a stream.
+            header: FocusScope {
+                id: top
+                readonly property bool timed: cards.timed && !cards.timesLast
+                visible: root.section === 2 && (timed || plugin.canPlan)
+                width: cards.width - (root.tv ? 0 : 12)
+                height: visible ? above.implicitHeight + cards.spacing : 0
+                // It grows upwards when the answer comes, out of what is on screen.
+                // A list that was at its beginning goes back there.
+                property real was: 0
+                onHeightChanged: {
+                    if (cards.contentY <= cards.originY + height - was + 1) Qt.callLater(cards.positionViewAtBeginning)
+                    was = height
+                }
+                function enter(below) {
+                    if (below && plugin.canPlan) planNew.forceActiveFocus(Qt.TabFocusReason)
+                    else if (timed) freeTimes.enter(below)
+                    else planNew.forceActiveFocus(Qt.TabFocusReason)
+                }
+                function leave() {
+                    if (cards.count) {
+                        cards.currentIndex = 0
+                        cards.focusCard()
+                        cards.positionViewAtIndex(0, ListView.Contain)
+                    }
+                }
+                ColumnLayout {
+                    id: above
+                    width: parent.width
+                    spacing: cards.spacing
+                    FreeTimesCard {
+                        id: freeTimes
+                        visible: top.timed
+                        Layout.fillWidth: true
+                        onHoursRequested: hoursEditor.edit()
+                        onPlanRequested: start => planEditor.plan(start)
+                        onUpRequested: root.firstFocus()
+                        onDownRequested: plugin.canPlan ? planNew.forceActiveFocus(Qt.TabFocusReason) : top.leave()
+                    }
+                    RowLayout {
+                        visible: plugin.canPlan
+                        Layout.fillWidth: true
+                        Secondary {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 2*root.u
+                            text: cards.count ? qsTr("Planned") : qsTr("No upcoming plans.")
+                        }
+                        Press {
+                            id: planNew
+                            objectName: "planNew"
+                            icon.name: "list-add"
+                            text: qsTr("Plan a stream")
+                            onClicked: planEditor.plan(0)
+                            Keys.onUpPressed: top.timed ? freeTimes.enter(true) : root.firstFocus()
+                            Keys.onDownPressed: top.leave()
+                            Keys.onLeftPressed: root.firstFocus()
+                            Keys.onRightPressed: event => event.accepted = true
+                        }
+                    }
+                    Secondary {
+                        visible: !plugin.canPlan && !cards.count && !plugin.busy
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12*root.u
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("No upcoming plans.")
+                    }
+                }
+            }
+            footer: FocusScope {
+                visible: cards.timesLast
+                width: cards.width
+                height: visible ? last.height + cards.spacing : 0
+                function enter(below) { last.item.enter(below) }
+                Loader {
+                    id: last
+                    active: root.tv
+                    y: cards.spacing
+                    width: parent.width
+                    sourceComponent: FreeTimesCard {
+                        onHoursRequested: hoursEditor.edit()
+                        onPlanRequested: start => planEditor.plan(start)
+                        onUpRequested: {
+                            cards.currentIndex = cards.count - 1
+                            cards.focusCard()
+                        }
+                    }
+                }
+            }
+            // Rows scroll by themselves, and what is above and below them does not.
+            function reveal(item) {
+                let part = item
+                while (part && part !== headerItem && part !== footerItem) part = part.parent
+                if (!part) return
+                const from = item.mapToItem(contentItem, 0, 0).y - 14*root.u
+                const to = from + item.height + 28*root.u
+                if (from >= contentY && to <= contentY + height) return
+                const end = Math.max(originY, originY + contentHeight - height)
+                if (part.height <= height) contentY = part === headerItem ? originY : end
+                else if (from < contentY) contentY = Math.max(originY, from)
+                else if (to > contentY + height) contentY = Math.min(end, to - height)
+            }
+            Connections {
+                target: root.Window.window
+                function onActiveFocusItemChanged() { cards.reveal(target.activeFocusItem) }
             }
 
             delegate: Rectangle {
@@ -496,7 +628,7 @@ FocusScope {
                 readonly property bool embedded: watching && plugin.twitchEmbed && client.settings.embedTwitch &&
                     !client.settings.disposableLinks && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")
                 readonly property bool highlighted: !!plugin.selectedId && modelData.id === plugin.selectedId
-                readonly property bool focused: ListView.isCurrentItem && cards.activeFocus
+                readonly property bool focused: ListView.isCurrentItem && cards.activeFocus && !cards.beside
                 readonly property string imageData: {
                     root.imageRev
                     if (!visible || !root.visible || (!stream && !clipItem)) return ""
@@ -508,10 +640,11 @@ FocusScope {
                         if (watching) client.twitch.watch(modelData.twitchLogin || "")
                         else plugin.watch(modelData.handle)
                     } else if (clipItem) plugin.playClip(modelData.id)
+                    else if (plan && change.visible) change.click()
                     else if (plan && join.enabled && join.visible) join.click()
                 }
                 function extraFocus() {
-                    for (const item of [outside, vote, save, send, join]) {
+                    for (const item of [outside, vote, save, change, send, join]) {
                         if (item.visible && item.enabled) {
                             item.forceActiveFocus(Qt.TabFocusReason)
                             return
@@ -706,7 +839,7 @@ FocusScope {
                             visible: tile.clipItem || tile.plan || tile.embedded
                             spacing: (root.tv ? 10 : 5) * root.u
                             Keys.onPressed: event => {
-                                const items = [outside, vote, save, send, join].filter(x => x.visible && x.enabled)
+                                const items = [outside, vote, save, change, send, join].filter(x => x.visible && x.enabled)
                                 const index = items.indexOf(ui.activeFocusItem)
                                 if (index < 0) return
                                 if (event.key === Qt.Key_Select) items[index].click()
@@ -758,6 +891,15 @@ FocusScope {
                                 }
                             }
                             Tool {
+                                id: change
+                                objectName: "planChange" + tile.index
+                                visible: tile.plan && plugin.canPlan && modelData.userId === client.myId
+                                text: root.narrow ? "" : qsTr("Change")
+                                hint: qsTr("Change this plan")
+                                icon.name: "document-edit"
+                                onClicked: planEditor.change(modelData.id)
+                            }
+                            Tool {
                                 id: send
                                 objectName: "pluginShare" + tile.index
                                 visible: root.shareable() && (tile.plan || (tile.clipItem && !!modelData.canShare))
@@ -796,7 +938,7 @@ FocusScope {
             }
             QQC.Label {
                 textFormat: Text.PlainText
-                visible: cards.count === 0 && !plugin.busy
+                visible: cards.count === 0 && !plugin.busy && !cards.headerItem.visible
                 anchors.centerIn: parent
                 width: parent.width - 24
                 horizontalAlignment: Text.AlignHCenter
@@ -940,6 +1082,12 @@ FocusScope {
         id: streamEditor
         // What opened it may be gone by now.
         onClosed: if (root.visible && !yours.visible) Qt.callLater(root.firstFocus)
+    }
+    HoursEditor { id: hoursEditor }
+    PlanEditor {
+        id: planEditor
+        // A changed plan is a new card, and the one that opened this is gone.
+        onClosed: Qt.callLater(() => { if (!root.activeFocus) root.restoreActivityFocus() })
     }
     ExtraSheet {
         id: unlink
