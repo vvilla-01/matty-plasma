@@ -15,6 +15,7 @@ Bigscreen.Button {
     readonly property color ink: lit ? (ui.accent.hslLightness > .56 ? "#09172a" : "white") : ui.fg
     text: parent.title
     icon.name: parent.glyph
+    Accessible.description: parent.about
     activeFocusOnTab: true
     implicitHeight: Math.round(50 * ui.scale)
     leftPadding: 16 * ui.scale

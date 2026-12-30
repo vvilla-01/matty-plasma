@@ -5,6 +5,7 @@ Loader {
     id: holder
     property string title
     property string glyph
+    property string about  // For a screen reader.
     property bool primary: false
     property Item tvUp: null
     property Item tvDown: null
@@ -33,6 +34,7 @@ Loader {
             readonly property Item tvLeft: holder.tvLeft
             readonly property Item tvRight: holder.tvRight
             text: ui.plain(holder.title)
+            Accessible.description: holder.about
             icon.name: holder.glyph
             highlighted: holder.primary
             implicitHeight: client.bigscreen ? Math.round(44 * ui.scale) : 36
