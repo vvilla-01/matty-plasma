@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.formatting import beside_gifs, decorate
-from matty.media import Media, anonymous_request, giphy_asset, image_source, passed_on
+from matty.media import STRAIGHT, Media, anonymous_request, giphy_asset, image_source, passed_on
 from matty.network import Transport
 from matty.pictures import moving
 from matty.plugin import BASE, Plugin
@@ -588,6 +588,68 @@ class ChatGifs(unittest.TestCase):
         QTest.qWait(1)
         self.assertEqual(got.call_args_list, [call(None, "GIF unavailable.")] * 3)
         self.m.http.get.assert_not_called()
+
+    def loaded(self, key, code=200, body=GIF):
+        """The site of an address answers this computer, which asks it for a picture."""
+        reply = self.m.http.get.return_value = Mock()
+        reply.header.return_value = reply.bytesAvailable.return_value = 0
+        reply.error.return_value.value = 0
+        reply.property.return_value = None
+        reply.attribute.return_value = code
+        reply.readAll.return_value = body
+        self.m.image(key)
+        return [c.args[0] for c in reply.finished.connect.call_args_list]
+
+    def test_which_way_a_gif_came(self):
+        ask = self.searching()
+        self.c.plugin._gif_search = False
+        self.assertEqual(self.m.way(""), "")
+        with patch.object(self.c.plugin, "keeps_copy", return_value=False):
+            for key in (self.m.gifKey(URL), self.m.searchKey(URL)):
+                for finished in self.loaded(key):
+                    finished()
+                self.assertIn(key, self.m.cache)
+                self.assertEqual(self.m.way(key), "site")
+        # The same one again, and this time the server has a copy.
+        key = self.m.gifKey(URL)
+        self.m._drop(key)
+        self.m.image(key)
+        ask.call_args.args[2](GIF, "", 200, {"x-matty-picture": "copy"})
+        self.assertIn(key, self.m.cache)
+        self.assertEqual(self.m.way(key), "server")
+        # Through the image proxy, and found by the server itself.
+        self.c.imageProxyEnabled = self.c.plugin._gif_search = True
+        for address, asked in (("https://media.example.org/image.gif", self.c.req), (URL, ask)):
+            key = self.m.searchKey(address) if asked is ask else self.m.gifKey(address)
+            self.m._drop(key)
+            self.m.image(key)
+            if asked is not ask:
+                ask.call_args.args[2](None, "Not found", 404, {})
+            asked.call_args.args[2](GIF, "", 200, {})
+            self.assertIn(key, self.m.cache)
+            self.assertEqual(self.m.way(key), "server")
+
+    def test_what_handed_out_nothing_is_not_remembered(self):
+        self.searching()
+        with patch.object(self.c.plugin, "keeps_copy", return_value=False):
+            key = self.m.gifKey(URL)
+            for finished in self.loaded(key, 404, b""):
+                finished()
+            self.assertFalse(self.m.straight)
+            # Nothing of it stays for the next account either.
+            late = self.loaded(key)
+            self.c.sessionEnded.emit()
+            for finished in late:
+                finished()
+            self.assertFalse(self.m.straight or self.m.cache)
+        for number in range(STRAIGHT):
+            self.m._came_straight(f"public:{number}")
+        # This one is still on the screen.
+        self.assertEqual(self.m.way("public:0"), "site")
+        self.m._came_straight("public:one more")
+        self.assertEqual(len(self.m.straight), STRAIGHT)
+        self.assertIn("public:0", self.m.straight)
+        self.assertNotIn("public:1", self.m.straight)
 
     def test_nobody_else_is_asked_after_opting_out_or_leaving(self):
         ask = self.keeping()

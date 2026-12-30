@@ -61,6 +61,7 @@ Item {
         id: art
         anchors.fill: parent
         path: shown.drawn ? shown.key : ""
+        marked: true
         onStatusChanged: if (status===Image.Error) shown.gone=true
         mipmap: true
         playing: client.settings.autoplayGifs!==false

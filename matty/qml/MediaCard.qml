@@ -76,6 +76,7 @@ Rectangle {
                 id: cover
                 anchors.fill: parent
                 path: tile.coverPath
+                marked: true
                 fillMode: Image.PreserveAspectCrop
                 playing: false
             }
