@@ -34,9 +34,10 @@ FocusScope {
         else if (verificationButton.visible) verificationButton.forceActiveFocus(Qt.TabFocusReason)
         else close.forceActiveFocus(Qt.TabFocusReason)
     }
-    // What had the focus may be gone with the lock, or with an offer of the server's.
+    // What had the focus may be gone with the lock, or with an offer of the server's. While the
+    // access is read again, it may only be away for as long as that takes.
     function refocus() {
-        if (root.activeFocus && root.Window.window.activeFocusItem?.visible === false) root.firstFocus()
+        if (!plugin.busy && root.activeFocus && root.Window.window.activeFocusItem?.visible === false) root.firstFocus()
     }
     function showOwnToken() {
         if (root.section !== 5) plugin.selectSection(5)
@@ -1159,6 +1160,7 @@ FocusScope {
                 }
                 Press {
                     id: retry
+                    objectName: "tryAgain"
                     visible: !!plugin.error && !plugin.busy
                     text: qsTr("Try again")
                     onClicked: plugin.refresh()

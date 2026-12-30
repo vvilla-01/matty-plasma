@@ -442,9 +442,9 @@ class Replaced(Case):
             self.assertTrue(self.own.made)
             self.assertFalse(self.own.replaced)
             # The page with the token goes on saying it for as long as it is open.
-            self.assertTrue(self.own.news)
+            self.assertEqual(self.own.news, "new")
             self.own.hide()
-            self.assertTrue(self.own.news)
+            self.assertEqual(self.own.news, "new")
             self.own.close()
             self.assertFalse(self.own.news)
             self.p.reset()
@@ -460,7 +460,7 @@ class Replaced(Case):
             take()
             self.assertFalse(self.own.news)
             self.api.resolve(SHOW, self.another())
-            self.assertEqual((self.own.news, self.own.replaced), (True, False))
+            self.assertEqual((self.own.news, self.own.replaced), ("new", False))
             # Asked for once more, it is not another one than before.
             self.own.hide()
             self.own.show(15)
@@ -479,6 +479,97 @@ class Replaced(Case):
         self.api.resolve(NEW, {"token": NEXT})
         self.assertFalse(self.own.news)
 
+    def test_the_notice_stays_until_somebody_had_the_token(self):
+        # The server says no more of it once it has answered, whoever was there to hear.
+        for name in ("access-token-replaced", "access-set-up"):
+            for take in (lambda: self.own.show(15), self.own.copy):
+                for leave in (self.own.close, self.p.park):
+                    self.start(name)
+                    take()
+                    leave()
+                    self.api.resolve(SHOW, self.another())
+                    self.p.event(PREFIX + "me", {})
+                    self.api.resolve("/access", self.access("access-set-up"))
+                    self.assertEqual((self.own.token, self.own.busy, self.own.news), ("", False, "new"))
+                    self.assertTrue(self.own.replaced)
+                    take()
+                    self.api.resolve(SHOW, fixture("publish-key-shown"))
+                    self.assertEqual((self.own.replaced, self.own.news), (False, "new"))
+                    self.own.close()
+                    self.assertEqual(self.own.news, "")
+                    self.p.reset()
+                    self.api.calls.clear()
+                    self.notices.clear()
+
+    def test_the_notice_stays_if_it_was_hidden_or_lost_on_the_way(self):
+        def hidden():
+            self.own.hide()
+            self.api.resolve(SHOW, self.another())
+
+        for on_the_way in (hidden, lambda: self.api.resolve(SHOW, None, "Connection timed out.", 0)):
+            self.start("access-token-replaced")
+            self.own.show(15)
+            self.p.event(PREFIX + "me", {})
+            self.api.resolve("/access", self.access("access-set-up"))
+            on_the_way()
+            self.assertEqual((self.own.token, self.own.replaced, self.own.news), ("", True, "new"))
+            self.p.reset()
+            self.api.calls.clear()
+
+    def test_a_refusal_changes_nothing_about_the_notice(self):
+        for name, news in (("access-set-up", ""), ("access-token-replaced", "new")):
+            for ask, path in ((self.own.show, SHOW), (self.own.renew, NEW)):
+                self.start(name)
+                ask(15)
+                self.api.resolve(path, {"code": "unreachable"}, "Broadcast Box did not answer.", 502)
+                self.assertEqual((self.own.replaced, self.own.news), (bool(news), news))
+                self.p.reset()
+                self.api.calls.clear()
+
+    def test_what_came_of_a_new_one_is_said_though_the_page_is_gone(self):
+        for doc, error, status, news in (
+            ({"token": NEXT}, "", 200, "made"),
+            (None, "Connection timed out.", 0, "unsure"),
+            ({"code": "busy"}, "Try again in a moment.", 503, ""),
+        ):
+            with self.subTest(news):
+                self.start("access-set-up")
+                self.notices.clear()
+                self.own.renew(15)
+                self.own.close()
+                self.api.resolve(NEW, doc, error, status)
+                self.assertEqual((self.own.token, self.own.replaced, self.own.news), ("", bool(news), news))
+                self.assertEqual(self.notices, [error] if error else [])
+                self.own.show(15)
+                self.api.resolve(SHOW, fixture("publish-key-shown"))
+                self.assertFalse(self.own.replaced)
+                self.p.reset()
+                self.api.calls.clear()
+
+    def test_what_comes_late_says_nothing_of_another_link(self):
+        self.start("access-token-replaced")
+        self.own.show(15)
+        self.p.event(PREFIX + "me", {})
+        self.api.resolve("/access", self.access("access-whip", access="linked"))
+        self.p._last_check -= 5
+        self.p.event(PREFIX + "me", {})
+        self.api.resolve("/access", self.access("access-set-up"))
+        self.api.resolve(SHOW, self.another())
+        self.assertEqual(
+            (self.own.made, self.own.token, self.own.replaced, self.own.news), (True, "", False, "")
+        )
+
+    def test_what_comes_late_says_nothing_once_the_token_was_seen(self):
+        self.start("access-token-replaced")
+        self.own.show(15)
+        self.own.close()
+        self.own.show(15)
+        first, second = [call[4] for call in self.api.calls]
+        second(self.another(), "", 200, {})
+        first(self.another(), "", 200, {})
+        self.api.resolve("/access", self.access("access-set-up"))
+        self.assertEqual((self.own.token, self.own.replaced, self.own.news), (NEXT, False, "new"))
+
     def test_replaced_while_the_old_one_is_on_its_way(self):
         self.start("access-set-up")
         self.own.show(15)
@@ -488,7 +579,7 @@ class Replaced(Case):
         self.api.resolve(SHOW, fixture("publish-key-shown"))
         self.assertEqual((self.own.token, self.own.busy), ("", True))
         self.api.resolve(SHOW, self.another())
-        self.assertEqual((self.own.token, self.own.news), (NEXT, True))
+        self.assertEqual((self.own.token, self.own.news), (NEXT, "new"))
 
     def test_the_old_one_does_not_stay_on_the_screen(self):
         self.start("access-set-up")

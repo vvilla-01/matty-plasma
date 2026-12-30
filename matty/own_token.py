@@ -19,6 +19,7 @@ LONGEST = 60  # Seconds a token stays on screen at the most.
 LOOK_MS = 500  # How often to see whether it still is on screen.
 TOKEN = re.compile(r"[!-~]{1,2048}")
 MARK = "x-kde-passwordManagerHint"
+NEWS = "new"
 UNREADABLE = "The server sent no bearer token this version can read."
 
 
@@ -81,15 +82,24 @@ class OwnToken(QObject):
         self._look = QTimer(self, interval=LOOK_MS)
         self._look.timeout.connect(self._glance)
         self._made = self._replaced = False
-        self._ticket = 0
+        # Counts what the server was asked, and which of it was the last that the reader saw or copied.
+        self._ticket = self._seen = 0
+        self._new_link()
         self._forget()
+
+    def _new_link(self):
+        self._link = object()
+        # What to say of a token the reader has not seen, though the server has given it out and says
+        # no more of it: the page may be gone by then. One of the words of news.
+        self._unseen = ""
 
     def _forget(self):
         # An answer still to come was for a page that is gone.
         self._ticket += 1
         self._put_away()
         self._asked = ""  # What the server is working on.
-        self._copying = self._told = False
+        self._copying = False
+        self._told = ""
         self._unlinking = None
 
     def _put_away(self):
@@ -106,11 +116,14 @@ class OwnToken(QObject):
             self.changed.emit()
 
     made = Property(bool, lambda self: self._made, notify=changed)
-    # The token is another one than the reader last saw.
-    replaced = Property(bool, lambda self: self._replaced, notify=changed)
-    # The same for the page with the token on it. The server says it only until it has given out
-    # the new one, or in that very answer, and the page for as long as it is open.
-    news = Property(bool, lambda self: self._replaced or self._told, notify=changed)
+    # The token is another one than the reader last saw, or may be.
+    replaced = Property(bool, lambda self: self._replaced or bool(self._unseen), notify=changed)
+    # What there is to say of that: "new", "made" of one that the reader asked for, "unsure" if no
+    # answer came to that, or nothing. The server says it only until it has given out the new one, or
+    # in that very answer, and the page with the token for as long as it is open.
+    news = Property(
+        str, lambda self: self._unseen or (NEWS if self._replaced else self._told), notify=changed
+    )
     busy = Property(bool, lambda self: bool(self._asked), notify=changed)
     token = Property(str, lambda self: self._token, notify=changed)
 
@@ -122,6 +135,7 @@ class OwnToken(QObject):
             return
         self._made, self._replaced = made, replaced
         if not made:
+            self._new_link()
             self._forget()
         elif replaced:
             # It is the old one now, and so may be one that is on its way.
@@ -188,22 +202,37 @@ class OwnToken(QObject):
             return
         self._asked = path
         self._ticket += 1
-        ticket = self._ticket
+        ticket, link, replaced = self._ticket, self._link, self._replaced
         self.changed.emit()
 
-        def answered(data, error, *_):
-            if ticket != self._ticket:
+        def answered(data, error, status, *_):
+            if link is not self._link:
                 return
-            copying, seconds = self._copying, self._seconds
-            self._asked, self._copying, self._seconds = "", False, 0
+            here = ticket == self._ticket
+            copying, seconds = (self._copying, self._seconds) if here else (False, 0)
+            if here:
+                self._asked, self._copying, self._seconds = "", False, 0
             data = _map(data)
             token = data.get("token")
             if error or not isinstance(token, str) or not TOKEN.fullmatch(token):
+                if not status:
+                    # The server sees it through, whether or not its answer arrives.
+                    lost = NEWS if replaced else "unsure" if path == NEW else ""
+                    self._unseen = self._unseen or lost
                 self.changed.emit()
-                self.plugin.refused(data, error or UNREADABLE)
+                if here or path == NEW:
+                    self.plugin.refused(data, error or UNREADABLE)
                 return
-            # Of one that the reader had made just now, there is nothing to tell.
-            self._told = path == SHOW and (self.news or data.get("replaced") is True)
+            if ticket < self._seen:
+                return
+            if path == NEW:
+                self._unseen = "made"
+            elif data.get("replaced") is True:
+                self._unseen = NEWS
+            if copying or seconds:
+                # Of one that the reader had made just now, there is nothing to tell.
+                self._told = self.news if path == SHOW else ""
+                self._seen, self._unseen = ticket, ""
             if copying:
                 self._copied(token)
             if seconds:

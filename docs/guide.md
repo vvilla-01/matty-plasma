@@ -252,7 +252,7 @@ Open the Matty panel and choose **Set up streaming**, on the page that asks for 
 
 The token is a password. Whoever has it can stream as you. Matty asks the server for it only when you choose one of these buttons, never saves it, and never puts it in a notification.
 
-The server makes a new token by itself when your password or your account changes, for example after an administrator unlinked you. A notice at the top of the Matty panel says so until you have shown or copied the new one, and beside the token until you leave the page.
+The server makes a new token by itself when your password or your account changes, for example after an administrator unlinked you. A notice at the top of the Matty panel says so until you have shown or copied the new one, and beside the token until you leave the page. The same notice comes if you leave the page before a new one you asked for is there.
 
 **Unlink stream account…** says what you can still do afterwards. Unless an administrator unlinked you, you can set up streaming again at any time.
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, QPoint, Qt
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QAccessible, QClipboard, QGuiApplication
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtTest import QTest
@@ -48,11 +48,17 @@ class Page(OnScreen, unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp))
         self.sent, self.held, self.me, self.refusal = [], None, {"alsoLetIn": True}, None
         self.replaced = False  # By the very request that asks for the token.
+        self.lost = False  # The answer, on its way.
+        self.down = False  # Nobody can say who the reader is.
 
     # A server in place of a real one.
 
     def request(self, method, path, done, body=None, **_):
         path = path.removeprefix(BASE)
+        if path == "/access" and self.down:
+            self.sent.append((method, path))
+            QTimer.singleShot(60, lambda: done(None, "Connection timed out.", 0, {}))
+            return
         if path in ("/access", "/streams"):
             data = dict(fixture(self.access), version="4.15.0", **self.more) if path == "/access" else {}
             done(data or fixture("snapshot"), "", 200, {})
@@ -69,6 +75,8 @@ class Page(OnScreen, unittest.TestCase):
     def answer(self, path, done):
         if self.refusal:
             done(self.refusal, self.refusal["error"], 403, {})
+        elif self.lost:
+            done(None, "Connection timed out.", 0, {})
         elif path == "/me?key=no":
             done(self.me, "", 200, {})
         else:
@@ -417,6 +425,30 @@ class Page(OnScreen, unittest.TestCase):
 
         self.run_window(probe, "access-set-up", "Desktop")
 
+    def test_trying_again_and_again_asks_for_nothing_else(self):
+        """The button is away while the server is asked, and the same key pressed once more is for it."""
+        for access in ("access-set-up", "access-can-set-up"):
+
+            def probe():
+                self.down = True
+                self.plugin.refresh()
+                self.settle(lambda: self.find("tryAgain"))
+                QTest.qWait(100)  # Until it is where it stays.
+                self.find("tryAgain").forceActiveFocus(Qt.TabFocusReason)
+                self.on("tryAgain")
+                self.sent.clear()
+                for count in (1, 2, 3):
+                    self.press(OK)
+                    self.settle(lambda count=count: len(self.sent) == count and self.find("tryAgain"))
+                    self.on("tryAgain")
+                self.assertEqual(self.sent, [("GET", "/access")] * 3)
+                # And once it was answered, on to what there is to do.
+                self.down = False
+                self.press(OK, at="showOwnToken" if access == "access-set-up" else "bearerToken")
+
+            with self.subTest(access):
+                self.run_window(probe, access)
+
     # Another one than before.
 
     def test_the_notice_leads_to_it_and_goes_with_it(self):
@@ -469,6 +501,39 @@ class Page(OnScreen, unittest.TestCase):
             self.press(OK)
             self.hidden()
             self.assertEqual(self.words("ownTokenReplaced"), NEWS)
+
+        self.run_window(probe, "access-set-up")
+
+    def test_what_came_after_the_page_was_left_is_said_at_the_top(self):
+        made = NEWS.partition(" This happens")[0]
+        unsure = "Your bearer token may have been replaced. Check that OBS has the one you have now."
+
+        def probe():
+            own = self.plugin.ownToken
+            for ask, lost, words in (
+                (own.show, False, NEWS),
+                (own.renew, False, made),
+                (own.renew, True, unsure),
+            ):
+                self.plugin.selectSection(ACCOUNT)
+                QTest.qWait(60)
+                self.held, self.replaced, self.lost = [], True, lost
+                ask(60)
+                self.plugin.selectSection(LIVE)
+                QTest.qWait(60)
+                self.assertIsNone(self.find("tokenReplaced"))
+                self.release()
+                self.lost = self.replaced = False
+                self.assertEqual(self.words("tokenReplaced"), words)
+                self.find("tokenReplaced").forceActiveFocus()
+                self.press(OK, at="showOwnToken")
+                self.assertEqual(self.words("ownTokenReplaced"), words)
+                self.press(OK)
+                self.shown()
+                self.assertEqual(self.words("ownTokenReplaced"), words)
+                self.plugin.selectSection(LIVE)
+                QTest.qWait(60)
+                self.assertIsNone(self.find("tokenReplaced"))
 
         self.run_window(probe, "access-set-up")
 
