@@ -10,7 +10,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -20,6 +21,15 @@ from test_media import Client, oriented_jpeg, png
 from matty.media import Media
 
 QML = Path(__file__).resolve().parents[1] / "matty" / "qml"
+
+
+def picture(width, height, color):
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(color)
+    data = QBuffer()
+    data.open(QIODevice.WriteOnly)
+    image.save(data, "PNG")
+    return bytes(data.data().toBase64()).decode()
 
 
 class GalleryTests(unittest.TestCase):
@@ -192,6 +202,51 @@ class GalleryTests(unittest.TestCase):
         drag()
         self.assertEqual(self.gallery.property("position"), 1)
         self.assertEqual(len(self.client.pending), 2)
+
+    def test_no_file_name_over_the_picture_on_a_television(self):
+        self.photo()
+        name = self.win.findChild(QQuickItem, "galleryName")
+        self.assertTrue(name.isVisible())
+        self.assertEqual(name.property("text"), "")
+        # The buttons beside it keep their place at the right.
+        self.assertGreater(name.width(), self.win.width() / 2)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Optional video fixture generator unavailable")
+    def test_a_video_that_ended_shows_its_picture_until_it_plays_again(self):
+        movie = Path(self.enterContext(tempfile.TemporaryDirectory())) / "dark-end.webm"
+        scenes = "color=red:s=160x90:r=10:d=1[a];color=black:s=160x90:r=10:d=0.5[b];[a][b]concat"
+        command = ["ffmpeg", "-v", "error", "-filter_complex", scenes, "-c:v", "libvpx", str(movie)]
+        subprocess.run(command, check=True, timeout=10)
+        cover = self.win.findChild(QQuickItem, "galleryEndPicture")
+
+        def middle():
+            return self.win.grabWindow().pixelColor(self.win.width() // 2, self.win.height() // 3)
+
+        # What the chat shows of it, in green so that no picture of the video looks like it.
+        self.media._remember("files/a2/still", "data:image/png;base64," + picture(64, 36, Qt.green))
+        self.win.present(2)
+        self.client.pending[-1][1](movie.read_bytes(), "", 200, {})
+        self.until(lambda: middle().red() > 200)
+        self.assertFalse(cover.isVisible())
+        self.until(lambda: cover.opacity() == 1)
+        self.assertGreater(middle().green(), 200)
+        self.assertTrue(self.gallery.property("chrome"))
+        shades = []
+        cover.visibleChanged.connect(lambda: shades.append(self.win.property("at")))
+        self.key(Qt.Key_Return)
+        self.assertTrue(cover.isVisible())  # Still, or its black end would flash up.
+        self.until(lambda: shades)
+        self.assertGreater(middle().red(), 200)
+        self.until(lambda: cover.opacity() == 1)
+        # Its server's pictures are gone on another one, but not this.
+        self.gallery.setProperty("previewHost", self.win.contentItem())
+        self.media.video_origin = 1, "channel", "post"
+        self.gallery.metaObject().invokeMethod(self.gallery, "switchWorkspace")
+        self.client.sessionEnded.emit()
+        self.assertTrue(self.gallery.property("docked") and cover.isVisible())
+        self.assertGreater(middle().green(), 200)
+        self.gallery.reset()
+        self.assertFalse(cover.isVisible() or self.gallery.property("poster"))
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "Optional video fixture generator unavailable")
     def test_video_auto_hide_seek_pause_and_headset_protection(self):

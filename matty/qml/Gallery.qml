@@ -78,6 +78,15 @@ C.Popup {
     readonly property var current: files[position] || ({})
     readonly property bool movie: !!current.video
     property string problem: ""
+    // The video's picture from the chat, for when it has ended. It stays with
+    // the video on another server, where media would not give it any more.
+    property string poster: ""
+    function findPoster(key="", src="") {
+        if (!movie || !ownWorkspace) return
+        const keys=[current.preview, "files/"+current.id+"/still"]
+        if (!key) key=keys.find(held=>media.holds(held)) || ""
+        if (keys.includes(key) && (!poster || key===keys[0])) poster=src || media.image(key)
+    }
     property bool chrome: true
     // Reveal immediately for remote focus navigation. Fade the bars and
     // side arrows together only while a movie is playing.
@@ -212,7 +221,10 @@ C.Popup {
         quiet()
         position=index
         surface.forceActiveFocus()
-        if (movie) media.play(current.id, current.size || 0, postId)
+        if (movie) {
+            findPoster()
+            media.play(current.id, current.size || 0, postId)
+        }
         settle()
     }
     // Let the pages come to rest.
@@ -254,7 +266,7 @@ C.Popup {
         zoom=1
         offsetX=offsetY=0
         progress=-1
-        problem=""
+        problem=poster=""
     }
     function release() {
         position=-1
@@ -382,6 +394,7 @@ C.Popup {
                 player.play()
             }
         }
+        function onReady(key, src) { gallery.findPoster(key, src) }
         function onVideoEnded() { if (gallery.movie) gallery.reset() }
         function onVideoFailed(reason) { if (gallery.movie) gallery.problem=reason }
         function onVideoProgress(fraction) { if (gallery.movie) gallery.progress=fraction }
@@ -470,6 +483,12 @@ C.Popup {
                 transform: Translate { x: gallery.docked ? 0 : gallery.slide }
                 VideoOutput { id: display; anchors.fill: parent }
                 PlayerFallback { anchors.fill: parent; sink: display.videoSink }
+                EndPicture {
+                    objectName: "galleryEndPicture"
+                    anchors.fill: parent
+                    shown: player.resting
+                    source: gallery.poster
+                }
             }
             Film {
                 id: player
@@ -606,7 +625,10 @@ C.Popup {
                 }
                 C.Label {
                     Layout.fillWidth: true
-                    text: gallery.current.name || ""
+                    objectName: "galleryName"
+                    // On a television nobody needs it. A screen reader still says it.
+                    text: client.bigscreen ? "" : gallery.current.name || ""
+                    Accessible.name: gallery.current.name || ""
                     textFormat: Text.PlainText
                     font.pixelSize: 16*gallery.u
                     font.weight: Font.DemiBold
