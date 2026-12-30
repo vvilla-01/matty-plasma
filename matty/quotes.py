@@ -98,11 +98,16 @@ def _parts(message):
     return own, "\n".join(quoted for _, quoted in lines if quoted is not None)
 
 
+def _shown(message):
+    """The words of a message without what it quotes itself, or that if it has no others."""
+    own, quoted = _parts(message)
+    return own if own.strip() else quoted
+
+
 @lru_cache(maxsize=1024)
 def excerpt(message):
     """The words of a message for the line above a reply, without what the message quotes itself."""
-    own, quoted = _parts(message)
-    return one_line(_LANGUAGE.sub(r"\1", own if own.strip() else quoted))
+    return one_line(_LANGUAGE.sub(r"\1", _shown(message)))
 
 
 def _key(text):
@@ -210,7 +215,8 @@ class Quotes:
     def source(self, reply):
         """What a reply quotes.
 
-        The post, whether nobody else in the thread wrote the same, the words, and those below.
+        The post, whether its writer can be named, the words, and those below. Nobody is named if
+        somebody else in the thread wrote the same, or if the words are not quite the post's own.
         """
         posts, thread = self._thread(reply["root_id"])
         asked = reply["id"], said(reply), number(reply.get("create_at"))
@@ -244,8 +250,20 @@ def _find(text, at, thread):
         if exact or rows:
             # For *so* and _so_ it can be either.
             certain = everywhere and len({writer for _, _, writer, _ in exact + rows}) == 1
-            return (exact or rows)[-1][1], certain, words, below
+            _, pid, _, message = (exact or rows)[-1]
+            return pid, certain and _wrote(message, words, key), words, below
     return None, False, "", None
+
+
+def _wrote(message, words, key):
+    """Whether the words that stand above the reply, of a quote with this key, are the message's own ones.
+
+    They need not be. A quote can run into what the message quotes itself, and letters are also
+    looked for without their spaces, of which one more or less can turn the sense around.
+    """
+    # The first and the last word can be the rest of a longer one.
+    shown = _shown(words)
+    return (key if shown == words else _key(shown)).strip() in message.signed.own
 
 
 def _near(plain, at, rows):
