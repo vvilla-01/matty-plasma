@@ -1,6 +1,6 @@
 # Matty award artwork
 
-These 42 PNGs are the original profile award and achievement images from Matty
+These 44 PNGs are the original profile award and achievement images from Matty
 Android, copied unchanged from `app/src/main/res/drawable-nodpi/vn_*.png`.
 The Android project identifies its own pictures as public domain in
 `THIRD_PARTY_NOTICES.md`. Its [Unlicense](LICENSE) is included here.

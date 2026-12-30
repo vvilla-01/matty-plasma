@@ -17,7 +17,7 @@ from test_plugin import fixture
 from matty.__main__ import _window
 from matty.config import Config
 from matty.extra_admin import Admin
-from matty.plugin_settings import PATH, parse
+from matty.plugin_settings import BASE, PATH, parse
 
 
 class Requests:
@@ -27,9 +27,9 @@ class Requests:
             (method, path, body, done)
         )
 
-    def answer(self, method, data, error="", status=200):
+    def answer(self, method, data, error="", status=200, where=PATH):
         sent, path, body, done = self.calls.pop(0)
-        assert (sent, path) == (method, PATH), (sent, path)
+        assert (sent, path) == (method, where), (sent, path)
         done(data, error, status, {})
         return body
 
@@ -67,7 +67,7 @@ class PluginSettingsTests(unittest.TestCase):
 
     def test_reads_every_kind_of_setting_and_no_password(self):
         self.load()
-        self.assertEqual([s["key"] for s in self.page.sections], ["origin", "access", "appcheck"])
+        self.assertEqual([s["key"] for s in self.page.sections], ["origin", "access", "appcheck", "ntfy"])
         self.page.show("origin")
         self.assertEqual(self.item("PollIntervalSeconds")["value"], "10")
         secret = self.item("BasicAuthPassword")
@@ -178,6 +178,79 @@ class PluginSettingsTests(unittest.TestCase):
         self.assertTrue(self.requests.answer("PUT", {"form": form(AppCheck="require")})["confirm"])
         self.assertEqual(self.page.info["warnings"], [])
 
+    def press_test(self, data=None, error="", status=200):
+        """Press the ntfy section's button, answer it, and return what was sent."""
+        self.page.test("NtfyTest")
+        return self.requests.answer("POST", data, error, status, BASE + "/admin/ntfy/test")
+
+    def test_a_test_sends_what_the_section_shows_and_saves_nothing(self):
+        self.load()
+        self.page.show("ntfy")
+        self.assertEqual(self.press_test(fixture("admin-ntfy-test")), {"changes": {}})
+        test = self.page.info["test"]
+        self.assertEqual((test["key"], test["running"]), ("NtfyTest", False))
+        self.assertTrue(test["done"].startswith("ntfy has taken the test for Server."))
+        self.assertTrue(test["failed"].startswith("Members: "))
+        self.page.edit("LetEverybodyIn", True)  # of another section
+        self.page.edit("NtfyServer", "https://ntfy.example.org")
+        self.assertEqual(self.page.info["test"], {}, "it was about another address")
+        self.assertEqual(
+            self.press_test({"done": "It arrived."}),
+            {"changes": {"NtfyServer": "https://ntfy.example.org"}},
+        )
+        self.assertEqual(self.page.info["test"]["done"], "It arrived.")
+        self.assertEqual(self.page.count, 2, "still to be saved")
+        self.page.edit("NtfyTest", "x")
+        self.assertEqual(self.page.count, 2, "it is no setting")
+
+    def test_a_test_says_why_it_was_refused(self):
+        self.load()
+        self.page.show("ntfy")
+        self.press_test({"code": "conflict"}, "Enter the address of the ntfy server.", 409)
+        self.assertEqual(self.page.info["test"]["failed"], "Enter the address of the ntfy server.")
+        self.assertEqual(self.page.info["error"], "")
+        for nothing in ({}, None, [], {"done": 1}):
+            self.press_test(nothing)
+            self.assertIn("did not say", self.page.info["test"]["failed"])
+            self.assertFalse(self.page.info["test"]["running"])
+
+    def test_one_test_at_a_time_and_none_of_what_cannot_be_sent(self):
+        self.load()
+        self.page.test("NtfyTest")
+        self.assertEqual(self.requests.calls, [], "its section is not open")
+        self.page.show("ntfy")
+        self.page.test("NtfyServer")
+        self.page.test("Gone")
+        self.assertEqual(self.requests.calls, [], "neither is a test")
+        self.page.test("NtfyTest")
+        self.assertTrue(self.page.info["test"]["running"])
+        self.page.test("NtfyTest")
+        self.assertEqual(len(self.requests.calls), 1)
+        # An answer that comes after a change is not about what stands there now.
+        self.page.edit("NtfyServer", "https://ntfy.example.org")
+        self.requests.answer("POST", {"done": "It arrived."}, where=BASE + "/admin/ntfy/test")
+        self.assertEqual(self.page.info["test"], {})
+        self.page._problems = {"NtfyServer": "No."}
+        self.assertFalse(self.page.testable)
+        self.page.test("NtfyTest")
+        self.page._problems = {"PollIntervalSeconds": "Enter a whole number."}
+        self.assertTrue(self.page.testable, "that is another section's")
+        self.page._problems = {}
+        self.page.save(False)
+        self.assertFalse(self.page.testable)
+        self.page.test("NtfyTest")
+        self.assertEqual([call[0] for call in self.requests.calls], ["PUT"])
+
+    def test_a_test_goes_only_to_a_route_of_the_plugin(self):
+        data = form()
+        test = next(i for s in data["sections"] for i in s["settings"] if i["type"] == "test")
+        self.assertEqual(parse(data)[1][3]["items"][-1]["route"], "/admin/ntfy/test")
+        for odd in ("", None, 1, "/admin", "/admin/", "/me/link", "admin/ntfy/test", "/admin/../me/link",
+                    "/admin/%2e%2e/me", "/admin/ntfy/test?x=1", "/admin//test", "/admin/ntfy/test\n",
+                    "https://elsewhere.example/admin/test"):  # fmt: skip
+            test["route"] = odd
+            self.assertNotIn("NtfyTest", [i["key"] for i in parse(data)[1][3]["items"]], odd)
+
     def test_a_change_made_elsewhere_keeps_these_edits(self):
         self.load()
         self.page.edit("PollIntervalSeconds", "30")
@@ -285,6 +358,27 @@ class PluginSettingsTests(unittest.TestCase):
                 self.assertNotIn("AppCheck", page._drafts)
                 QTest.keyClick(win, Qt.Key_Down)
                 self.assertFalse(self.focused(name))
+
+            # What is entered is tried out with one press, and how that went stands under the button.
+            press("pluginSettingsBackButton")
+            press("pluginSection-ntfy")
+            # On a page too low for all of it, the answer is still in view.
+            size = win.size()
+            win.resize(size.width(), 420)
+            QTest.qWait(200)
+            press("pluginTest-NtfyTestButton")
+            self.assertEqual(self.on("pluginTest-NtfyTestButton", "item.text"), "Testing…")
+            body = requests.answer("POST", fixture("admin-ntfy-test"), where=BASE + "/admin/ntfy/test")
+            self.assertEqual(body, {"changes": {}})
+            QTest.qWait(100)
+            self.assertEqual(self.on("pluginTest-NtfyTestButton", "item.text"), "Test these settings")
+            self.assertTrue(self.focused("pluginTest-NtfyTestButton"))
+            for name, words in (("Done", "ntfy has taken the test"), ("Failed", "Members: ")):
+                self.assertIn(words, self.on(f"pluginTest{name}-NtfyTest", "item.text"))
+                below = "item.mapToItem(this.contentItem, 0, item.height).y - this.contentItem.height"
+                self.assertLessEqual(self.on(f"pluginTest{name}-NtfyTest", below), 0, f"{name} is in view")
+            win.resize(size)
+            QTest.qWait(200)
 
             # Leaving with edits asks, and going back finds them.
             sheet.close()

@@ -27,6 +27,12 @@ When `/access` reports `app.desktop` and there is no current verdict for this ve
 
 If the server accepts approved computers only, **Settings → Verification** shows this computer's fingerprint. Give it to an administrator, then choose **Prove this computer again**. The fingerprint is worked out on your computer. The sentence after **The server says** comes from the server. Signing out keeps the key, so an approval survives. Deleting the wallet entry makes this a new computer that needs approval again.
 
+### The achievement for the official app
+
+Matty Plugin 4.14 gives whoever opens a signed release of Matty Plasma an achievement, for the proof above. It counts for that also from a computer the administrator has not approved. A server that accepts no computer gets no such proof, so there `/access` reports `app.earn` while this account does not have the achievement. Matty then sends one proof for that alone, with a key made for it and thrown away, and not the one in the wallet. The server checks it and keeps only that this account has the achievement. Matty says nothing of this attempt, and its answer changes nothing under **Settings → Verification**. An unsigned or changed copy sends nothing here either. Where the server refuses every computer, nobody can earn it and it is hidden.
+
+### What it proves
+
 This proves less than Android does. The manifest and its signatures are in every copy of a release, so they show which release a computer has and not what it runs. The approved key tells one computer from another. In the RPM the key stays in the wallet helper, which signs only this proof. Other programs with access to your unlocked wallet can still read it. See the [plugin's app check](https://github.com/vvilla-01/matty-plugin/blob/main/contract/README.md#the-app-check).
 
 The code is in [attest.py](../matty/attest.py), the proof steps of [plugin.py](../matty/plugin.py), the shared [policy](../matty/policy.py) and the [verification report](../matty/verification.py).

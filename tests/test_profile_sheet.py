@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -97,9 +98,8 @@ class ProfileSheet(unittest.TestCase):
             def words():
                 return self.qml("this.about.award.title + ', ' + this.about.award.detail", ranks)
 
-            # Six awards and three months won. The fan is there as well, but isn't an award of hers.
+            # Six awards, three months won and the fan. How many that makes isn't said.
             self.assertEqual(len(squares("index")), 8)
-            self.assertEqual(self.child("profileAwardsHeld").property("text"), "9")
             self.assertEqual(squares("width"), squares("height"))
             across = ranks.property("across")
             self.assertGreaterEqual(across, 4)
@@ -118,7 +118,6 @@ class ProfileSheet(unittest.TestCase):
             self.show("finn")
             self.assertEqual(ranks.property("current"), 0)
             self.assertEqual(squares("picked"), [False])
-            self.assertFalse(self.shown("profileAwardsHeld"))
             self.assertGreater(self.qml("this.about.x", ranks), squares("width")[0])
 
         self.run_window(probe)
@@ -273,6 +272,192 @@ class ProfileSheet(unittest.TestCase):
 
         self.run_window(probe)
 
+    def test_the_services_stand_beside_the_handle(self):
+        def probe():
+            page = "https://steamcommunity.com/profiles/12345678901234567"
+            account = {
+                "steam": {"name": "maramoon", "state": "online", "url": page},
+                "twitch": {"login": "mara_tv", "name": "Mara_TV"},
+                "hytale": {"name": "<b>Mara</b>"},
+            }
+            on = {name: {"on": True} for name in account}
+
+            def icons(**services):
+                self.plugin._accounts = {**on, **services, "people": {"mara": account}}
+                self.plugin._notify()
+                QTest.qWait(60)
+                return [name for name in account if self.shown("profileLink-" + name)]
+
+            self.show("zara")
+            self.assertFalse(self.shown("profileLinks"))
+            self.plugin._snapshot["people"]["mara"] = {}
+            self.show()
+            self.assertEqual(icons(), ["steam", "twitch", "hytale"])
+            self.assertEqual(self.child("profileHandle").property("text"), "@mara")
+            # Right after the handle, on its line.
+            body = self.child("profileBody")
+            handle, links = (self.child(name) for name in ("profileHandle", "profileLinks"))
+            end = handle.mapToItem(body, QPointF(handle.property("width"), handle.property("height") / 2))
+            start = links.mapToItem(body, QPointF(0, links.property("height") / 2))
+            self.assertAlmostEqual(end.y(), start.y(), delta=1)
+            self.assertTrue(0 <= start.x() - end.x() <= 6, (end, start))
+            self.assertFalse(self.shown("profileNow"))
+            says = {name: self.child("profileLink-" + name).property("says") for name in account}
+            self.assertEqual(
+                says,
+                {
+                    "steam": "maramoon\nOnline on Steam",
+                    "twitch": "Mara_TV\nTwitch channel",
+                    "hytale": "<b>Mara</b>\nHytale username, click to copy",
+                },
+            )
+            self.assertEqual(
+                [link["url"] for link in self.plugin.person("mara")["links"]],
+                [page, "https://www.twitch.tv/mara_tv", ""],
+            )
+            QApplication.clipboard().clear()
+            self.click(self.child("profileLink-hytale"))
+            self.assertEqual(QApplication.clipboard().text(), "<b>Mara</b>")
+            self.assertTrue(self.shown("profileSheet"))
+            # A service that is off, and one nobody says anything about.
+            self.assertEqual(icons(twitch={}), ["steam", "hytale"])
+            account["steam"] = {}
+            account["hytale"] = {"name": " "}
+            self.assertEqual(icons(), ["twitch"])
+            account["twitch"] = {"login": "../x"}
+            self.assertEqual(icons(), [])
+            self.assertFalse(self.shown("profileLinks"))
+
+        self.run_window(probe)
+
+    def test_the_level_is_small_and_says_the_rest_when_asked(self):
+        def probe():
+            self.show()
+            level, name = self.child("profileLevel"), self.child("profileName")
+            levels = self.plugin._people.pop("levels")
+            self.plugin._rank = {}
+            self.plugin._people_updated()
+            QTest.qWait(60)
+            self.assertFalse(level.property("visible"))
+            wide = name.parentItem().width()
+            # From everybody's list at once, and the rest when it has been read.
+            self.plugin._people["levels"] = levels
+            self.plugin._people_updated()
+            QTest.qWait(60)
+            self.assertEqual(level.property("says"), "Level 12")
+            card = {"level": 7, "levelXP": 125, "nextXP": 295, "rank": 4, "messages": 1}
+            self.plugin._rank = {"mara": rank(card)}
+            self.plugin._people_updated()
+            QTest.qWait(60)
+            self.assertTrue(level.property("visible"))
+            body = self.child("profileBody")
+            spot = level.mapToItem(body, QPointF(0, 0))
+            self.assertLess(level.width(), body.width() / 4)
+            self.assertLess(name.parentItem().width(), wide)
+            # Beside the name, no lower than what stands under it needs.
+            self.assertAlmostEqual(spot.y(), name.mapToItem(body, QPointF(0, 0)).y(), delta=1)
+            says = "Level 7\n125 of 295 XP to level 8\nRank 4 · 1 message"
+            self.assertEqual(level.property("says"), says)
+            # With a finger, which can't point at it.
+            self.assertFalse(level.property("telling"))
+            self.qml("this.click()", level)
+            self.assertTrue(level.property("telling"))
+            self.qml("this.click()", level)
+            self.assertFalse(level.property("telling"))
+            # A mouse says it by being there, and a click changes nothing about that.
+            QTest.mouseMove(self.win, level.mapToScene(QPointF(9, 9)).toPoint())
+            self.click(level)
+            self.assertTrue(level.property("hovered") and level.property("telling"))
+            QTest.mouseMove(self.win, name.mapToScene(QPointF(3, 3)).toPoint())
+            QTest.qWait(60)
+            self.assertFalse(level.property("telling"))
+            # Somebody without any messages yet.
+            self.plugin._rank = {"mara": rank({"level": 0, "levelXP": 0, "nextXP": 100})}
+            self.plugin._people_updated()
+            QTest.qWait(60)
+            self.assertEqual(level.property("says"), "Level 0\n0 of 100 XP to level 1\nNot ranked yet")
+
+        self.run_window(probe)
+
+    def test_a_stream_shows_its_picture(self):
+        def probe():
+            pictures = {}
+            shown = lambda plugin, path, **kind: pictures.get(path, "")  # noqa: E731
+
+            def picture(color):
+                image = QImage(32, 18, QImage.Format_RGB32)
+                image.fill(QColor(color))
+                data = QBuffer()
+                data.open(QIODevice.WriteOnly)
+                image.save(data, "PNG")
+                return "data:image/png;base64," + bytes(data.data().toBase64()).decode()
+
+            def told(**stream):
+                self.plugin._snapshot["people"]["mara"] = {"live": "a"}
+                self.plugin._snapshot["streams"] = [{"handle": "a", "userId": "mara", **stream}]
+                self.plugin._notify()
+                QTest.qWait(60)
+                card = self.child("profileLive")
+                still = self.child("profileLivePicture")
+                self.assertEqual(self.shown("profilePictureMark"), still.isVisible())
+                return still.isVisible(), round(card.height())
+
+            def came(address, picture):
+                # From the server and out of the decoder, or not at all.
+                pictures[address] = picture
+                self.plugin._cache[address] = picture
+                self.plugin.imagesChanged.emit()
+                QTest.qWait(60)
+
+            def source():
+                return self.qml("this.held", self.child("profileLivePicture"))
+
+            with patch.object(type(self.plugin), "_shown", shown):
+                self.show()
+                bare, low = told()
+                self.assertFalse(bare)
+                # Its room is kept from the start, and given back if it doesn't come.
+                pictured, high = told(stillVersion="0")
+                self.assertTrue(pictured)
+                self.assertFalse(source())
+                came("/stills?handle=a&v=0", "")
+                self.assertEqual(told(stillVersion="0"), (False, low))
+                self.assertEqual(told(stillVersion="1"), (True, high))
+                came("/stills?handle=a&v=1", picture("#204080"))
+                self.assertEqual(told(stillVersion="1"), (True, high))
+                first = source()
+                self.assertTrue(first)
+                still = self.child("profileLivePicture")
+                self.assertAlmostEqual(still.width() * 9 / 16, still.height(), delta=1)
+                self.assertAlmostEqual(high - low, still.height(), delta=3)
+                # The last one stays until the next is in, and when that one fails.
+                self.assertEqual(told(stillVersion="2"), (True, high))
+                came("/stills?handle=a&v=2", "")
+                self.assertEqual(told(stillVersion="2"), (True, high))
+                self.assertEqual(source(), first)
+                came("/stills?handle=a&v=3", picture("#802040"))
+                self.assertEqual(told(stillVersion="3"), (True, high))
+                self.assertNotEqual(source(), first)
+                # Without pictures on the server it goes.
+                self.assertEqual(told(), (False, low))
+                self.assertTrue(told(stillVersion="1")[0])
+                twitch = {"source": "twitch", "twitchLogin": "mara", "stillVersion": "1"}
+                self.assertFalse(told(**twitch)[0])
+                self.assertTrue(told(**twitch, previewVersion="7")[0])
+                self.plugin._snapshot["people"]["finn"] = {"live": "b"}
+                # Another person's stream never shows it.
+                self.plugin._snapshot["streams"].append({"handle": "b", "stillVersion": "1"})
+                self.show("finn")
+                self.assertTrue(self.shown("profileLive"))
+                self.assertFalse(source())
+                # A click on it watches.
+                self.show()
+                told(stillVersion="1")
+                self.click(self.child("profileLivePicture"))
+                self.assertFalse(self.shown("profileSheet"))
+
+        self.run_window(probe)
+
     def test_a_click_beside_it_closes_it_on_the_desktop(self):
         def probe():
             self.show()
@@ -319,7 +504,14 @@ class ProfileSheet(unittest.TestCase):
                 self.plugin._snapshot["people"][uid] = {"live": "a", "voice": {"muted": True}}
                 self.plugin._accounts = {
                     "steam": {"on": True},
-                    "people": {uid: {"activity": {"kind": "playing", "title": "Hades II"}}},
+                    "hytale": {"on": True},
+                    "people": {
+                        uid: {
+                            "activity": {"kind": "playing", "title": "Hades II"},
+                            "steam": {"name": "leop", "state": "online"},
+                            "hytale": {"name": "LeoP"},
+                        }
+                    },
                 }
                 self.show(uid)
                 self.plugin._rank = {uid: rank(card)}
@@ -349,7 +541,7 @@ class ProfileSheet(unittest.TestCase):
             self.assertEqual(win.activeFocusItem().objectName(), "profileMessage")
             self.assertTrue(self.shown("profileNow"))
             stops(Qt.Key_Down)
-            for name in ("profileRankCard", "profileLive", "profileNow"):
+            for name in ("profileLive", "profileNow"):
                 self.assertTrue(seen(name), name)
             # A button that goes doesn't keep the remote.
             menu = self.child("profileBannerMenu")
@@ -372,8 +564,22 @@ class ProfileSheet(unittest.TestCase):
             tops = [self.child(name).mapToItem(body, QPointF(0, 0)).y() for name in names[:-1]]
             self.assertEqual(tops, sorted(tops), names)
             self.assertIn("profilePresence", names)
-            for name in ("profileRankCard", "profileNow"):
-                self.assertTrue(seen(name), name)
+            self.assertIn("profileLink-steam", names)
+            self.assertLess(names.index("profileLink-steam"), names.index("profilePresence"))
+            self.assertTrue(seen("profileNow"))
+            # The services and the level stand on one line, and what is reached says what it is.
+            steam = self.child("profileLink-steam")
+            steam.forceActiveFocus(Qt.TabFocusReason)
+            for name, says in (
+                ("profileLink-hytale", "LeoP\nHytale username"),
+                ("profileLevel", "Level 7\n125 of 295 XP to level 8\nRank 4 · 1 message"),
+            ):
+                QTest.keyClick(win, Qt.Key_Right)
+                QTest.qWait(250)
+                item = win.activeFocusItem()
+                self.assertEqual(item.objectName(), name)
+                self.assertEqual(item.property("says"), says)
+                self.assertTrue(item.property("telling"))
 
         self.run_window(probe, "Bigscreen")
 

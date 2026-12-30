@@ -32,6 +32,20 @@ def wanted(app, version, *, again=False):
     return state == "none" or (again and state == "unverified")
 
 
+def earns(app):
+    """Whether a proof is worth sending for the achievement for the official app alone.
+
+    Only where the server accepts no computer: anywhere else the proof above earns it as well.
+    """
+    return (
+        isinstance(app, dict)
+        and app.get("earn") == "plasma"
+        and app.get("check") in ("report", "require")
+        and app.get("desktop") not in MODES
+        and policy.denial(app) != "app_outdated"
+    )
+
+
 def origin(site):
     """The server address in the one spelling both ends sign."""
     url = QUrl(site)
