@@ -5,7 +5,7 @@ Name:           matty-plasma
 Version:        0.43.0
 Release:        1%{?dist}
 Summary:        Native Mattermost and Mumble client for KDE Plasma and Plasma Bigscreen
-License:        Unlicense AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0 AND CC-BY-4.0
+License:        Unlicense AND BSD-3-Clause AND MIT AND Apache-2.0 AND Unicode-3.0 AND LicenseRef-Fedora-Public-Domain AND CC-BY-SA-4.0 AND CC-BY-4.0 AND CC0-1.0
 Source0:        %{name}-%{version}.tar.gz
 %global speech sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8
 Source1:        https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/%{speech}.tar.bz2

@@ -79,9 +79,12 @@ class Drawn(unittest.TestCase):
             plugin._rank = {"finn": looks.rank(card)}
             plugin._people_updated()
             QTest.qWait(400)
-            self.assertTrue(child(win, "profileRankCard").property("visible"))
-            self.assertEqual(child(win, "profileLevel").property("text"), "Level 7")
-            self.assertEqual(child(win, "profileStanding").property("text"), "Rank 2 · 40 messages")
+            level = child(win, "profileLevel")
+            self.assertTrue(level.property("visible"))
+            self.assertEqual(
+                level.property("says"), "Level 7\n125 of 295 XP to level 8\nRank 2 · 40 messages"
+            )
+            self.assertLess(level.property("width"), child(win, "profileBody").property("width") / 4)
             shot("profile")
             qml("extraUI.returnToChat()")
 
