@@ -1,5 +1,6 @@
 """RC-6 keys delivered by Qt, including remapped regular keyboard events."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
 from matty.config import Config, validate
+from matty.extra_admin import PASSWORD_CLASSES, PASSWORD_EXTENDED, make_password
 from matty.keypad import Keypad, translated
 from matty.keypad_words import KEYS, TOPICS
 from tools.build_keypad import conversation_counts
@@ -662,6 +664,77 @@ class RemoteInput(unittest.TestCase):
                 self.assertFalse(pad.property("shown"))
                 press(win, Qt.Key_Escape)
                 QTest.qWait(190)
+
+        self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
+
+    def test_the_remote_types_a_password_that_matty_made(self):
+        def probe(win, c):
+            win.requestActivate()
+            QTest.qWait(180)
+            context = QQmlEngine.contextForObject(win)
+            QQmlExpression(
+                context, win, 'setup.login(client.saveServer("Home","chat.example.org",""))'
+            ).evaluate()
+            QTest.qWait(190)
+            field = win.findChild(QObject, "loginSecret")
+            field.forceActiveFocus()
+            press(win, Qt.Key_Select)
+            QTest.qWait(210)
+            self.assertEqual(win.activeFocusItem().objectName(), "tvKeyboardKeys")
+            keyboard = win.findChild(QObject, "tvKeyboard")
+
+            def lines():
+                value, _ = QQmlExpression(context, keyboard, "JSON.stringify(labels)").evaluate()
+                return json.loads(value)
+
+            def go(row, col):
+                """There with the arrows of the remote, then OK."""
+                for name, key, places in (("row", Qt.Key_Down, 5), ("col", Qt.Key_Right, 10)):
+                    for _ in range(places):
+                        if keyboard.property(name) != (row if name == "row" else col):
+                            press(win, key)
+                self.assertEqual((keyboard.property("row"), keyboard.property("col")), (row, col))
+                press(win, Qt.Key_Select)
+
+            def turn(page, upper):
+                for _ in range(2):
+                    if keyboard.property("page") != page:
+                        go(4, 1 if page in ("letters", "symbols") else 2)
+                if keyboard.property("upper") != upper and page in ("letters", "accents"):
+                    go(4, 0)
+                self.assertEqual(keyboard.property("page"), page)
+
+            # Where every character is, found by looking through all pages.
+            places = {}
+            for page in ("letters", "symbols", "accents", "signs"):
+                for upper in (False, True):
+                    turn(page, upper)
+                    for row, line in enumerate(lines()[:4]):
+                        self.assertEqual(len(line), 10)
+                        for col, character in enumerate(line):
+                            places.setdefault(character, (page, upper, row, col))
+            self.assertFalse(set("".join(PASSWORD_CLASSES) + PASSWORD_EXTENDED) - set(places))
+            press(win, Qt.Key_Escape)
+            QTest.qWait(190)
+            self.assertTrue(field.hasActiveFocus())
+            self.assertEqual(field.property("text"), "")
+
+            press(win, Qt.Key_Select)
+            QTest.qWait(210)
+            # It opens with the small letters again.
+            self.assertEqual(lines()[1], list("qwertyuiop"))
+            made = make_password()
+            for character in made:
+                page, upper, row, col = places[character]
+                turn(page, upper)
+                go(row, col)
+            self.assertEqual(field.property("text"), made)
+            # Backspace and Done have kept their place at the end of the last row.
+            go(4, 4)
+            self.assertEqual(field.property("text"), made[:-1])
+            go(4, 5)
+            QTest.qWait(190)
+            self.assertTrue(field.hasActiveFocus())
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 

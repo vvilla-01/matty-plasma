@@ -10,10 +10,38 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import plugin_bundle, policy
 from .plugin_settings import PluginSettings
+from .streaming_blocks import StreamingBlocks
 
 MM = "/api/v4"
 MAT = "/plugins/ceo.villa.matty/api/v1"
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+
+
+# What a made password is drawn from, as in Matty Android's Admin.kt: plain letters, numbers and
+# symbols, and the extended ASCII characters (Latin-1, above 127) that can be seen and stay the same
+# wherever a password is pasted. Left out are the space and the hyphen nobody sees, the ones that
+# Unicode's compatibility forms turn into others (¨ª¯²³´µ¸¹º¼½¾), and © and ®, which chats draw as emoji.
+PASSWORD_CLASSES = (string.ascii_lowercase, string.ascii_uppercase, string.digits, "!#%+-.:=?@_")
+PASSWORD_EXTENDED = "¡¢£¤¥¦§«¬°±¶·»¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ"
+# 43 of these 152 characters are 311 bits of entropy, and never under the promised 300 once the
+# server's rules have had their say. tests/test_made_passwords.py counts them.
+PASSWORD_LENGTH = 43
+# The most of a password Mattermost takes, in UTF-8 bytes. An extended character is two.
+PASSWORD_MAX_BYTES = 72
+
+
+def make_password(least=0):
+    """Draw every character from all of them alike, and the whole anew until the server would take it.
+
+    So every password it takes is as likely as the next. The server counts bytes, asks for at least
+    `least` of them, and only plain ASCII passes for its letters, numbers and symbols.
+    """
+    characters = "".join(PASSWORD_CLASSES) + PASSWORD_EXTENDED
+    while True:
+        made = "".join(secrets.choice(characters) for _ in range(PASSWORD_LENGTH))
+        fits = min(least, PASSWORD_MAX_BYTES) <= len(made.encode()) <= PASSWORD_MAX_BYTES
+        if fits and all(set(made) & set(group) for group in PASSWORD_CLASSES):
+            return made
 
 
 def key(value):
@@ -162,6 +190,7 @@ class Admin(QObject):
     actionDone = Signal(str)
     adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
     pluginSettings = Property(QObject, lambda self: self._plugin_settings, constant=True)
+    streamingBlocks = Property(QObject, lambda self: self._streaming_blocks, constant=True)
 
     def __init__(self, api):
         super().__init__()
@@ -169,6 +198,7 @@ class Admin(QObject):
         self._epoch = self._update_epoch = 0
         self._watched_plugin = None
         self._plugin_settings = PluginSettings(self)
+        self._streaming_blocks = StreamingBlocks(self)
         self._reset_admin()
 
     def watch_plugin(self, plugin):
@@ -185,6 +215,7 @@ class Admin(QObject):
         if not panel or not panel.appBlocked:
             return False
         self._plugin_settings.refuse(panel.error)
+        self._streaming_blocks.reset()
         # Invalidate even a successful bundle reply issued before a refusal.
         if self._admin.get("update") or self._admin.get("looking") or self._admin.get("installing"):
             self._update_epoch += 1
@@ -197,9 +228,10 @@ class Admin(QObject):
         self._term = ""
         self._is_admin = False
         self._target = ""
-        self._min_length = 16
+        self._min_length = 0
         self._read = 0
         self._plugin_settings.reset()
+        self._streaming_blocks.reset()
         self.adminChanged.emit()
 
     def _request(self, method, path, done, body=None, **options):
@@ -256,14 +288,16 @@ class Admin(QObject):
                 self.manage(user_id)
             else:
                 self.loadUpdate(False)
+                if not self._update_blocked():
+                    self._streaming_blocks.load()
             self.adminReady.emit(user_id)
             self._request("GET", MM + "/config/client?format=old", config)
 
         def config(data, *_):
             try:
-                self._min_length = max(16, min(72, int((data or {}).get("PasswordMinimumLength", 16))))
+                self._min_length = int((data or {}).get("PasswordMinimumLength", 0))
             except (TypeError, ValueError):
-                self._min_length = 16
+                self._min_length = 0
 
         self._change(checking=True)
         self._request("GET", MM + "/users/me", checked)
@@ -371,11 +405,7 @@ class Admin(QObject):
 
     @Slot(result=str)
     def makePassword(self):
-        alphabet = [string.ascii_letters[:26], string.ascii_letters[26:], string.digits, "!#%+-.:=?@_"]
-        chars = [secrets.choice(group) for group in alphabet]
-        chars += [secrets.choice("".join(alphabet)) for _ in range(self._min_length - len(chars))]
-        secrets.SystemRandom().shuffle(chars)
-        return "".join(chars)
+        return make_password(self._min_length)
 
     @Slot(str, str, str, str, bool)
     def applyAdmin(self, uid, action, ref, password, sign_out):
@@ -403,7 +433,7 @@ class Admin(QObject):
         if user["local"] and user.get("email"):
             choices["reset"] = ("POST", MM + "/users/password/reset/send", {"email": user["email"]})
         if user["local"] and password:
-            if len(password.encode()) > 72:
+            if len(password.encode()) > PASSWORD_MAX_BYTES:
                 self._change(error="Use a password of at most 72 UTF-8 bytes.")
                 return
             choices["password"] = ("PUT", prefix + "/password", {"new_password": password})
