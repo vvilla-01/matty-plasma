@@ -2417,7 +2417,8 @@ class Client(QObject):
         # page is only a placeholder until the normal full refresh returns.
         warm = self._signedIn and self._online and not (self.history or self._demo or self.api.offline)
         if warm and self._fresh_page and self._channelId and not self._rootId:
-            self._recent_pages.remember(self._channelId, self._posts, self.raw, self._context)
+            threads = self._context, list(self._whole_threads)
+            self._recent_pages.remember(self._channelId, self._posts, self.raw, threads)
         self._fresh_page = False
         self._gen += 1
         gen = self._gen
@@ -2485,7 +2486,9 @@ class Client(QObject):
             elif warm and not root and any(row["id"] == cid for row in self._channels):
                 recent = self._recent_pages.get(cid)
                 if recent:
-                    self.raw, self._html, self._context = recent
+                    self.raw, self._html, threads = recent
+                    if threads:
+                        self._context, self._whole_threads = threads[0], set(threads[1])
                     self._render()
             if different or not self._members:
                 self._loadMembers(cid)
@@ -2697,11 +2700,11 @@ class Client(QObject):
                 self.outbox.acknowledge(post)
             if not root:
                 if not (before or since):
-                    self._context, self._whole_threads = {}, set()
+                    self._context, self._whole_threads, self._asked_threads = {}, set(), set()
                 self._keep_threads(records)
                 if not since:
                     # Mattermost sends the whole thread with a reply.
-                    self._whole_threads.update(p.get("root_id") or p["id"] for p in posts)
+                    self._whole_threads.update(p["root_id"] for p in posts if p.get("root_id"))
             if before:
                 # Overlapping rows retain their current socket data. Only
                 # decorate new rows and replies whose parent just appeared.
@@ -2772,7 +2775,7 @@ class Client(QObject):
     def _forget_threads(self):
         # Posts outside the loaded window of a conversation whose replies are in it. Never rows.
         self._context = {}
-        self._whole_threads = set()
+        self._whole_threads, self._asked_threads = set(), set()
         self._deleted = set()
         self._quotes = Quotes()
 
@@ -2787,6 +2790,10 @@ class Client(QObject):
             if isinstance(p, dict) and pid not in self._deleted and p.get("id") == pid:
                 self._context[pid] = {key: p.get(key) for key in THREAD_FIELDS}
 
+    def _has_whole(self, root):
+        # The rows are one stretch up to the newest post: a thread that begins in it is all there.
+        return root in self._whole_threads or root in self.raw
+
     def _complete_replies(self):
         """Ask for what the lines above the replies lack: threads that did not come along, and names."""
         if self._rootId or self._demo or self._page_request is not None:
@@ -2794,17 +2801,21 @@ class Client(QObject):
         gen = self._gen
         rows = [row for row in reversed(self._posts) if "replyWords" in row]
         self._fetchUsers([row["replyWriter"] for row in rows])
-        missing = dict.fromkeys(row["root_id"] for row in rows if not row["replyTo"])
-        for root in [root for root in missing if root not in self._whole_threads][:20]:
-            self._whole_threads.add(root)
+        # Somebody in the part that isn't here may have written the same words.
+        missing = dict.fromkeys(row["root_id"] for row in rows if not row["replyTo"] or row["quotedPost"])
+        for root in [
+            root for root in missing if not self._has_whole(root) and root not in self._asked_threads
+        ][:20]:
+            self._asked_threads.add(root)
 
             def got(data, error, status=0, *_, root=root):
                 if gen != self._gen:
                     return
                 if error:
                     if not status:
-                        self._whole_threads.discard(root)
+                        self._asked_threads.discard(root)
                     return
+                self._whole_threads.add(root)
                 self._keep_threads(data.get("posts") or {})
                 self._render()
                 self._fetchUsers([row["replyWriter"] for row in self._posts if "replyWords" in row])
@@ -2818,6 +2829,7 @@ class Client(QObject):
             return {}
         if split(said(post)):
             quoted, certain, words, below = self._quotes.source(post)
+            certain = certain and self._has_whole(root)
         else:
             quoted, certain, words, below = self.raw.get(root) or self._context.get(root), True, "", None
         if not quoted or quoted.get("delete_at") or quoted.get("channel_id") != self._channelId:

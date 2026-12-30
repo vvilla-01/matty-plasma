@@ -52,12 +52,12 @@ class RecentPages:
         try:
             # Packing severs all references to mutable REST/model data and
             # gives an exact byte budget even for posts with large metadata.
-            data = json.dumps([page, beside or {}], separators=(",", ":"), ensure_ascii=False).encode()
+            data = json.dumps([page, beside], separators=(",", ":"), ensure_ascii=False).encode()
             if len(data) > self.MAX_BYTES // 2:
                 # Expanded markup can exceed the limit even when all 100
                 # messages fit. Rebuild the formatting on the next visit.
                 data = json.dumps(
-                    [[(post, None) for post, _ in page], {}], separators=(",", ":"), ensure_ascii=False
+                    [[(post, None) for post, _ in page], None], separators=(",", ":"), ensure_ascii=False
                 ).encode()
         except (ValueError, RecursionError, TypeError):
             return

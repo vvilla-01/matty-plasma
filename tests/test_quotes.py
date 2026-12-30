@@ -58,6 +58,12 @@ class Reading(unittest.TestCase):
             (">:(",),
             (">.> hm", (".> hm", "")),
             (">_>",),
+            ("> :(",),
+            # But one may be quoted.
+            ("> :(\n\nWhy?", (":(", "Why?")),
+            # An answer that has no words, or is a block of code, is never taken for a line of the quote.
+            ("> one\n-_-", ("one", "-_-")),
+            ("> one\n```sh\n\nls\n```", ("one", "```sh\n\nls\n```")),
         ):
             with self.subTest(text=text):
                 self.assertEqual(split(text), tuple(wanted))
@@ -118,6 +124,21 @@ class Reading(unittest.TestCase):
         # Without spaces between words any part can be selected.
         self.assertEqual(self.source("> 九時", post("one", "今夜九時以降だけ", 0)), ("one", True))
 
+    def test_signs_are_told_apart(self):
+        sharp, plain = post("sharp", "C#", 0, user="finn"), post("plain", "C", 10)
+        self.assertEqual(self.source("> C#", sharp, plain), ("sharp", True))
+        self.assertEqual(self.source("> C", sharp, plain), ("plain", True))
+        self.assertEqual(_key("C#,\n## a heading"), " C # , a heading ")
+        more, less = post("more", "x > 5", 0, user="finn"), post("less", "x < 5", 10)
+        self.assertEqual(self.source("> x > 5\n\nNo", more, less), ("more", True))
+        # Only signs: the whole of a message or nothing.
+        asked = post("asked", "Eight tonight?", 0)
+        self.assertEqual(self.source("> ?\n\nWhat?", asked, post("what", "?", 10)), ("what", True))
+        self.assertEqual(self.source("> ?\n\nWhat?", asked), (None, False))
+        self.assertEqual(self.source("> -_-\n\nWhat?", asked, post("face", "-_-", 10)), ("face", True))
+        # Quoted by somebody who added only a line of signs.
+        self.assertEqual(self.source("> gone", asked, post("bare", "> gone\n\n---", 10)), (None, False))
+
     def test_lines_pasted_behind_one_mark(self):
         one = post("one", "Bring snacks\nBring drinks", 0)
         quotes = Quotes()
@@ -148,12 +169,25 @@ class Reading(unittest.TestCase):
             self.assertEqual(key.call_count, 303)
 
     def test_text_made_to_be_slow(self):
-        for part in ("[](", "![a](", "](", "[", ":a", "> ", "`", "- ", "* ", ">\n", "[a](b"):
+        for part in (
+            "[](",
+            "![a](",
+            "](",
+            "[",
+            ":a",
+            "> ",
+            "`",
+            "`" * 8000 + "x" * 7999,
+            "- ",
+            "* ",
+            ">\n",
+            "[a](b",
+        ):
             text = (part * 16000)[:16000]
             start = perf_counter()
             self.source("> x\n\n" + text, post("one", text, 0))
             self.source("> " + text, post("one", "x" + text, 0))
-            self.assertLess(perf_counter() - start, 1, part)
+            self.assertLess(perf_counter() - start, 1, part[:9])
 
 
 class Chat(unittest.TestCase):
@@ -250,6 +284,24 @@ class Chat(unittest.TestCase):
             names([dict(id="ulla", username="ulla", nickname="Ulla")], "")
         self.assertEqual(self.row()["replyTo"], "Ulla · Only after nine")
         self.assertEqual([row["id"] for row in c.posts], ["hello", "reply", "more"])
+
+    def test_nobody_is_named_while_there_may_be_more_of_the_thread(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        with patch.object(c, "req") as fetch:
+            c.updatePost(post("late", "ok, see you Friday then", 20))
+            c.updatePost(post("reply", "> Friday\n\nFine", 30))
+            asked = [call.args for call in fetch.call_args_list if call.args[1].endswith("/thread")]
+            self.assertEqual([args[1] for args in asked], ["/posts/root/thread"])
+            self.assertEqual(self.row()["replyTo"], "Friday")
+            friday = post("friday", "Friday", 1, user="finn")
+            asked[0][2]({"posts": {"root": post("root", "When?", 0), "friday": friday}}, "")
+        self.assertEqual((self.row()["replyTo"], self.row()["quotedPost"]), ("Finn · Friday", "friday"))
+        # A thread that began in front of the reader is all there.
+        with patch.object(c, "req") as fetch:
+            c.updatePost(post("new", "Pizza?", 40, root="new", user="finn"))
+            c.updatePost(post("yes", "> Pizza?\n\nYes", 50, root="new"))
+            self.assertFalse([call for call in fetch.call_args_list if call.args[1].endswith("/thread")])
+        self.assertEqual(self.row("yes")["replyTo"], "Finn · Pizza?")
 
     def test_the_line_stays_when_the_conversation_is_opened_again(self):
         beyond = [post("root", "Eight tonight?", 0), post("snacks", "Only after nine", 10, user="finn")]

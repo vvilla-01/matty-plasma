@@ -12,14 +12,14 @@ from .emoji import EMOJI
 from .formatting import one_line
 
 _QUOTED = re.compile(r" {0,3}> ?(.*)")
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-_LANGUAGE = re.compile(r"(?m)^( {0,3}`{3,})[^\n`]*$")
+_FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+_LANGUAGE = re.compile(r"(?m)^([ \t>]*`{3,})[^\n`]*$")
 _LINK = re.compile(r"(?<!!)\[([^\[\]]{0,1024})\]\([^()\s]{0,2048}\)")
 _EMOJI = re.compile(r":([\w+-]{1,64}):")
 _LEAD = re.compile(r"(?m)^[ \t>]*(?:[-+*|:=_][-+*|:=_ \t]*$|[-+*][ \t]+|#{1,6}[ \t]+)")
 # A word of a script with spaces between its words, or else one character. "Quote selection" writes
 # its own Markdown for what was selected, _so_ for *so*, so marks are left out.
-_WORD = re.compile(r"[^\W_\u0900-\u1dff\u2000-\U0010ffff]+|[^\s_*~`\\<>#|\[\]\u200d\ufe0f]")
+_WORD = re.compile(r"[^\W_\u0900-\u1dff\u2000-\U0010ffff]+|[^\s_*~`\\<>|\[\]\u200d\ufe0f]")
 _TELLING = re.compile(r"[^\W_]|[\u2190-\U0010ffff]")
 # People also select from the middle of a word. Fewer letters than this turn up in other words.
 _PART = 12
@@ -41,6 +41,10 @@ def _lines(message):
         yield line, quoted and quoted[1]
 
 
+def _continues(line):
+    return bool(line.strip() and not _FENCE.match(line) and _key(line).strip())
+
+
 @lru_cache(maxsize=1024)
 def split(message):
     """The ways to read the first quote in a message.
@@ -54,12 +58,21 @@ def split(message):
         end += 1
     quote = [quoted for _, quoted in lines[start:end]]
     if not _TELLING.search("".join(quote)):
-        return ()  # Or a face: >:(
+        # A face, >:( , unless it is written as a quote with an answer.
+        rest = [line.strip() for line, _ in lines[end:]]
+        if not (
+            "".join(quote).strip()
+            and lines[start][0].lstrip().startswith("> ")
+            and any(rest)
+            and not rest[0]
+        ):
+            return ()
     led = any(line.strip() for line, _ in lines[:start])
     # For Markdown, lines right below a quote belong to it, and people paste several lines behind
-    # one mark. But Matty before 0.45 put the answer there.
+    # one mark. But Matty before 0.45 put the answer there. A block of code ends the quote, and so
+    # does a line that has no words to look for.
     more = end
-    while more < len(lines) and lines[more][0].strip() and lines[more][1] is None:
+    while more < len(lines) and lines[more][1] is None and _continues(lines[more][0]):
         more += 1
     ways = []
     for stop in dict.fromkeys((more, end)):
@@ -92,10 +105,12 @@ def _key(text):
 
 
 def _keys(message):
-    """The keys of a whole message, of its own words and of those it quotes."""
+    """A message as written and with its own words alone, and the keys of both and of what it quotes."""
+    message = re.sub("\r\n?", "\n", message)
     own, quoted = _parts(message)
     whole = _key(message)
-    return (whole, _key(own), _key(quoted)) if quoted else (whole, whole, "")
+    said = message.strip(), own.strip()
+    return (said, whole, _key(own), _key(quoted)) if quoted else (said, whole, whole, "")
 
 
 def said(post):
@@ -147,19 +162,24 @@ class Quotes:
 
 def _find(text, thread):
     # Somebody who only quoted wrote none of it.
-    thread = [row for row in thread if row[2].strip()]
+    thread = [row for row in thread if row[1][1]]
     for words, below in split(text):
         key = _key(words)
         letters = key.replace(" ", "")
-        tries = [
-            lambda whole, own, quoted: key in (whole, own),
-            # A part of it was selected. Whoever quoted that part before did not write it.
-            lambda whole, own, quoted: key in own,
-            lambda whole, own, quoted: key in whole and key not in quoted,
-        ]
-        if len(letters) >= _PART and not (letters[0].isdigit() or letters[-1].isdigit()):
-            tries.append(lambda whole, own, quoted: letters in own.replace(" ", ""))
-        for fits in tries if letters else ():
+        # Marks are left out of the key, but "x > 5" is not "x < 5".
+        tries = [lambda said, whole, own, quoted: words.strip() in said]
+        if letters:
+            tries.append(lambda said, whole, own, quoted: key == own or key == whole and own.strip())
+        # A "?" stands in many messages.
+        if letters and _TELLING.search(words):
+            tries += [
+                # A part of it was selected. Whoever quoted that part before did not write it.
+                lambda said, whole, own, quoted: key in own,
+                lambda said, whole, own, quoted: key in whole and key not in quoted,
+            ]
+            if len(letters) >= _PART and not (letters[0].isdigit() or letters[-1].isdigit()):
+                tries.append(lambda said, whole, own, quoted: letters in own.replace(" ", ""))
+        for fits in tries:
             posts = [post for post, *keys in thread if fits(*keys)]
             if posts:
                 last = max(posts, key=lambda post: number(post.get("create_at")))
