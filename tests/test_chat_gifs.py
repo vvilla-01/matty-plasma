@@ -135,16 +135,39 @@ class ChatGifs(unittest.TestCase):
         late(GIF, "", 200, {})
         self.assertFalse(self.m.cache)
 
+    def test_gif_posted_while_the_image_proxy_is_on(self):
+        def shown(address, images=None):
+            url = SITE + "/api/v4/image?url=" + quote(address, safe="")
+            meta = {"images": images(address, url) if images else None}
+            row = decorate({"id": "p", "message": f"![wave]({url})", "metadata": meta}, {}, set())
+            return row["inlineGifs"] == [{"url": url, "source": url}]
+
+        gif, still = {"format": "gif", "width": 2, "height": 2}, {"format": "png", "width": 2, "height": 2}
+        named = "https://media.example.org/200.gif?cid=1&rid=200.gif"
+        unnamed = "https://media.example.org/wave?cid=1"
+        for address in (named, unnamed):
+            # A new post comes with the metadata under the address as it was typed: Mattermost reads the
+            # picture first and changes the addresses in the message after.
+            self.assertTrue(shown(address, lambda own, url: {own: gif}), address)
+            # Loaded again, the same post has it under the new address.
+            self.assertTrue(shown(address, lambda own, url: {url: gif}), address)
+        # Mattermost has no metadata of a picture its site was too slow to send.
+        self.assertTrue(shown(named))
+        self.assertFalse(shown(unnamed))
+        self.assertFalse(shown(unnamed, lambda own, url: {own: still}))
+        self.assertFalse(shown(unnamed, lambda own, url: {url: still}))
+        self.assertFalse(shown(unnamed, lambda own, url: {own + "&other": gif}))
+        for query in ("", "url=", "url=%ff", "x=" + quote(unnamed, safe="")):
+            url = SITE + "/api/v4/image?" + query
+            row = decorate({"id": "p", "message": f"![wave]({url})"}, {}, set())
+            self.assertFalse(row["inlineGifs"], query)
+
     def test_address_rewritten_to_the_image_proxy_of_this_server(self):
         address = "https://media.example.org/image.gif?size=2&v=a%20b"
         rewritten = SITE + "/api/v4/image?url=" + quote(address, safe="")
         self.assertFalse(self.m.gifKey(rewritten))
         self.c.imageProxyEnabled = True
         row = decorate({"id": "p", "message": f"Hello ![wave]({rewritten})"}, {}, set())
-        # This address does not end in .gif. Mattermost says in the metadata that it is one.
-        self.assertFalse(row["inlineGifs"])
-        meta = {"images": {rewritten: {"format": "gif", "width": 2, "height": 2}}}
-        row = decorate({"id": "p", "message": f"Hello ![wave]({rewritten})", "metadata": meta}, {}, set())
         self.assertEqual(row["inlineGifs"], [{"url": rewritten, "source": rewritten}])
         for link in (rewritten, rewritten.removeprefix(SITE)):
             self.assertEqual(self.m.gifKey(link), "proxy:" + address)
