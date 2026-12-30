@@ -2,6 +2,7 @@
 
 import base64
 import collections
+import math
 import random
 import re
 import secrets
@@ -317,6 +318,7 @@ class Plugin(QObject):
         self._proving, self._fingerprint = False, ""
         self._proof_problem = self._proof_reason = ""
         self._proof_after, self._proof_gap = 0, 60
+        self._earning, self._earn_after, self._earn_gap = False, 0, 60
         self._invalidate("disconnected")
         self._pending = set()
         self._tags = {}
@@ -498,11 +500,22 @@ class Plugin(QObject):
             ),
         ]
         self._accounts = {
+            "steam": {"on": True},
+            "twitch": {"on": True},
+            "hytale": {"on": True},
             "people": {
-                "mara": {"activity": {"title": "Hades II", "kind": "streaming"}},
-                "finn": {"activity": {"title": "Balatro", "kind": "playing"}},
+                "mara": {
+                    "activity": {"title": "Hades II", "kind": "streaming"},
+                    "steam": {"name": "maramoon", "state": "online"},
+                    "twitch": {"login": "maramoon", "name": "MaraMoon"},
+                    "hytale": {"name": "MaraMoon"},
+                },
+                "finn": {
+                    "activity": {"title": "Balatro", "kind": "playing"},
+                    "steam": {"name": "finnegan", "state": "away"},
+                },
                 "sofia": {"activity": {"title": "Stardew Valley", "kind": "streaming"}},
-            }
+            },
         }
         self._boards = {
             "people": {
@@ -530,6 +543,8 @@ class Plugin(QObject):
                             steps=[
                                 dict(id="streamed", tier=3, name="Streamed 100 hours"),
                                 dict(id="podium", tier=2, name="On the podium 3 months"),
+                                dict(id="android", tier=1, name="Official Matty for Android"),
+                                dict(id="plasma", tier=1, name="Official Matty Plasma"),
                             ],
                         ),
                     ]
@@ -580,7 +595,7 @@ class Plugin(QObject):
             self._release_result,
             self._refusal,
             dict(
-                busy=self._proving,
+                busy=self._proving and not self._earning,
                 problem=self._proof_problem,
                 reason=self._proof_reason,
                 fingerprint=self._fingerprint,
@@ -908,20 +923,26 @@ class Plugin(QObject):
 
     def _prove(self, again=False):
         """Answer the server's app check from an installed, signed release. Unsigned copies stay silent."""
-        now = time.monotonic()
-        if (
-            self._proving
-            or self._preview
-            or not self.api.my_id
-            or not attest.wanted(self._access.get("app"), __version__, again=again)
-            or (now < self._proof_after and not again)
-        ):
+        now, app = time.monotonic(), self._access.get("app")
+        if self._preview or not self.api.my_id or (self._proving and not self._earning):
             return
         # A server that keeps answering "none" must not turn every refresh into a proof.
-        self._proof_after = now + self._proof_gap
-        self._proof_gap = min(2 * self._proof_gap, 1800)
+        if attest.wanted(app, __version__, again=again):
+            if now < self._proof_after and not again:
+                return
+            # This takes over from a proof for the achievement alone, whose answers then come too late.
+            self._proof_after = now + self._proof_gap
+            self._proof_gap = min(2 * self._proof_gap, 1800)
+            self._earning = False
+            self._proof_problem = self._proof_reason = ""
+        elif not self._proving and attest.earns(app) and now >= self._earn_after:
+            # For the achievement alone: nothing waits for it, so nothing is said of it either.
+            self._earn_after = now + self._earn_gap
+            self._earn_gap = min(2 * self._earn_gap, 1800)
+            self._earning = True
+        else:
+            return
         self._proving = True
-        self._proof_problem = self._proof_reason = ""
         self._proof_ticket += 1
         target, ticket = weakref.ref(self), self._proof_ticket
 
@@ -938,12 +959,16 @@ class Plugin(QObject):
         if ticket != self._proof_ticket or not self._proving:
             return
         if release is None:
+            self._earn_after = math.inf
             return self._proved(
                 "This copy has no signed release to show."
                 if state == "unsigned"
                 else "The installed files did not pass their own release check."
             )
         site, uid = self.api.base, self.api.my_id
+        if self._earning:
+            # The server keeps nothing of this computer, so its own key and the wallet stay out of it.
+            return self._send_proof(ticket, Key(), site, uid, release)
         try:
             key = self._computer_key(site, uid)
         except Exception:
@@ -971,6 +996,8 @@ class Plugin(QObject):
             if _map(data).get("state") in ("verified", "unverified"):
                 # An administrator's change makes a verdict "none" again. Answer that soon.
                 self._proof_after, self._proof_gap = time.monotonic() + 10, 60
+                if self._earning:
+                    self._earn_after = math.inf  # It is there now, or this copy cannot earn it.
             self._proved("")
             self._check(False)
 
@@ -991,7 +1018,10 @@ class Plugin(QObject):
         self._request("POST", "/app/challenge", challenged)
 
     def _proved(self, problem, reason=""):
-        self._proving, self._proof_problem = False, problem
+        self._proving = False
+        if self._earning:
+            return
+        self._proof_problem = problem
         self._proof_reason = attest.reason({"reason": reason})
         self._notify()
 
@@ -1641,6 +1671,7 @@ class Plugin(QObject):
         """Interface pictures come from here once another process has decoded them."""
         self._gallery = provider
         provider.ready.connect(self._decoded)
+        provider.missing.connect(self._undecoded)
         self._emblem.show_pictures(provider)
 
     def _picture_key(self, path=""):
@@ -1654,6 +1685,13 @@ class Plugin(QObject):
     def _decoded(self, key, _):
         if key.startswith(self._picture_key()):
             self._notify()
+            self.imagesChanged.emit()
+
+    def _undecoded(self, key):
+        """What arrived is no picture: as good as one that didn't."""
+        path = key.removeprefix(self._picture_key())
+        if path != key and path in self._cache:
+            self._cache[path] = ""
             self.imagesChanged.emit()
 
     def _retry_pictures(self):
@@ -1686,7 +1724,27 @@ class Plugin(QObject):
             ):
                 if row.get(prop):
                     return self._shown(_query(route, handle=key, v=row[prop]), still=True)
+        elif kind == "live":
+            return self._shown(self._live_picture(key), still=True)
         return ""
+
+    @Slot(str, result=str)
+    def livePicture(self, handle):
+        """What to expect of preview("live", handle): "due" or there, "failed", or nothing at all."""
+        path = self._live_picture(handle) if self.enabled and not self._preview else ""
+        return "" if not path else "failed" if self._cache.get(path) == "" else "due"
+
+    def _live_picture(self, handle):
+        """Where a stream's own picture is, taken while it runs. A channel that never ends has a fixed one."""
+        row = next((s for s in self.streams if handle and s.get("handle") == handle), {})
+        prop, route = (
+            ("thumbnailVersion", "/channel/thumbnail")
+            if row.get("alwaysOn")
+            else ("previewVersion", "/twitch/preview")
+            if row.get("source") == "twitch"
+            else ("stillVersion", "/stills")
+        )
+        return _query(route, handle=handle, v=row[prop]) if row.get(prop) else ""
 
     def _banner_row(self):
         row = _map(_map(self._banners.get("people")).get(self._profile))
@@ -1772,6 +1830,38 @@ class Plugin(QObject):
 
         self._request("GET", _query("/people/seen", id=uid), seen)
 
+    def _connected(self, account, service):
+        """What is known of somebody's account at a service, while the server has that one on."""
+        return _map(account.get(service)) if _map(self._accounts.get(service)).get("on") is True else {}
+
+    def _links(self, account):
+        """The services somebody connected. A Matty Plugin before 4.14.0 doesn't say who connected Twitch."""
+        links = []
+        steam = self._connected(account, "steam")
+        name, url = str(steam.get("name") or "").strip(), str(steam.get("url") or "")
+        if not re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", url):
+            url = ""
+        if name or url:
+            # Offline, private and not known read the same, so nothing is said of them.
+            state = "game" if steam.get("inGame") is True else steam.get("state")
+            links.append(
+                dict(
+                    service="steam",
+                    name=name,
+                    state=state if state in ("game", "online", "busy", "away") else "",
+                    url=url,
+                )
+            )
+        twitch = self._connected(account, "twitch")
+        login = str(twitch.get("login") or "")
+        if re.fullmatch("[a-z0-9_]{1,25}", login):
+            name = str(twitch.get("name") or "").strip() or login
+            links.append(dict(service="twitch", name=name, state="", url="https://www.twitch.tv/" + login))
+        name = str(self._connected(account, "hytale").get("name") or "").strip()
+        if name:
+            links.append(dict(service="hytale", name=name, state="", url=""))
+        return links
+
     @Slot(str, result="QVariantMap")
     def person(self, uid):
         banner = self._banner_row() if self._profile == uid and uid else {}
@@ -1783,9 +1873,8 @@ class Plugin(QObject):
             kind = ""
         title = str(activity.get("title") or "").strip() if kind else ""
         line = "Streaming" if kind == "streaming" else "Playing" if kind == "playing" else ""
-        steam = _map(account.get("steam"))
-        in_game = _map(self._accounts.get("steam")).get("on") is True and steam.get("inGame") is True
-        steam_url = str(steam.get("url") or "")
+        steam = self._connected(account, "steam")
+        in_game = steam.get("inGame") is True
         fan = self._profile_fan(uid)
         return {
             "live": bool(record.get("live")),
@@ -1797,11 +1886,8 @@ class Plugin(QObject):
             "game": title,
             "kind": kind,
             "activity": f"{line} {title}" if title else "In a game" if kind == "playing" else "",
-            "steamName": str(steam.get("name") or "") if in_game else "",
             "steamGame": (str(steam.get("game") or "").strip() or "In a game") if in_game else "",
-            "steamUrl": steam_url
-            if in_game and re.fullmatch(r"https://steamcommunity\.com/profiles/[0-9]{17}", steam_url)
-            else "",
+            "links": self._links(account),
             "awards": [str(x["label"]) for x in _rows(record.get("awards")) if x.get("label")],
             "badges": beside(record.get("awards")) if self.enabled else [],
             "rows": _rows(_map(_map(self._boards.get("people")).get(uid)).get("rows")),

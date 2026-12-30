@@ -24,6 +24,13 @@ ExtraSheet {
     signal lookEditing()
     // Something of the owner's is over this sheet, so the banner holds still.
     property bool covered: false
+    // Counts the interface pictures that came in.
+    property int pictures: 0
+    Connections {
+        target: plugin
+        enabled: sheet.visible
+        function onImagesChanged() { ++sheet.pictures }
+    }
 
     function begin() {
         body.column = 0
@@ -35,8 +42,6 @@ ExtraSheet {
     function mixed(a: color, b: color, part: real): color {
         return Qt.rgba(a.r + (b.r - a.r) * part, a.g + (b.g - a.g) * part, a.b + (b.b - a.b) * part, 1)
     }
-
-    function counted(n) { return Number(n || 0).toLocaleString(Qt.locale(), "f", 0) }
 
     objectName: "profileSheet"
     title: mine ? qsTr("Your profile") : qsTr("Profile")
@@ -142,9 +147,9 @@ ExtraSheet {
         // What the remote can reach, line by line from the top. What shows varies with
         // rights, live activity and whether this is the reader's own.
         function groups() {
-            const lines = [[camera, bannerButton], [statusButton], [bioToggle],
+            const lines = [[camera, bannerButton], [statusButton], [...links.icons, level], [bioToggle],
                            [messageButton, mentionButton, manageButton], [presenceButton],
-                           [editButton], [lookButton], [pluginsButton], [adminButton], [watchButton], [steamButton]]
+                           [editButton], [lookButton], [pluginsButton], [adminButton], [watchButton]]
             for (let i = 0; i < ranks.rows.count; ++i) {
                 if (i % ranks.across === 0) lines.push([])
                 lines[lines.length - 1].push(ranks.rows.itemAt(i))
@@ -190,7 +195,7 @@ ExtraSheet {
             }
             const next = rows[(i + dir + rows.length) % rows.length]
             // Close is beside the page, not on it. On the way there comes what no stop brings into
-            // view: the top above the first one, or the level and what they're up to below the last.
+            // view: the top above the first one, or what they're up to below the last.
             if (next.includes(sheet.tvCloseButton))
                 sheet.flick.contentY = dir < 0 ? 0 : Math.max(0, sheet.flick.contentHeight - sheet.flick.height)
             next[Math.min(column, next.length-1)]?.forceActiveFocus(Qt.TabFocusReason)
@@ -405,57 +410,102 @@ ExtraSheet {
             }
         }
 
-        Column {
+        Item {
+            id: identity
+            readonly property bool passed: (sheet.flick?.contentY || 0) > y + height / 2
             x: sheet.gutter
             width: body.width - 2 * sheet.gutter
-            spacing: Math.round(3 * ui.scale)
-            Item {
-                width: parent.width
-                height: name.height
-                ExtraText {
-                    id: name
-                    objectName: "profileName"
-                    width: Math.min(implicitWidth, parent.width - (awards.awards.length ? Math.min(parent.width * .4, awards.awards.length * (awards.size + awards.spacing)) + 8 * ui.scale : 0))
-                    color: ui.nameColor(sheet.person.id, ui.bg, ui.fg)
-                    text: sheet.owner.name
-                    font.pixelSize: Math.round((client.bigscreen ? 26 : 22) * ui.scale)
-                    font.weight: Font.DemiBold
+            height: Math.max(who.height, level.visible ? level.height : 0)
+            Column {
+                id: who
+                width: parent.width - (level.visible ? level.width - level.room + Math.round(10 * ui.scale) : 0)
+                spacing: Math.round(3 * ui.scale)
+                Item {
+                    width: parent.width
+                    height: name.height
+                    ExtraText {
+                        id: name
+                        objectName: "profileName"
+                        width: Math.min(implicitWidth, parent.width - (awards.awards.length ? Math.min(parent.width * .4, awards.awards.length * (awards.size + awards.spacing)) + 8 * ui.scale : 0))
+                        color: ui.nameColor(sheet.person.id, ui.bg, ui.fg)
+                        text: sheet.owner.name
+                        font.pixelSize: Math.round((client.bigscreen ? 26 : 22) * ui.scale)
+                        font.weight: Font.DemiBold
+                    }
+                    AwardBadges {
+                        id: awards
+                        objectName: "profileBadges"
+                        x: name.width + Math.round(8 * ui.scale)
+                        y: Math.round((Math.min(name.height, name.font.pixelSize * 1.36) - height) / 2)
+                        awards: sheet.activity.badges || []
+                        size: Math.round((client.bigscreen ? 22 : 19) * ui.scale)
+                        room: parent.width - x
+                    }
                 }
-                AwardBadges {
-                    id: awards
-                    objectName: "profileBadges"
-                    x: name.width + Math.round(8 * ui.scale)
-                    y: Math.round((Math.min(name.height, name.font.pixelSize * 1.36) - height) / 2)
-                    awards: sheet.activity.badges || []
-                    size: Math.round((client.bigscreen ? 22 : 19) * ui.scale)
-                    room: parent.width - x
+                Flow {
+                    width: parent.width
+                    spacing: Math.round(2 * ui.scale)
+                    component Fact: ExtraText {
+                        width: Math.min(implicitWidth, parent.width)
+                        height: Math.max(implicitHeight, links.visible ? links.height : 0)
+                        verticalAlignment: Text.AlignVCenter
+                        rightPadding: Math.round(10 * ui.scale)
+                        visible: !!text
+                        color: ui.muted
+                    }
+                    Fact {
+                        objectName: "profileHandle"
+                        rightPadding: links.visible ? Math.round(4 * ui.scale) : Math.round(10 * ui.scale)
+                        text: "@" + (sheet.person.username || "")
+                    }
+                    // The services they connected, right after it.
+                    Row {
+                        id: links
+                        objectName: "profileLinks"
+                        readonly property var held: sheet.activity.links || []
+                        readonly property var icons: [steamLink, twitchLink, hytaleLink]
+                        visible: held.length > 0
+                        rightPadding: Math.round(8 * ui.scale)
+                        component Link: ServiceLink {
+                            id: link
+                            objectName: "profileLink-" + service
+                            link: links.held.find(l => l.service === service)
+                            away: identity.passed
+                            onVisibleChanged: if (client.bigscreen && sheet.opened) Qt.callLater(body.reveal)
+                            Keys.onPressed: event => body.navigate(link, event)
+                        }
+                        Link { id: steamLink; service: "steam" }
+                        Link { id: twitchLink; service: "twitch" }
+                        Link { id: hytaleLink; service: "hytale" }
+                    }
+                    Fact {
+                        objectName: "profilePresenceWord"
+                        text: [sheet.owner.words[sheet.owner.presence.indexOf(sheet.about.presence)],
+                               sheet.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
+                    }
+                    Fact {
+                        objectName: "profileClock"
+                        text: sheet.mine ? "" : sheet.about.localTime || ""
+                    }
+                    Fact {
+                        objectName: "profileLastSeen"
+                        readonly property double lastSeen: Math.max(sheet.about.last || 0, sheet.activity.seen || 0)
+                        readonly property string when: lastSeen > 0 ? extras.lastOnline(lastSeen, sheet.owner.clock) : ""
+                        visible: sheet.about.presence === "offline" && !sheet.mine && !sheet.person.is_bot && !!when
+                        text: qsTr("Last online %1").arg(when)
+                    }
                 }
             }
-            Flow {
-                width: parent.width
-                spacing: Math.round(2 * ui.scale)
-                component Fact: ExtraText {
-                    width: Math.min(implicitWidth, parent.width)
-                    rightPadding: Math.round(10 * ui.scale)
-                    visible: !!text
-                    color: ui.muted
-                }
-                Fact {
-                    objectName: "profileHandle"
-                    text: ["@" + (sheet.person.username || ""), sheet.owner.words[sheet.owner.presence.indexOf(sheet.about.presence)],
-                           sheet.person.is_bot ? qsTr("Bot") : ""].filter(Boolean).join(" · ")
-                }
-                Fact {
-                    objectName: "profileClock"
-                    text: sheet.mine ? "" : sheet.about.localTime || ""
-                }
-                Fact {
-                    objectName: "profileLastSeen"
-                    readonly property double lastSeen: Math.max(sheet.about.last || 0, sheet.activity.seen || 0)
-                    readonly property string when: lastSeen > 0 ? extras.lastOnline(lastSeen, sheet.owner.clock) : ""
-                    visible: sheet.about.presence === "offline" && !sheet.mine && !sheet.person.is_bot && !!when
-                    text: qsTr("Last online %1").arg(when)
-                }
+            ProfileLevel {
+                id: level
+                objectName: "profileLevel"
+                anchors.right: parent.right
+                // Its ring ends where the cards do. What lights up around it reaches into the margin.
+                anchors.rightMargin: -room
+                rank: sheet.owner.rank
+                ink: sheet.owner.accent
+                away: identity.passed
+                Keys.onPressed: event => body.navigate(level, event)
             }
         }
         ExtraText {
@@ -621,136 +671,146 @@ ExtraSheet {
             text: qsTr("Sign in to change your picture, profile or status.")
         }
 
-        Card {
-            objectName: "profileRankCard"
-            visible: sheet.owner.rank.level !== undefined
-            height: Math.max(ring.height, rankWords.height) + Math.round(22 * ui.scale)
-            LevelRing {
-                id: ring
-                x: Math.round(14 * ui.scale)
-                anchors.verticalCenter: parent.verticalCenter
-                level: sheet.owner.rank.level || 0
-                progress: sheet.owner.rank.progress || 0
-                ink: sheet.owner.accent
-            }
-            Column {
-                id: rankWords
-                x: ring.x + ring.width + Math.round(14 * ui.scale)
-                width: parent.width - x - Math.round(14 * ui.scale)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Math.round(2 * ui.scale)
-                // The standing goes under the level when there is no room beside it.
-                Flow {
-                    width: parent.width
-                    spacing: Math.round(8 * ui.scale)
-                    ExtraText {
-                        id: levelWord
-                        objectName: "profileLevel"
-                        width: Math.min(implicitWidth, parent.width)
-                        text: qsTr("Level %1").arg(sheet.owner.rank.level || 0)
-                        font.weight: Font.DemiBold
-                    }
-                    ExtraText {
-                        readonly property bool beside: implicitWidth + levelWord.width + parent.spacing <= parent.width
-                        objectName: "profileStanding"
-                        width: beside ? parent.width - levelWord.width - parent.spacing : parent.width
-                        height: beside ? levelWord.height : implicitHeight
-                        horizontalAlignment: beside ? Text.AlignRight : Text.AlignLeft
-                        verticalAlignment: Text.AlignVCenter
-                        color: ui.muted
-                        font.pixelSize: sheet.small
-                        text: [sheet.owner.rank.place ? qsTr("Rank %1").arg(sheet.owner.rank.place) : qsTr("Not ranked yet"),
-                               sheet.owner.rank.messages === 1 ? qsTr("1 message") : qsTr("%1 messages").arg(sheet.counted(sheet.owner.rank.messages))].join(" · ")
-                    }
-                }
-                ExtraText {
-                    width: parent.width
-                    color: ui.muted
-                    font.pixelSize: sheet.small
-                    text: qsTr("%1 of %2 XP to level %3").arg(sheet.counted(sheet.owner.rank.xp)).arg(sheet.counted(sheet.owner.rank.needed)).arg((sheet.owner.rank.level || 0) + 1)
-                }
-            }
-        }
-
-        // On the air, with the way to watch.
+        // On the air: what it looks like just now, and the way to watch.
         Card {
             id: liveCard
             objectName: "profileLive"
             readonly property bool twitch: sheet.owner.twitch
             readonly property var stream: sheet.owner.stream
+            readonly property bool pictured: picture.visible
+            component Mark: Rectangle {
+                readonly property bool paused: !!liveCard.stream?.paused
+                width: markWord.implicitWidth + Math.round(14 * ui.scale)
+                height: markWord.implicitHeight + Math.round(4 * ui.scale)
+                radius: height / 2
+                color: paused ? "#b3000000" : "#c8102e"
+                Label {
+                    id: markWord
+                    anchors.centerIn: parent
+                    text: parent.paused ? qsTr("PAUSED") : qsTr("LIVE")
+                    textFormat: Text.PlainText
+                    color: "white"
+                    font.pixelSize: Math.round((client.bigscreen ? 12 : 10) * ui.scale)
+                    font.weight: Font.Bold
+                }
+            }
             visible: !!sheet.activity.live
             color: Qt.tint(sheet.cardFace, Qt.alpha("#ff3b47", ui.dark ? .16 : .13))
-            height: Math.max(liveWords.height, watchButton.visible ? watchButton.height : 0) + Math.round(26 * ui.scale)
-            Column {
-                id: liveWords
-                x: Math.round(14 * ui.scale)
-                width: (watchButton.visible ? watchButton.x : parent.width) - 2 * x
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Math.round(4 * ui.scale)
-                Row {
-                    width: parent.width
-                    spacing: Math.round(8 * ui.scale)
-                    Rectangle {
-                        id: liveMark
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: liveWord.implicitWidth + Math.round(14 * ui.scale)
-                        height: liveWord.implicitHeight + Math.round(4 * ui.scale)
-                        radius: height / 2
-                        color: "#c8102e"
-                        Label {
-                            id: liveWord
-                            anchors.centerIn: parent
-                            text: qsTr("LIVE")
-                            textFormat: Text.PlainText
-                            color: "white"
-                            font.pixelSize: Math.round((client.bigscreen ? 12 : 10) * ui.scale)
-                            font.weight: Font.Bold
+            height: (pictured ? picture.height : 0) + liveLine.height
+            Item {
+                id: picture
+                objectName: "profileLivePicture"
+                // A new one is taken every so often. The last stays until it is in, and when it fails.
+                property var last: ({})
+                readonly property string held: last.handle === sheet.activity.handle && still.status !== Image.Error ? last.source : ""
+                readonly property string state: {
+                    const told = [plugin.revision, sheet.pictures]
+                    return sheet.visible && sheet.activity.handle ? plugin.livePicture(sheet.activity.handle) : ""
+                }
+                readonly property string next: {
+                    const told = [plugin.revision, sheet.pictures]
+                    return state ? plugin.preview("live", sheet.activity.handle) : ""
+                }
+                onNextChanged: if (next) last = {handle: sheet.activity.handle, source: next}
+                // Its room is there before it is, so that nothing moves away under the pointer.
+                visible: state === "due" || (state === "failed" && !!held)
+                width: parent.width
+                height: Math.round(width * 9 / 16)
+                layer.enabled: visible && GraphicsInfo.api !== GraphicsInfo.Software
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: pictureShape
+                    maskThresholdMin: .5
+                    maskSpreadAtMin: 1
+                }
+                Image {
+                    id: still
+                    anchors.fill: parent
+                    source: picture.state && picture.last.handle === sheet.activity.handle ? picture.last.source : ""
+                    fillMode: Image.PreserveAspectCrop
+                    clip: true
+                    cache: false
+                    retainWhileLoading: true
+                }
+                Mark {
+                    objectName: "profilePictureMark"
+                    x: Math.round(10 * ui.scale)
+                    y: x
+                }
+                HoverHandler { enabled: watchButton.visible && !client.bigscreen; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: watchButton.visible; onTapped: watchButton.click() }
+            }
+            Item {
+                id: pictureShape
+                anchors.fill: picture
+                layer.enabled: true
+                visible: false
+                Rectangle { anchors.fill: parent; topLeftRadius: liveCard.radius; topRightRadius: liveCard.radius }
+            }
+            Item {
+                id: liveLine
+                width: parent.width
+                height: Math.max(liveWords.height, watchButton.visible ? watchButton.height : 0) + Math.round(26 * ui.scale)
+                anchors.bottom: parent.bottom
+                Column {
+                    id: liveWords
+                    x: Math.round(14 * ui.scale)
+                    width: (watchButton.visible ? watchButton.x : parent.width) - 2 * x
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Math.round((liveCard.pictured ? 2 : 4) * ui.scale)
+                    Row {
+                        width: parent.width
+                        spacing: Math.round(8 * ui.scale)
+                        Mark {
+                            id: liveMark
+                            visible: !liveCard.pictured
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        ExtraText {
+                            width: parent.width - (liveMark.visible ? liveMark.width + parent.spacing : 0)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: liveCard.twitch ? qsTr("Live on Twitch") : qsTr("Live on %1").arg(plugin.name)
+                            font.weight: Font.DemiBold
                         }
                     }
                     ExtraText {
-                        width: parent.width - liveMark.width - parent.spacing
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: liveCard.twitch ? qsTr("Live on Twitch") : qsTr("Live on %1").arg(plugin.name)
-                        font.weight: Font.DemiBold
+                        objectName: "profileLiveLine"
+                        width: parent.width
+                        visible: !!text
+                        color: ui.muted
+                        font.pixelSize: sheet.small
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        text: [sheet.activity.kind === "streaming" ? sheet.activity.activity : liveCard.stream?.nowPlaying?.title || "",
+                               liveCard.stream?.viewers > 0 ? qsTr("%n watching", "", liveCard.stream.viewers) : ""].filter(Boolean).join(" · ")
                     }
                 }
-                ExtraText {
-                    objectName: "profileLiveLine"
-                    width: parent.width
-                    visible: !!text
-                    color: ui.muted
-                    font.pixelSize: sheet.small
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    text: [sheet.activity.kind === "streaming" ? sheet.activity.activity : liveCard.stream?.nowPlaying?.title || "",
-                           liveCard.stream?.viewers > 0 ? qsTr("%n watching", "", liveCard.stream.viewers) : ""].filter(Boolean).join(" · ")
-                }
-            }
-            Pill {
-                id: watchButton
-                objectName: "watchProfile"
-                readonly property bool playing: liveCard.twitch && client.twitch.site === client.site
-                                                && client.twitch.login === liveCard.stream.twitchLogin
-                visible: liveCard.visible && !!liveCard.stream && sheet.signedIn &&
-                         (!liveCard.twitch || /^[a-z0-9_]{1,25}$/.test(liveCard.stream.twitchLogin || ""))
-                anchors.right: parent.right
-                anchors.rightMargin: Math.round(14 * ui.scale)
-                anchors.verticalCenter: parent.verticalCenter
-                face: "#c8102e"
-                ink: "white"
-                text: playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return")) : qsTr("Watch")
-                Accessible.name: !liveCard.twitch ? qsTr("Open live stream") :
-                    playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return to Twitch")) : qsTr("Open Twitch")
-                icon.name: playing && client.twitch.waiting ? "process-stop" : "media-playback-start"
-                onClicked: {
-                    const stream = liveCard.stream
-                    if (!stream) return
-                    sheet.owner.returnToChat()
-                    if (stream.source === "twitch") client.twitch.watch(stream.twitchLogin || "")
-                    else {
-                        plugin.watch(stream.handle)
-                        // On the desktop it plays beside whatever is open.
-                        if (client.bigscreen) { ui.showPlugin(); plugin.selectSection(0) }
+                Pill {
+                    id: watchButton
+                    objectName: "watchProfile"
+                    readonly property bool playing: liveCard.twitch && client.twitch.site === client.site
+                                                    && client.twitch.login === liveCard.stream.twitchLogin
+                    visible: liveCard.visible && !!liveCard.stream && sheet.signedIn &&
+                             (!liveCard.twitch || /^[a-z0-9_]{1,25}$/.test(liveCard.stream.twitchLogin || ""))
+                    anchors.right: parent.right
+                    anchors.rightMargin: Math.round(14 * ui.scale)
+                    anchors.verticalCenter: parent.verticalCenter
+                    face: "#c8102e"
+                    ink: "white"
+                    text: playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return")) : qsTr("Watch")
+                    Accessible.name: !liveCard.twitch ? qsTr("Open live stream") :
+                        playing ? (client.twitch.waiting ? qsTr("Cancel") : qsTr("Return to Twitch")) : qsTr("Open Twitch")
+                    icon.name: playing && client.twitch.waiting ? "process-stop" : "media-playback-start"
+                    onClicked: {
+                        const stream = liveCard.stream
+                        if (!stream) return
+                        sheet.owner.returnToChat()
+                        if (stream.source === "twitch") client.twitch.watch(stream.twitchLogin || "")
+                        else {
+                            plugin.watch(stream.handle)
+                            // On the desktop it plays beside whatever is open.
+                            if (client.bigscreen) { ui.showPlugin(); plugin.selectSection(0) }
+                        }
                     }
                 }
             }
@@ -796,17 +856,9 @@ ExtraSheet {
                     readonly property bool wanted: !!sheet.activity.steamGame
                     visible: wanted
                     title: sheet.activity.steamGame || ""
-                    detail: [qsTr("Playing on Steam"), sheet.activity.steamName].filter(Boolean).join(" · ")
+                    detail: qsTr("Playing on Steam")
                     glyph: "input-gaming"
                     ink: ui.dark ? "#3fc48c" : "#127a52"
-                    Pill {
-                        id: steamButton
-                        objectName: "profileSteam"
-                        visible: steamLine.visible && !!sheet.activity.steamUrl && sheet.signedIn
-                        icon.name: "internet-web-browser"
-                        Accessible.name: qsTr("Steam profile")
-                        onClicked: client.openLink(sheet.activity.steamUrl)
-                    }
                 }
             }
         }
@@ -821,25 +873,10 @@ ExtraSheet {
                 y: Math.round(12 * ui.scale)
                 width: parent.width - 2 * x
                 spacing: Math.round(10 * ui.scale)
-                Item {
+                ExtraText {
                     width: parent.width
-                    height: awardsTitle.height
-                    ExtraText {
-                        id: awardsTitle
-                        width: parent.width - awardsCount.width - Math.round(8 * ui.scale)
-                        text: qsTr("%1 awards").arg(plugin.name)
-                        font.weight: Font.DemiBold
-                    }
-                    ExtraText {
-                        id: awardsCount
-                        objectName: "profileAwardsHeld"
-                        anchors.right: parent.right
-                        anchors.baseline: awardsTitle.baseline
-                        visible: ranks.held > 1
-                        text: ranks.held
-                        color: ui.muted
-                        font.pixelSize: sheet.small
-                    }
+                    text: qsTr("%1 awards").arg(plugin.name)
+                    font.weight: Font.DemiBold
                 }
                 ProfileAwards {
                     id: ranks

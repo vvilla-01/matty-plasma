@@ -98,6 +98,8 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(bob["voice"] and bob["muted"])
         self.assertFalse(bob["live"])
         self.assertTrue(self.p.person("u-dave")["live"])
+        twitch = dict(service="twitch", name="Dave_TV", state="", url="https://www.twitch.tv/dave_tv")
+        self.assertIn(twitch, self.p.person("acdave00000000000000000000")["links"])
         self.assertIn("Best Clipper, all time", bob["awards"])
         self.assertIn(dict(art="clip_best", studs=0, label="Best Clipper, all time"), bob["badges"])
         self.assertTrue(self.p.plans[0]["attending"])

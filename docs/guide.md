@@ -277,6 +277,7 @@ System admins can change the plugin's settings from here. Open **Server admin** 
 
 - Pick a section, or type in **Find a setting**. Edits in several sections are saved together with **Save**. Closing with unsaved edits asks first.
 - A saved password or key is never shown. Type a new one to replace it, or choose **Remove the saved one**.
+- Under **ntfy**, **Test these settings** sends a test to each topic with what is entered, saved or not, and says what ntfy answered. Nothing is saved by it. This needs Matty Plugin 4.14.0 or newer.
 - Under **App check**, a change that would lock out this copy of Matty, or every browser, asks before it is saved. Undo it in the System Console, which stays open to system admins.
 - If somebody else changes the settings meanwhile, Matty reads them again and keeps your edits for you to review.
 - The birthday list and tools such as backups and clip moderation stay in the System Console. Each section names what it has there.
