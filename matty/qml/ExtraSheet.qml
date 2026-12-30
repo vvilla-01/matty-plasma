@@ -44,12 +44,15 @@ Dialog {
     // A press beside it while the desktop's file dialog is open only brings Matty forward.
     closePolicy: busy ? Popup.NoAutoClose : bare && !client.bigscreen && !client.choosing
                                             ? Popup.CloseOnEscape | Popup.CloseOnPressOutside : Popup.CloseOnEscape
+    // It would remember this button from the last time. A second quick OK would press it again,
+    // before anybody could read what is asked now.
+    onAboutToShow: submit.focus = false
     onOpened: {
         view.contentItem.contentY = 0
         if (initialFocus?.visible && initialFocus.enabled)
             initialFocus.forceActiveFocus(bare && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason)
         else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
-        else if (dismiss.visible) dismiss.takeFocus()
+        else if (dismiss.visible && !submit.item?.activeFocus) dismiss.takeFocus()
     }
     function reveal(item) {
         if (!visible || !item) return

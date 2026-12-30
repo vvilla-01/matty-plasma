@@ -2,6 +2,12 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.44.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.44.0
+
+- On Bigscreen, **Manage** on somebody's profile opens a page made for the remote instead of the desktop's dialog. It fills the screen like Settings, with **Account**, **Password**, **Devices** and **Teams** on the left and one wide row for each thing you can do. Signing out one device or removing somebody from a team was out of the remote's reach before. A line at the bottom says what was done. **Back** leads to the sections and then to the profile. See [the guide](guide.md#somebodys-account).
+- The people found under **Server admin** can be reached with the remote and with **Tab**.
+- The button that approves a change to somebody's account says what it does. A quick second **OK** or **Space** no longer approves a question that has only just opened.
+
 ## Changes in 0.44.0
 
 - Profiles take less room. The level is a small ring beside the name. Point at it, click it or reach it with the remote to read how far the next level is, the rank and the messages that counted.

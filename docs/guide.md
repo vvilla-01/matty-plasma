@@ -281,6 +281,12 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 
 **Your stream.** With a linked stream account, **Your stream** at the top of the Matty panel edits the title of your stream and says what is on: a game, or a movie or show, with suggestions as you type where the server can look titles up. It also has the switches for clips of your stream and for downloading them. The switches need Matty Plugin 4.11 or newer. In voice, **Soundboard** plays the sounds of the server. See [Soundboard](voice.md#soundboard), also for keyboard shortcuts that work in every program.
 
+### Somebody's account
+
+System admins choose **Manage** on a person's profile, or find the person under **Server admin**. There you can make or remove a system admin, turn off two-factor, deactivate or reactivate the account, send a reset email, set a password, sign out one device or all of them, and remove the person from a team. Each change asks first.
+
+On Bigscreen the account fills the screen. Use **Up** and **Down** to choose **Account**, **Password**, **Devices** or **Teams**, and **Right** or **OK** to go in. **Back** leads to the sections again and then to where you came from. **Generate and show** makes a password and shows it. Note it down before you choose **Set password**, because it is gone from the screen afterwards.
+
 ### Matty Plugin settings
 
 System admins can change the plugin's settings from here. Open **Server admin** from the workspace menu or your profile and choose **Plugin settings**. This needs Matty Plugin 4.10 or newer.

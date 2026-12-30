@@ -97,8 +97,11 @@ Item {
                 ui.dismissForSwitch(popup)
         }
         function onAdminReady(uid) {
+            // On a television the account is a page over the profile, and Back leads to it again.
+            const over = uid && client.bigscreen
+            if (over && !(profileSheet.visible && hub.person.id === uid)) return
             extensions.close()
-            profileSheet.close()
+            if (!over) profileSheet.close()
             manager.show(uid)
         }
     }

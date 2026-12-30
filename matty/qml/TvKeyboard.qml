@@ -40,7 +40,8 @@ C.Popup {
         (punctuation ? "\\;'\"<>,.?`" : upper ? "ZXCVBNM./@" : "zxcvbnm./@").split(""),
         [upper ? "abc" : "ABC", punctuation ? "a…z" : "#+=", qsTr("Space"), "⌫", qsTr("Done")]
     ]
-    readonly property bool secret: !!field && ((field.echoMode !== undefined && field.echoMode !== TextInput.Normal)
+    // A field can have been told to show its secret.
+    readonly property bool secret: !!field && !field.legible && ((field.echoMode !== undefined && field.echoMode !== TextInput.Normal)
         || !!(field.inputMethodHints & (Qt.ImhSensitiveData | Qt.ImhHiddenText)) || field.objectName==="loginMfa")
     focus: true
     modal: true

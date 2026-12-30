@@ -35,6 +35,17 @@ class SessionLabels(unittest.TestCase):
                 self.assertEqual(row["device"], expected)
                 self.assertFalse(row["pat"])
 
+    def test_a_phone_is_told_from_a_computer(self):
+        for os, phone in (
+            ("Android", True),
+            ("iOS", True),
+            ("Linux", False),
+            ("Windows 10", False),
+            (None, False),
+        ):
+            with self.subTest(os=os):
+                self.assertEqual(session_row({"id": "s1", "props": {"os": os}})["phone"], phone)
+
     def test_token_priority_and_private_fields(self):
         session = dict(
             id="s1",
@@ -46,5 +57,12 @@ class SessionLabels(unittest.TestCase):
         )
         self.assertEqual(
             session_row(session),
-            dict(id="s1", device="Personal access token", pat=True, used=short_date(200000)),
+            dict(
+                id="s1",
+                device="Personal access token",
+                pat=True,
+                phone=False,
+                at=200000,
+                used=short_date(200000),
+            ),
         )
