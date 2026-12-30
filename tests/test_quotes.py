@@ -131,6 +131,45 @@ class Reading(unittest.TestCase):
         self.assertEqual(_key("C#,\n## a heading"), " C # , a heading ")
         more, less = post("more", "x > 5", 0, user="finn"), post("less", "x < 5", 10)
         self.assertEqual(self.source("> x > 5\n\nNo", more, less), ("more", True))
+        # The other one was changed since: he did not say the opposite. Nor in a part of it.
+        changed = dict(less, message="x is 5")
+        self.assertEqual(self.source("> x < 5\n\nNo", more, changed), ("more", False))
+        self.assertEqual(self.source("> **x** > 5\n\nNo", more, less), ("more", True))
+        price = post("price", "Buy when the price > 5, please", 0, user="finn")
+        low = post("low", "Or the price < 5?", 10)
+        self.assertEqual(self.source("> price > 5\n\nNo", price), ("price", True))
+        self.assertEqual(self.source("> price < 5\n\nNo", price), ("price", False))
+        self.assertEqual(self.source("> price < 5\n\nNo", price, low), ("low", True))
+        # The marks of quotes in the quote are none.
+        self.assertEqual(self.source("> > > the price > 5", price), ("price", True))
+        # One who quotes the other and says the opposite is no second writer, nor the only one once
+        # the other is gone.
+        opposite = post("opposite", "> x < 5\n\nx > 5", 20, user="finn")
+        self.assertEqual(self.source("> x < 5\n\nYes", less, opposite), ("less", True))
+        self.assertEqual(self.source("> x < 5\n\nYes", changed, opposite), ("opposite", False))
+        only, no = dict(less, message="Only if x < 5"), dict(less, message="No, x < 5")
+        opposite["message"] = "> Only if x < 5\n\nNo, x > 5!"
+        self.assertEqual(self.source("> x < 5\n\nYes", only, opposite), ("less", True))
+        # A part with the right one comes before the whole of another.
+        self.assertEqual(self.source("> x < 5\n\nYes", more, no), ("less", True))
+        three, heart = post("three", "3", 0, user="finn"), post("heart", "<3", 10)
+        self.assertEqual(self.source("> 3\n\nGreat", three, heart), ("three", True))
+        self.assertEqual(self.source("> <3\n\nGreat", three, heart), ("heart", True))
+        # An address in < and > is shown without them.
+        link = post("link", "See <https://e.org/a_b> first", 0)
+        for quoted in ("[https://e.org/a_b](https://e.org/a_b)", "<https://e.org/a_b>"):
+            self.assertEqual(self.source(f"> See {quoted}\n\nOK", link), ("link", True))
+        for address in ("HTTPS://e.org/a_b", "ftp://e.org", "www.e.org", "www2.e.org/a", "ana@e.org"):
+            link = post("link", f"Ana <{address}> asked", 0)
+            for quoted in (address, f"[{address}](mailto:{address})", f"<{address}>"):
+                self.assertEqual(self.source(f"> Ana {quoted}\n\nOK", link), ("link", True))
+        for text in ("<@ana>", "<ana@>", "<a b@c>", "<b@c", "<www.>", "<e.org>"):
+            self.assertEqual(_key(text).split()[0], "<")
+        # Much of it.
+        rows = [f"<item>{n}</item>" for n in range(40)]
+        code = post("code", "\n".join(["```", *rows, "```"]), 0)
+        quoted = "\n".join("> " + row for row in rows[:30])
+        self.assertEqual(self.source(quoted + "\n\nOK", code), ("code", True))
         # Only signs: the whole of a message or nothing.
         asked = post("asked", "Eight tonight?", 0)
         self.assertEqual(self.source("> ?\n\nWhat?", asked, post("what", "?", 10)), ("what", True))
@@ -232,20 +271,49 @@ class Reading(unittest.TestCase):
             self.source("> " + text, post("one", "x" + text, 0))
             self.assertLess(perf_counter() - start, 1, part[:9])
 
+    def quick(self, posts, limits=(3, 0.2)):
+        quotes = Quotes()
+        for limit in limits:
+            start = perf_counter()
+            quotes.read(posts)
+            for row in posts[1:]:
+                quotes.source(row)
+            self.assertLess(perf_counter() - start, limit, posts[1]["message"][:20])
+            posts.append(post("new", "> tonight\n\nYes", 1000))
+
     def test_a_thread_full_of_long_messages(self):
         for part in ("一", "a ", "so many words "):
             text = (part * 16000)[:7900]
-            posts = [post("root", "Eight tonight?", 0)] + [
-                post(f"p{n}", f"> {text}b{text[:2000]}\nabc\n\n{text[:6000]}{n}", n) for n in range(1, 100)
-            ]
-            quotes = Quotes()
-            for limit in (3, 0.2):
-                start = perf_counter()
-                quotes.read(posts)
-                for row in posts[1:]:
-                    quotes.source(row)
-                self.assertLess(perf_counter() - start, limit, part)
-                posts.append(post("new", "> tonight\n\nYes", 1000))
+            self.quick(
+                [post("root", "Eight tonight?", 0)]
+                + [
+                    post(f"p{n}", f"> {text}b{text[:2000]}\nabc\n\n{text[:6000]}{n}", n)
+                    for n in range(1, 100)
+                ]
+            )
+        # A search takes long where nearly everything fits, all the way.
+        for part, size in ((" a", 1240), ("a", 2480), ("a", 1000)):
+            text = part * size
+            for quote in (
+                part * 240 + " < aa <" + part * 8,
+                part * 124 + " <" + part * 124,
+                part * 45 + "<b",
+            ):
+                self.quick(
+                    [post("root", "Eight tonight?", 0)]
+                    + [post(f"p{n}", text + f"\n\n> {text}" * (n % 2), n) for n in range(1, 200)]
+                    + [post(f"r{n}", f"> {quote}\n\n{n}", 200 + n) for n in range(100)]
+                )
+        # The same words, and marks that are no words.
+        for marks in ("*", "<>", "<", ">"):
+            text = "ok" + (marks * 16000)[:16000]
+            nearly = "> ok" + marks * 48 + ("<" if marks != "<" else ">") + marks * 49
+            for replies in (["> ok"], [f"> {text}", f"> ok{text[8000:]}<<"], [nearly]):
+                self.quick(
+                    [post("root", "ok", 0)]
+                    + [post(f"p{n}", text, n) for n in range(1, 200)]
+                    + [post(f"r{n}", f"{replies[n % len(replies)]}\n\n{n}", 200 + n) for n in range(100)]
+                )
 
 
 class Chat(unittest.TestCase):
@@ -392,6 +460,94 @@ class Chat(unittest.TestCase):
             ("When, then?", "Mara · When, then?"),
         )
 
+    def test_a_change_to_an_old_message_waits_for_the_first_page(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        old = post("root", "0 votes", 0, update_at=1000000)
+        pinned = dict(old, message="1 vote", update_at=1000020, participants=None)
+        for inside in (False, True):
+            with self.subTest(inside=inside), patch.object(c, "req") as fetch:
+                c._recent_pages.clear()
+                c._fresh_page = False
+                c.selectChannel("town")
+                page = next(call.args for call in fetch.call_args_list if "/posts?" in call.args[1])
+                c.receive("post_edited", {"post": pinned})
+                self.assertFalse(c.posts)
+                c.receive("posted", {"post": post(f"new{inside}", "Yes", 30, update_at=1000040)})
+                rows = [post("late", "ok, see you Friday then", 10), *([old] if inside else [])]
+                page[2](
+                    {"order": [row["id"] for row in rows], "posts": {row["id"]: row for row in rows}}, ""
+                )
+                self.assertEqual(
+                    [row["id"] for row in c.posts], ["root"] * inside + ["late", f"new{inside}"]
+                )
+                self.assertEqual(self.row("late")["replyTo"], "Mara · 1 vote" if inside else "")
+                self.assertEqual(sum("/posts?" in call.args[1] for call in fetch.call_args_list), 1)
+        self.assertEqual(self.row("root")["message"], "1 vote")
+        # A page that is newer than the change counts, and what only a page tells stays.
+        for later, wanted in ((1000060, "2 votes"), (1000010, "1 vote")):
+            with self.subTest(later=later), patch.object(c, "req") as fetch:
+                c._recent_pages.clear()
+                c._fresh_page = False
+                c.selectChannel("town")
+                c.receive("post_edited", {"post": pinned})
+                row = dict(old, message="2 votes", update_at=later, participants=[{"id": "finn"}])
+                page = next(call.args for call in fetch.call_args_list if "/posts?" in call.args[1])
+                page[2]({"order": ["root"], "posts": {"root": row}}, "")
+                self.assertEqual(self.row("root")["message"], wanted)
+                self.assertEqual(c.raw["root"]["participants"], [{"id": "finn"}])
+        # Also when that page did not come.
+        with patch.object(c, "req") as fetch:
+            c._recent_pages.clear()
+            c._fresh_page = False
+            c.selectChannel("town")
+            fetch.call_args.args[2](None, "Bad gateway", 502)
+            c.receive("post_edited", {"post": pinned})
+            self.assertFalse(c.posts)
+            c.receive("posted", {"post": post("friday", "Friday", 30, user="finn")})
+            c.receive("posted", {"post": post("reply", "> Friday\n\nGood", 40)})
+            self.assertEqual([row["id"] for row in c.posts], ["friday", "reply"])
+            self.assertEqual(self.row()["replyTo"], "Friday")
+            self.assertEqual(len(self.threads(fetch)), 1)
+
+    def test_an_older_version_does_not_replace_a_newer_one(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        c.receive("post_edited", {"post": post("new", "Freitag (Friday)", 10, update_at=1000012)})
+        c.receive("posted", {"post": post("new", "Freitag", 10, update_at=1000010)})
+        self.assertEqual(self.row("new")["message"], "Freitag (Friday)")
+        c.receive("post_deleted", {"post": post("new", "Freitag", 10, update_at=1000010)})
+        self.assertEqual([row["id"] for row in c.posts], ["hello"])
+        # The reader's own is no longer on its way then. Nor is it lost in an empty conversation.
+        for rows in (["hello"], []):
+            with self.subTest(rows=rows), patch.object(c, "req"):
+                c.raw = {pid: row for pid, row in c.raw.items() if pid in rows}
+                c._render()
+                c.send("Freitag", "")
+                (item,) = c.outbox.items.values()
+                pid = f"own{len(rows)}"
+                own = post(pid, "Freitag (Friday)", 20, root=pid, user=c.myId, update_at=1000022)
+                c.receive("post_edited", {"post": own})
+                self.assertEqual(len(c.posts), len(rows) + 2)
+                late = dict(own, message="Freitag", update_at=1000020, pending_post_id=item.key)
+                c.receive("posted", {"post": late})
+                self.assertEqual([row["id"] for row in c.posts], [*rows, own["id"]])
+                self.assertEqual(self.row(own["id"])["message"], "Freitag (Friday)")
+
+    def test_messages_from_before_the_first_login_of_the_socket(self):
+        first, friday = post("root", "When?", 0), post("friday", "Friday", 10, user="finn")
+        c = self.show([first, friday])
+        c._online = c._synced = False
+        with patch.object(c, "req") as fetch:
+            c.updatePost(post("mine", "> Only after nine\n\nFine", 15, root="other"))
+            c._connection(True)
+            # The answer that is on its way may be too old.
+            self.assertEqual([args[1] for args in self.threads(fetch)], ["/posts/other/thread"] * 2)
+            c.updatePost(post("reply", "> Friday\n\nGood", 40))
+            self.assertEqual(self.row()["replyTo"], "Friday")
+            missed = post("missed", "Friday", 30, user="ulla")
+            self.threads(fetch)[-1][2]({"posts": {row["id"]: row for row in (first, friday, missed)}}, "")
+            self.assertEqual((self.row()["replyTo"], self.row()["quotedPost"]), ("Friday", "missed"))
+            self.assertFalse(any("/posts?" in call.args[1] for call in fetch.call_args_list))
+
     def test_nobody_is_named_for_what_was_written_after_a_lost_connection(self):
         first, friday = post("root", "When?", 0), post("friday", "Friday", 10, user="finn")
         for history in (False, True):
@@ -436,6 +592,43 @@ class Chat(unittest.TestCase):
                     self.assertEqual(self.row("new")["replyTo"], "Mara · When?")
                     self.assertEqual(len(self.threads(fetch)), 1)
 
+    def test_a_gap_is_kept_with_the_encrypted_history(self):
+        c = self.client
+        self.login()
+        c.history = History(c.site, c.myId, "ab" * 32)
+        first, friday = post("root", "When?", 0), post("friday", "Friday", 10, user="finn")
+        self.show([first, friday, post("gone", "Hm", 15), post("before", "> Friday\n\nFine", 20)])
+        with patch.object(c, "req") as fetch:
+            c._connection(False)
+            c.updatePost(post("reply", "> Friday\n\nGood", 40))
+            c.selectChannel("elsewhere")
+            # Written anew when somebody deletes a message in it.
+            c.updatePost(post("gone", "Hm", 15, delete_at=1000050))
+            for _ in range(2):
+                c.selectChannel("town")
+                self.assertEqual([row["id"] for row in c.posts], ["root", "friday", "before", "reply"])
+                self.assertEqual(self.row("before")["replyTo"], "Finn · Friday")
+                self.assertEqual(self.row()["replyTo"], "Friday")
+            fetch.call_args.args[2]({"order": [], "posts": {}}, "")
+            self.assertEqual(self.row()["replyTo"], "Finn · Friday")
+            c.selectChannel("town")
+            self.assertEqual(self.row()["replyTo"], "Finn · Friday")
+
+    def test_a_thread_asked_for_before_the_connection_was_lost_is_too_old(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        old = {"root": post("root", "When?", 0), "friday": post("friday", "Friday", 1, user="finn")}
+        with patch.object(c, "req") as fetch:
+            c.updatePost(post("reply", "> Friday\n\nFine", 30))
+            c._connection(False)
+            c.load()
+            fetch.call_args.args[2](None, "Bad gateway", 502)
+            first, second = self.threads(fetch)
+            first[2]({"posts": old}, "")
+            self.assertEqual(self.row()["replyTo"], "")
+            missed = post("missed", "Friday", 20, user="ulla")
+            second[2]({"posts": {**old, "missed": missed}}, "")
+            self.assertEqual((self.row()["replyTo"], self.row()["quotedPost"]), ("Friday", "missed"))
+
     def test_a_thread_that_did_not_come_is_asked_for_again(self):
         c = self.show([post("hello", "Hello", 5, root="hello")])
         with patch.object(c, "req") as fetch:
@@ -464,6 +657,21 @@ class Chat(unittest.TestCase):
             for *_, got in self.threads(fetch)[20:]:
                 got(None, "Not now", 503)
             self.assertEqual(len(self.threads(fetch)), 30)
+            # A server that has enough to do is not asked for the others at once.
+            for n in range(30, 60):
+                c.updatePost(post(f"reply{n}", "> Only after nine\n\nFine", 20 + n, root=f"root{n}"))
+            waiting = self.threads(fetch)[30:]
+            self.assertEqual(len(waiting), 20)
+            for *_, got in waiting:
+                got(None, "Not now", 429)
+            self.assertEqual(len(self.threads(fetch)), 50)
+            # One that fails by itself does not keep the rest away.
+            c.updatePost(post("reply60", "> Only after nine\n\nFine", 90, root="root60"))
+            waiting = self.threads(fetch)[50:]
+            self.assertEqual(len(waiting), 20)
+            for n, (*_, got) in enumerate(waiting):
+                got(*((None, "Not now", 502) if n == 5 else ({"posts": {}}, "")))
+            self.assertGreater(len(self.threads(fetch)), 70)
         self.assertEqual(sum(row.get("replyTo") == "Finn · Only after nine" for row in c.posts), 20)
 
     def test_a_remembered_page_keeps_what_its_threads_need(self):
@@ -513,9 +721,15 @@ class Chat(unittest.TestCase):
             c.load("reply")
             c.updatePost(dict(snacks, delete_at=1000050))
             self.assertEqual(self.row()["replyTo"], "")
-            older = post("older", "Yes", 15)
+            rows = (
+                post("older", "Yes", 15),
+                snacks,
+                post("start", "Pizza?", 7, root="start"),
+                post("yes", "Yes!", 8, root="start"),
+            )
+            c.updatePost(dict(rows[2], delete_at=1000050))
             fetch.call_args_list[0].args[2](
-                {"order": ["older"], "posts": {"older": older, "snacks": snacks}}, ""
+                {"order": [row["id"] for row in rows], "posts": {row["id"]: row for row in rows}}, ""
             )
         self.assertEqual([row["id"] for row in c.posts], ["older", "reply"])
         self.assertEqual(self.row()["replyTo"], "")
