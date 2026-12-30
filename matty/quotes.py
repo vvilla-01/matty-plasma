@@ -23,6 +23,9 @@ _WORD = re.compile(r"[^\W_\u0900-\u1dff\u2000-\U0010ffff]+|[^\s_*~`\\<>|\[\]\u20
 _TELLING = re.compile(r"[^\W_]|[\u2190-\U0010ffff]")
 # People also select from the middle of a word. Fewer letters than this turn up in other words.
 _PART = 12
+# How many characters of the messages before a reply are searched for a part of one, from the newest
+# back. A thread can be full of long ones.
+_SEARCHED = 200_000
 
 
 def _lines(message):
@@ -104,13 +107,19 @@ def _key(text):
     return " ".join(["", *_WORD.findall(text), ""])
 
 
-def _keys(message):
+class _Message:
     """A message as written and with its own words alone, and the keys of both and of what it quotes."""
-    message = re.sub("\r\n?", "\n", message)
-    own, quoted = _parts(message)
-    whole = _key(message)
-    said = message.strip(), own.strip()
-    return (said, whole, _key(own), _key(quoted)) if quoted else (said, whole, whole, "")
+
+    def __init__(self, message):
+        message = re.sub("\r\n?", "\n", message)
+        own, quoted = _parts(message)
+        self.text, self.own_text = message.strip(), own.strip()
+        self.whole = self.own = _key(message)
+        self.quoted = ""
+        if quoted:
+            self.own, self.quoted = _key(own), _key(quoted)
+        # For what was selected from the middle of a word.
+        self.joined = [key.replace(" ", "") for key in dict.fromkeys((self.own, self.whole))]
 
 
 def said(post):
@@ -118,8 +127,40 @@ def said(post):
     return text if isinstance(text, str) else ""
 
 
+def _place(post):
+    return number(post.get("create_at")), str(post.get("id"))
+
+
+class _Thread:
+    """The messages of a thread, oldest first, and what its replies were found to quote."""
+
+    def __init__(self, texts, held):
+        self.texts = texts
+        known = held.messages if held else {}
+        self.messages = {text: known.get(text) or _Message(text) for *_, text in texts}
+        # What stands before a reply decides. Usually only a new message was added behind it.
+        self.found = {}
+        if held:
+            changed = min((at for (at, *_) in {*held.texts} ^ {*texts}), default=float("inf"))
+            self.found = {asked: found for asked, found in held.found.items() if asked[2] <= changed}
+        self.rows, self.by_text, self.by_key = [], {}, {}
+        for at, pid, writer, text in texts:
+            row = at, pid, writer, self.messages[text]
+            # Somebody who only quoted wrote none of it.
+            if not row[3].own_text:
+                continue
+            self.rows.append(row)
+            for words in {row[3].text, row[3].own_text}:
+                self.by_text.setdefault(words, []).append(row)
+            for key in {row[3].own, row[3].own.strip() and row[3].whole}:
+                self.by_key.setdefault(key, []).append(row)
+
+
 class Quotes:
-    """Look up quotes in the threads of one conversation. A result is kept until its thread changes."""
+    """Look up quotes in the threads of one conversation.
+
+    A result is kept until something before the reply changes.
+    """
 
     def __init__(self):
         self._threads = {}
@@ -134,15 +175,15 @@ class Quotes:
                 self._threads.setdefault(root, []).append(post)
 
     def _thread(self, root):
-        """The posts of a thread with their keys, and what was found in it."""
+        """The posts of a thread and what is known of them."""
         posts = self._threads.get(root, [])
         if isinstance(posts, list):
-            texts = [(post.get("id"), post.get("user_id"), said(post)) for post in posts]
-            kept, keys, found = self._kept.get(root, (None, {}, {}))
-            if kept != texts:
-                keys, found = {text: keys.get(text) or _keys(text) for *_, text in texts}, {}
-                self._kept[root] = texts, keys, found
-            posts = self._threads[root] = {post.get("id"): post for post in posts}, keys, found
+            posts.sort(key=_place)
+            texts = [(*_place(post), str(post.get("user_id")), said(post)) for post in posts]
+            kept = self._kept.get(root)
+            if not kept or kept.texts != texts:
+                kept = self._kept[root] = _Thread(texts, kept)
+            posts = self._threads[root] = {post.get("id"): post for post in posts}, kept
         return posts
 
     def source(self, reply):
@@ -150,38 +191,69 @@ class Quotes:
 
         The post, whether nobody else in the thread wrote the same, the words, and those below.
         """
-        posts, keys, found = self._thread(reply["root_id"])
-        asked = reply["id"], said(reply)
-        if asked not in found:
-            at = number(reply.get("create_at"))
-            earlier = [post for post in posts.values() if number(post.get("create_at")) < at]
-            found[asked] = _find(said(reply), [(post, *keys[said(post)]) for post in earlier])
-        pid, *rest = found[asked]
+        posts, thread = self._thread(reply["root_id"])
+        asked = reply["id"], said(reply), number(reply.get("create_at"))
+        if asked not in thread.found:
+            thread.found[asked] = _find(*asked[1:], thread)
+        pid, *rest = thread.found[asked]
         return posts.get(pid), *rest
 
 
-def _find(text, thread):
-    # Somebody who only quoted wrote none of it.
-    thread = [row for row in thread if row[1][1]]
+def _signs(text):
+    return re.sub("[^<>]", "", text)
+
+
+def _find(text, at, thread):
     for words, below in split(text):
         key = _key(words)
         letters = key.replace(" ", "")
-        # Marks are left out of the key, but "x > 5" is not "x < 5".
-        tries = [lambda said, whole, own, quoted: words.strip() in said]
-        if letters:
-            tries.append(lambda said, whole, own, quoted: key == own or key == whole and own.strip())
-        # A "?" stands in many messages.
-        if letters and _TELLING.search(words):
-            tries += [
-                # A part of it was selected. Whoever quoted that part before did not write it.
-                lambda said, whole, own, quoted: key in own,
-                lambda said, whole, own, quoted: key in whole and key not in quoted,
+        same = [row for row in thread.by_key.get(key, ()) if row[0] < at] if letters else []
+        exact = [row for row in thread.by_text.get(words.strip(), ()) if row[0] < at]
+        rows, writers, everywhere = exact or same, exact + same, True
+        if exact:
+            # Marks are left out of the key, but "x > 5" is not "x < 5". For *so* and _so_ it can be
+            # either.
+            signs = _signs(words)
+            writers = exact + [
+                row
+                for row in same
+                if (key == row[3].own and signs == _signs(row[3].own_text))
+                or (key == row[3].whole and signs == _signs(row[3].text))
             ]
-            if len(letters) >= _PART and not (letters[0].isdigit() or letters[-1].isdigit()):
-                tries.append(lambda said, whole, own, quoted: letters in own.replace(" ", ""))
-        for fits in tries:
-            posts = [post for post, *keys in thread if fits(*keys)]
-            if posts:
-                last = max(posts, key=lambda post: number(post.get("create_at")))
-                return last["id"], len({post.get("user_id") for post in posts}) == 1, words, below
+        # A "?" stands in many messages.
+        elif not same and letters and _TELLING.search(words):
+            rows, everywhere = _part_of(key, letters, at, thread.rows)
+            writers = rows
+        if rows:
+            certain = everywhere and len({writer for _, _, writer, _ in writers}) == 1
+            return rows[-1][1], certain, words, below
     return None, False, "", None
+
+
+def _part_of(key, letters, at, rows):
+    """The messages that a part was selected from, and whether all of them were searched."""
+    near = []
+    left = _SEARCHED
+    for row in reversed(rows):
+        if row[0] >= at:
+            continue
+        if left <= 0:
+            break
+        left -= len(row[3].own) + len(row[3].quoted)
+        if any(letters in joined for joined in row[3].joined):
+            near.append(row)
+    near.reverse()
+    for fits in (
+        lambda said: key in said.own,
+        # Whoever quoted that part before did not write it.
+        lambda said: key in said.whole and key not in said.quoted,
+        lambda said: (
+            len(letters) >= _PART
+            and not (letters[0].isdigit() or letters[-1].isdigit())
+            and letters in said.joined[0]
+        ),
+    ):
+        found = [row for row in near if fits(row[3])]
+        if found:
+            return found, left > 0
+    return [], True

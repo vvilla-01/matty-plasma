@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
 from matty.config import Config
-from matty.quotes import Quotes, _key, excerpt, split
+from matty.quotes import Quotes, _find, _key, excerpt, split
 from matty.storage import History
 
 if __package__:
@@ -154,6 +154,49 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.source("> ok", ok, too, late), ("b", False))
         self.assertEqual(self.source("> ok", ok, late), ("a", True))
         self.assertEqual(self.source("> ok", ok, dict(too, user_id="a")), ("b", True))
+        # Somebody selected them, and got the marks of the browser: those the other one wrote.
+        for one, two in (
+            ("*so*", "_so_"),
+            ("- pizza", "pizza"),
+            ("**ok**", "ok"),
+            ("👍", ":+1:"),
+            ("see [this](https://e.org)", "see this"),
+        ):
+            with self.subTest(one=one):
+                a, b = post("a", one, 0, user="finn"), post("b", two, 10)
+                self.assertEqual(self.source("> " + one, a, b), ("a", False))
+                self.assertEqual(self.source("> " + two, a, b), ("b", False))
+                self.assertEqual(self.source("> " + two, dict(a, user_id="mara"), b), ("b", True))
+
+    def test_a_part_is_looked_for_in_the_newest_messages_only(self):
+        one = post("one", "It starts after nine", 0, user="finn")
+        more = [post(f"m{n:02}", "Only words. " * 1300, 1 + n) for n in range(20)]
+        self.assertEqual(self.source("> after nine", one, *more[:10]), ("one", True))
+        self.assertEqual(self.source("> after nine", one, *more), (None, False))
+        # The whole of one is found wherever it is.
+        self.assertEqual(self.source("> It starts _after_ nine", one, *more), ("one", True))
+        # Somebody further back may have written the same.
+        self.assertEqual(self.source("> Only words", one, *more), ("m19", False))
+
+    def test_only_what_changed_before_a_reply_is_looked_up_again(self):
+        one, reply = (
+            post("one", "Only after nine", 10, user="finn"),
+            post("reply", "> Only after nine", 100),
+        )
+        quotes = Quotes()
+
+        def found(*posts):
+            quotes.read(posts)
+            post, certain, *_ = quotes.source(reply)
+            return post and post["id"], certain
+
+        with patch("matty.quotes._find", side_effect=_find) as find:
+            self.assertEqual(found(one, reply), ("one", True))
+            self.assertEqual(found(one, reply, post("later", "Only after nine", 200)), ("one", True))
+            self.assertEqual(find.call_count, 1)
+            self.assertEqual(found(one, reply, post("two", "Only after nine", 50)), ("two", False))
+            self.assertEqual(found(dict(one, message="Only after ten"), reply), (None, False))
+            self.assertEqual(found(one, reply), ("one", True))
 
     def test_a_long_thread_is_read_once(self):
         posts = [post(f"p{n}", f"Message {n}", n, root="p0") for n in range(300)]
@@ -188,6 +231,21 @@ class Reading(unittest.TestCase):
             self.source("> x\n\n" + text, post("one", text, 0))
             self.source("> " + text, post("one", "x" + text, 0))
             self.assertLess(perf_counter() - start, 1, part[:9])
+
+    def test_a_thread_full_of_long_messages(self):
+        for part in ("一", "a ", "so many words "):
+            text = (part * 16000)[:7900]
+            posts = [post("root", "Eight tonight?", 0)] + [
+                post(f"p{n}", f"> {text}b{text[:2000]}\nabc\n\n{text[:6000]}{n}", n) for n in range(1, 100)
+            ]
+            quotes = Quotes()
+            for limit in (3, 0.2):
+                start = perf_counter()
+                quotes.read(posts)
+                for row in posts[1:]:
+                    quotes.source(row)
+                self.assertLess(perf_counter() - start, limit, part)
+                posts.append(post("new", "> tonight\n\nYes", 1000))
 
 
 class Chat(unittest.TestCase):
@@ -302,6 +360,126 @@ class Chat(unittest.TestCase):
             c.updatePost(post("yes", "> Pizza?\n\nYes", 50, root="new"))
             self.assertFalse([call for call in fetch.call_args_list if call.args[1].endswith("/thread")])
         self.assertEqual(self.row("yes")["replyTo"], "Finn · Pizza?")
+
+    def threads(self, fetch):
+        return [call.args for call in fetch.call_args_list if call.args[1].endswith("/thread")]
+
+    def test_a_change_to_a_message_before_the_list_does_not_add_it(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        first = post("root", "When?", 0, edit_at=1000010, update_at=1000010)
+        with patch.object(c, "req") as fetch:
+            c.receive("post_edited", {"post": first})
+            c.updatePost(post("late", "ok, see you Friday then", 20))
+            self.assertFalse(self.threads(fetch))
+            c.updatePost(post("reply", "> Friday\n\nFine", 30))
+            self.assertEqual([row["id"] for row in c.posts], ["hello", "late", "reply"])
+            self.assertEqual(
+                (self.row()["replyTo"], self.row("late")["replyTo"]), ("Friday", "Mara · When?")
+            )
+            (thread,) = self.threads(fetch)
+            # An answer from before the change.
+            old = {"root": post("root", "Wen?", 0), "friday": post("friday", "Friday", 1, user="finn")}
+            thread[2]({"posts": old}, "")
+            self.assertEqual(
+                (self.row()["replyTo"], self.row("late")["replyTo"]), ("Finn · Friday", "Mara · When?")
+            )
+            c.load("hello")
+            c.receive("post_edited", {"post": dict(first, message="When, then?", update_at=1000040)})
+            fetch.call_args.args[2]({"order": ["friday", "root"], "posts": old}, "")
+        self.assertEqual([row["id"] for row in c.posts], ["root", "friday", "hello", "late", "reply"])
+        self.assertEqual(
+            (self.row("root")["message"], self.row("late")["replyTo"]),
+            ("When, then?", "Mara · When, then?"),
+        )
+
+    def test_nobody_is_named_for_what_was_written_after_a_lost_connection(self):
+        first, friday = post("root", "When?", 0), post("friday", "Friday", 10, user="finn")
+        for history in (False, True):
+            with self.subTest(history=history):
+                c = self.client
+                self.login()
+                c.history = History(c.site, c.myId, "ab" * 32) if history else None
+                c = self.show([first, friday, post("before", "> Friday\n\nFine", 20)])
+                with patch.object(c, "req") as fetch:
+                    c._connection(False)
+                    c._connection(True)
+                    page = next(call.args for call in fetch.call_args_list if "/posts?" in call.args[1])
+                    c.updatePost(post("reply", "> Friday\n\nGood", 40))
+                    c.updatePost(post("plain", "Yes", 50))
+                    self.assertEqual(self.row("before")["replyTo"], "Finn · Friday")
+                    self.assertEqual(
+                        (self.row()["replyTo"], self.row("plain")["replyTo"]), ("Friday", "Mara · When?")
+                    )
+                    self.assertFalse(self.threads(fetch))
+                    page[2](None, "Timed out", 0)
+                    self.assertEqual(self.row()["replyTo"], "Friday")
+                    (thread,) = self.threads(fetch)
+                    missed = post("missed", "Friday", 30, user="ulla")
+                    thread[2]({"posts": {row["id"]: row for row in (first, friday, missed)}}, "")
+                    self.assertEqual(
+                        (self.row()["replyTo"], self.row()["quotedPost"]), ("Friday", "missed")
+                    )
+                    # Nothing is missing once the page came.
+                    c.load()
+                    rows = [
+                        first,
+                        friday,
+                        post("before", "> Friday\n\nFine", 20),
+                        post("reply", "> Friday\n\nGood", 40),
+                    ]
+                    fetch.call_args.args[2](
+                        {"order": [row["id"] for row in rows], "posts": {row["id"]: row for row in rows}},
+                        "",
+                    )
+                    self.assertEqual(self.row("before")["replyTo"], "Finn · Friday")
+                    c.updatePost(post("new", "> When?\n\nSoon", 60))
+                    self.assertEqual(self.row("new")["replyTo"], "Mara · When?")
+                    self.assertEqual(len(self.threads(fetch)), 1)
+
+    def test_a_thread_that_did_not_come_is_asked_for_again(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        with patch.object(c, "req") as fetch:
+            for at, status in ((20, 0), (30, 429), (40, 502), (50, 404)):
+                c.updatePost(post(f"reply{at}", "> Only after nine\n\nFine", at))
+                self.assertEqual(len(self.threads(fetch)), at // 10 - 1)
+                self.threads(fetch)[-1][2](None, "Not now", status)
+            c.updatePost(post("reply60", "Fine", 60))
+            self.assertEqual(len(self.threads(fetch)), 4)
+
+    def test_every_thread_is_asked_for_in_turn(self):
+        c = self.show([post("hello", "Hello", 5, root="hello")])
+        with patch.object(c, "req") as fetch:
+            c.load("hello")
+            page = fetch.call_args.args[2]
+            for n in range(30):
+                c.updatePost(post(f"reply{n}", "> Only after nine\n\nFine", 20 + n, root=f"root{n}"))
+            self.assertFalse(self.threads(fetch))
+            # They wait for the older page, which does not come.
+            page(None, "Timed out", 504)
+            self.assertEqual(len(self.threads(fetch)), 20)
+            for n, (_, path, got) in enumerate(self.threads(fetch)):
+                root = path.split("/")[2]
+                got({"posts": {root: post(root, "Only after nine", 1, root=root, user="finn")}}, "")
+                self.assertEqual(len(self.threads(fetch)), 20 if n < 19 else 30)
+            for *_, got in self.threads(fetch)[20:]:
+                got(None, "Not now", 503)
+            self.assertEqual(len(self.threads(fetch)), 30)
+        self.assertEqual(sum(row.get("replyTo") == "Finn · Only after nine" for row in c.posts), 20)
+
+    def test_a_remembered_page_keeps_what_its_threads_need(self):
+        beyond = [post("root", "When?", 0), post("friday", "Friday", 1, user="finn")]
+        c = self.show([post("first", "Hm", 5)], beyond)
+        with patch.object(c, "req"):
+            c.updatePost(post("live", "Friday", 10))
+            for n in range(100):
+                c.updatePost(post(f"m{n}", "Hello", 20 + n, root=f"m{n}"))
+            c.updatePost(post("reply", "> Friday\n\nFine", 200))
+            self.assertEqual(self.row()["replyTo"], "Friday")
+            c._online = c._fresh_page = True
+            c.thread("root")
+            c.thread("")
+            self.assertEqual(len(c.posts), 100)
+            self.assertEqual(self.row()["replyTo"], "Friday")
 
     def test_the_line_stays_when_the_conversation_is_opened_again(self):
         beyond = [post("root", "Eight tonight?", 0), post("snacks", "Only after nine", 10, user="finn")]
