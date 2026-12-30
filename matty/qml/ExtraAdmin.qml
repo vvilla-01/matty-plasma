@@ -58,6 +58,7 @@ Item {
         preferred: 560
         Heading { text: qsTr("Matty Plugin") }
         AdaptiveButton {
+            id: settingsOpen
             objectName: "pluginSettingsOpen"
             title: qsTr("Plugin settings")
             glyph: "configure"
@@ -101,6 +102,10 @@ Item {
                 onClicked: manager.confirm("install", qsTr("Install Matty Plugin %1?").arg(manager.update.latest),
                     qsTr("This replaces the running plugin on this server with the release the server checks. Voice calls may disconnect. Users in voice on this node: %1.").arg(manager.update.inVoice || 0), manager.update.latest)
             }
+        }
+        StreamingBlocks {
+            Layout.fillWidth: true
+            onEmptied: settingsOpen.takeFocus()
         }
         Kirigami.Separator { Layout.fillWidth: true }
         Heading { text: qsTr("People") }

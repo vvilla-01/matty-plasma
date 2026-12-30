@@ -30,6 +30,8 @@ from .files import desktop_files
 from .free_times import FreeTimes
 from .my_stream import MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
+from .own_token import PATH as OWN_TOKEN
+from .own_token import OwnToken, offer
 from .picture_encoding import avif_ready
 from .picture_info import probe
 from .planning import Planning
@@ -51,6 +53,8 @@ PEOPLE = ("levels", "looks")  # Lists the snapshot names a version for, from Mat
 CLIP_LIMIT = 1 << 30  # Matty Plugin's maxClipBytes.
 KINDS = ("png", "gif", "jpeg", "webp")
 AVIF_ROUTES = ("/stills?", "/clips/thumb?")  # Also kept as AVIF while the server tests it.
+# Refusals about a bearer token that say the server no longer offers what the page shows.
+STALE_OFFER = ("blocked", "guest", "linked", "not_made", "off")
 
 
 def clean_token(value):
@@ -249,6 +253,7 @@ class Plugin(QObject):
         self._row_editor = BannerEditor(self, ROW)
         self._soundboard = Soundboard(self)
         self._my_stream = MyStream(self, looks_like_token)
+        self._own_token = OwnToken(self)
         self._free_times = FreeTimes(self)
         self._work_hours = WorkHours(self)
         self._planning = Planning(self, looks_like_token)
@@ -285,6 +290,8 @@ class Plugin(QObject):
 
     def _notify(self):
         self._revision += 1
+        self._came_in()
+        self._own_token.follow(self._access if self.enabled else {})
         if self._profile or self._profile_awards:
             self._refresh_profile_awards()
         self.changed.emit()
@@ -324,6 +331,7 @@ class Plugin(QObject):
         self._section = LIVE
         self._last_check = 0
         self._problem = self._target = self._refusal = ""
+        self._entering, self._awaited = "", None
         self._access_ticket += 1
         self._proof_ticket += 1
         self._proving, self._fingerprint = False, ""
@@ -374,6 +382,7 @@ class Plugin(QObject):
         self._roster()
         self._soundboard.clear()
         self._my_stream.clear()
+        self._own_token.close()
         self._free_times.clear()
         self._work_hours.clear()
         self._planning.clear()
@@ -389,6 +398,7 @@ class Plugin(QObject):
         self._row_editor.cancel()
         self._soundboard.show(False)
         self._my_stream.clear()
+        self._own_token.close()
         self._work_hours.clear()
         self._planning.hide()
         self.closeProfile()
@@ -654,6 +664,7 @@ class Plugin(QObject):
     bannerEditor = Property(QObject, lambda self: self._banner_editor, constant=True)
     soundboard = Property(QObject, lambda self: self._soundboard, constant=True)
     myStream = Property(QObject, lambda self: self._my_stream, constant=True)
+    ownToken = Property(QObject, lambda self: self._own_token, constant=True)
     freeTimes = Property(QObject, lambda self: self._free_times, constant=True)
     workHours = Property(QObject, lambda self: self._work_hours, constant=True)
     planning = Property(QObject, lambda self: self._planning, constant=True)
@@ -685,6 +696,14 @@ class Plugin(QObject):
     canVote = Property(bool, lambda self: self._may("vote"), notify=changed)
     canJoin = Property(bool, lambda self: self._may("join"), notify=changed)
     canPlan = Property(bool, lambda self: self.enabled and self.access == "linked", notify=changed)
+    # Whether the server makes this reader a bearer token, and with it a stream of their own.
+    canSetUp = Property(
+        bool,
+        lambda self: self.contract >= 4 and not self._blocked() and offer(self._access) == "make",
+        notify=changed,
+    )
+    # The way in that is being tried: "link", "make" or none. The other one waits.
+    entering = Property(str, lambda self: self._entering, notify=changed)
     streamAddress = Property(
         str,
         lambda self: looks.stream_address(self._access.get("whip")) if self.enabled else "",
@@ -785,14 +804,15 @@ class Plugin(QObject):
             if self._visible and self._section == PLANS:
                 self._free_times.tick()
 
-    def _request(self, method, path, callback, body=None, **options):
+    def _request(self, method, path, callback, body=None, *, lasting=False, **options):
+        """lasting is for an answer that still counts once the access was read anew."""
         bootstrap = path[1:] in BOOTSTRAP
         if self._preview or (not bootstrap and self._blocked()):
             return
         epoch, generation = self._epoch, self._generation
 
         def done(data, error, status, headers):
-            if epoch != self._epoch or (not bootstrap and generation != self._generation):
+            if epoch != self._epoch or (not (bootstrap or lasting) and generation != self._generation):
                 return
             code = _map(data).get("code")
             if error and not bootstrap and code in ("app_outdated", "app_unverified"):
@@ -852,6 +872,10 @@ class Plugin(QObject):
                 # The plugin computes app verification separately from stream
                 # membership. Reuse an existing grant only for the latter.
                 data = dict(data, access=self.access if self.enabled else "unknown")
+                # It leaves these out as well, and an open page would lose them for a moment.
+                for name in ("whip", "publishKey") if self.enabled else ():
+                    if name in self._access:
+                        data.setdefault(name, self._access[name])
             if status == 404:
                 self._invalidate("absent")
                 self._refusal = ""
@@ -1405,11 +1429,62 @@ class Plugin(QObject):
 
     @Slot(str)
     def link(self, value):
+        if self._entering:
+            return
         token = clean_token(value)
         if not token:
-            self.notice.emit("Paste your stream token first.")
+            self.notice.emit("Paste your bearer token first.")
         elif self.contract >= 4 and not self._blocked():
-            self._action("/me/link", {"token": token}, done=lambda _: self.refresh())
+            self._enter("link", "/me/link", {"token": token})
+
+    @Slot()
+    def setUpStreaming(self):
+        """Have the server make the reader a stream with a bearer token, and link it to their account."""
+        if self.canSetUp:
+            self._enter("make", OWN_TOKEN)
+
+    def _enter(self, way, path, body=None):
+        if self._entering or self.access == "linked":
+            return
+        self._entering, self._awaited = way, (asked := object())
+        self._notify()
+
+        def answered(data, error, *_):
+            if self._awaited is not asked:
+                return  # The server's own event came first, and the panel is open.
+            self._awaited = None
+            if error:
+                self._entering = ""
+                self._notify()
+                self.refused(data, error)
+                return
+            # What is under way may have been answered before this.
+            self._access_ticket += 1
+            self._busy = False
+            self.refresh()
+
+        # Behind the lock, every read of the access begins the panel anew.
+        self._request("POST", path, answered, body, lasting=True)
+
+    def _came_in(self):
+        """Whether the way in that is being tried has led somewhere, or can't any more."""
+        way = self._entering
+        if not way:
+            return
+        if self.access == "linked":
+            self._entering, self._awaited = "", None
+            if way == "make":
+                # Where the token can be shown, so that the reader sees what comes next.
+                self.selectSection(ACCOUNT)
+        elif self._blocked() or not (self._awaited or self._busy):
+            # This copy of Matty is kept out itself, or the server's yes did not open anything.
+            self._entering, self._awaited = "", None
+
+    def refused(self, data, error):
+        """Say why not, and read the access again if the page showed what is no longer offered."""
+        self.notice.emit(error)
+        if _map(data).get("code") in STALE_OFFER:
+            self.refreshAccess()
 
     @Slot()
     def unlink(self):
