@@ -43,7 +43,8 @@ Item {
     readonly property var words: [qsTr("Online"), qsTr("Away"), qsTr("Do not disturb"),
                                   mine ? qsTr("Invisible") : qsTr("Offline")]
     readonly property string name: person.nickname || [person.first_name, person.last_name].filter(Boolean).join(" ") || person.username || ""
-    readonly property var durations: ["thirty_minutes", "one_hour", "four_hours", "today", "this_week", "dont_clear"]
+    // Mattermost has no word for a status that stays, and refuses one it doesn't know. The empty one is taken.
+    readonly property var durations: ["thirty_minutes", "one_hour", "four_hours", "today", "this_week", ""]
     function profile(user) {
         if (!user?.id) return
         clock = Date.now()
@@ -60,9 +61,12 @@ Item {
         extensions.open()
     }
     function editStatus() {
-        emoji.text = state.custom.emoji || "speech_balloon"
-        activityText.text = state.custom.text || ""
-        expire.currentIndex = Math.max(0, durations.indexOf(state.custom.duration || "today"))
+        const now = state.custom
+        emoji.text = now.emoji || "speech_balloon"
+        activityText.text = now.text || ""
+        // Today for a new one, and for one set elsewhere until a date, which can't be chosen here.
+        const until = durations.indexOf(now.emoji || now.text ? now.duration : "today")
+        expire.currentIndex = until < 0 ? durations.indexOf("today") : until
         statusSheet.open()
     }
     function editProfile() {
@@ -341,9 +345,22 @@ Item {
         ExtraText { text: qsTr("Clear after") }
         ComboBox {
             id: expire
+            objectName: "statusExpiry"
+            visible: !client.bigscreen
             wheelEnabled: false
             Layout.fillWidth: true
             model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
+        }
+        AdaptiveButton {
+            // A remote cannot open a list. OK steps through the few choices.
+            objectName: "statusExpiryNext"
+            visible: client.bigscreen
+            Layout.fillWidth: true
+            title: expire.currentText
+            about: qsTr("Clear after")
+            glyph: "view-refresh"
+            enabled: !statusSheet.busy
+            onTriggered: expire.currentIndex = (expire.currentIndex + 1) % expire.count
         }
         ProfileButton {
             visible: !!(hub.state.custom.text || hub.state.custom.emoji)
