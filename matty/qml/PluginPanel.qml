@@ -441,8 +441,10 @@ FocusScope {
                 followTimes()
             }
             // The first plan or the last one moves the free times, and a remote in them goes along.
+            // It can come back to them from a sheet that was open meanwhile.
+            onActiveFocusChanged: Qt.callLater(followTimes)
             function followTimes() {
-                if (!ui.activeFocusItem.visible) (timesLast ? footerItem : headerItem).enter(false)
+                if (beside && !ui.activeFocusItem.visible) (timesLast ? footerItem : headerItem).enter(false)
             }
             function indexForKey(key) {
                 return model.findIndex(x => (x.id || x.handle || "") === key)
@@ -1084,8 +1086,8 @@ FocusScope {
     HoursEditor { id: hoursEditor }
     PlanEditor {
         id: planEditor
-        // A changed plan is a new card, and the one that opened this is gone. A first one moves the free times.
-        onClosed: Qt.callLater(() => root.activeFocus ? cards.followTimes() : root.restoreActivityFocus())
+        // A changed plan is a new card, and the one that opened this is gone.
+        onClosed: Qt.callLater(() => { if (!root.activeFocus) root.restoreActivityFocus() })
     }
     ExtraSheet {
         id: unlink

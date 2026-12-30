@@ -213,6 +213,18 @@ class Sheets(unittest.TestCase):
 
         self.run_window(probe)
 
+    def test_a_remote_finds_the_calendar_that_moved_behind_a_sheet(self):
+        def probe():
+            times, plans = self.plugin.freeTimes, self.plugin.plans
+            self.calendar()
+            for schedule in ([], plans):
+                self.until(Qt.Key_Up, "freeTimesHours")
+                self.press(OK, at="hoursZone")
+                self.snapshot(schedule=schedule)
+                self.press(Qt.Key_Back, at=f"freeDay{times.chosen}")
+
+        self.run_window(probe)
+
     def test_a_remote_goes_through_the_calendar_while_nothing_is_planned(self):
         def probe():
             times = self.plugin.freeTimes
