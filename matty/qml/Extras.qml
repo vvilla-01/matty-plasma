@@ -126,6 +126,7 @@ Item {
 
     ExtraSheet {
         id: extensions
+        objectName: "serverPlugins"
         title: qsTr("Server plugins")
         preferred: 500
         ExtraText {
@@ -142,18 +143,87 @@ Item {
         Repeater {
             model: hub.state.installed
             delegate: ColumnLayout {
+                id: listed
                 required property var modelData
+                // Listed under its own name. The one the server gives it is on its panel.
+                readonly property bool matty: modelData.id === "ceo.villa.matty"
                 Layout.fillWidth: true
-                spacing: 3
+                spacing: Math.round(10 * ui.scale)
                 Kirigami.Separator { Layout.fillWidth: true }
-                ExtraText {
-                    text: parent.modelData.id === "ceo.villa.matty" ? plugin.name : parent.modelData.id
-                    font.weight: Font.DemiBold
-                }
-                ExtraText {
-                    color: ui.muted
-                    text: [parent.modelData.version, parent.modelData.id === "ceo.villa.matty" ?
-                           qsTr("Native panel") : qsTr("Standard integrations")].filter(Boolean).join(" · ")
+                RowLayout {
+                    spacing: Math.round(12 * ui.scale)
+                    Item {
+                        Layout.preferredWidth: Math.round(40 * ui.scale)
+                        Layout.preferredHeight: Layout.preferredWidth
+                        Image {
+                            objectName: "pluginIcon"
+                            anchors.fill: parent
+                            visible: listed.matty
+                            source: listed.matty ? "../matty.svg" : ""
+                            sourceSize.width: 160
+                            mipmap: true
+                        }
+                        MediaGlyph {
+                            anchors.centerIn: parent
+                            width: Math.round(24 * ui.scale)
+                            height: width
+                            glyph: listed.matty ? "" : "plugins"
+                            ink: ui.muted
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: Math.round(3 * ui.scale)
+                        RowLayout {
+                            spacing: Math.round(7 * ui.scale)
+                            ExtraText {
+                                objectName: "pluginName"
+                                Layout.maximumWidth: Math.ceil(implicitWidth)
+                                text: listed.matty ? qsTr("Matty Plugin") : listed.modelData.id
+                                font.weight: Font.DemiBold
+                            }
+                            ExtraText {
+                                objectName: "pluginVersion"
+                                Layout.fillWidth: false
+                                Layout.minimumWidth: implicitWidth
+                                text: listed.modelData.version
+                                color: ui.muted
+                                font.pixelSize: Math.round((client.bigscreen ? 15 : 12) * ui.scale)
+                            }
+                            Item { Layout.fillWidth: true }
+                            Label {
+                                id: native
+                                objectName: "pluginNative"
+                                visible: listed.matty
+                                text: qsTr("Native")
+                                textFormat: Text.PlainText
+                                color: ui.dark ? "#7ce6bc" : "#006644"
+                                font.pixelSize: Math.round((client.bigscreen ? 15 : 12) * ui.scale)
+                                font.weight: Font.DemiBold
+                                topPadding: Math.round(3 * ui.scale)
+                                bottomPadding: topPadding
+                                leftPadding: Math.round(26 * ui.scale)
+                                rightPadding: Math.round(10 * ui.scale)
+                                background: Rectangle {
+                                    radius: height / 2
+                                    color: Qt.alpha(native.color, ui.dark ? .12 : .09)
+                                    MediaGlyph {
+                                        x: Math.round(8 * ui.scale)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.round(14 * ui.scale)
+                                        height: width
+                                        glyph: "checkmark"
+                                        ink: native.color
+                                    }
+                                }
+                            }
+                        }
+                        ExtraText {
+                            objectName: "pluginAbout"
+                            color: ui.muted
+                            text: listed.matty ? qsTr("Matty’s companion on your server: live streams, clips, plans, voice channels, awards and push notifications.")
+                                               : qsTr("Standard integrations")
+                        }
+                    }
                 }
             }
         }
