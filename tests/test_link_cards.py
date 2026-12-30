@@ -56,6 +56,13 @@ class LinkCards(unittest.TestCase):
         self.assertEqual(link_card([embed("https://youtube.com/shorts/" + YID)])["kind"], "Shorts")
         playlist = "https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
         self.assertEqual(link_card([embed(playlist + "&si=private")])["url"], playlist)
+        # Two names under "embed" are as long as a video's.
+        player = playlist.replace("music.", "").replace("/playlist?", "/embed/videoseries?")
+        card = link_card([embed(player)])
+        self.assertEqual((card["url"], card["kind"]), (playlist.replace("music.", "www."), "Playlist"))
+        self.assertFalse(
+            link_card([embed("https://www.youtube.com/embed/live_stream?channel=UC1")]).get("provider")
+        )
 
     def test_spotify_labels(self):
         card = link_card(

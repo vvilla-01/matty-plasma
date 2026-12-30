@@ -698,7 +698,7 @@ class Workspace(unittest.TestCase):
                 client.linkRequest.emit("https://example.invalid/path")
                 QTest.qWait(350)
                 self.press("Right", "OK")
-                launch.assert_called_once_with("https://example.invalid/path")
+                launch.assert_called_once_with("https://example.invalid/path", "Browser")
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 

@@ -44,7 +44,7 @@ xdg-mime default freetube.desktop x-scheme-handler/https x-scheme-handler/http
 xdg-mime query default x-scheme-handler/https
 ```
 
-[FreeTube reads a URL from its launch arguments](https://github.com/FreeTubeApp/FreeTube/blob/development/src/main/index.js). Check with a public video in the media qube before sending private links. Matty passes the full web URL to Qubes, including any query string. It never runs a remote command to start a specific application. Same-server chat navigation remains internal. External links bypass the local VacuumTube, Spotify and Twitch players while routing is enabled.
+[FreeTube reads a URL from its launch arguments](https://github.com/FreeTubeApp/FreeTube/blob/development/src/main/index.js). Check with a public video in the media qube before sending private links. Matty passes the full web URL to Qubes, including any query string. It never runs a remote command to start a specific application. Same-server chat navigation remains internal. External links bypass the local VacuumTube, OpenTubeX, FreeTube, Spotify and Twitch players while routing is enabled.
 
 ### Open a document offline
 

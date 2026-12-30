@@ -369,13 +369,16 @@ def _media_link(parts):
         ident = path[0]
     elif host in ("youtu.be", "www.youtu.be"):
         return None
-    elif path == ["playlist"]:
+    elif path in (["playlist"], ["embed", "videoseries"]):
         ident = query.get("list", [""])[0]
         if re.fullmatch(r"[0-9A-Za-z_-]{13,64}", ident):
             return "YouTube", "Playlist", site + "/playlist?list=" + ident
         return None
     elif path == ["watch"]:
         ident = query.get("v", [""])[0]
+    elif path == ["embed", "live_stream"]:
+        # Whatever a channel sends now. It has the length of a video's name.
+        return None
     elif len(path) == 2 and path[0] in ("live", "shorts", "v", "embed"):
         ident = path[1]
         kind = {"live": "Live", "shorts": "Shorts"}.get(path[0], kind)

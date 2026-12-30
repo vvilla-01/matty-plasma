@@ -36,6 +36,7 @@ class Client(QObject):
         self.template = self.isDemo = False
         self.settings = dict(embedTwitch=True, disposableLinks=False)
         self.openLink = Mock()
+        self.openLinkIn = Mock()
         self._schedule_trim = Mock()
         api = SimpleNamespace(
             base=SITE, token="secret", my_id="user", offline=False, demo=False, epoch=1, request=Mock()
@@ -392,7 +393,7 @@ class TwitchTests(unittest.TestCase):
         self.c._active = None
         finished(True, "")
         self.assertFalse(self.t.active)
-        self.c.openLink.assert_called_once_with(OUTSIDE)
+        self.c.openLinkIn.assert_called_once_with(OUTSIDE, "Browser")
 
     def test_mute_state_comes_from_the_player(self):
         self.t.toggleMute()
@@ -477,7 +478,8 @@ class TwitchTests(unittest.TestCase):
     def test_external_and_disposable_link_switch(self):
         self.watch()(ANSWER, "", 200, {})
         self.process.call_args.args[1](True, "")
-        self.c.openLink.assert_called_once_with(OUTSIDE)
+        self.c.openLinkIn.assert_called_once_with(OUTSIDE, "Browser")
+        self.c.openLink.assert_not_called()
         self.watch()(ANSWER, "", 200, {})
         self.c.settings["disposableLinks"] = True
         self.c.prefs.emit()

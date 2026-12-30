@@ -127,7 +127,7 @@ def check(win, client, video):
 
     with (
         patch.object(client, "_demo", False),
-        patch.dict(client._settings, confirmLinks=True, disposableLinks=False, useVacuumTube=True),
+        patch.dict(client._settings, confirmLinks=True, disposableLinks=False, youTubeApp="VacuumTube"),
         patch.object(vacuumtube.player, "_request", broker),
         patch("matty.client.QDesktopServices.openUrl") as browser,
     ):
