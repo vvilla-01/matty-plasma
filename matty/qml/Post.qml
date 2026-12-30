@@ -233,13 +233,17 @@ Item {
                     Layout.fillWidth: true
                     Rectangle { implicitWidth: 3*row.u; Layout.fillHeight: true; color: ui.accent }
                     C.Label {
+                        objectName: "replyTo-"+row.post.id
                         Layout.fillWidth: true
                         text: row.post.replyTo || qsTr("View original message")
                         textFormat: Text.PlainText
                         font.pixelSize: (row.tv ? 15 : 13)*row.u; color: ui.muted
+                        // Quoted words are not repeated in the message below.
+                        wrapMode: row.post.quotedPost ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: row.post.quotedPost ? 3 : 1
                         elide: Text.ElideRight
                     }
-                    TapHandler { onTapped: client.thread(row.post.root_id) }
+                    TapHandler { onTapped: client.thread(row.post.root_id,row.post.quotedPost || "") }
                 }
                 Repeater {
                     // Retain editors across recycled rows. A list of JS

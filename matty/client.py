@@ -50,6 +50,7 @@ from .picture_encoding import avif_ready
 from .plugin import looks_like_token
 from .preload import LoadAhead, merge_changes, watermark
 from .qubes import QubeOpener
+from .quotes import Quotes, excerpt, said, split
 from .reading import ReadingPosition, counts_for, system_notice
 from .recent import RecentPages
 from .sample import sample
@@ -66,6 +67,7 @@ API = "/api/v4"
 MAP = "QVariantMap"
 LIST = "QVariantList"
 PRESENCE = ("online", "away", "dnd", "offline")
+THREAD_FIELDS = ("id", "root_id", "channel_id", "user_id", "create_at", "message")
 
 
 def prop(key, t, signal):
@@ -606,6 +608,7 @@ class Client(QObject):
         self._demo_pins = []
         self._demo_favorite = ""
         self.history = None
+        self._forget_threads()
         self._cursor = 0
         self._retry_step = 0
         self.flagged = set()
@@ -1884,6 +1887,7 @@ class Client(QObject):
         self._channelInfo, self._channelBusy = {}, False
         self._destination = destination
         self.raw = {}
+        self._forget_threads()
         self._html = {}
         self._loading = False
         self._search = object()
@@ -2119,7 +2123,7 @@ class Client(QObject):
             updated = row.copy()
             decorate_people(updated, self.users)
             if not row.get("localOnly"):
-                self._decorate_thread(updated)
+                self._name_thread(updated)
             if updated != row:
                 if posts is None:
                     posts = self._posts.copy()
@@ -2318,6 +2322,7 @@ class Client(QObject):
         self._channel, self._channelInfo = {}, {}
         self._channelBusy = self._loading = False
         self._members, self._memberIds, self._posts, self.raw = [], [], [], {}
+        self._forget_threads()
         self._html = {}
         self._reading = ReadingPosition()
         self.timeline.emit()
@@ -2401,8 +2406,9 @@ class Client(QObject):
         self._open(cid)
 
     @Slot(str)
-    def thread(self, root):
-        self._open(self._channelId, root)
+    @Slot(str, str)
+    def thread(self, root, post=""):
+        self._open(self._channelId, root, post)
 
     def _open(self, cid, root="", focus=""):
         if not cid:
@@ -2411,7 +2417,7 @@ class Client(QObject):
         # page is only a placeholder until the normal full refresh returns.
         warm = self._signedIn and self._online and not (self.history or self._demo or self.api.offline)
         if warm and self._fresh_page and self._channelId and not self._rootId:
-            self._recent_pages.remember(self._channelId, self._posts, self.raw)
+            self._recent_pages.remember(self._channelId, self._posts, self.raw, self._context)
         self._fresh_page = False
         self._gen += 1
         gen = self._gen
@@ -2437,6 +2443,7 @@ class Client(QObject):
         self._typing = ""
         self._posts = []
         self.raw = {}
+        self._forget_threads()
         self._html = {}
         self._reached_start = False
         self._has_previous = False
@@ -2478,7 +2485,7 @@ class Client(QObject):
             elif warm and not root and any(row["id"] == cid for row in self._channels):
                 recent = self._recent_pages.get(cid)
                 if recent:
-                    self.raw, self._html = recent
+                    self.raw, self._html, self._context = recent
                     self._render()
             if different or not self._members:
                 self._loadMembers(cid)
@@ -2633,6 +2640,7 @@ class Client(QObject):
                     self._drop_history(cid)
                     self._cursor = 0
                     self.raw.clear()
+                    self._forget_threads()
                     self._render()
                 elif since and status in (400, 422):
                     self._cursor = 0
@@ -2687,6 +2695,13 @@ class Client(QObject):
                             fresh[parent] = self._with_reply(fresh[parent], fresh[pid])
             for post in posts:
                 self.outbox.acknowledge(post)
+            if not root:
+                if not (before or since):
+                    self._context, self._whole_threads = {}, set()
+                self._keep_threads(records)
+                if not since:
+                    # Mattermost sends the whole thread with a reply.
+                    self._whole_threads.update(p.get("root_id") or p["id"] for p in posts)
             if before:
                 # Overlapping rows retain their current socket data. Only
                 # decorate new rows and replies whose parent just appeared.
@@ -2726,6 +2741,7 @@ class Client(QObject):
                 )
                 if not root:
                     self._cache(cid, self.raw.values())
+                    self._complete_replies()
                 if not ahead:
                     self.markViewed()
                 if (
@@ -2753,15 +2769,72 @@ class Client(QObject):
             )
             self.req("GET", path, got)
 
-    def _decorate_thread(self, row):
-        root = row.get("root_id")
-        if root and not self._rootId and conv.valid_id(root):
-            parent = self.raw.get(root)
-            row["replyTo"] = ""
-            if parent and not parent.get("delete_at") and parent.get("channel_id") == self._channelId:
-                author = display(self.users.get(parent.get("user_id"), {}))
-                excerpt = " ".join((parent.get("message") or "")[:200].split())
-                row["replyTo"] = f"{author} · {excerpt}" if excerpt else author
+    def _forget_threads(self):
+        # Posts outside the loaded window of a conversation whose replies are in it. Never rows.
+        self._context = {}
+        self._whole_threads = set()
+        self._deleted = set()
+        self._quotes = Quotes()
+
+    def _keep_threads(self, records):
+        """Keep what replies can stand under, from posts that came along with them."""
+        gone = {pid for pid, p in records.items() if isinstance(p, dict) and p.get("delete_at")}
+        self._deleted |= gone
+        for pid in gone:
+            self._context.pop(pid, None)
+        for pid, p in records.items():
+            # An answer sent before a deletion can come after it.
+            if isinstance(p, dict) and pid not in self._deleted and p.get("id") == pid:
+                self._context[pid] = {key: p.get(key) for key in THREAD_FIELDS}
+
+    def _complete_replies(self):
+        """Ask for what the lines above the replies lack: threads that did not come along, and names."""
+        if self._rootId or self._demo or self._page_request is not None:
+            return
+        gen = self._gen
+        rows = [row for row in reversed(self._posts) if "replyWords" in row]
+        self._fetchUsers([row["replyWriter"] for row in rows])
+        missing = dict.fromkeys(row["root_id"] for row in rows if not row["replyTo"])
+        for root in [root for root in missing if root not in self._whole_threads][:20]:
+            self._whole_threads.add(root)
+
+            def got(data, error, status=0, *_, root=root):
+                if gen != self._gen:
+                    return
+                if error:
+                    if not status:
+                        self._whole_threads.discard(root)
+                    return
+                self._keep_threads(data.get("posts") or {})
+                self._render()
+                self._fetchUsers([row["replyWriter"] for row in self._posts if "replyWords" in row])
+
+            self.req("GET", f"/posts/{root}/thread", got)
+
+    def _answered(self, post):
+        """What a reply in the main chat stands under: the words it quotes, or else the first post."""
+        root = post.get("root_id")
+        if not root or self._rootId or not conv.valid_id(root):
+            return {}
+        if split(said(post)):
+            quoted, certain, words, below = self._quotes.source(post)
+        else:
+            quoted, certain, words, below = self.raw.get(root) or self._context.get(root), True, "", None
+        if not quoted or quoted.get("delete_at") or quoted.get("channel_id") != self._channelId:
+            # The words of a quote stay in the message if nobody here wrote them.
+            return {"replyWriter": "", "replyWords": "", "quotedPost": "", "ownWords": None}
+        return {
+            "replyWriter": quoted.get("user_id") or "" if certain else "",
+            "replyWords": excerpt(words or said(quoted)),
+            "quotedPost": quoted["id"] if words else "",
+            "ownWords": below,
+        }
+
+    def _name_thread(self, row):
+        """Add the current names and faces of the people in the thread of a row."""
+        if "replyWords" in row:
+            writer = row["replyWriter"] and display(self.users.get(row["replyWriter"], {}))
+            row["replyTo"] = " · ".join(filter(None, (writer, row["replyWords"])))
         if row.get("reply_count") and not self._rootId:
             # Status updates can mutate the directory in place. Keep the
             # previous model's faces independent until dataChanged is sent.
@@ -2782,14 +2855,24 @@ class Client(QObject):
             items = [p for p in items if not p.get("root_id")]
         out = []
         rendered = {}
+        self._quotes.read({**self._context, **self.raw}.values())
         divider = False
         for p in items:
             text = p.get("message") or ""
+            answered = self._answered(p)
             cached = prior.get(p["id"])
-            if cached is not None and p["id"] not in changed and p.get("root_id") not in changed:
+            if (
+                cached is not None
+                and p["id"] not in changed
+                and p.get("root_id") not in changed
+                and cached.get("ownWords") == answered.get("ownWords")
+            ):
                 # A shallow copy keeps the previous Qt model snapshot intact
                 # while the divider and author grouping are recomputed below.
                 row = cached.copy()
+                if answered:
+                    row.update(answered)
+                    self._name_thread(row)
             else:
                 try:
                     row = decorate(
@@ -2799,6 +2882,7 @@ class Client(QObject):
                         self._html.get(text),
                         self._custom,
                         link_previews=previews,
+                        own_words=answered.get("ownWords"),
                     )
                 except (AttributeError, KeyError, TypeError, ValueError):
                     # One strange post must not hide all the others.
@@ -2807,7 +2891,8 @@ class Client(QObject):
                 row["localOnly"] = False
                 if row.get("clip") or row.get("plan"):
                     row["shareOwner"] = self.plugin.shareOwner
-                self._decorate_thread(row)
+                row.update(answered)
+                self._name_thread(row)
             if text:
                 rendered[text] = row["body"]
             row["newDivider"] = bool(
@@ -3274,6 +3359,8 @@ class Client(QObject):
             self.raw = {
                 key: post for key, post in self.raw.items() if key != pid and post.get("root_id") != pid
             }
+            self._deleted.add(pid)
+            self._context.pop(pid, None)
             if self._demo:
                 self._demoPosts[self._channelId] = [
                     v
@@ -3295,6 +3382,8 @@ class Client(QObject):
         if new and p.get("root_id"):
             changed.add(p["root_id"])
         self._render(pid if new else "", changed=changed)
+        if new and p.get("root_id"):
+            self._complete_replies()
         if self._rootId and self.history:
             self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
