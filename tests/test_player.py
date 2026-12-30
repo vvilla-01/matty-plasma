@@ -1,6 +1,10 @@
 """Playback lifecycle, visibility and input. No network or audio devices are required."""
 
 import os
+import shutil
+import subprocess
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -8,7 +12,7 @@ from unittest.mock import Mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QUrl
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQml import QQmlApplicationEngine
@@ -17,6 +21,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.network import Transport
+from matty.pictures import PreviewProvider
 from matty.plugin import BASE, CLIPS, Plugin
 
 QML = Path(__file__).resolve().parents[1] / "matty" / "qml"
@@ -103,8 +108,10 @@ class PlayerTests(unittest.TestCase):
         self.assertFalse(self.player.error or self.player.title)
         self.api.request.assert_not_called()
 
-    def player_engine(self):
+    def player_engine(self, pictures=None):
         engine = QQmlApplicationEngine()
+        if pictures:
+            engine.addImageProvider("matty-preview", pictures)
         engine.rootContext().setContextProperty("plugin", self.plugin)
         engine.loadData(
             b"""
@@ -211,6 +218,74 @@ class PlayerTests(unittest.TestCase):
             self.assertTrue(controls.property("visible") and controls.property("enabled"))
             self.assertFalse(idle.property("running"))
             self.assertTrue(self.player.active and sink.videoFrame().isValid())
+        finally:
+            self.plugin.reset()
+            window.close()
+            engine.deleteLater()
+            self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Making a clip requires ffmpeg")
+    def test_a_clip_that_ended_shows_its_picture_until_it_plays_again(self):
+        movie = Path(self.enterContext(tempfile.TemporaryDirectory())) / "clip.mp4"
+        scenes = "color=red:s=160x90:r=10:d=1[a];color=black:s=160x90:r=10:d=0.5[b];[a][b]concat"
+        command = ["ffmpeg", "-v", "error", "-filter_complex", scenes, "-c:v", "libvpx-vp9", str(movie)]
+        subprocess.run(command, check=True, timeout=10)
+        green = QImage(64, 36, QImage.Format_RGB32)
+        green.fill(Qt.green)
+        thumb = QBuffer()
+        thumb.open(QIODevice.WriteOnly)
+        green.save(thumb, "PNG")
+        self.plugin.show_pictures(gallery := PreviewProvider())
+        self.addCleanup(gallery.clear)
+        engine = self.player_engine(gallery)
+        window = engine.rootObjects()[0]
+        cover = window.findChild(QObject, "clipEndPicture")
+
+        def middle():
+            return window.grabWindow().pixelColor(window.width() // 2, window.height() // 3)
+
+        def until(condition):
+            end = time.monotonic() + 8
+            while not condition():
+                self.assertLess(time.monotonic(), end, self.player.error)
+                QTest.qWait(15)
+
+        try:
+            next(c for c in self.plugin._clips if c["id"] == "one")["thumb"] = "v1"
+            self.plugin.playClip("one")
+            picture, clip = (call.args for call in self.api.request.call_args_list)
+            self.assertEqual(picture[1], BASE + "/clips/thumb?id=one&v=v1")
+            clip[2](movie.read_bytes(), "", 200, {})
+            picture[2](bytes(thumb.data()), "", 200, {})
+            until(lambda: middle().red() > 200 and self.player.poster)
+            self.assertFalse(cover.property("visible"))
+            until(lambda: cover.property("opacity") == 1)
+            self.assertTrue(self.player.ended)
+            self.assertGreater(middle().green(), 200)
+            QTest.keyClick(window, Qt.Key_Select)
+            self.assertFalse(self.player.ended)
+            self.assertTrue(cover.property("visible"))  # Still, or its black end would flash up.
+            until(lambda: not cover.property("visible"))
+            self.assertGreater(middle().red(), 200)
+            until(lambda: cover.property("opacity") == 1)
+            # Another server's page lets go of its pictures. The clip goes on with its own.
+            self.plugin._cache.clear()
+            gallery.clear()
+            self.plugin.imagesChanged.emit()
+            self.assertGreater(middle().green(), 200)
+            self.assertEqual(self.api.request.call_count, 2)
+            self.player.stop()
+            self.assertFalse(self.player.poster or cover.property("visible"))
+            # The server has no thumbnail of a new clip yet, so it is the picture the clip starts with.
+            next(c for c in self.plugin._clips if c["id"] == "one")["thumb"] = ""
+            self.plugin.playClip("one")
+            clip = self.api.request.call_args.args
+            self.assertNotIn("/thumb", clip[1])
+            clip[2](movie.read_bytes(), "", 200, {})
+            until(lambda: cover.property("opacity") == 1)
+            self.assertGreater(middle().red(), 200)
+            self.player.stop()
+            self.assertFalse(self.player.poster or cover.property("visible"))
         finally:
             self.plugin.reset()
             window.close()

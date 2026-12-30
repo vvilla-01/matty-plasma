@@ -6,6 +6,9 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 - A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
 - **Quote** puts the quote on lines of its own with a blank line below. Before, the answer became part of the quote.
+- When a system admin has a password made for somebody, it has 43 characters, with extended ones such as Æ and ¶ among them, and at least 300 bits of entropy. Before, it had 16 characters and under 100 bits, unless the server asked for longer ones.
+- The on-screen keyboard on Bigscreen has accented letters and the other characters of extended ASCII. See [the guide](guide.md#hp-media-center-number-pad).
+- Pictures, GIFs, videos and covers in the chat and in the GIF picker have a small mark in their corner that says which way they came: a faint shield for what your server handed out, a yellow triangle for what came straight from another site. See [the guide](guide.md#the-mark-on-a-picture).
 
 ## Changes in 0.44.0
 

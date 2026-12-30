@@ -96,6 +96,8 @@ STILL_LIMIT = 2 * MIB
 INDEX_LIMIT = MIB // 2
 IMAGE_BUDGETS = (40 * MIB, 16 * MIB)
 MINIATURES = 1024
+# More than there are pictures kept in memory.
+STRAIGHT = 4096
 # Moving pictures of other sites: loaded from there, through Mattermost's image
 # proxy, or only as the copy that Matty Plugin keeps. A result of the GIF search
 # comes the first or the second way, or as Matty Plugin passes it on without keeping it.
@@ -266,6 +268,9 @@ class Media(QObject):
             client._ahead.writer = WeakMethod(self._enqueue)
         self.pending = set()
         self.unpreviewed = set()
+        # Pictures that came straight from another site, which saw this computer's address. Every
+        # other one came from the signed-in server.
+        self.straight = OrderedDict()
         self.external = set()
         self.external_epoch = 0
         self.cover_replies = set()
@@ -321,6 +326,7 @@ class Media(QObject):
         self._usage = [0, 0]
         self.pending.clear()
         self.unpreviewed.clear()
+        self.straight.clear()
         self.stills.clear()
         self.no_still.clear()
         self.still_key = ""
@@ -500,6 +506,7 @@ class Media(QObject):
         url = key.removeprefix("cover:")
         epoch = self.cover_epoch
         self.pending.add(key)
+        self.straight.pop(key, None)
 
         def got(data, error, status=0, headers=None):
             if epoch != self.cover_epoch:
@@ -537,6 +544,11 @@ class Media(QObject):
             else:
                 self.pending.discard(key)
 
+        def straight(data, error, status=0):
+            if epoch == self.cover_epoch and not error:
+                self._came_straight(key)
+            got(data, error, status)
+
         # Never the encrypted attachment store. Without an image proxy the
         # site gets a request of its own, with nothing from the signed-in server.
         def load():
@@ -545,7 +557,7 @@ class Media(QObject):
                     self.client.req("GET", "/image?" + urlencode({"url": url}), got, raw=True, media=True)
                 )
             else:
-                self._watch_cover(self._anonymous(url, got))
+                self._watch_cover(self._anonymous(url, straight))
 
         if self._keeps_copy(url):
             self._watch_cover(self.client.plugin.picture(url, answered))
@@ -673,10 +685,13 @@ class Media(QObject):
         else:
             request = anonymous_request(url)
             reply = self.http.get(request)
+            session, epoch = self.session, self.external_epoch
 
             def done():
                 status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
                 ok = status == 200 and not reply.error().value and not reply.property("oversize")
+                if ok and (session, epoch) == (self.session, self.external_epoch):
+                    self._came_straight(key)
                 got(bytes(reply.readAll()) if ok else None, "" if ok else "GIF unavailable.")
                 reply.deleteLater()
 
@@ -724,6 +739,26 @@ class Media(QObject):
     def holds(self, key):
         """Whether showing this picture needs no request."""
         return key in self.cache or key in self.miniatures
+
+    def _came_straight(self, key):
+        self.straight[key] = None
+        self.straight.move_to_end(key)
+        if len(self.straight) > STRAIGHT:
+            self.straight.popitem(last=False)
+
+    @Slot(str, result=str)
+    def way(self, key):
+        """How a picture that is shown came to this computer, for the mark in its corner.
+
+        "server" when the signed-in server handed it out: a file on it, or another site's picture
+        through its image proxy, from the copies that Matty Plugin keeps or through its GIF search.
+        "site" when it was loaded from that site itself. It says what happened, not what the
+        settings are now.
+        """
+        if key not in self.straight:
+            return "server" if key else ""
+        self.straight.move_to_end(key)
+        return "site"
 
     def _drop(self, key):
         self.cache.pop(key, None)
@@ -835,6 +870,7 @@ class Media(QObject):
         ):
             return ""
         self.pending.add(key)
+        self.straight.pop(key, None)
         session = self.session
         epoch = self.external_epoch
 
