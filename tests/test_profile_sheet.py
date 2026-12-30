@@ -1,6 +1,8 @@
 import os
 import tempfile
+import time
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
 from matty.config import Config
+from matty.extras import custom_status
 from matty.files import desktop_files
 from matty.looks import rank
 
@@ -490,6 +493,60 @@ class ProfileSheet(unittest.TestCase):
             self.assertTrue(self.shown("profileSheet"))
 
         self.run_window(probe)
+
+    def test_a_status_ends_when_it_was_asked_to(self):
+        # What Mattermost takes, next to an end that is still to come. No word at all is a status that stays.
+        words = ["30 minutes", "1 hour", "4 hours", "Today", "This week", "Never"]
+        taken = ["thirty_minutes", "one_hour", "four_hours", "today", "this_week", ""]
+
+        def sent():
+            self.qml(
+                "extras.setStatus('dat_boyo', 'Dat boyo..', extraUI.durations[this.currentIndex])", self.box
+            )
+            call = self.client.api.request.call_args
+            self.assertEqual(call.args[:2], ("PUT", "/api/v4/users/me/status/custom"))
+            self.client.extras._set(saving=False)
+            body = call.args[3]
+            self.assertEqual((body["emoji"], body["text"]), ("dat_boyo", "Dat boyo.."))
+            end = body.get("expires_at")
+            if end:
+                self.assertGreater(datetime.fromisoformat(end).timestamp(), time.time() - 1)
+            return body["duration"], bool(end)
+
+        def opened(status):
+            self.client.extras._set(custom=custom_status({"props": {"customStatus": status}}))
+            self.qml("extraUI.editStatus()")
+            QTest.qWait(300)
+            return self.box.property("currentText")
+
+        def common(bigscreen):
+            self.box = self.child("statusExpiry")
+            self.show(self.client.myId)
+            self.assertEqual(opened(None), "Today")
+            self.assertEqual(self.box.property("visible"), not bigscreen)
+            for said, word in zip(words, taken):
+                self.assertEqual(opened({"text": "Away", "duration": word}), said)
+            # One with a date of its own, from the web.
+            self.assertEqual(opened({"text": "Away", "duration": "date_and_time"}), "Today")
+
+        def desktop():
+            common(False)
+            for i, word in enumerate(taken):
+                self.box.setProperty("currentIndex", i)
+                self.assertEqual(sent(), (word, bool(word)))
+
+        def remote():
+            common(True)
+            step = self.child("statusExpiryNextButton")
+            step.forceActiveFocus()
+            for i in (4, 5, 0, 1, 2, 3):
+                QTest.keyClick(self.win, Qt.Key_Select if i % 2 else Qt.Key_Return)
+                QTest.qWait(60)
+                self.assertEqual((step.property("text"), step.hasActiveFocus()), (words[i], True))
+                self.assertEqual(sent(), (taken[i], bool(taken[i])))
+
+        self.run_window(desktop)
+        self.run_window(remote, "Bigscreen")
 
     def test_the_remote_reaches_what_is_under_the_last_action(self):
         def probe():
