@@ -116,7 +116,7 @@ C.Dialog {
                 required property string modelData
                 readonly property string zone: modelData || picker.hours.zone
                 readonly property var there: picker.hours.place(zone)
-                readonly property string name: modelData ? there.name : qsTr("Same as your hours")
+                readonly property string name: modelData ? there.name : qsTr("Same as your free times")
                 readonly property string where: !modelData ? there.name :
                     modelData === picker.hours.here ? qsTr("This device") : there.region
                 readonly property bool lit: picker.tv && list.activeFocus && ListView.isCurrentItem

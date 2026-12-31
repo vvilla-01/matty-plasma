@@ -9,7 +9,7 @@ Dialog {
     property int preferred: 480
     // Keep wrapping independent of scrollbar visibility. Otherwise a taller
     // form can make its own width oscillate during Qt's layout pass.
-    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - (flush ? edge : Math.ceil(20 * ui.scale)))
+    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - (flush ? 2*edge : Math.ceil(20 * ui.scale)))
     // No title bar, the content from edge to edge, and on the desktop no
     // button at the foot: the sheet brings a way to close of its own there.
     property bool bare: false
@@ -25,20 +25,32 @@ Dialog {
     property string error: ""
     // Why it can't be submitted yet. Beside the buttons where there is room, so that nothing moves.
     property string hint: ""
+    property bool roomy: !client.bigscreen
+    // The button that submits is filled on the desktop as well.
+    property bool filled: false
+    // Where a remote or the arrow keys come from to the buttons, and go back to. Past the buttons is nothing.
+    property Item above: null
+    // The button that they come to: the way on, or the way out while there is none.
+    readonly property Item ahead: submit.visible && submit.enabled ? submit.item : dismiss.item
     // A sheet with its own remote navigation can include the footer in
     // that navigation. Other forms keep their default close/cancel button.
     property Item initialFocus: null
+    // From the Tab key or a remote it has a ring. Without one, nothing looks chosen to somebody with a mouse.
+    property int arrival: bare && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason
     property Component tvClose: null
     readonly property Item tvCloseButton: customClose.item
     signal submitted()
     parent: Overlay.overlay
+    // Plasma's dialog centers itself on half a pixel, which takes the edge off the buttons in it.
+    anchors.centerIn: null
     x: Math.round(((parent?.width || 0) - width) / 2)
     y: Math.round(((parent?.height || 0) - height) / 2)
     width: Math.min((client.bigscreen ? Math.max(600,preferred) : preferred) * ui.scale, (parent?.width || 1000) - 30)
     height: Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
     padding: bare ? 0 : edge
-    rightPadding: flush ? 0 : padding
+    leftPadding: flush ? 0 : padding
+    rightPadding: leftPadding
     modal: true
     focus: true
     // A press beside it while the desktop's file dialog is open only brings Matty forward.
@@ -49,9 +61,11 @@ Dialog {
     onAboutToShow: submit.focus = false
     onOpened: {
         view.contentItem.contentY = 0
-        if (initialFocus?.visible && initialFocus.enabled)
-            initialFocus.forceActiveFocus(bare && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason)
-        else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
+        if (initialFocus?.visible && initialFocus.enabled) {
+            initialFocus.forceActiveFocus(arrival)
+            // It can have had the focus again before this, and then nothing would bring it into view.
+            reveal(initialFocus)
+        } else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
         else if (dismiss.visible && !submit.item?.activeFocus) dismiss.takeFocus()
     }
     function reveal(item) {
@@ -94,13 +108,14 @@ Dialog {
         contentHeight: body.implicitHeight
         implicitHeight: body.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical.policy: !customClose.active && contentHeight > availableHeight + 1
+        ScrollBar.vertical.policy: !narrowBar && contentHeight > availableHeight + 1
                                      ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
-        // Keep the profile indicator outside the scrolling content and focus chain.
+        // Keep the indicator of a television outside the scrolling content and focus chain.
+        readonly property bool narrowBar: customClose.active || sheet.flush && client.bigscreen
         Rectangle {
             parent: view
-            visible: customClose.active && view.contentHeight > view.availableHeight + 1
+            visible: view.narrowBar && view.contentHeight > view.availableHeight + 1
             anchors.right: parent.right
             anchors.rightMargin: sheet.bare ? Math.round(6 * ui.scale) : 0
             y: sheet.bare ? Math.round(18 * ui.scale) : 0
@@ -134,6 +149,7 @@ Dialog {
         ColumnLayout {
             id: body
             spacing: Math.round(10 * ui.scale)
+            x: sheet.flush && !sheet.bare ? sheet.edge : 0
             width: sheet.bodyWidth
         }
         // Keep the keyboard and remote focus inside the visible part of a long form.
@@ -153,7 +169,7 @@ Dialog {
             Layout.rightMargin: sheet.edge
             Layout.topMargin: sheet.bare ? 8 : 0
             Layout.bottomMargin: buttons.visible ? 0 : sheet.edge
-            text: sheet.error || (client.bigscreen ? sheet.hint : "")
+            text: sheet.error || (sheet.roomy ? "" : sheet.hint)
             color: sheet.error ? Kirigami.Theme.negativeTextColor : ui.muted
         }
         RowLayout {
@@ -164,6 +180,14 @@ Dialog {
             Layout.rightMargin: sheet.edge
             Layout.topMargin: sheet.bare ? Math.round(10 * ui.scale) : 0
             Layout.bottomMargin: sheet.bare ? Math.round(14 * ui.scale) : sheet.edge
+            // The arrow keys of a keyboard. A remote's come to the buttons themselves.
+            Keys.onPressed: event => {
+                const to = event.key === Qt.Key_Up ? dismiss.tvUp : event.key === Qt.Key_Left ? dismiss.item :
+                           event.key === Qt.Key_Right ? sheet.ahead : null
+                if (!sheet.above || !to) return
+                to.forceActiveFocus(Qt.TabFocusReason)
+                event.accepted = true
+            }
             BusyIndicator {
                 visible: running
                 running: sheet.busy
@@ -173,7 +197,7 @@ Dialog {
             ExtraText {
                 objectName: "sheetHint"
                 visible: !customClose.active
-                text: client.bigscreen ? "" : sheet.hint
+                text: sheet.roomy ? sheet.hint : ""
                 color: ui.muted
             }
             Loader {
@@ -185,17 +209,26 @@ Dialog {
             }
             AdaptiveButton {
                 id: dismiss
+                objectName: sheet.filled ? "sheetDismiss" : ""
                 visible: !customClose.active
-                Layout.fillWidth: client.bigscreen
+                Layout.fillWidth: !sheet.roomy
                 title: sheet.primary ? qsTr("Cancel") : qsTr("Close")
-                tvRight: submit.visible && submit.enabled ? submit.item : null
+                tvUp: sheet.above?.visible ? sheet.above : null
+                tvDown: sheet.above ? item : null
+                tvLeft: tvDown
+                tvRight: submit.visible && submit.enabled ? submit.item : tvDown
                 enabled: !sheet.busy
                 onTriggered: sheet.reject()
             }
             AdaptiveButton {
                 id: submit
+                objectName: sheet.filled ? "sheetSubmit" : ""
+                filled: sheet.filled
                 tvLeft: dismiss.item
-                Layout.fillWidth: client.bigscreen
+                tvUp: dismiss.tvUp
+                tvDown: sheet.above ? item : null
+                tvRight: tvDown
+                Layout.fillWidth: !sheet.roomy
                 Layout.maximumWidth: sheet.width * 0.6
                 visible: !!sheet.primary
                 enabled: !sheet.busy && sheet.canSubmit

@@ -2,6 +2,9 @@
 
 import time
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from .free_week import DAY, HOUR, WEEK, week_of
 
 
 def sample(client):
@@ -84,7 +87,7 @@ def sample(client):
 
 
 class SampleHours:
-    """What a server would answer about work hours, for a week that repeats. Nothing of it is saved."""
+    """What a server would answer about free times, for a week that repeats. Nothing of it is saved."""
 
     PEOPLE = {"finn": "Finn Ross", "mara": "Mara Chen", "sofia": "Sofia Vale", "zara": "Zara Khan"}
     # Who isn't free in the evening, by day of the week from Monday. All of them are on Wednesday.
@@ -134,11 +137,20 @@ class SampleHours:
         enough = 2 * len(start["out"]) <= len(people)
         return row | ({"best": start} if enough and start["start"] > time.time() * 1000 else {})
 
+    def _free(self, start):
+        """Whether the reader is, for the two hours that a stream takes."""
+        there = start.astimezone(ZoneInfo(self.kept["zone"]))
+        minute = there.isoweekday() % 7 * DAY + there.hour * HOUR + there.minute
+        week = week_of(self.kept["shifts"])
+        return all(week[at % WEEK] for at in range(minute, minute + 2 * HOUR))
+
     def _start(self, start):
         ms = int(start.timestamp() * 1000)
         reader = int(start.utcoffset().total_seconds() // 60)
         out = list(self.OUT[start.weekday()])
         away = [uid for uid in out if uid == "zara"]
+        if self.kept["set"] and not self._free(start):
+            out.append(self.me)
         return {
             "start": ms,
             "from": ms - 3 * 3600000,

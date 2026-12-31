@@ -3,8 +3,8 @@
 from datetime import datetime
 
 COINS = ("streamed", "snooped", "podium", "thumbs", "channel")
-# Matty's official apps: one step each, so one coin.
-APPS = ("android", "plasma")
+# Free times and Matty's official apps are added or opened, or they are not: one step each, so one coin.
+ONE_STEP = ("freetimes", "android", "plasma")
 MAX_ROWS = 64
 MAX_BESIDE = 8
 # The streamers somebody is the biggest fan of who are named before "and 3 more".
@@ -61,7 +61,7 @@ def _by_year(months):
 
 def _coin(family, tier):
     """The coin of an achievement, and the studs that mark the tiers past the last picture."""
-    if family in APPS:
+    if family in ONE_STEP:
         return f"ach_{family}_1", 0
     tier = min(8, max(1, tier))
     studs = tier - 5 if tier >= 7 else 0

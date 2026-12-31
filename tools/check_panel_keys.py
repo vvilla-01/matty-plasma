@@ -115,7 +115,8 @@ def run(*_):
 
     def up_next():
         times = QQmlEngine.contextForObject(window).contextProperty("plugin").freeTimes
-        # The plans come first, and then the calendar, on its best day.
+        # A reader who is not counted is asked first. Then come the plans, and the calendar on its best day.
+        press(Qt.Key_Down, "freeTimesHours")
         press(Qt.Key_Down, "planNew")
         press(Qt.Key_Down, "pluginCard0")
         press(Qt.Key_Down, "pluginCard1")
@@ -138,15 +139,28 @@ def run(*_):
         press(Qt.Key_Back)
         QTest.qWait(300)
         press(Qt.Key_Up, f"freeDay{day - 7}")
+        press(Qt.Key_Up, "pluginCard1")
+        press(Qt.Key_Up, "pluginCard0")
+        press(Qt.Key_Up, "planNew")
         press(Qt.Key_Up, "freeTimesHours")
         press(Qt.Key_Select)
         QTest.qWait(300)
-        press(Qt.Key_Select, "zone0")
-        press(Qt.Key_Down, "zone1")
-        press(Qt.Key_Back, "hoursZone")
-        press(Qt.Key_Back)
-        QTest.qWait(300)
-        check("freeTimesHours")
+        # One evening of the week, and down to the button that saves it.
+        check("week1part0")
+        press(Qt.Key_Right, "week1part1")
+        press(Qt.Key_Right, "week1part2")
+        press(Qt.Key_Select, "week1part2")
+        for day in (2, 3, 4, 5, 6, 0):
+            press(Qt.Key_Down, f"week{day}part2")
+        press(Qt.Key_Down, "sheetSubmitButton")
+        press(Qt.Key_Select)
+        QTest.qWait(400)
+        # The reader is counted now, and the calendar is where the way to their free times is.
+        assert times.mine and times.thanks
+        check(f"freeDay{times.chosen}")
+        while times.chosen > 6:
+            press(Qt.Key_Up)
+        press(Qt.Key_Up, "freeTimesHours")
         press(Qt.Key_Up, "pluginCard1")
         press(Qt.Key_Up, "pluginCard0")
         press(Qt.Key_Up, "planNew")

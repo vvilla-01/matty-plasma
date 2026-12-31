@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 from matty.network import Transport
 from matty.pictures import PreviewProvider
 from matty.plugin import Plugin
-from matty.profile_awards import APPS, COINS, MAX_BESIDE, MAX_ROWS, beside, profile_awards
+from matty.profile_awards import COINS, MAX_BESIDE, MAX_ROWS, ONE_STEP, beside, profile_awards
 
 HERE = Path(__file__).parent
 ART = HERE.parent / "matty" / "awards"
@@ -40,6 +40,7 @@ class Awards(unittest.TestCase):
                 ("Best Clipper", "clip_best", 1, 1),
                 ("Biggest fan of Dave", "fan_biggest", 1, 1),
                 ("On the podium 1 month", "ach_podium_1", 0, 1),
+                ("Added free times", "ach_freetimes_1", 0, 1),
                 ("Official Matty for Android", "ach_android_1", 0, 1),
                 ("Monthly champion", "stream_past_1", 1, 1),
                 ("Monthly runner-up", "stream_past_2", 2, 1),
@@ -53,12 +54,13 @@ class Awards(unittest.TestCase):
                 "25 hours watching",
                 "Achievement",
                 "Achievement",
+                "Achievement",
                 "Jun\u00a02026",
                 "May\u00a02026",
             ],
         )
         self.assertEqual(awards[4]["says"], "Biggest fan of Dave: 25 hours watching")
-        self.assertEqual(awards[7]["says"], "Monthly champion, 1 month: Jun\u00a02026")
+        self.assertEqual(awards[8]["says"], "Monthly champion, 1 month: Jun\u00a02026")
         self.assertEqual(len({a["key"] for a in awards}), len(awards))
 
     def test_months_won_are_one_square_with_their_number(self):
@@ -109,19 +111,21 @@ class Awards(unittest.TestCase):
             for coin in coins:
                 self.assertFalse(QImage(str(ART / f"vn_{coin['art']}.png")).isNull())
 
-    def test_an_official_app_has_one_coin_whatever_the_tier(self):
-        for app in APPS:
+    def test_what_has_one_step_has_one_coin_whatever_the_tier(self):
+        self.assertEqual(ONE_STEP, ("freetimes", "android", "plasma"))
+        for family in ONE_STEP:
             for tier in (1, 2, 8):
-                step = dict(id=app, name="Official Matty", tier=tier)
+                step = dict(id=family, name="Once", tier=tier)
                 coin = profile_awards([dict(kind="achievements", title="Coins", steps=[step])], [], {})[0]
-                self.assertEqual((coin["art"], coin["studs"]), (f"ach_{app}_1", 0))
-                shown = beside([dict(kind="ach", family=app, tier=tier, label="Official Matty")])
-                self.assertEqual((shown[0]["art"], shown[0]["studs"]), (f"ach_{app}_1", 0))
-            self.assertFalse(QImage(str(ART / f"vn_ach_{app}_1.png")).isNull())
+                self.assertEqual((coin["art"], coin["studs"]), (f"ach_{family}_1", 0))
+                shown = beside([dict(kind="ach", family=family, tier=tier, label="Once")])
+                self.assertEqual((shown[0]["art"], shown[0]["studs"]), (f"ach_{family}_1", 0))
+            self.assertFalse(QImage(str(ART / f"vn_ach_{family}_1.png")).isNull())
 
     def test_every_family_a_server_can_have_is_shown(self):
-        # Four of its own, eight channels and the two apps.
-        ids = [*COINS[:4], *(f"ch-{i:012x}" for i in range(8)), *APPS]
+        # Four of its own, eight channels, the free times and the two apps.
+        ids = [*COINS[:4], *(f"ch-{i:012x}" for i in range(8)), *ONE_STEP]
+        self.assertEqual(len(ids), 15)
         steps = [dict(id=name, name=name, tier=1) for name in ids]
         shown = profile_awards([dict(kind="achievements", title="Coins", steps=steps)], [], {})
         self.assertEqual([a["title"] for a in shown], ids)
@@ -162,9 +166,10 @@ class Awards(unittest.TestCase):
             dict(kind="clipper", label="D"),
             dict(kind="fan", label="E"),
             dict(kind="ach", family="podium", tier=1, label="F"),
-            dict(kind="ach", family="android", tier=1, label="G"),
-            dict(kind="past", rank=1, label="H"),
-            dict(kind="past", rank=2, label="I"),
+            dict(kind="ach", family="freetimes", tier=1, label="G"),
+            dict(kind="ach", family="android", tier=1, label="H"),
+            dict(kind="past", rank=1, label="I"),
+            dict(kind="past", rank=2, label="J"),
         ]
         rows = boards()["people"]["u-bob"]["rows"]
         keys = [a["key"] for a in profile_awards(rows, [], {})]
