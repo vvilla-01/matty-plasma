@@ -73,7 +73,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 The TV-only window filter in `matty/tv_pointer.py` clears Qt Quick hover on remote input, idle and mode changes. It never warps the pointer. Test the first pointer entry, movement, stationary events, delayed tooltips, real clicks and desktop mode with `tests/test_tv_pointer.py`. The Activity tests use temporary settings, simulated posts and a loopback server. They cover keyboard and mouse navigation and late responses after the account changes.
 
-The compatibility baselines are Android commit `b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79` and plugin commit `ff118eddd08b92ed3af8d2b3f0a17d75e0286957`, plus the `app-attest-desktop-*` and `access-app-desktop` fixtures of Matty Plugin 4.9. The fixtures in `tests/fixtures/plugin` are those of plugin commit `0058d03ec5130a38b207d758e7d4a468a317634f`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
+The compatibility baselines are Android commit `b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79` and plugin commit `ff118eddd08b92ed3af8d2b3f0a17d75e0286957`, plus the `app-attest-desktop-*` and `access-app-desktop` fixtures of Matty Plugin 4.9. The fixtures in `tests/fixtures/plugin` are those of plugin commit `587138151290e8b2da058b0535568a5b0d8f2f3f`. After changes in either repository, compare the pinned files before deciding what to adopt. Review contract changes and signing certificate changes independently. The check is read-only.
 
 ```sh
 python3 tools/check_companions.py ../matty ../matty-plugin
