@@ -24,6 +24,8 @@ def person(entry):
         "canTake": entry.get("canTake") is True,
         "canReset": entry.get("canReset") is True,
         "why": word(entry.get("why")),
+        # Another stream of theirs, whose token stops working when this one is taken over.
+        "ends": word(entry.get("ends")),
     }
 
 
@@ -44,9 +46,11 @@ def taken(answer, one, product):
     note, problems = "", []
     if count > 0 and one:
         whose = f"{_who(one)}’s" if _who(one) else "their"
-        note = f"{product} looks after {whose} stream now. Nothing changes in their OBS."
+        ends = one["ends"]
+        rest = f"Their other one, {ends}, no longer works." if ends else "Nothing changes in their OBS."
+        note = f"{product} looks after {whose} stream now. {rest}"
     elif count > 0:
-        note = f"{product} looks after {streams(count)} now. Nothing changes in anybody’s OBS."
+        note = f"{product} took over {streams(count)}. Nothing changes in anybody’s OBS."
     elif not failed:
         note = "There was no stream to take over."
     for entry in failed:
@@ -61,8 +65,12 @@ class StreamPeople(QObject):
     changed = Signal()
 
     people = Property("QVariantList", lambda self: self._people, notify=peopleChanged)
-    # How many could be taken over with one press.
-    takeable = Property(int, lambda self: sum(one["canTake"] for one in self._people), notify=peopleChanged)
+    # How many could be taken over with one press: nobody who loses another stream by it.
+    takeable = Property(
+        int,
+        lambda self: sum(one["canTake"] and not one["ends"] for one in self._people),
+        notify=peopleChanged,
+    )
     busy = Property(bool, lambda self: self._busy, notify=changed)
     note = Property(str, lambda self: self._note, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
@@ -94,8 +102,15 @@ class StreamPeople(QObject):
 
         def answered(data, error):
             note, problem = ("", error) if error else done(data if isinstance(data, dict) else {})
+
+            def listed():
+                self._say(note, problem)
+                if not self._people:
+                    # The page went with the list, as when the server makes no tokens any more.
+                    self.blocks.admin.notice.emit(" ".join(filter(None, (note, problem))))
+
             # Said once the list agrees with it. Where that can't be read the old one stays.
-            self.blocks.load(lambda: self._say(note, problem))
+            self.blocks.load(listed)
 
         self.blocks.ask("POST", f"{PATH}/{what}", answered, body)
 
@@ -122,5 +137,11 @@ class StreamPeople(QObject):
         if self._busy or not one or not one["canReset"]:
             return
         have = f"{_who(one)} has" if _who(one) else "They have"
-        note = f"{have} a new bearer token. {product} tells them to put it into OBS."
-        self._post("reset", {"userId": uid}, lambda _: (note, ""))
+
+        def done(answer):
+            told = f"{product} tells them to put it into OBS."
+            if answer.get("told") is False:
+                told = f"They have unlinked their stream, so {product} can’t tell them until they set up streaming again."
+            return f"{have} a new bearer token. {told}", ""
+
+        self._post("reset", {"userId": uid}, done)
