@@ -46,6 +46,12 @@ The list puts mentions first, then direct and group messages, then other unread 
 
 If you're in Settings or another part of Matty, an in-app banner shows a mention for eight seconds. Other messages get a shorter banner. Turn off **Settings → Notifications → Show new message banners inside Matty** to keep just the badges and KDE alerts. Turning off previews hides conversation and server names in the banner and the Home activity summary. The Unread list still identifies the destinations when you open it. Muted channels only appear for mentions.
 
+To see every new message, turn on **Settings → Notifications → Also notify for every message in unmuted channels**. It is off at first. The banner then comes for each of them, also while you read another chat, write or watch a full-window video. One for a mention or direct message only makes way for another of those, so what arrives in other chats meanwhile is only in Unread. While another app is in front, the desktop gets the notification. There each mention and direct message has its own, and other messages share one for each channel, with the newest message.
+
+Behind the clock of **OLED burn-in protection** a banner waits until you are back.
+
+Plasma Bigscreen does not show notifications by itself yet ([KDE bug 522754](https://bugs.kde.org/show_bug.cgi?id=522754)). Over other apps, those from Matty need [Plasma Bigscreen Notifications](https://github.com/vvilla-01/plasma-bigscreen-notifications) or another program that shows them. Matty's own banner needs nothing.
+
 KDE notifications cover mentions and, by default, unmuted direct and group messages. **Open** switches to the original server and conversation. **Reply** and **Mark as read** act there without changing workspaces. Turn previews off to hide the server, sender and message. To keep receiving alerts after closing the window, enable **Keep running in the system tray when closed** in a session with a tray. Desktop notification services vary in which actions they support.
 
 A soft sound tells of each new message. **Settings → Notifications → Sound for** limits it to mentions and direct messages, or turns it off. Muted conversations and the one you are reading stay silent. So does Matty while you are deafened or dictating, and while Plasma's **Do Not Disturb** is on. Plasma turns that on by itself while a full-screen program such as a game is in front, unless you change it in System Settings. When Matty itself is full screen, as on a TV, the sound still plays. Over a video there, only mentions and direct messages are heard.

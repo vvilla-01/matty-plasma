@@ -1134,6 +1134,126 @@ class SessionTests(unittest.TestCase):
         arrives([], mention)
         c.window = None
 
+    def test_every_message_reaches_the_desktop_once_the_setting_is_on(self):
+        self.login()
+        c, notes, gone = self.client, [], []
+        c.serverNotification.connect(lambda *args: notes.append(args))
+        c.dismissAlert.connect(lambda session, post: gone.append(post))
+        account, site = c._active, c.accountName(c.site)
+        front = []
+        c.window = type("Window", (), {"isActive": lambda _: bool(front)})()
+        self.addCleanup(setattr, c, "window", None)
+        post = dict(HELLO, message="Doors at <eight>", create_at=1797000100450)
+        data = {"team_id": "dev", "channel_display_name": "Town Square", "sender_name": "@otto"}
+
+        def arrives(pid, expected, **changes):
+            notes.clear()
+            c._alert(dict(post, id=pid, **changes), data)
+            self.assertEqual([(n[1], n[2], n[5]) for n in notes], expected, pid)
+
+        arrives("off", [])
+        c._settings["notifyAll"] = True
+        c._settings["previews"] = True
+        title = f"@otto · # Town Square · {site}"
+        arrives("one", [(title, "Doors at &lt;eight&gt;", "one")])
+        # A busy channel keeps one notification, with its newest message.
+        arrives("two", [(title, "Doors at &lt;eight&gt;", "two")])
+        self.assertEqual((gone, set(account.alerts)), (["one"], {"two"}))
+        # The badge of a server counts what is meant for the reader.
+        self.assertEqual(account.summary()["alerts"], 0)
+        # With the switch for direct messages off, they are like any other message.
+        c._settings["notifyAllDms"] = False
+        arrives("chat", [(f"{site} · @otto", "Doors at &lt;eight&gt;", "chat")], channel_id="direct")
+        self.assertEqual(account.summary()["alerts"], 0)
+        account.seen("direct", "")
+        c._settings["notifyAllDms"] = True
+        c._settings["previews"] = False
+        # The sound has a setting of its own.
+        c._settings["messageSounds"] = "Off"
+        arrives("silent", [("Matty", "New message", "silent")])
+        front.append(True)  # Matty shows its own banner there, unless that is off.
+        arrives("front", [])
+        c._settings["activityBanners"] = False
+        arrives("private", [("Matty", "New message", "private")])
+        c._settings["activityBanners"] = True
+        front.clear()
+        c._settings["notifications"] = False
+        arrives("none", [])
+        c._settings["notifications"] = True
+        for channel in c._channels:
+            channel["muted"] = True
+        arrives("muted", [])
+        for channel in c._channels:
+            channel["muted"] = False
+        # A direct message and a mention stay as they are, beside the one for the channel.
+        arrives("dm", [("Matty", "New message", "dm")], channel_id="direct")
+        c._alert(dict(post, id="ping"), dict(data, mentions='["iris"]'))
+        self.assertEqual(set(account.alerts), {"private", "dm", "ping"})
+        self.assertEqual(account.summary()["alerts"], 2)
+        account.seen("town", "")
+        self.assertEqual(set(account.alerts), {"dm"})
+
+    def test_only_the_newest_message_shows_once_its_channel_is_known(self):
+        self.login()
+        c, notes, asked = self.client, [], []
+        c._settings["notifyAll"] = True
+        c.serverNotification.connect(lambda *args: notes.append(args[5]))
+        account = c._active
+        request = account.request
+
+        def note(method, path, done, body=None):
+            if path.endswith("/members/me"):
+                asked.append(done)
+            else:
+                request(method, path, done, body)
+
+        self.enterContext(patch.object(account, "request", note))
+        loud = {"notify_props": {"mark_unread": "all"}}
+        post = dict(HELLO, channel_id="alerts", create_at=1797000100450)
+
+        def arrives(pid):
+            c._alert(dict(post, id=pid), {"team_id": "lab"})
+
+        arrives("one")
+        arrives("two")
+        self.assertEqual((notes, len(asked)), ([], 1))
+        asked.pop()(loud, "")
+        self.assertEqual((notes, set(account.alerts)), (["two"], {"two"}))
+        # Deleted or read before the server answered.
+        for event, data in (
+            ("post_deleted", {"post": dict(post, id="three")}),
+            ("channel_viewed", {"channel_id": "alerts"}),
+        ):
+            with self.subTest(event):
+                notes.clear()
+                account._mutes.clear()
+                arrives("three")
+                account._event(event, data)
+                asked.pop()(loud, "")
+                self.assertEqual(notes, [])
+
+    def test_a_thread_that_is_not_followed_can_be_marked_as_read(self):
+        self.login()
+        c, account, notes, asked, problems = self.client, self.client._active, [], [], []
+        c._settings["notifyAll"] = True
+        c._settings["showThreadReplies"] = False
+        c.serverNotification.connect(lambda *args: notes.append(args))
+        c.feedback.connect(problems.append)
+        reply = dict(HELLO, id="reply1", root_id="hello", create_at=1797000100450)
+        c._alert(reply, {"team_id": "dev"})
+        session, _, _, channel, root, pid, team, stamp = notes[0]
+        self.assertEqual((root, set(account.alerts), set(account.unreads)), ("hello", {pid}, {pid}))
+        with patch.object(account, "request", side_effect=lambda *a: asked.append(a)):
+            for status, left in ((500, {pid}), (404, set())):
+                c.serverAction(session, "read", channel, root, pid, "", team, stamp)
+                method, path, done = asked.pop()
+                self.assertEqual(
+                    (method, path), ("PUT", "/users/iris/teams/dev/threads/hello/read/1797000100450")
+                )
+                done(None, "It failed", status)
+                self.assertEqual((set(account.alerts), set(account.unreads)), (left, left))
+        self.assertEqual(problems, ["It failed"])
+
     def test_a_team_that_was_not_opened_keeps_its_muted_channels_quiet(self):
         self.login()
         c, heard, asked = self.client, [], []
@@ -1165,6 +1285,12 @@ class SessionTests(unittest.TestCase):
         asked[2](loud, "")
         c._alert(dict(post, id="new6"), elsewhere)
         self.assertEqual((heard, len(asked)), ([True, False], 3))
+        # Another change while the server is still asked loses nothing.
+        account._event("channel_member_updated", {"channelMember": "{}"})
+        c._alert(dict(post, id="new7"), elsewhere)
+        account._event("channel_member_updated", {"channelMember": "{}"})
+        asked[3](loud, "")
+        self.assertEqual((heard, len(asked)), ([True, False, False], 4))
 
     def test_a_plugin_that_starts_again_is_asked_what_it_does(self):
         self.login()
