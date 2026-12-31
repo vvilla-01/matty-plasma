@@ -3,12 +3,14 @@
 import math
 import os
 import signal
+import socket
 import struct
 import time
 import unittest
-from unittest.mock import patch
+from itertools import count
+from unittest.mock import Mock, patch
 
-from matty.opus import HEADER, SPEAKERS, Opus, Voice, Voices
+from matty.opus import HEADER, MISSES, SPEAKERS, Opus, Voice, Voices
 
 
 def packets(pitch, number=8):
@@ -21,6 +23,7 @@ def packets(pitch, number=8):
 class HelperDecoding(unittest.TestCase):
     def setUp(self):
         self.voices = Voices()
+        self.voices.wait = 10  # Only a call may drop packets.
         self.addCleanup(self.voices.stop)
         self.start()
 
@@ -32,7 +35,6 @@ class HelperDecoding(unittest.TestCase):
         while not first.convert(packet):
             self.assertLess(time.monotonic(), deadline, "The voice helper did not start")
             time.sleep(0.02)
-        self.voices.link.settimeout(10)  # Only a call may drop packets.
 
     def test_each_speaker_sounds_as_in_the_application(self):
         speakers = [(Voice(self.voices), Opus(), packets(pitch)) for pitch in (220, 440, 880)]
@@ -71,6 +73,49 @@ class HelperDecoding(unittest.TestCase):
             self.assertEqual(voice.convert(good), b"")
         self.start()
         self.assertEqual(len(voice.convert(good)), 1920)
+
+
+class Deadline(unittest.TestCase):
+    """The window waits for an answer only for a moment."""
+
+    def setUp(self):
+        self.voices = v = Voices()
+        v.link, self.helper = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        v.link.settimeout(1)  # Never longer, whatever happens.
+        self.addCleanup(self.helper.close)
+        self.addCleanup(v.stop)
+        self.process = v.process = Mock()
+        v.ready, v.started = True, float("inf")  # No other helper starts.
+        self.voice = Voice(v)
+
+    def answer(self, number):
+        self.helper.send(HEADER.pack(number, self.voice.id) + b"ok")
+
+    def test_answers_to_other_packets_share_the_deadline(self):
+        for number in range(100, 120):
+            self.answer(number)
+        with patch("matty.opus.time.monotonic", side_effect=count(step=0.01)):
+            self.assertEqual(self.voice.convert(b"packet"), b"")
+        self.voices.link.setblocking(False)
+        self.assertTrue(self.voices.link.recv(64))  # Some were not even looked at.
+
+    def test_silence_replaces_the_helper(self):
+        v = self.voices
+        v.wait = 0.001
+        for _ in range(MISSES - 1):
+            self.assertEqual(self.voice.convert(b"packet"), b"")
+        self.answer(v.number + 1)
+        self.assertEqual(self.voice.convert(b"packet"), b"ok")
+        for _ in range(MISSES - 1):
+            self.assertEqual(self.voice.convert(b"packet"), b"")
+        self.process.kill.assert_not_called()  # It answered in between.
+        self.assertEqual(self.voice.convert(b"packet"), b"")
+        self.process.kill.assert_called_once_with()
+        self.assertIsNone(v.link)
+        v.started = -60.0
+        with patch("matty.decoder.start"):
+            v.start()
+        self.assertEqual(v.missed, 0)  # The next one is not blamed for it.
 
 
 if __name__ == "__main__":
