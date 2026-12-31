@@ -256,7 +256,7 @@ Open the Matty panel and choose **Set up streaming**, on the page that asks for 
 
 The token is a password. Whoever has it can stream as you. Matty asks the server for it only when you choose one of these buttons, never saves it, and never puts it in a notification.
 
-The server makes a new token by itself when your password or your account changes, for example after an administrator unlinked you. A notice at the top of the Matty panel says so until you have shown or copied the new one, and beside the token until you leave the page. The same notice comes if you leave the page before a new one you asked for is there.
+The server makes a new token by itself when your password or your account changes, for example after an administrator unlinked you, or when an administrator resets the token. A notice at the top of the Matty panel says so until you have shown or copied the new one, and beside the token until you leave the page. The same notice comes if you leave the page before a new one you asked for is there.
 
 **Unlink stream account…** says what you can still do afterwards. Unless an administrator unlinked you, you can set up streaming again at any time.
 
@@ -320,6 +320,7 @@ System admins can change the plugin's settings from here. Open **Server admin** 
 - Under **App check**, a change that would lock out this copy of Matty, or every browser, asks before it is saved. Undo it in the System Console, which stays open to system admins.
 - If somebody else changes the settings meanwhile, Matty reads them again and keeps your edits for you to review.
 - **Server admin** also lists everybody who **Can’t set up streaming**, because an administrator unlinked them. **Allow again** lets them [set up streaming](#set-up-streaming) once more. Nothing is shown while there is nobody. This needs Matty Plugin 4.15.0 or newer. To unlink somebody, use Matty on Android or the System Console.
+- **Streams and bearer tokens**, under **Server admin**, lists everybody who has a stream and says who looks after its bearer token. This needs Matty Plugin 4.16.0 or newer. **Take over** has the server look after a token that was set up by hand: its owner can look at it from then on, and gets another one when their password changes. The stream keeps its name, its hours and that token, so nothing changes in OBS. **Take over all** does it for everybody it can. **Reset token** gives somebody a new one, and the one in their OBS stops working. Nobody's token is ever shown to an administrator. A 24/7 stream stays as it is, and its row says so.
 - The birthday list and tools such as backups and clip moderation stay in the System Console. Each section names what it has there.
 
 On TV, press **OK** on a choice to step through its options.

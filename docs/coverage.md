@@ -2,6 +2,11 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.45.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.45.0
+
+- **Server admin** has a page for everybody's stream. An administrator can have the server look after a bearer token that was set up by hand, for one person or for all of them, without a change to the stream, and can give somebody a new token. It needs Matty Plugin 4.16.0. See [the guide](guide.md#matty-plugin-settings).
+- The notice about a new bearer token also names a reset by an administrator.
+
 ## Changes in 0.45.0
 
 - A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. Nobody is named when two people wrote the same, or when the words are not quite those of the message. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
