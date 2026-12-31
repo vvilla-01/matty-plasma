@@ -534,8 +534,8 @@ class Client(QObject):
                 and not account.plugin.downloading
                 # The keys of its sounds work whenever the reader is in voice there, also after a break.
                 and not account.plugin.soundboard.awaited
-                # Their browser has a sign-in for it, whose answer comes back here.
-                and not account.plugin.linkedAccounts.waiting
+                # Their browser has a sign-in for it, or the server its answer, and what came of it is said here.
+                and not account.plugin.linkedAccounts.awaited
             ):
                 account.stop_panel()
 

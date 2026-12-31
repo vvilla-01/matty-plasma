@@ -19,6 +19,7 @@ else:
 BASE = "https://chat.example.com/mm"
 STATE = "0123456789abcdef" * 4
 BACK = BASE + "/plugins/ceo.villa.matty/api/v1/{}/callback"
+EVIL = "https://other.example.com/plugins/ceo.villa.matty/api/v1/{}/callback"
 ME = {
     "isAdmin": False,
     "twitch": {"available": True},
@@ -39,6 +40,11 @@ def sign_in(service, back=None, state=STATE, start=None, **changes):
             f"https://{host}/oauth2/authorize?client_id=x&redirect_uri={quote(back, safe='')}&state={state}"
         )
     return {"url": start or url, "finishAt": back, "expiresIn": 600, "returnTo": SCHEME} | changes
+
+
+def link(service, query, back=BACK):
+    """What the page at the end of a sign-in opens."""
+    return f"{SCHEME}:/{service}?from={quote(back.format(service), safe='')}&{query}"
 
 
 class Begin(unittest.TestCase):
@@ -70,6 +76,8 @@ class Begin(unittest.TestCase):
             sign_in("twitch", start=good.replace("id.twitch.tv", "me@id.twitch.tv")),
             sign_in("twitch", start=good.replace("id.twitch.tv", "id.twitch.tv:8443")),
             sign_in("twitch", start=good.replace("id.twitch.tv", "id.twitch.tv:x")),
+            sign_in("twitch", start=good.replace("id.twitch.tv", "www.id.twitch.tv")),
+            sign_in("twitch", start=good.replace("/oauth2/authorize", "/oauth2/authorize/elsewhere")),
             sign_in("twitch", start=good + "\n"),
             sign_in("twitch", start=good + "&é=1"),
             sign_in("twitch", start=good + "\\"),
@@ -99,27 +107,49 @@ class Begin(unittest.TestCase):
             self.assertIn("signed in at chat.example.com/mm", str(refused.exception))
             self.assertNotIn(STATE, str(refused.exception))
 
+    def test_a_service_begins_at_its_own_page(self):
+        """Steam's others can lead on to a sign-in for somebody else's server."""
+        answer = sign_in("steam")
+        for page in ("/openid/loginform/", "/openid/login/", "/linkfilter/", "/"):
+            with self.subTest(page=page), self.assertRaises(ValueError):
+                begin("steam", answer | {"url": answer["url"].replace("/openid/login", page)}, BASE)
+        for host in ("hytale.com", "accounts.hytale.com"):
+            answer = sign_in("hytale")
+            answer["url"] = answer["url"].replace("oauth.accounts.hytale.com", host)
+            begin("hytale", answer, BASE)
+        answer["url"] = answer["url"].replace(host, "nothytale.com")
+        with self.assertRaises(ValueError):
+            begin("hytale", answer, BASE)
+
     def test_addresses_from_the_browser(self):
         self.assertEqual(
-            opened(f"{SCHEME}:/steam?state=a&openid.sig=a%2Bb%3D"), ("steam", "state=a&openid.sig=a%2Bb%3D")
+            opened(link("steam", "state=a&openid.sig=a%2Bb%3D&from=b")),
+            ("steam", BACK.format("steam"), "state=a&openid.sig=a%2Bb%3D&from=b"),
         )
-        for link in (
+        good = f"{SCHEME}:/steam?from=a&"
+        for address in (
             None,
             "",
             f"{SCHEME}:/steam",
             f"{SCHEME}:/steam?",
-            f"{SCHEME}://steam?a=b",
-            f"{SCHEME}:/gitlab?a=b",
-            f"{SCHEME}:/steam/../hytale?a=b",
-            f"{SCHEME}:/steam?a=b\n",
-            f"{SCHEME}:/steam?a=b c",
-            f'{SCHEME}:/steam?a="b"',
-            f"{SCHEME}:/steam?a=b#c",
-            f"{SCHEME}:/steam?a=\u00e9",
-            f"{SCHEME}:/steam?a=" + "b" * 7168,
-            "https://chat.example.com/steam?a=b",
+            f"{SCHEME}:/steam?a=b",
+            f"{SCHEME}:/steam?a=b&from=a",
+            f"{SCHEME}:/steam?from=&a=b",
+            f"{SCHEME}:/steam?from=a",
+            good,
+            f"{SCHEME}://steam?from=a&a=b",
+            f"{SCHEME}:/gitlab?from=a&a=b",
+            f"{SCHEME}:/steam/../hytale?from=a&a=b",
+            good + "a=b\n",
+            good + "a=b c",
+            good + 'a="b"',
+            good + "a=b#c",
+            good + "a=\u00e9",
+            good + "a=" + "b" * 7168,
+            f"{SCHEME}:/steam?from=" + "a" * 2049 + "&a=b",
+            "https://chat.example.com/steam?from=a&a=b",
         ):
-            self.assertIsNone(opened(link), link)
+            self.assertIsNone(opened(address), address)
 
     def test_versions(self):
         for version, least, answer in (
@@ -170,6 +200,9 @@ class Accounts(unittest.TestCase):
         self.own.start(service)
         sent = self.api.resolve(f"/{service}/app-connect", sign_in(service, **changes))
         self.assertEqual((sent[0], sent[2]), ("POST", {"returnTo": SCHEME}))
+
+    def finish(self, service, query, *here):
+        return self.own.finish(service, BACK.format(service), query, *here)
 
     def row(self, service):
         return next((row for row in self.own.rows if row["service"] == service), None)
@@ -229,6 +262,7 @@ class Accounts(unittest.TestCase):
         self.start(version="4.15.0")
         self.assertIn("4.16.0", self.own.note)
         self.assertIn("4.15.0", self.own.note)
+        self.assertIn("They show here as well.", self.own.note)
         self.assertEqual([r["step"] for r in self.own.rows], ["", "", "disconnect"])
         self.own.start("steam")
         self.assertEqual(self.api.calls, [])
@@ -236,6 +270,7 @@ class Accounts(unittest.TestCase):
         self.p.reset()
         self.start(version="4.10.2", me=None)
         self.assertEqual((self.api.calls, self.own.loading, self.own.rows), ([], False, []))
+        self.assertNotIn("show here", self.own.note)
 
     def test_connecting(self):
         self.start()
@@ -249,20 +284,22 @@ class Accounts(unittest.TestCase):
         self.own.reopen()
         self.assertEqual(self.opened, [answer["url"]] * 2)
         query = f"state={STATE}&openid.mode=id_res&openid.sig=a%2Bb%3D"
-        self.assertTrue(self.own.finish("steam", query))
+        self.assertTrue(self.finish("steam", query))
         self.assertEqual((self.own.waiting, self.back), ("", [1]))
         sent = self.api.resolve("/steam/app-finish", {"ok": True, "account": {}})
         self.assertEqual((sent[0], sent[2]), ("POST", {"query": query}))
         self.read(ME | {"steam": {"available": True, "connected": True, "name": "Dave"}})
         self.assertEqual((self.own.told, self.own.problem), ("Steam is connected as Dave.", ""))
         self.assertEqual(self.row("steam")["step"], "disconnect")
-        # An answer counts once.
-        self.assertFalse(self.own.finish("steam", query))
-        self.assertEqual(self.api.calls, [])
+        # The page in the browser has a button that opens Matty again. An answer counts once.
+        self.assertTrue(self.finish("steam", query))
+        self.assertEqual((self.api.calls, self.own.told), ([], "Steam is connected as Dave."))
+        self.own.start("twitch")
+        self.assertFalse(self.finish("steam", query))
 
     def test_only_the_answer_to_what_was_started_here_is_taken(self):
         self.start()
-        self.assertFalse(self.own.finish("steam", f"state={STATE}"))
+        self.assertFalse(self.finish("steam", f"state={STATE}"))
         self.begin("twitch")
         for service, query in (
             ("steam", f"code=a&state={STATE}"),
@@ -271,18 +308,49 @@ class Accounts(unittest.TestCase):
             ("twitch", f"code=a&state={STATE}&state={STATE}"),
             ("twitch", f"code=a&state={STATE}&state={'f' * 64}"),
         ):
-            self.assertFalse(self.own.finish(service, query), query)
+            self.assertFalse(self.finish(service, query), query)
         self.assertEqual((self.api.calls, self.own.waiting), ([], "twitch"))
         self.own.cancel()
-        self.assertFalse(self.own.finish("twitch", f"code=a&state={STATE}"))
+        self.assertFalse(self.finish("twitch", f"code=a&state={STATE}"))
         self.assertEqual((self.api.calls, self.own.waiting), ([], ""))
+
+    def test_another_servers_page_cannot_give_it_back(self):
+        """A server picks its states. One of them can be somebody's that waits at another server."""
+        self.start()
+        self.begin("twitch")
+        query = f"code=a&state={STATE}"
+        for back in (EVIL, BACK.replace("https", "http"), BACK.replace("/mm", ""), "{}", BACK + "/"):
+            self.assertFalse(self.own.finish("twitch", back.format("twitch"), query), back)
+        self.assertFalse(self.own.finish("twitch", BACK.format("steam"), query))
+        self.assertEqual((self.api.calls, self.own.waiting), ([], "twitch"))
+        self.assertTrue(self.own.finish("twitch", BACK.format("twitch"), query))
+        self.assertFalse(self.own.finish("twitch", EVIL.format("twitch"), query))
+
+    def test_it_is_awaited_until_the_server_has_said(self):
+        self.start()
+        rested = []
+        self.own.rested.connect(lambda: rested.append(self.own.awaited))
+        self.begin("steam")
+        rested.clear()
+        self.finish("steam", f"state={STATE}")
+        self.own.hide()
+        self.assertEqual((self.own.awaited, self.own.waiting, rested), (True, "", []))
+        self.api.resolve("/steam/app-finish", {"ok": True})
+        self.assertEqual((self.own.awaited, rested), (False, [False]))
+        self.own.show()
+        self.read(ME)
+        self.begin("steam")
+        self.finish("steam", f"state={STATE}")
+        rested.clear()
+        self.own.clear()
+        self.assertEqual((self.own.awaited, rested), (False, [False]))
 
     def test_the_next_one_replaces_the_last(self):
         self.start()
         self.begin("twitch")
         self.begin("steam", state="b" * 64)
         self.assertEqual(self.own.waiting, "steam")
-        self.assertFalse(self.own.finish("twitch", f"code=a&state={STATE}"))
+        self.assertFalse(self.finish("twitch", f"code=a&state={STATE}"))
         # Two at once: the last one pressed is the one that opens.
         self.own.start("twitch")
         self.own.start("steam")
@@ -308,7 +376,7 @@ class Accounts(unittest.TestCase):
         self.assertEqual((self.own.problem, self.opened), (ODD, []))
         self.begin("twitch")
         self.assertEqual(self.own.problem, "")
-        self.own.finish("twitch", f"error=access_denied&state={STATE}")
+        self.finish("twitch", f"error=access_denied&state={STATE}")
         self.api.resolve("/twitch/app-finish", {"code": "cancelled"}, "You cancelled on Twitch.", 400)
         self.assertEqual((self.own.problem, self.api.calls), ("You cancelled on Twitch.", []))
 
@@ -319,7 +387,7 @@ class Accounts(unittest.TestCase):
                     self.p.reset()
                     self.start()
                     self.begin("steam")
-                    self.own.finish("steam", f"state={STATE}")
+                    self.finish("steam", f"state={STATE}")
                     self.api.resolve("/steam/app-finish", {"code": code}, error, status)
                     self.assertEqual(self.own.problem, "")
                     held = {"available": True} | ({"connected": True, "name": "Dave"} if worked else {})
@@ -334,7 +402,7 @@ class Accounts(unittest.TestCase):
         with patch.object(
             linked_accounts.time, "monotonic", return_value=linked_accounts.time.monotonic() + 601
         ):
-            self.assertFalse(self.own.finish("steam", f"state={STATE}"))
+            self.assertFalse(self.finish("steam", f"state={STATE}"))
         self.own._ran_out()
         self.assertEqual((self.own.problem, self.own.waiting), (LATE, ""))
 
@@ -343,7 +411,7 @@ class Accounts(unittest.TestCase):
         self.begin("steam")
         self.own.hide()
         self.assertEqual((self.own.shown, self.own.waiting), (False, "steam"))
-        self.assertTrue(self.own.finish("steam", f"state={STATE}"))
+        self.assertTrue(self.finish("steam", f"state={STATE}"))
         self.assertEqual((self.own.shown, self.back), (True, [1]))
         self.own.hide()
         self.api.resolve("/steam/app-finish", {"ok": True})
@@ -353,7 +421,7 @@ class Accounts(unittest.TestCase):
         self.start()
         self.begin("steam")
         self.p.park()
-        self.assertTrue(self.own.finish("steam", f"state={STATE}", False))
+        self.assertTrue(self.finish("steam", f"state={STATE}", False))
         self.api.resolve("/steam/app-finish", {"code": "blocked"}, "An admin has turned it off.", 403)
         self.assertEqual(
             (self.said, self.back, self.own.shown), (["An admin has turned it off."], [], False)
@@ -364,7 +432,7 @@ class Accounts(unittest.TestCase):
         self.begin("steam")
         self.p.reset()
         self.assertEqual((self.own.waiting, self.own.shown), ("", False))
-        self.assertFalse(self.own.finish("steam", f"state={STATE}"))
+        self.assertFalse(self.finish("steam", f"state={STATE}"))
         self.assertFalse(self.own._late.isActive())
 
     def test_connected_somewhere_else_meanwhile(self):
@@ -406,7 +474,7 @@ class Accounts(unittest.TestCase):
         self.start()
         with self.assertNoLogs():
             self.begin("twitch")
-            self.own.finish("twitch", f"code=the-code&state={STATE}")
+            self.finish("twitch", f"code=the-code&state={STATE}")
         self.api.resolve("/twitch/app-finish", None, "", 200)
         self.read(ME)
         said = json.dumps(
@@ -419,12 +487,13 @@ class Accounts(unittest.TestCase):
         self.start()
         self.begin("steam")
         other = Plugin(Site())
+        other.api.base = "https://other.example.com"
         client = Mock()
         client.panels.return_value = [(other, True), (self.p, False)]
-        self.assertFalse(deliver(client, f"{SCHEME}:/steam?state={'f' * 64}"))
+        self.assertFalse(deliver(client, link("steam", f"state={'f' * 64}")))
         client.feedback.emit.assert_called_once_with(NOT_OURS)
         self.assertEqual(self.own.waiting, "steam")
-        self.assertTrue(deliver(client, f"{SCHEME}:/steam?state={STATE}"))
+        self.assertTrue(deliver(client, link("steam", f"state={STATE}")))
         self.assertEqual((self.own.waiting, self.back), ("", []))
         client.feedback.emit.assert_called_once()
         self.assertFalse(deliver(client, "https://example.com"))

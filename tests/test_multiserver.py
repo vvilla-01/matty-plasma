@@ -1,6 +1,7 @@
 """Concurrent loopback REST and WebSocket sessions with deliberately colliding Mattermost IDs."""
 
 import json
+import threading
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote
@@ -340,7 +341,8 @@ class MultiServer(unittest.TestCase):
         self.assertFalse(a.panel_running)
 
     def test_a_sign_in_comes_back_to_the_server_that_it_was_started_on(self):
-        c, state, asked, said = self.client, "5f" * 32, [], []
+        c, state, asked, said, answered = self.client, "5f" * 32, [], [], threading.Event()
+        self.addCleanup(answered.set)
         for server, color in ((self.server, "red"), (self.other, "blue")):
             serve_panel(server, color)
         panel = self.server._dispatch
@@ -354,6 +356,8 @@ class MultiServer(unittest.TestCase):
             if not route.startswith("/steam/"):
                 return panel(method, path, body, headers)
             asked.append((method, route, json.loads(body) if isinstance(body, (bytes, str)) else body))
+            if route == "/steam/app-finish":
+                answered.wait(10)
             back = quote(f"{self.server.url}{BASE}/steam/callback?state={state}", safe="")
             url = f"https://steamcommunity.com/openid/login?openid.return_to={back}"
             return 200, {"ok": True} if route == "/steam/app-finish" else {"url": url, "returnTo": SCHEME}
@@ -377,15 +381,27 @@ class MultiServer(unittest.TestCase):
         c._trim_panels()
         self.assertTrue(c._accounts[self.server.url].panel_running)
         query = f"state={state}&openid.mode=id_res"
-        self.assertFalse(deliver(c, f"{SCHEME}:/twitch?{query}"))
-        self.assertTrue(deliver(c, f"{SCHEME}:/steam?{query}"))
+        steam, other = (
+            f"{SCHEME}:/steam?from={quote(site + BASE + '/steam/callback', safe='')}&{query}"
+            for site in (self.server.url, self.other.url)
+        )
+        self.assertFalse(deliver(c, other))
+        self.assertTrue(deliver(c, steam))
+        # They look around while the server still asks Steam, and hear of it all the same.
+        c._trim_panels()
+        for site in (self.server.url, self.other.url):
+            c.activateServer(site)
+            self.until(lambda site=site: c.site == site)
+            c._trim_panels()
+        self.assertTrue(c._accounts[self.server.url].panel_running)
+        self.assertNotIn("Steam is connected.", said)
+        answered.set()
         self.until(lambda: "Steam is connected." in said)
         self.assertEqual(said, [NOT_OURS, "Steam is connected."])
         finish = ("POST", "/steam/app-finish", {"query": query})
         self.assertEqual(asked, [("POST", "/steam/app-connect", {"returnTo": SCHEME}), finish])
         self.assertFalse(any("/steam/" in path for _, path, *_ in self.other.calls))
-        c._trim_panels()
-        self.assertFalse(c._accounts[self.server.url].panel_running)
+        self.until(lambda: not c._accounts[self.server.url].panel_running)
 
     def test_background_mute_and_remote_read_are_scoped_to_one_server(self):
         a, b = self.server, self.other

@@ -350,6 +350,7 @@ class Account(QObject):
             self.plugin.notice.connect(self._notice)
             self.voice.changed.connect(self.client._schedule_trim)
             self.plugin.linkedAccounts.said.connect(self.client.feedback)
+            self.plugin.linkedAccounts.rested.connect(self.client._schedule_trim)
             board = self.plugin.soundboard
             board.told.connect(self.client.feedback)
             board.changed.connect(self.client._schedule_trim)

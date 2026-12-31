@@ -17,7 +17,7 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusUnixFileDe
 from .desktop import APP_ID
 from .extras import sensitive_command
 from .files import desktop_files, named, receive, send
-from .linked_accounts import deliver, opened
+from .linked_accounts import NOT_OURS, deliver, opened
 from .local_files import CHANGED, INVALID, LIMIT_MESSAGE, MAX_FILES, local_path
 from .paste import reviewed
 
@@ -141,6 +141,7 @@ class Share(QObject):
         self._raise_pending = None
         self._files = []
         self._text = self._link = ""
+        self._stale = False
 
     def start(self, files=None, text=None, link=None, *, background=False, primary=True, recover=None):
         try:
@@ -190,8 +191,8 @@ class Share(QObject):
             return 0
         if (files or text) and not self.offer(files, text):
             return 1
-        # Whoever began it is no longer there. The window says so once it is up.
-        self._link = link or ""
+        # Whoever began it is no longer there. The window says so once a server is open or none is.
+        self._stale = bool(link)
         return None
 
     @staticmethod
@@ -270,14 +271,25 @@ class Share(QObject):
         self._client = self._show = self._context = None
         self._files.clear()
         self._text = self._link = ""
+        self._stale = False
 
     def bind(self, client, show):
         self._client, self._show = client, show
         link, self._link = self._link, ""
         if link:
             deliver(client, link)
+        if self._stale:
+            client.openChat.connect(self._late)
+            client.startupFallback.connect(self._late)
         if self._raise_pending is not None:
             self.activate(self._raise_pending)
+
+    @Slot()
+    def _late(self):
+        """Matty has started. A notice before that would go with the start screen."""
+        stale, self._stale = self._stale, False
+        if stale:
+            self._client.feedback.emit(NOT_OURS)
 
     def activate(self, token=""):
         if self._closed:

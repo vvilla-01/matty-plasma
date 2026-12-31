@@ -10,13 +10,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtDBus import QDBusMessage
 
 from matty.instance import claim, reclaim
 from matty.linked_accounts import NOT_OURS, SCHEME
 from matty.share import Share
 
-LINK = f"{SCHEME}:/steam?state=a-state&openid.sig=a%2Bb%3D"
+LINK = f"{SCHEME}:/steam?from=https%3A%2F%2Fchat.example.com%2Fback&state=a-state&openid.sig=a%2Bb%3D"
+
+
+class Starting(QObject):
+    feedback = Signal(str)
+    openChat = Signal()
+    startupFallback = Signal()
 
 
 class InstanceTests(unittest.TestCase):
@@ -177,7 +184,8 @@ class InstanceTests(unittest.TestCase):
         self.assertTrue(share._receiver.Finish(LINK, "kwin-test-4"))
         own.finish.assert_not_called()
         share.bind(client, show)
-        own.finish.assert_called_once_with("steam", "state=a-state&openid.sig=a%2Bb%3D", True)
+        answer = "https://chat.example.com/back", "state=a-state&openid.sig=a%2Bb%3D"
+        own.finish.assert_called_once_with("steam", *answer, True)
         show.assert_called_once_with(token="kwin-test-4")
         share.bind(client, show)
         own.finish.assert_called_once()
@@ -189,8 +197,14 @@ class InstanceTests(unittest.TestCase):
         self.bus()
         share = Share()
         self.assertIsNone(share.start(link=LINK))
+        client, said = Starting(), []
+        client.feedback.connect(said.append)
         share.bind(client, show)
-        client.feedback.emit.assert_called_once_with(NOT_OURS)
+        # Opening the first of several servers takes away what was said before.
+        self.assertEqual(said, [])
+        client.openChat.emit()
+        client.startupFallback.emit()
+        self.assertEqual(said, [NOT_OURS])
 
     def test_pending_token_activates_once_and_malformed_input_is_rejected(self):
         share, show = Share(), Mock()

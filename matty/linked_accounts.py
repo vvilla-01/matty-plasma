@@ -4,22 +4,24 @@ The reader signs in with their own browser, where the service knows them already
 in between: it opens the address that the server made, and the server's page hands the answer
 back through an address that only Matty opens (SCHEME). That answer is worth nothing by itself.
 The server takes it only from the session that asked for it, and Matty hands on only the answer
-to a sign-in that it started here. An answer, its code and its state are never logged, saved, or
-put into an error or a notice.
+to a sign-in that it started here, and only to the server whose page gave it back. An answer, its
+code and its state are never logged, saved, or put into an error or a notice.
 """
 
 import re
 import time
 from collections import namedtuple
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from .server_json import line
 
 SCHEME = "ceo.villa.mattyplasma"
+# The server's page writes itself in front of what the service said (from).
 LINK = re.compile(
-    re.escape(SCHEME) + r":/(twitch|steam|hytale)\?([A-Za-z0-9\-._~!$&'()*+,;=:@/?%]{1,7168})"
+    re.escape(SCHEME) + r":/(twitch|steam|hytale)\?from=([A-Za-z0-9\-._~%]{1,2048})"
+    r"&([A-Za-z0-9\-._~!$&'()*+,;=:@/?%]{1,7168})"
 )
 STATE = re.compile(r"[0-9a-f]{64}")
 KEYLESS = (4, 11)  # From this version the server leaves the stream key out when asked.
@@ -28,22 +30,24 @@ LASTS = 600  # Seconds the server keeps a sign-in for.
 CALLBACK = "/plugins/ceo.villa.matty/api/v1/{}/callback"
 ADDRESS_MOST = 8192
 
-# home: where its sign-in begins, at that host or one under it. back: the parameter that says where it ends.
+# home: where its sign-in begins, a host and a path. Without a path it is any one there or at a host under it.
+# back: the parameter that says where it ends.
 Service = namedtuple("Service", "title home back prompt shows keeps gone")
 SERVICES = {
     "twitch": Service(
         "Twitch",
-        "id.twitch.tv",
+        ("id.twitch.tv", "/oauth2/authorize"),
         "redirect_uri",
         "Show when you are live on Twitch",
-        "Everyone who can open {name} here sees which Twitch channel is yours, and when you are live. "
-        "Your time live on Twitch counts on the airtime boards.",
+        "Everyone who can open {name} here sees which Twitch channel is yours. While you are live on "
+        "Twitch, everyone here sees your title, category, viewers and picture. Your time live on Twitch "
+        "counts on the airtime boards.",
         " and your Twitch hours",
         "Twitch is disconnected, and your Twitch hours are off the boards.",
     ),
     "steam": Service(
         "Steam",
-        "steamcommunity.com",
+        ("steamcommunity.com", "/openid/login"),
         "openid.return_to",
         "Show your Steam status and game",
         "Everyone who can open {name} here sees your Steam name, whether you are online, and your game "
@@ -53,7 +57,7 @@ SERVICES = {
     ),
     "hytale": Service(
         "Hytale",
-        "hytale.com",
+        ("hytale.com", ""),
         "redirect_uri",
         "Show your Hytale name",
         "Everyone who can open {name} here sees the Hytale username you pick, so friends can find you "
@@ -65,7 +69,10 @@ SERVICES = {
 STATES = {"online": "Online", "busy": "Busy", "away": "Away", "offline": "Offline"}
 ODD = "The server’s answer could not be read, so nothing was opened."
 LATE = "That took longer than ten minutes. Press Connect to start again."
-NOT_OURS = "Matty did not start this sign-in, or it has run out. Press Connect in Connected accounts to start again."
+NOT_OURS = (
+    "Matty is not waiting for this sign-in, so it connected nothing. To connect an account, "
+    "press Connect in Connected accounts."
+)
 
 Pending = namedtuple("Pending", "service state url until")
 
@@ -81,9 +88,9 @@ def reaches(version, least):
 
 
 def opened(link):
-    """The service and the query of an address that the browser opened Matty with, or nothing."""
+    """The service, the page that gave it back and what the service said, of an address from the browser."""
     match = LINK.fullmatch(link) if isinstance(link, str) else None
-    return match.groups() if match else None
+    return (match[1], unquote(match[2]), match[3]) if match else None
 
 
 def _only(query, name):
@@ -103,12 +110,20 @@ def _place(address):
     return url.scheme, url.hostname, port or (443 if url.scheme == "https" else 80), url.path
 
 
+def _starts(start, home):
+    """Whether a sign-in begins at the service itself, by the web's own port."""
+    host, path = home
+    if not start or start[0] != "https" or start[2] != 443:
+        return False
+    return start[1::2] == home if path else start[1] == host or start[1].endswith("." + host)
+
+
 def _shown(address):
     url = urlsplit(address)
     return url.netloc + url.path.partition("/plugins/")[0].rstrip("/")
 
 
-def begin(service, answer, base, *, home=None):
+def begin(service, answer, base):
     """The address to open and the state in it. ValueError with a sentence where nothing may be opened.
 
     The sign-in has to end at the server that was asked. It could otherwise be one for somebody
@@ -125,13 +140,7 @@ def begin(service, answer, base, *, home=None):
         or "\\" in url
     ):
         raise ValueError(ODD)
-    start, home = _place(url), home or known.home
-    if (
-        not start
-        or start[0] != "https"
-        or start[2] != 443
-        or not (start[1] == home or start[1].endswith("." + home))
-    ):
+    if not _starts(_place(url), known.home):
         raise ValueError(ODD)
     back = _only(urlsplit(url).query, known.back)
     ends, path = _place(back), CALLBACK.format(service)
@@ -156,6 +165,7 @@ class LinkedAccounts(QObject):
     browse = Signal(str)  # An address to open in the reader's browser.
     returned = Signal()  # The reader is back from it.
     said = Signal(str)  # What became of a sign-in while its page is not open.
+    rested = Signal()  # Nothing is awaited any more.
 
     def __init__(self, plugin):
         super().__init__(plugin)
@@ -164,6 +174,8 @@ class LinkedAccounts(QObject):
         self._late = QTimer(self, singleShot=True)
         self._late.timeout.connect(self._ran_out)
         self._pending = None
+        self._finishing = 0  # How many answers the server has now. Also without the page.
+        self._handed = None  # The last answer that was handed on, by its service and state.
         self._forget()
         plugin.changed.connect(self.changed)
 
@@ -176,6 +188,7 @@ class LinkedAccounts(QObject):
 
     def clear(self):
         """The server is gone, or what the reader may do there."""
+        self._finishing, self._handed = 0, None
         self._drop_pending()
         self._forget()
         self.changed.emit()
@@ -188,6 +201,11 @@ class LinkedAccounts(QObject):
     told = Property(str, lambda self: self._told, notify=changed)
     # The service whose sign-in is open in the browser.
     waiting = Property(str, lambda self: self._pending.service if self._pending else "", notify=changed)
+
+    @property
+    def awaited(self):
+        """Whether an answer comes back here, from the browser or then from the server."""
+        return bool(self._pending or self._finishing)
 
     @Property(str, notify=changed)
     def waitingTitle(self):
@@ -204,7 +222,8 @@ class LinkedAccounts(QObject):
         if not reaches(version, BROWSER):
             return (
                 f"To connect accounts from Matty, this server needs Matty Plugin 4.16.0. It has {version}. "
-                "Until then, connect them on the server’s website. They show here as well."
+                "Until then, connect them on the server’s website."
+                + (" They show here as well." if reaches(version, KEYLESS) else "")
             )
         if self.plugin.access != "linked":
             return "Connecting an account is for people who have linked their stream."
@@ -363,6 +382,7 @@ class LinkedAccounts(QObject):
         """Ask the server for a sign-in, and open it in the reader's browser."""
         if service not in SERVICES or not self._shown or service in self._working or not self.canConnect:
             return
+        self._handed = None
         self._drop_pending()
         self._problem = self._told = ""
         self._working[service] = "Opening your browser…"
@@ -405,26 +425,37 @@ class LinkedAccounts(QObject):
     def _drop_pending(self):
         self._late.stop()
         self._pending = None
+        if not self.awaited:
+            self.rested.emit()
 
     def _ran_out(self):
         self._drop_pending()
         self._problem = LATE
         self.changed.emit()
 
-    def finish(self, service, query, here=True):
+    def finish(self, service, source, query, here=True):
         """The answer came back from the browser. False if it is not to the sign-in that is waited for.
 
+        source is the page that gave it back. Another server's is refused even with the right state:
+        this server chose the state, and could have taken one that waits there for somebody else.
         here is whether the reader looks at this server now, and can be shown its page.
         """
+        state, ends = _only(query, "state"), _place(source)
+        if not ends or ends != _place(self.plugin.api.base + CALLBACK.format(service)):
+            return False
+        if self._handed == (service, state):
+            return True  # The browser's page has a button too. Once was enough.
         pending = self._pending
         # The clock of a computer that slept can be ahead of the timer.
         if (
             not pending
             or pending.service != service
             or time.monotonic() > pending.until
-            or _only(query, "state") != pending.state
+            or state != pending.state
         ):
             return False
+        self._finishing += 1
+        self._handed = service, state
         self._drop_pending()
         if here and not self._shown:
             self.show()
@@ -435,6 +466,9 @@ class LinkedAccounts(QObject):
 
         def finished(data, error, status, *_):
             code = _map(data).get("code")
+            self._finishing -= 1
+            if not self.awaited:
+                self.rested.emit()
             if ticket != self._ticket:
                 # The page is gone, so say it where the reader is now.
                 self._working.pop(service, None)
@@ -502,10 +536,8 @@ class LinkedAccounts(QObject):
 
 def deliver(client, link):
     """Matty was opened with an address from the browser. Hand it to the account that waits for it."""
-    service, query = opened(link) or ("", "")
-    if service and any(
-        plugin.linkedAccounts.finish(service, query, here) for plugin, here in client.panels()
-    ):
+    answer = opened(link)
+    if answer and any(plugin.linkedAccounts.finish(*answer, here) for plugin, here in client.panels()):
         return True
     client.feedback.emit(NOT_OURS)
     return False

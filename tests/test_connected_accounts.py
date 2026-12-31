@@ -104,7 +104,8 @@ class ConnectedAccounts(OnScreen, unittest.TestCase):
 
     def browser_returns(self, state=STATE, service="steam"):
         """What the browser starts at the end, handed to the Matty that runs."""
-        took = deliver(self.client, f"{SCHEME}:/{service}?state={state}&code=x")
+        page = quote(f"{SITE}{BASE}/{service}/callback", safe="")
+        took = deliver(self.client, f"{SCHEME}:/{service}?from={page}&state={state}&code=x")
         QTest.qWait(80)
         return took
 
