@@ -28,6 +28,10 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - What you read on another device or in the browser is read here at once, also on a server in the background.
 - With encrypted recent messages on, a conversation with new messages opens with the saved ones at once, and the new ones follow.
 - Matty reads settings that a newer version has added something to, and leaves the addition in the file. A settings file that it cannot read is kept as `settings.json.bad` beside the new one. See [going back to an older version](updates.md#go-back-to-an-older-version).
+- A notification for a message in a channel names the server first, then the channel and the sender. Names show characters such as `&` as they are.
+- The tray menu can mute and stop a video from the chat too.
+- A message that Matty cannot draw shows as its plain text, and two pictures written directly behind each other have a name and a link each.
+- Code in a message has colors in the usual languages and up to a usual length, and stays plain otherwise. See [the guide](guide.md#reading-messages).
 
 ## Changes in 0.45.0
 
