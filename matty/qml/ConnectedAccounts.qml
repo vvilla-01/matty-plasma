@@ -9,6 +9,7 @@ import org.kde.kirigami as Kirigami
 ExtraSheet {
     id: sheet
     objectName: "connectedAccounts"
+    casual: true
     readonly property var own: plugin.linkedAccounts
     readonly property bool tv: client.bigscreen
     // Nothing comes back from another qube.
