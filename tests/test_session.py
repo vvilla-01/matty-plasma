@@ -1062,6 +1062,30 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn(("play", ""), c.drafts)
         self.assertNotIn("play", [x.get("id") for x in c.sidebarRows])
 
+    def test_several_membership_events_are_answered_with_one_read(self):
+        self.login()
+        c, timer = self.client, self.client._memberships
+        self.assertEqual({u["id"] for u in c.members}, {"iris", "otto"})
+        self.server.calls.clear()
+        with patch.object(timer, "start", wraps=timer.start) as start:
+            for number in range(20):
+                c.receive("user_added", {"channel_id": "town", "user_id": f"new{number}"})
+            # What is known already shows at once.
+            c.receive("user_removed", {"channel_id": "town", "user_id": "otto"})
+            self.assertEqual([u["id"] for u in c.members], ["iris"])
+            # Another event does not put it off.
+            start.assert_called_once_with()
+        self.assertFalse(c.api.replies)
+        self.until(lambda: not (timer.isActive() or c.api.replies))
+        asked = [path for _, path, *_ in self.server.calls]
+        for path in ("/users/me/teams/dev/channels", "/users/me/teams/dev/channels/members", "/users"):
+            self.assertEqual(asked.count(path), 1, path)
+        self.assertEqual({u["id"] for u in c.members}, {"iris", "otto"})
+        c.receive("channel_updated", {})
+        self.assertTrue(timer.isActive())
+        c.chooseServers()
+        self.assertFalse(timer.isActive())
+
     def test_revoke_membership_drops_displayed_posts_and_jumps_to_next(self):
         self.login()
         c = self.client

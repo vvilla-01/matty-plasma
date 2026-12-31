@@ -446,6 +446,10 @@ class Client(QObject):
         self._names_timer = QTimer(self, singleShot=True, interval=1500)
         self._names_timer.timeout.connect(self._save_names)
         self.sessionEnded.connect(self._names_timer.stop)
+        # Adding several people to a channel brings an event for each. One read answers them all.
+        self._memberships = QTimer(self, singleShot=True, interval=500)
+        self._memberships.timeout.connect(self._read_memberships)
+        self.sessionEnded.connect(self._memberships.stop)
         self.sessionEnded.connect(desktop_files.dismiss)
         desktop_files.watcher = weakref.WeakMethod(self._dialogs_changed)
         self._catchup = QTimer(self, singleShot=True)
@@ -1765,6 +1769,7 @@ class Client(QObject):
         self._ahead.reset()
         self._upload_previews.shutdown()
         self._names_timer.stop()
+        self._memberships.stop()
         self._catchup.stop()
         self.disconnectServer()
         self._trim.stop()
@@ -1869,6 +1874,11 @@ class Client(QObject):
                 self.load()
         else:
             self.req("GET", "/users/me/teams", self._got_teams)
+
+    def _read_memberships(self):
+        self._sync()
+        if self._signedIn and self._channelId:
+            self._loadMembers(self._channelId)
 
     @Slot()
     def refresh(self):
@@ -3195,9 +3205,8 @@ class Client(QObject):
                         self._close_lost_channel()
                     else:
                         self.navigation.emit()
-            self._sync()
-            if self._channelId:
-                self._loadMembers(self._channelId)
+            if not self._memberships.isActive():
+                self._memberships.start()
         elif event == "license_changed":
             # The settings that people get depend on it, and nothing else tells which.
             self._read_config()
