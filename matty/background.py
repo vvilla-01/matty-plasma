@@ -7,10 +7,27 @@ from PySide6.QtGui import QIcon
 from .lock_controls import ScreenWatcher
 
 
+class ChatVideo:
+    """The video from a chat. It belongs to the window, also while another server is shown."""
+
+    def __init__(self, window):
+        self.window = window
+
+    active = property(lambda self: bool(self.window.property("attachmentActive")))
+    muted = property(lambda self: bool(self.window.property("attachmentMuted")))
+
+    def protectOutput(self):
+        self.window.protectAttachment()
+
+    def stop(self):
+        self.window.stopAttachment()
+
+
 class Background(QObject):
     def __init__(self, client, routing, window, menu, *, inactive=False):
         super().__init__(client)
         self.client, self.routing, self.window = client, routing, window
+        self.video = ChatVideo(window)
         self.player = self.watcher = None
         self.locked = self.watching = False
         self.inactive = inactive or client.template
@@ -29,6 +46,8 @@ class Background(QObject):
             return
         routing.changed.connect(self.sync)
         window.visibilityChanged.connect(self.sync)
+        window.attachmentActiveChanged.connect(self.sync)
+        window.attachmentMutedChanged.connect(self.sync)
         client.playbackChanged.connect(self.bind)
         client.twitch.changed.connect(self.sync)
         self.bind()
@@ -63,9 +82,9 @@ class Background(QObject):
             and (not call.muted or getattr(call, "micPending", False) or getattr(call, "holdMode", False))
         )
         self.leave.setVisible(call.active)
-        self.quiet.setVisible(media is not None)
-        self.quiet.setEnabled(media is not None and not getattr(media, "muted", False))
-        self.stop.setVisible(media is not None)
+        self.quiet.setVisible(bool(media))
+        self.quiet.setEnabled(any(not m.muted for m in media))
+        self.stop.setVisible(bool(media))
         # Watch only live playback. A user can still see an inactive window
         # while working in another one, so focus alone is not a visibility test.
         live = bool(self.player.active and self.player.live and not self.player.error)
@@ -84,11 +103,9 @@ class Background(QObject):
         self.player.setBackgrounded(self.locked or hidden)
 
     def media(self):
-        if self.client.twitch.active:
-            return self.client.twitch
-        if self.player and self.player.active:
-            return self.player
-        return None
+        # Twitch and the player make way for each other. A chat video stays beside them, and with the window
+        # hidden nothing shows which one is heard. The entries are therefore for all of them.
+        return [m for m in (self.video, self.client.twitch, self.player) if m and m.active]
 
     def mute_call(self):
         call = self.routing.call
@@ -101,9 +118,12 @@ class Background(QObject):
             call.leave()
 
     def mute_media(self):
-        if not self.inactive and (media := self.media()):
-            media.protectOutput()
+        if not self.inactive:
+            for media in self.media():
+                if not media.muted:
+                    media.protectOutput()
 
     def stop_media(self):
-        if not self.inactive and (media := self.media()):
-            media.stop()
+        if not self.inactive:
+            for media in self.media():
+                media.stop()
