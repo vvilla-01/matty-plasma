@@ -43,6 +43,7 @@ class _Alert(NamedTuple):
     root: str
     stamp: int
     inline: bool
+    passing: bool  # For nobody in particular. Not counted, and the next one takes its place.
 
 
 class Account(QObject):
@@ -105,7 +106,7 @@ class Account(QObject):
             name=self.name,
             username=self.user.get("username", ""),
             online=self.online,
-            alerts=len(self.alerts),
+            alerts=self.alert_count(),
             active=self.active,
             retrying=not bool(self.user),
         )
@@ -221,30 +222,35 @@ class Account(QObject):
             if not conv.is_direct(row):
                 self.channels[row["id"]]["team_id"] = row.get("team_id") or self.client.teamId
 
-    def hear(self, cid, important, muted):
-        """Let a new message be heard, unless its conversation is muted."""
+    def hear(self, cid, important, muted, heard):
+        """Let a new message be heard, unless its conversation is muted. Then call heard()."""
 
-        def tell(muted):
+        def tell(muted, heard):
             if not muted:
                 self.client.incoming.emit(important)
+                heard()
 
         if muted is not None:
-            tell(muted)
+            self._mutes.pop(cid, None)
+            tell(muted, heard)
             return
         # A team that was not opened yet says nothing about its channels.
         asked = self._mutes.get(cid)
         if asked and monotonic() - asked[0] < 300:
-            if asked[1] is not None:
-                tell(asked[1])
+            if asked[1] is None:
+                # They are heard together, once the server answers. The newest one counts.
+                self._mutes[cid] = (asked[0], None, heard)
+            else:
+                tell(asked[1], heard)
             return
-        self._mutes[cid] = (monotonic(), None)
+        self._mutes[cid] = (monotonic(), None, heard)
 
         def answered(data, error, *_):
-            if error or not isinstance(data, dict):
-                self._mutes.pop(cid, None)
-            elif not self.closed:
-                self._mutes[cid] = (monotonic(), conv.muted(data))
-                tell(conv.muted(data))
+            asked = self._mutes.pop(cid, None)
+            if not asked or asked[1] is not None or self.closed or error or not isinstance(data, dict):
+                return
+            self._mutes[cid] = (monotonic(), conv.muted(data), None)
+            tell(conv.muted(data), asked[2])
 
         self.request("GET", f"/channels/{cid}/members/me", answered)
 
@@ -550,7 +556,14 @@ class Account(QObject):
                 self.history = None
                 self.client.feedback.emit("Could not clear the encrypted history.")
 
-    def record(self, cid, root, pid, stamp):
+    def alert_count(self):
+        return sum(not alert.passing for alert in self.alerts.values())
+
+    def record(self, cid, root, pid, stamp, passing=False):
+        if passing:
+            for old, alert in list(self.alerts.items()):
+                if alert.passing and alert.channel == cid:
+                    self.dismiss(old)
         # A quick reply always belongs to its real thread. Only the scope
         # of a read action depends on how this notification was presented.
         inline = not self.client._collapsed_threads
@@ -560,7 +573,7 @@ class Account(QObject):
             previous = self.alerts.get(self.latest.get(cid))
             if cid not in self.latest or (previous and previous.stamp <= stamp):
                 self.latest[cid] = pid
-        self.alerts[pid] = _Alert(cid, root, stamp, inline)
+        self.alerts[pid] = _Alert(cid, root, stamp, inline, passing)
         if len(self.alerts) > 512:
             self.dismiss(next(iter(self.alerts)))
         self.client.accountChanged.emit()

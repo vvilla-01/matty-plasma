@@ -8,13 +8,15 @@ Rectangle {
     id: notice
     objectName: "unreadNotice"
     parent: C.Overlay.overlay
-    z: 500
+    z: 1200 // Above the keyboard on a television. Its number pad is higher still.
     anchors.horizontalCenter: parent.horizontalCenter
     y: 16*u
     readonly property real u: ui.scale
     property string rowId: ""
     readonly property var row: rowId ? client.unreadRows.find(r=>r.id===rowId) : null
-    readonly property bool tagged: !!row?.mentions
+    // The new message itself. An earlier one can have mentioned the reader in the same chat.
+    property bool mention: false
+    readonly property bool tagged: mention && !!row
     readonly property bool showLocation: client.settings.previews && !!row
     readonly property bool allowed: client.settings.notifications && client.settings.activityBanners && client.signedIn && ui.active &&
                                     !ui.quitting && !ui.launching && !(finder.visible && finder.unread)
@@ -30,18 +32,29 @@ Rectangle {
     radius: 16*u
     Accessible.role: Accessible.StaticText
     Accessible.name: title.text+" "+location.text
-    Timer { id: lifetime; interval: 8000 }
+    // Behind the clock of a resting screen it waits until somebody is back.
+    Timer { id: lifetime; objectName: "unreadNoticeTime"; interval: 8000; onTriggered: if (ui.resting) restart() }
     Timer { id: quiet; interval: 20000 }
     Connections {
+        target: ui
+        function onRestingChanged() { if (lifetime.running) lifetime.restart() }
+    }
+    Connections {
         target: client
-        function onUnreadArrived(key) {
+        function onUnreadArrived(key,mention) {
             if (!notice.allowed) return
             const item=client.unreadRows.find(r=>r.id===key)
             if (!item) return
-            if (lifetime.running && notice.row && (notice.tagged || !item.mentions)) return
-            if (!item.mentions && !item.direct && (quiet.running || chat.readingChat || ui.mediaSurface)) return
+            const personal=mention || item.direct
+            const sounds=client.settings.messageSounds
+            // On a television whatever makes the sound of a new message also shows. Plasma has nothing for it there.
+            const heard=ui.tv && (personal ? sounds!=="Off" : sounds==="All" && !ui.mediaSurface)
+            if (lifetime.running && notice.row &&
+                (heard ? !personal && (notice.tagged || notice.row.direct) : notice.tagged || !mention)) return
+            if (!personal && !heard && (quiet.running || chat.readingChat || ui.mediaSurface)) return
             notice.rowId=key
-            lifetime.interval=item.mentions ? 8000 : 5500
+            notice.mention=mention
+            lifetime.interval=mention ? 8000 : 5500
             lifetime.restart()
             quiet.restart()
         }
@@ -70,10 +83,12 @@ Rectangle {
             C.Label {
                 textFormat: Text.PlainText
                 id: title
+                objectName: "unreadNoticeTitle"
                 Layout.fillWidth: true
                 color: "#ffffff"; font.weight: Font.DemiBold; font.pixelSize: (ui.tv ? 19 : 16)*notice.u
-                text: notice.tagged ? qsTr("You were mentioned") :
-                      notice.row?.direct ? qsTr("New direct message") :
+                // Every direct message mentions its reader.
+                text: notice.row?.direct ? qsTr("New direct message") :
+                      notice.tagged ? qsTr("You were mentioned") :
                       notice.row?.thread ? qsTr("New thread reply") : qsTr("New message")
                 elide: Text.ElideRight
             }

@@ -119,7 +119,7 @@ class Client(QObject):
     newPost = Signal(bool)
     accountChanged = Signal()
     unreadChanged = Signal()
-    unreadArrived = Signal(str)
+    unreadArrived = Signal(str, bool)  # Its row, and whether the new message mentions the reader.
     incoming = Signal(bool)  # A new message in any server. True for a mention or a direct message.
     panelChanged = Signal()
     playbackChanged = Signal()
@@ -153,7 +153,7 @@ class Client(QObject):
 
     @Property(int, notify=accountChanged)
     def alertCount(self):
-        return sum(len(account.alerts) for account in self._accounts.values() if not account.active)
+        return sum(account.alert_count() for account in self._accounts.values() if not account.active)
 
     @Property(LIST, notify=unreadChanged)
     def unreadRows(self):
@@ -164,15 +164,16 @@ class Client(QObject):
         return sum(row["mentions"] for row in self._unread_rows)
 
     def _refresh_unread(self):
-        pending, self._pending_unread = self._pending_unread, set()
+        pending, self._pending_unread = self._pending_unread, {}
         rows = unreads.rows(self)
         if rows != self._unread_rows:
             self._unread_rows = rows
             self.unreadChanged.emit()
-        for row in rows:
-            if row["id"] in pending and self._settings["notifications"]:
-                self.unreadArrived.emit(row["id"])
-                break
+        arrived = [row["id"] for row in rows if row["id"] in pending]
+        if arrived and self._settings["notifications"]:
+            # What mentions the reader goes first. The rows also count earlier mentions.
+            key = min(arrived, key=lambda key: not pending[key])
+            self.unreadArrived.emit(key, pending[key])
 
     @Slot(str)
     def openUnread(self, key):
@@ -408,7 +409,7 @@ class Client(QObject):
         self.window = None
         self.sso = None
         self._accounts = {}
-        self._unread_rows, self._pending_unread = [], set()
+        self._unread_rows, self._pending_unread = [], {}
         self._unread_timer = QTimer(self, singleShot=True, interval=0)
         self._unread_timer.timeout.connect(self._refresh_unread)
         self.navigation.connect(self._unread_timer.start)
@@ -3058,8 +3059,9 @@ class Client(QObject):
             # Never mark replies newer than the visible snapshot as read.
             generation = self._gen
 
-            def read_thread(data, error, *_):
-                if error:
+            def read_thread(data, error, status=0, *_):
+                # It is 404 for a thread that the reader does not follow. Only Matty knows it as unread.
+                if error and status != 404:
                     if self._active is account and self._gen == generation and self._viewed == latest:
                         self._viewed = ""
                 elif account:
@@ -3254,10 +3256,18 @@ class Client(QObject):
                     str(data.get("channel_display_name") or "")[:160],
                 ),
             )
-            if not direct or mention or self._settings["notifyAllDms"]:
-                self._pending_unread.add(unreads.key(account, cid, thread))
+            if mention or (direct and self._settings["notifyAllDms"]):
+                self._arrived(account, cid, thread, mention)
+
+        def heard():
+            # Asking the server first takes a moment. The message can be gone or read by then.
+            if not (mention or direct) and post["id"] in account.unreads and account not in self._closing:
+                self._arrived(account, cid, thread, False)
+                if self._tells_all():
+                    self._tell(account, post, data, team, passing=True)
+
         # Every direct message mentions its reader, also in a muted conversation.
-        account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None))
+        account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None), heard)
         if channel and not thread:
             channel["unread"] = True
             channel["unreadCount"] = conv.number(channel.get("unreadCount")) + 1
@@ -3285,16 +3295,47 @@ class Client(QObject):
             mention or (direct and not muted and self._settings["notifyAllDms"])
         ):
             return
+        self._tell(account, post, data, team)
+
+    def _arrived(self, account, cid, thread, mention):
+        """Show a banner inside Matty once the unread rows are up to date."""
+        key = unreads.key(account, cid, thread)
+        self._pending_unread[key] = mention or self._pending_unread.get(key, False)
+        self._unread_timer.start()
+
+    def _tells_all(self):
+        """Whether a message for nobody in particular also shows over another program.
+
+        On a television whatever is heard also shows. In front, Matty has a banner for it.
+        """
+        return (
+            self._bigscreen
+            and self._settings["notifications"]
+            and self._settings["messageSounds"] == "All"
+            and not (self.window and self.window.isActive())
+        )
+
+    def _tell(self, account, post, data, team, passing=False):
+        """Hand a message to the desktop's notifications."""
+        cid, root, stamp = post["channel_id"], post.get("root_id") or "", conv.number(post.get("create_at"))
         preview = self._settings["previews"]
         title = str(data.get("sender_name") or "Mattermost")[:100] if preview else "Matty"
         body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
-        account.record(cid, root, post["id"], stamp)
+        account.record(cid, root, post["id"], stamp, passing)
         fields = (html.escape(body), cid, root, post["id"], team, float(stamp))
         if account.active:
             self.notify.emit(title, body, cid)
             self.notification.emit(html.escape(title), *fields)
         if preview:
-            title = self.accountName(account.site) + " · " + title
+            place = self.accountName(account.site)
+            if passing:
+                # The end is cut off first where the desktop has little room.
+                known = data.get("channel_display_name") or account.channels.get(cid, {}).get(
+                    "display_name"
+                )
+                title = " · ".join((title, "# " + str(known or "Channel")[:100], place))
+            else:
+                title = place + " · " + title
         self.serverNotification.emit(account.serial, html.escape(title), *fields)
 
     def _open_destination(self, team, channel, thread):
@@ -3378,8 +3419,9 @@ class Client(QObject):
             )
             read_root = "" if inline else root
 
-            def marked(data, error, *_):
-                if error:
+            def marked(data, error, status=0, *_):
+                # The server keeps no read state for a thread that the reader does not follow.
+                if error and not (read_root and status == 404):
                     result(data, error)
                     return
                 account.seen(channel, read_root, stamp, post, inline=inline)

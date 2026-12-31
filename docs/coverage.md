@@ -10,6 +10,10 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - The calendar there says what its times are and what its colors mean, and names the days of the week by more than a letter.
 - Adding your free times earns an achievement. Its coin shows on profiles and beside names, as far as the server has it. Nothing says what somebody entered.
 - When the remote comes down to the calendar under the plans, all of it is on screen.
+- On Bigscreen new messages you hear also show. Before, a message in a channel only made a sound while you read another chat, used another app or had just seen a banner. A second mention within a few seconds, and a banner behind the on-screen keyboard or the clock of a resting screen, stayed unseen. Over other apps this needs a program that shows notifications, which Plasma Bigscreen does not have yet. See [the guide](guide.md#find-unread-chats).
+- The banner for a direct message says so, instead of that you were mentioned, and an earlier mention in a channel no longer makes each later message there look like one.
+- A muted channel in a team you have not opened yet no longer brings a banner.
+- **Mark as read** works for a thread you do not follow. The server has nothing to mark there and answered with an error.
 
 ## Changes in 0.45.0
 

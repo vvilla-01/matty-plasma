@@ -9,7 +9,9 @@ from unittest.mock import Mock, patch
 
 from gi.repository import Gio, GLib
 from PySide6.QtCore import QObject
+from PySide6.QtGui import QWindow
 from PySide6.QtMultimedia import QSoundEffect
+from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -216,6 +218,44 @@ class Rules(unittest.TestCase):
             self.assertEqual((client.settings["messageSounds"], played), ("Off", [False]))
 
         self.assertEqual(_window(app, Config(), "Desktop", probe=probe), 0)
+
+    def test_a_picture_left_open_behind_another_app(self):
+        app = QApplication.instance() or QApplication([])
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home))
+        played = []
+        self.enterContext(patch.object(MessageSound, "play", lambda _, ask: played.append(ask)))
+        picture = '[{id:"file1",name:"a.png",mime:"image/png",kind:"image"}]'
+
+        # A television shows a notification for the message there, so it is heard too.
+        for mode, behind in (("Bigscreen", 1), ("Desktop", 0)):
+
+            def probe(win, client, mode=mode, behind=behind):
+                def heard():
+                    played.clear()
+                    client.incoming.emit(False)
+                    return len(played)
+
+                client.demo()
+                win.requestActivate()
+                QTest.qWait(200)
+                expr = QQmlExpression(
+                    QQmlEngine.contextForObject(win), win, f"chat.viewer.present({picture},0)"
+                )
+                expr.evaluate()
+                self.assertFalse(expr.hasError(), expr.error().toString())
+                QTest.qWait(200)
+                self.assertTrue(win.isActive() and win.property("mediaSurface"))
+                self.assertEqual(heard(), 0)
+                other = QWindow()
+                other.show()
+                other.requestActivate()
+                QTest.qWait(200)
+                self.assertFalse(win.isActive())
+                self.assertEqual(heard(), behind, mode)
+                other.destroy()
+
+            self.assertEqual(_window(app, Config(), mode, probe=probe), 0)
 
 
 if __name__ == "__main__":

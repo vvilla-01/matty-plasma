@@ -102,7 +102,8 @@ C.Dialog {
                 return
             }
             const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===youTubeApp ? tubeHint :
-                item===useOpenTubeX ? sitesHint : item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint : controllers.activeFocus ? controllers : item
+                item===useOpenTubeX ? sitesHint : item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint :
+                tv && item===messageSounds ? pushHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -552,9 +553,13 @@ C.Dialog {
                             }
                         }
                     }
+                    Hint {
+                        visible: prefs.tv && prefs.section===1 && client.settings.activityBanners
+                        text: qsTr("New messages you hear also show as a banner.")
+                    }
                     Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
                     Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
-                    Hint { visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
+                    Hint { id: pushHint; visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
                     SettingAction {
                         id: discover
                         objectName: "discoverPush"

@@ -23,7 +23,7 @@ class Unreads(unittest.TestCase):
     until = fixture.SessionTests.until
     login = fixture.SessionTests.login
 
-    def send(self, pid, channel="town", mention=False, **fields):
+    def send(self, pid, channel="town", mention=False, settle=True, **fields):
         post = dict(
             fixture.HELLO,
             id=pid,
@@ -35,7 +35,8 @@ class Unreads(unittest.TestCase):
         self.client._active._event(
             "posted", dict(post=post, team_id="dev", mentions=["iris"] if mention else [])
         )
-        self.app.processEvents()
+        if settle:
+            self.app.processEvents()
         return post
 
     def test_server_counts_survive_disabled_notifications_and_merge_live_messages(self):
@@ -47,7 +48,7 @@ class Unreads(unittest.TestCase):
         c = self.client
         c._settings["notifications"] = False
         arrivals = []
-        c.unreadArrived.connect(arrivals.append)
+        c.unreadArrived.connect(lambda key, mention: arrivals.append((key, mention)))
         self.login()
         self.until(lambda: c.unreadMentions == 1)
         self.assertEqual(c.unreadRows[0]["messages"], 3)
@@ -76,18 +77,62 @@ class Unreads(unittest.TestCase):
         self.login()
         c = self.client
         arrivals = []
-        c.unreadArrived.connect(arrivals.append)
+        c.unreadArrived.connect(lambda key, mention: arrivals.append((key, mention)))
         self.send("quiet")
         self.assertFalse(c.unreadRows)
         self.assertFalse(arrivals)
         mention = self.send("ping", mention=True)
-        self.assertEqual(arrivals, [c.unreadRows[0]["id"]])
+        self.assertEqual(arrivals, [(c.unreadRows[0]["id"], True)])
         c._active.dismiss("ping")
         self.app.processEvents()
         self.assertEqual(c.unreadMentions, 1)
         c._active._event("post_deleted", dict(post=mention))
         self.until(lambda: not c.unreadRows)
         self.assertFalse(c.unreadMentions)
+
+    def test_a_banner_tells_a_mention_from_what_follows_it(self):
+        self.login()
+        c, arrivals = self.client, []
+        c.unreadArrived.connect(lambda key, mention: arrivals.append(mention))
+        self.send("ping", mention=True)
+        self.send("chatter")
+        self.assertEqual(c.unreadRows[0]["mentions"], 1)
+        self.assertEqual(arrivals, [True, False])
+
+    def test_of_two_messages_at_once_the_mention_has_the_banner(self):
+        self.login()
+        c, arrivals = self.client, []
+        self.send("ping", mention=True)
+        self.send("chatter", channel="alerts")
+        c.unreadArrived.connect(lambda key, mention: arrivals.append((key.split(":")[1], mention)))
+        # The rows put the channel with the earlier mention first.
+        self.send("help", channel="alerts", mention=True, settle=False)
+        self.send("later", create_at=1700000000100)
+        self.assertEqual([row["id"].split(":")[1] for row in c.unreadRows], ["town", "alerts"])
+        self.assertEqual(arrivals, [("alerts", True)])
+
+    def test_no_banner_for_a_muted_channel_of_a_team_that_was_not_opened(self):
+        self.login()
+        c, arrivals, asked = self.client, [], []
+        c.unreadArrived.connect(lambda key, mention: arrivals.append((key.split(":")[1], mention)))
+        request = c._active.request
+
+        def note(method, path, done, body=None):
+            if path.endswith("/members/me") and path.startswith("/channels/lab"):
+                asked.append(done)
+            else:
+                request(method, path, done, body)
+
+        self.enterContext(patch.object(c._active, "request", note))
+        self.send("one", channel="labquiet")
+        self.send("two", channel="labloud")
+        self.assertEqual((arrivals, len(asked)), ([], 2))
+        asked[0]({"notify_props": {"mark_unread": "mention"}}, "")
+        asked[1]({"notify_props": {"mark_unread": "all"}}, "")
+        self.app.processEvents()
+        self.assertEqual(arrivals, [("labloud", False)])
+        self.send("three", channel="labquiet", mention=True)
+        self.assertEqual(arrivals[1:], [("labquiet", True)])
 
     def test_thread_receipts_and_channel_read_are_scoped(self):
         c = self.client

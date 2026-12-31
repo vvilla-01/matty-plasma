@@ -14,7 +14,8 @@ Item {
             const chosen=client.settings.messageSounds
             if (!client.settings.notifications || chosen==="Off" || ui.quitting || ui.launching) return
             // As with the banner, only something for you interrupts a full-window video.
-            if (!important && (chosen!=="All" || ui.mediaSurface)) return
+            // On a television that video can still be open behind another app, which gets a notification.
+            if (!important && (chosen!=="All" || (ui.mediaSurface && (ui.active || !ui.tv)))) return
             if (dictation.capturing || (ui.inCall && ui.call.deafened)) return
             // Plasma is also quiet behind a full-screen window, which can be Matty itself.
             messageSound.play(!(ui.active && ui.visibility===Window.FullScreen))
