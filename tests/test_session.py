@@ -1134,7 +1134,7 @@ class SessionTests(unittest.TestCase):
         arrives([], mention)
         c.window = None
 
-    def test_on_a_television_what_is_heard_also_shows_over_other_apps(self):
+    def test_every_message_reaches_the_desktop_once_the_setting_is_on(self):
         self.login()
         c, notes, gone = self.client, [], []
         c.serverNotification.connect(lambda *args: notes.append(args))
@@ -1151,8 +1151,8 @@ class SessionTests(unittest.TestCase):
             c._alert(dict(post, id=pid, **changes), data)
             self.assertEqual([(n[1], n[2], n[5]) for n in notes], expected, pid)
 
-        arrives("desk", [])
-        c._bigscreen = True
+        arrives("off", [])
+        c._settings["notifyAll"] = True
         c._settings["previews"] = True
         title = f"@otto · # Town Square · {site}"
         arrives("one", [(title, "Doors at &lt;eight&gt;", "one")])
@@ -1161,15 +1161,25 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((gone, set(account.alerts)), (["one"], {"two"}))
         # The badge of a server counts what is meant for the reader.
         self.assertEqual(account.summary()["alerts"], 0)
+        # With the switch for direct messages off, they are like any other message.
+        c._settings["notifyAllDms"] = False
+        arrives("chat", [(f"{site} · @otto", "Doors at &lt;eight&gt;", "chat")], channel_id="direct")
+        self.assertEqual(account.summary()["alerts"], 0)
+        account.seen("direct", "")
+        c._settings["notifyAllDms"] = True
         c._settings["previews"] = False
-        arrives("private", [("Matty", "New message", "private")])
-        front.append(True)  # Matty shows its own banner there.
+        # The sound has a setting of its own.
+        c._settings["messageSounds"] = "Off"
+        arrives("silent", [("Matty", "New message", "silent")])
+        front.append(True)  # Matty shows its own banner there, unless that is off.
         arrives("front", [])
+        c._settings["activityBanners"] = False
+        arrives("private", [("Matty", "New message", "private")])
+        c._settings["activityBanners"] = True
         front.clear()
-        for key, value, back in (("messageSounds", "Mentions", "All"), ("notifications", False, True)):
-            c._settings[key] = value
-            arrives(key, [])
-            c._settings[key] = back
+        c._settings["notifications"] = False
+        arrives("none", [])
+        c._settings["notifications"] = True
         for channel in c._channels:
             channel["muted"] = True
         arrives("muted", [])
@@ -1186,7 +1196,7 @@ class SessionTests(unittest.TestCase):
     def test_only_the_newest_message_shows_once_its_channel_is_known(self):
         self.login()
         c, notes, asked = self.client, [], []
-        c._bigscreen = True
+        c._settings["notifyAll"] = True
         c.serverNotification.connect(lambda *args: notes.append(args[5]))
         account = c._active
         request = account.request
@@ -1225,7 +1235,7 @@ class SessionTests(unittest.TestCase):
     def test_a_thread_that_is_not_followed_can_be_marked_as_read(self):
         self.login()
         c, account, notes, asked, problems = self.client, self.client._active, [], [], []
-        c._bigscreen = True
+        c._settings["notifyAll"] = True
         c._settings["showThreadReplies"] = False
         c.serverNotification.connect(lambda *args: notes.append(args))
         c.feedback.connect(problems.append)
@@ -1275,6 +1285,12 @@ class SessionTests(unittest.TestCase):
         asked[2](loud, "")
         c._alert(dict(post, id="new6"), elsewhere)
         self.assertEqual((heard, len(asked)), ([True, False], 3))
+        # Another change while the server is still asked loses nothing.
+        account._event("channel_member_updated", {"channelMember": "{}"})
+        c._alert(dict(post, id="new7"), elsewhere)
+        account._event("channel_member_updated", {"channelMember": "{}"})
+        asked[3](loud, "")
+        self.assertEqual((heard, len(asked)), ([True, False, False], 4))
 
     def test_a_plugin_that_starts_again_is_asked_what_it_does(self):
         self.login()

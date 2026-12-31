@@ -46,12 +46,12 @@ Rectangle {
             const item=client.unreadRows.find(r=>r.id===key)
             if (!item) return
             const personal=mention || item.direct
-            const sounds=client.settings.messageSounds
-            // On a television whatever makes the sound of a new message also shows. Plasma has nothing for it there.
-            const heard=ui.tv && (personal ? sounds!=="Off" : sounds==="All" && !ui.mediaSurface)
+            const all=client.settings.notifyAll
+            // Plasma may have nothing for a second mention on a television, so it does not wait for the first one there.
+            const latest=all || (ui.tv && personal)
             if (lifetime.running && notice.row &&
-                (heard ? !personal && (notice.tagged || notice.row.direct) : notice.tagged || !mention)) return
-            if (!personal && !heard && (quiet.running || chat.readingChat || ui.mediaSurface)) return
+                (latest ? !personal && (notice.tagged || notice.row.direct) : notice.tagged || !mention)) return
+            if (!personal && !all && (quiet.running || chat.readingChat || ui.mediaSurface)) return
             notice.rowId=key
             notice.mention=mention
             lifetime.interval=mention ? 8000 : 5500

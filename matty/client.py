@@ -3239,6 +3239,7 @@ class Client(QObject):
             team = ""
         direct = data.get("channel_type") in ("D", "G") or conv.is_direct(channel)
         muted = channel.get("muted", False)
+        personal = mention or (direct and self._settings["notifyAllDms"])
         stamp = conv.number(post.get("create_at"))
         thread = root if collapsed else ""
         if not thread:
@@ -3256,18 +3257,22 @@ class Client(QObject):
                     str(data.get("channel_display_name") or "")[:160],
                 ),
             )
-            if mention or (direct and self._settings["notifyAllDms"]):
+            if personal:
                 self._arrived(account, cid, thread, mention)
 
-        def heard():
+        def unmuted():
             # Asking the server first takes a moment. The message can be gone or read by then.
-            if not (mention or direct) and post["id"] in account.unreads and account not in self._closing:
+            if personal or post["id"] not in account.unreads or account in self._closing:
+                return
+            if not direct or self._settings["notifyAll"]:
                 self._arrived(account, cid, thread, False)
-                if self._tells_all():
-                    self._tell(account, post, data, team, passing=True)
+            if self._tells_all():
+                name = data.get("channel_display_name") or channel.get("display_name") or "Channel"
+                room = "" if direct else "# " + str(name)[:100]
+                self._tell(account, post, data, team, room, passing=True)
 
         # Every direct message mentions its reader, also in a muted conversation.
-        account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None), heard)
+        account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None), unmuted)
         if channel and not thread:
             channel["unread"] = True
             channel["unreadCount"] = conv.number(channel.get("unreadCount")) + 1
@@ -3291,11 +3296,8 @@ class Client(QObject):
                             entry["unread"] = entry.get("unread") or not muted
                             entry["mentions"] = conv.number(entry.get("mentions")) + int(mention)
             self.navigation.emit()
-        if not self._settings["notifications"] or not (
-            mention or (direct and not muted and self._settings["notifyAllDms"])
-        ):
-            return
-        self._tell(account, post, data, team)
+        if self._settings["notifications"] and personal and (mention or not muted):
+            self._tell(account, post, data, team)
 
     def _arrived(self, account, cid, thread, mention):
         """Show a banner inside Matty once the unread rows are up to date."""
@@ -3304,18 +3306,18 @@ class Client(QObject):
         self._unread_timer.start()
 
     def _tells_all(self):
-        """Whether a message for nobody in particular also shows over another program.
+        """Whether the desktop also shows a message for nobody in particular.
 
-        On a television whatever is heard also shows. In front, Matty has a banner for it.
+        In front, Matty has a banner for it, except where a server is chosen.
         """
+        banner = self._signedIn and self._settings["activityBanners"]
         return (
-            self._bigscreen
-            and self._settings["notifications"]
-            and self._settings["messageSounds"] == "All"
-            and not (self.window and self.window.isActive())
+            self._settings["notifications"]
+            and self._settings["notifyAll"]
+            and not (banner and self.window and self.window.isActive())
         )
 
-    def _tell(self, account, post, data, team, passing=False):
+    def _tell(self, account, post, data, team, room="", passing=False):
         """Hand a message to the desktop's notifications."""
         cid, root, stamp = post["channel_id"], post.get("root_id") or "", conv.number(post.get("create_at"))
         preview = self._settings["previews"]
@@ -3328,14 +3330,8 @@ class Client(QObject):
             self.notification.emit(html.escape(title), *fields)
         if preview:
             place = self.accountName(account.site)
-            if passing:
-                # The end is cut off first where the desktop has little room.
-                known = data.get("channel_display_name") or account.channels.get(cid, {}).get(
-                    "display_name"
-                )
-                title = " · ".join((title, "# " + str(known or "Channel")[:100], place))
-            else:
-                title = place + " · " + title
+            # The end is cut off first where the desktop has little room.
+            title = " · ".join((title, room, place) if room else (place, title))
         self.serverNotification.emit(account.serial, html.escape(title), *fields)
 
     def _open_destination(self, team, channel, thread):

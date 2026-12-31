@@ -21,7 +21,7 @@ C.Dialog {
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     readonly property var categories: [
         {title: qsTr("Appearance"), icon: "preferences-desktop-theme", controls: [mode,theme,accent,burnInProtection,members,colorNames]},
-        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,previews,activityBanners,messageSounds,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
+        {title: qsTr("Notifications"), icon: "preferences-desktop-notification", controls: [notifications,notifyAllDms,notifyAll,previews,activityBanners,messageSounds,stayOpen,discover,distributors,enablePush,testPush,retryPush]},
         {title: qsTr("Sessions and storage"), icon: "wallet-open", controls: [remember,autoConnect,startMinimized,cache,preload,keepOutbox,review]},
         {title: qsTr("Privacy and Qubes OS"), icon: "security-high", controls: [confirmLinks,disposableLinks,webRoute,mediaRoute,youtubeRoute,documentsRoute,autoplayGifs,remoteGifs]},
         {title: qsTr("Voice and video"), icon: "audio-headphones", controls: [microphone,allowWebRTC,voiceSounds,navigationSounds,normalizeMedia,lockControls,lockMic,embedTwitch,youTubeApp,useOpenTubeX,useSpotify]},
@@ -103,7 +103,7 @@ C.Dialog {
             }
             const last = item===burnInProtection ? burnInHint : item===microphone ? microphoneHint : item===youTubeApp ? tubeHint :
                 item===useOpenTubeX ? sitesHint : item===useSpotify ? spotifyHint : item===avifPhotos ? avifHint :
-                tv && item===messageSounds ? pushHint : controllers.activeFocus ? controllers : item
+                tv && (item===messageSounds || (item===notifications && !client.settings.notifications)) ? pushHint : controllers.activeFocus ? controllers : item
             const bottom = last.mapToItem(options,0,last.height).y + margin
             let target = revealMotion.running ? revealMotion.to : view.contentY
             if (y - margin < target)
@@ -130,6 +130,11 @@ C.Dialog {
     Connections {
         target: ui
         function onActiveFocusItemChanged() { if (prefs.visible) Qt.callLater(prefs.reveal) }
+    }
+    Connections {
+        target: client
+        // A switch can leave the row that has the focus as the last one to reach.
+        function onPrefs() { if (prefs.tv && prefs.visible) Qt.callLater(prefs.reveal) }
     }
     padding: edge
     font.pixelSize: 14 * ui.scale
@@ -533,6 +538,7 @@ C.Dialog {
                     Section { visible: !prefs.tv || prefs.section===1; text: prefs.categories[1].title }
                     Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
                     Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
+                    Option { id: notifyAll; visible: !prefs.tv || prefs.section===1; key: "notifyAll"; enabled: client.settings.notifications; text: qsTr("Also notify for every message in unmuted channels") }
                     Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
                     Option { id: activityBanners; visible: !prefs.tv || prefs.section===1; key: "activityBanners"; enabled: client.settings.notifications; text: qsTr("Show new message banners inside Matty") }
                     GridLayout {
@@ -552,10 +558,6 @@ C.Dialog {
                                 if (values[index]!=="Off" && !client.template) messageSound.play(false)
                             }
                         }
-                    }
-                    Hint {
-                        visible: prefs.tv && prefs.section===1 && client.settings.activityBanners
-                        text: qsTr("New messages you hear also show as a banner.")
                     }
                     Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
                     Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }

@@ -90,6 +90,8 @@ Matty leaves settings that an older version does not know out of its settings fi
 
 Before you install 0.44.0, open **Settings → Voice and video**, set the first to **Automatic** or **Browser** and turn the second on. Then quit Matty, including the tray. If you are there already, quit Matty before you change anything, remove the entries `youTubeApp` and `useOpenTubeX` from `~/.config/matty-plasma/settings.json` and start it again.
 
+After 0.45.0 the same goes for **Also notify for every message in unmuted channels** under **Settings → Notifications**. Turn it off before you go back to 0.45.0 or older. Its entry is `notifyAll`.
+
 ## Make the package key
 
 This was done on 2026-12-22 and is only repeated to replace a lost or exposed key. It runs on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.

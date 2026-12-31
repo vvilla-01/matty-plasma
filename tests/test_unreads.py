@@ -101,6 +101,7 @@ class Unreads(unittest.TestCase):
 
     def test_of_two_messages_at_once_the_mention_has_the_banner(self):
         self.login()
+        self.server.overrides["GET", "/channels/alerts/members/me"] = (200, {})
         c, arrivals = self.client, []
         self.send("ping", mention=True)
         self.send("chatter", channel="alerts")

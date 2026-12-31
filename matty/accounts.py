@@ -222,28 +222,28 @@ class Account(QObject):
             if not conv.is_direct(row):
                 self.channels[row["id"]]["team_id"] = row.get("team_id") or self.client.teamId
 
-    def hear(self, cid, important, muted, heard):
-        """Let a new message be heard, unless its conversation is muted. Then call heard()."""
+    def hear(self, cid, important, muted, unmuted):
+        """Let a new message be heard and call unmuted(), unless its conversation is muted."""
 
-        def tell(muted, heard):
+        def tell(muted, unmuted):
             if not muted:
                 self.client.incoming.emit(important)
-                heard()
+                unmuted()
 
         if muted is not None:
             self._mutes.pop(cid, None)
-            tell(muted, heard)
+            tell(muted, unmuted)
             return
         # A team that was not opened yet says nothing about its channels.
         asked = self._mutes.get(cid)
         if asked and monotonic() - asked[0] < 300:
             if asked[1] is None:
                 # They are heard together, once the server answers. The newest one counts.
-                self._mutes[cid] = (asked[0], None, heard)
+                self._mutes[cid] = (asked[0], None, unmuted)
             else:
-                tell(asked[1], heard)
+                tell(asked[1], unmuted)
             return
-        self._mutes[cid] = (monotonic(), None, heard)
+        self._mutes[cid] = (monotonic(), None, unmuted)
 
         def answered(data, error, *_):
             asked = self._mutes.pop(cid, None)
@@ -490,7 +490,8 @@ class Account(QObject):
         ):
             self.client.channelLost.emit(self.serial, cid)
         if event == "channel_member_updated":
-            self._mutes.clear()
+            # A message that still waits for its answer is not forgotten.
+            self._mutes = {cid: asked for cid, asked in self._mutes.items() if asked[1] is None}
         if event == "config_changed" and self.system_wide.hear(decoded(data.get("config"))):
             self.client.system_wide_heard(self)
         if (

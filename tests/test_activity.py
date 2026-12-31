@@ -163,6 +163,13 @@ class Activity(unittest.TestCase):
         cfg.settings.update(previews=False, notifications=True, navigationSounds=False)
         self.assertEqual(_window(self.app, cfg, "Bigscreen", probe=probe), 0)
 
+    def until(self, ready):
+        for _ in range(200):
+            if ready():
+                return
+            QTest.qWait(20)
+        self.fail("Timed out")
+
     def banners(self, mode, steps):
         """Send messages while a chat is being read. Each step names what shows afterwards, or runs QML."""
 
@@ -184,6 +191,7 @@ class Activity(unittest.TestCase):
             QTest.qWait(120)
             banner = win.findChild(QObject, "unreadNotice")
             title = win.findChild(QObject, "unreadNoticeTitle")
+            life = win.findChild(QObject, "unreadNoticeTime")
             rows = {"direct": direct["id"], "gaming": "gaming", "music": "music"}
             keys = {
                 k: next(r["id"] for r in client.unreadRows if f":{v}:" in r["id"]) for k, v in rows.items()
@@ -192,46 +200,55 @@ class Activity(unittest.TestCase):
                 if isinstance(step, str):
                     qml(step)
                     continue
-                setting, row, mention, shown = step
-                with self.subTest(mode, setting=setting, row=row, mention=mention):
-                    client.setting("messageSounds", setting)
+                every, row, mention, shown = step
+                with self.subTest(mode, every=every, row=row, mention=mention):
+                    client.setting("notifyAll", every)
                     client.unreadArrived.emit(keys[row], mention)
-                    QTest.qWait(200)
-                    now = title.property("text") if banner.property("visible") else ""
-                    at = next(k for k, v in keys.items() if v == banner.property("rowId")) if now else ""
-                    self.assertEqual((now, at), shown)
+                    at = {v: k for k, v in keys.items()}.get(banner.property("rowId"), "")
+                    now = (title.property("text"), at) if life.property("running") else ("", "")
+                    self.assertEqual(now, shown)
+                    if at:
+                        self.until(lambda: banner.property("visible"))
 
         cfg = Config()
         cfg.settings.update(notifications=True, navigationSounds=False)
         self.assertEqual(_window(self.app, cfg, mode, probe=probe), 0)
 
-    def test_on_a_television_each_message_that_is_heard_shows(self):
-        self.banners(
-            "Bigscreen",
-            (
-                ("Mentions", "music", False, ("", "")),
-                ("All", "music", False, ("New message", "music")),
-                # Without a pause, and the latest one counts.
-                ("All", "gaming", False, ("New message", "gaming")),
-                ("All", "music", True, ("You were mentioned", "music")),
-                ("All", "gaming", False, ("You were mentioned", "music")),
-                # Every direct message counts as a mention.
-                ("All", "direct", True, ("New direct message", "direct")),
-                ("All", "music", False, ("New direct message", "direct")),
-            ),
-        )
+    def test_every_message_shows_once_the_setting_is_on(self):
+        for mode in ("Bigscreen", "Desktop"):
+            self.banners(
+                mode,
+                (
+                    (False, "music", False, ("", "")),
+                    (True, "music", False, ("New message", "music")),
+                    # Without a pause, and the latest one counts.
+                    (True, "gaming", False, ("New message", "gaming")),
+                    (True, "music", True, ("You were mentioned", "music")),
+                    (True, "gaming", False, ("You were mentioned", "music")),
+                    # Every direct message counts as a mention.
+                    (True, "direct", True, ("New direct message", "direct")),
+                    (True, "music", False, ("New direct message", "direct")),
+                ),
+            )
 
-    def test_on_a_television_a_picture_is_only_covered_by_what_is_for_the_reader(self):
+    def test_every_message_shows_over_a_picture_once_the_setting_is_on(self):
         self.banners(
             "Bigscreen",
             (
                 'chat.viewer.present([{id:"file1",name:"a.png",mime:"image/png",kind:"image"}],0)',
-                ("All", "music", False, ("", "")),
-                ("All", "music", True, ("You were mentioned", "music")),
-                # Each of them is heard, so the first one does not hold up the second.
-                ("All", "direct", True, ("New direct message", "direct")),
-                ("Mentions", "gaming", True, ("You were mentioned", "gaming")),
-                ("Off", "direct", True, ("You were mentioned", "gaming")),
+                (False, "music", False, ("", "")),
+                (True, "music", False, ("New message", "music")),
+            ),
+        )
+
+    def test_on_a_television_the_second_mention_does_not_wait_for_the_first(self):
+        self.banners(
+            "Bigscreen",
+            (
+                (False, "music", True, ("You were mentioned", "music")),
+                (False, "direct", True, ("New direct message", "direct")),
+                (False, "gaming", False, ("New direct message", "direct")),
+                (False, "gaming", True, ("You were mentioned", "gaming")),
             ),
         )
 
@@ -248,15 +265,15 @@ class Activity(unittest.TestCase):
                 guard._enter(stage)
             self.assertTrue(win.property("resting"))
             client.unreadArrived.emit(client.unreadRows[0]["id"], True)
-            life.setProperty("interval", 100)
+            life.setProperty("interval", 50)
             QTest.qWait(400)
             self.assertTrue(life.property("running"))
+            life.setProperty("interval", 60000)
             guard.wake()
-            QTest.qWait(50)
-            self.assertTrue(banner.property("visible"))
             self.assertEqual(banner.property("rowId"), client.unreadRows[0]["id"])
-            QTest.qWait(400)
-            self.assertFalse(life.property("running") or banner.property("visible"))
+            self.until(lambda: banner.property("visible"))
+            life.setProperty("interval", 50)
+            self.until(lambda: not life.property("running") and not banner.property("visible"))
 
         self.assertEqual(_window(self.app, Config(), "Bigscreen", probe=probe), 0)
 
@@ -264,9 +281,9 @@ class Activity(unittest.TestCase):
         self.banners(
             "Desktop",
             (
-                ("All", "music", False, ("", "")),
-                ("All", "gaming", True, ("You were mentioned", "gaming")),
-                ("All", "direct", True, ("You were mentioned", "gaming")),
+                (False, "music", False, ("", "")),
+                (False, "gaming", True, ("You were mentioned", "gaming")),
+                (False, "direct", True, ("You were mentioned", "gaming")),
             ),
         )
 

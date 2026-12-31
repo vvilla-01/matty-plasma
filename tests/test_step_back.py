@@ -36,6 +36,14 @@ class StepBackTests(unittest.TestCase):
         config.settings["messageSounds"] = "All"
         self.assertNotIn("messageSounds", self.saved(config)["settings"])
 
+    def test_notifying_about_everything_is_off_and_left_out_until_somebody_wants_it(self):
+        config = Config()
+        self.assertFalse(config.settings["notifyAll"])
+        self.assertNotIn("notifyAll", self.saved(config)["settings"])
+        config.settings["notifyAll"] = True
+        self.assertTrue(self.saved(config)["settings"]["notifyAll"])
+        self.assertTrue(Config().settings["notifyAll"])
+
     def test_the_default_is_kept_over_a_site_that_says_otherwise(self):
         defaults = self.root / "defaults.json"
         defaults.write_text(json.dumps(dict(SITE, settings={"messageSounds": "Off"})))
