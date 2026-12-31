@@ -34,7 +34,7 @@ ExtraSheet {
     function heading(person) { return [person.name, person.username ? "@" + person.username : "", person.state].filter(Boolean).join(" · ") }
     function about(person) {
         return [person.stream, person.made ? qsTr("Token looked after by %1").arg(plugin.name) : qsTr("Token set up by hand")].join(" · ")
-               + (person.why ? ". " + person.why : "")
+               + (person.why ? ". " + person.why : person.ends ? ". " + qsTr("Taking it over ends their other stream, %1.").arg(person.ends) : "")
     }
     function ask(person) {
         if (busy || person && !verb(person)) return
@@ -46,10 +46,13 @@ ExtraSheet {
             question.reason = qsTr("They get a new one, and the one in their OBS stops working. A stream that is running goes on until it stops.")
         } else if (person) {
             question.title = qsTr("Take over the stream of %1?").arg(handle(person))
-            question.reason = qsTr("%1 looks after its bearer token from then on: %2 can look at it, and gets another one when their password changes. The stream keeps its name, its hours and the token it has, so nothing changes in their OBS.").arg(plugin.name).arg(handle(person))
+            const keeps = person.ends
+                ? qsTr("The stream stays theirs for good, and keeps its name, its hours and the token it has. Their other stream, %1, ends: its token stops working.").arg(person.ends)
+                : qsTr("The stream stays theirs for good, and keeps its name, its hours and the token it has, so nothing changes in their OBS.")
+            question.reason = qsTr("%1 looks after its bearer token from then on: %2 can look at it, and gets another one when their password changes.").arg(plugin.name).arg(handle(person)) + " " + keeps
         } else {
             question.title = all === 1 ? qsTr("Take over 1 stream?") : qsTr("Take over %1 streams?").arg(all)
-            question.reason = qsTr("%1 looks after their bearer tokens from then on: their owners can look at them, and get another one when their password changes. The streams keep their names, their hours and their tokens, so nothing changes in anybody’s OBS.").arg(plugin.name)
+            question.reason = qsTr("%1 looks after their bearer tokens from then on: their owners can look at them, and get another one when their password changes. The streams keep their names, their hours and their tokens, so nothing changes in anybody’s OBS. Each stays for good with whoever has it linked now.").arg(plugin.name)
         }
         question.open()
     }
@@ -71,7 +74,8 @@ ExtraSheet {
     Connections {
         target: sheet.service
         function onPeopleChanged() {
-            // Another account, or a server that says no more of it.
+            // Another account, or a server that says no more of it. What came of a press is said on
+            // the page below then (stream_people.py).
             if (sheet.service.people.length) Qt.callLater(sheet.back)
             else sheet.dismissAll()
         }
@@ -79,6 +83,12 @@ ExtraSheet {
             const said = sheet.error || sheet.hint
             if (said && sheet.opened) sheet.contentItem.Accessible.announce(said)
         }
+    }
+
+    Connections {
+        // What was said takes some of the room.
+        target: sheet.flick
+        function onHeightChanged() { sheet.reveal(ui.activeFocusItem) }
     }
 
     // One row: on the desktop its words and a button, for a remote all of it is the button.
@@ -97,6 +107,8 @@ ExtraSheet {
         function focusOn() { wide.visible ? wide.forceActiveFocus(Qt.TabFocusReason) : button.visible ? button.takeFocus() : undefined }
         Layout.fillWidth: true
         spacing: Math.round(10 * ui.scale)
+        // A new one has the focus before it has its place.
+        onYChanged: if (wide.activeFocus || button.item?.activeFocus) sheet.reveal(this)
         TvRow {
             id: wide
             objectName: line.name
@@ -106,8 +118,6 @@ ExtraSheet {
             about: line.words
             verb: line.verb
             onActiveFocusChanged: if (activeFocus) line.reached()
-            // A new one has the focus before it has its place.
-            onYChanged: if (activeFocus) sheet.reveal(this)
             onClicked: line.pressed()
         }
         Avatar {
