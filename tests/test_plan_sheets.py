@@ -585,7 +585,7 @@ class Sheets(unittest.TestCase):
                 box = label.mapRectToItem(button, label.boundingRect())
                 self.assertTrue(button.boundingRect().contains(box))
 
-        self.run_window(probe, "Desktop", (420, 700))
+        self.run_window(probe, "Desktop", (420, 720))
 
     # The free times.
 

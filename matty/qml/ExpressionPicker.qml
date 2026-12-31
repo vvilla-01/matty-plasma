@@ -57,7 +57,8 @@ Popup {
     font.pixelSize: Math.round(14 * ui.scale)
     padding: Math.round(16 * ui.scale)
     modal: true
-    Overlay.modal: Rectangle { color: "#77020710" }
+    // A window keeps its light while something is picked for a message.
+    Overlay.modal: Rectangle { color: picker.tv ? "#77020710" : "transparent" }
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle { color: ui.bg; radius: (picker.tv ? 20 : 12)*picker.u; border.color: ui.line }

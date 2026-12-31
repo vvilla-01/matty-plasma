@@ -37,7 +37,7 @@ C.Dialog {
         else if (inbox && filtering) toInbox()
         else close()
     }
-    readonly property Item closeButton: tv ? dismiss.item : standardButton(C.Dialog.Close)
+    readonly property Item closeButton: tv ? dismiss.item : cross
     readonly property color foreground: tv ? ui.fg : palette.windowText
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#09172a" : "white"
     readonly property bool unread: mode==="unread"
@@ -158,15 +158,17 @@ C.Dialog {
     width: tv ? ui.width : Math.min(ui.width-48,620)
     height: tv ? ui.height : Math.min(ui.height-48,630)
     readonly property bool backToMessages: tv && (fromInbox || (inbox && filtering))
-    closePolicy: backToMessages ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
-    standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
+    // People who are picked for a group would be lost by a click beside it.
+    closePolicy: backToMessages ? C.Popup.NoAutoClose : tv || grouping || pending ? C.Popup.CloseOnEscape :
+                                  C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+    footer: null
     // Take the first D-pad input and release focus before a post opens in chat.
     enter: Transition {}
     exit: Transition {}
     background: Rectangle {
-        color: finder.tv ? ui.bg : finder.palette.window
-        radius: finder.tv ? 0 : 8
-        border.color: finder.tv ? ui.line : finder.palette.mid
+        color: ui.bg
+        radius: finder.tv ? 0 : 12
+        border.color: ui.line
     }
     header: RowLayout {
         Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
@@ -176,15 +178,15 @@ C.Dialog {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: finder.inbox ? qsTr("Messages") : finder.title; color: finder.foreground
             textFormat: Text.PlainText; elide: Text.ElideRight
-            font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 29 : 20)*ui.scale)
+            font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 29 : 19)*ui.scale)
         }
         C.Label {
             Layout.topMargin: finder.padding
-            Layout.rightMargin: finder.tv ? 8*ui.scale : finder.padding
+            Layout.rightMargin: 8*ui.scale
             Layout.fillWidth: true; Layout.minimumWidth: 0
             visible: finder.activity && !!text
             horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText
-            elide: Text.ElideRight; color: finder.tv ? ui.muted : finder.foreground
+            elide: Text.ElideRight; color: ui.muted
             text: finder.unread ? qsTr("All servers") : finder.mode==="saved" ? ui.serverName : sidebar.team.display_name || ""
         }
         C.Label {
@@ -234,6 +236,7 @@ C.Dialog {
             tvUp: results.count ? results : tvDown
             onTriggered: finder.goBack()
         }
+        SheetCross { id: cross; objectName: "finderCross"; edge: finder.padding; onClicked: finder.close() }
     }
     Timer { id: searchDelay; interval: 300; onTriggered: client.search(finder.mode,query.text) }
     component FeedTab: PanelButton {
@@ -244,13 +247,11 @@ C.Dialog {
         Layout.minimumWidth: 0
         Layout.preferredWidth: 1
         highlighted: tab===finder.activeTab
+        // In a window only the chosen one has a face, as in the plugin's panel.
+        drawn: !finder.tv
+        flat: !finder.tv
         Accessible.role: Accessible.PageTab
         Accessible.selected: highlighted
-        Rectangle {
-            visible: !finder.tv && tab.highlighted
-            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
-            width: parent.width-16; height: 3; radius: 2; color: ui.accent
-        }
         onClicked: {
             // Pressing the selected tab again refreshes that feed.
             if (!highlighted) finder.mode=feed
@@ -284,7 +285,7 @@ C.Dialog {
         RowLayout {
             Layout.fillWidth: true
             visible: finder.activity
-            spacing: 10*ui.scale
+            spacing: (finder.tv ? 10 : 2)*ui.scale
             FeedTab { id: mentions; feed: "mentions"; text: qsTr("Mentions"); icon.name: "notifications" }
             FeedTab { id: threads; feed: "threads"; text: qsTr("Threads"); icon.name: "view-conversation-balloon" }
             FeedTab { id: saved; feed: "saved"; text: qsTr("Saved"); icon.name: "bookmarks" }
@@ -472,7 +473,7 @@ C.Dialog {
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText
                 visible: (finder.unread || !client.searching) && !results.count
-                color: finder.tv ? ui.muted : finder.foreground
+                color: ui.muted
                 text: finder.unread ? qsTr("No unread conversations.") :
                       client.searchError || (finder.scoped && !query.text.trim() ? qsTr("Search this conversation") :
                       finder.mode==="search" && !query.text ? qsTr("Search across this team") :
@@ -538,6 +539,7 @@ C.Dialog {
                         user: row.person ? row.modelData : row.modelData.person || {id:row.modelData.peer || "",username:row.modelData.display_name || ""}
                         status: row.person ? row.presence : user.status || ""
                         size: (finder.inbox ? 46 : 36)*ui.scale
+                        ground: finder.tv ? ui.panel : ui.bg
                     }
                 }
                 C.Label {
@@ -657,16 +659,16 @@ C.Dialog {
         onOpened: name.forceActiveFocus(Qt.TabFocusReason)
         onClosed: finder.resetAction()
         background: Rectangle {
-            color: finder.tv ? ui.bg : create.palette.window
-            radius: (finder.tv ? 16 : 8)*ui.scale
-            border.color: finder.tv ? ui.line : create.palette.mid
+            color: ui.bg
+            radius: (finder.tv ? 16 : 12)*ui.scale
+            border.color: ui.line
         }
         contentItem: ColumnLayout {
             spacing: 12*ui.scale
             enabled: !finder.pending
             C.Label {
                 text: qsTr("Create channel"); color: finder.foreground
-                font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 24 : 20)*ui.scale)
+                font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 24 : 19)*ui.scale)
             }
             C.TextField {
                 id: name
@@ -700,7 +702,7 @@ C.Dialog {
             C.Label {
                 Layout.fillWidth: true
                 maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
-                color: finder.tv ? ui.muted : finder.foreground; textFormat: Text.PlainText
+                color: ui.muted; textFormat: Text.PlainText
                 text: finder.issue || (finder.pending ? qsTr("Creating channel…") : secret.checked ?
                       qsTr("Only invited people can join.") : qsTr("Anyone on the team can join."))
             }

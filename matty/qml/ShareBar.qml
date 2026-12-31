@@ -93,7 +93,7 @@ Rectangle {
         modal: true
         focus: true
         dim: true
-        C.Overlay.modal: Rectangle { color: Qt.rgba(0.01,0.03,0.08,0.57) }
+        C.Overlay.modal: Rectangle { color: ui.tv ? Qt.rgba(0.01,0.03,0.08,0.57) : ui.dim }
         closePolicy: C.Popup.NoAutoClose
         background: Rectangle { radius: 16*bar.u; color: ui.bg; border.color: ui.line }
         property string step: ""

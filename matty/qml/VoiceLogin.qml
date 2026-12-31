@@ -9,7 +9,7 @@ C.Dialog {
     readonly property bool tv: ui.tv
     width: Math.min(ui.width-48, (tv ? 532 : 448)*ui.scale)
     padding: (tv ? 20 : 16)*ui.scale
-    background: Rectangle { radius: 16*ui.scale; color: login.tv ? ui.panel : login.palette.window; border.color: ui.line }
+    background: Rectangle { radius: (login.tv ? 16 : 12)*ui.scale; color: login.tv ? ui.panel : ui.bg; border.color: ui.line }
     header: C.Label {
         textFormat: Text.PlainText
         color: login.tv ? ui.fg : login.palette.windowText

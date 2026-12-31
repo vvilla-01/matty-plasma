@@ -54,6 +54,12 @@ C.Dialog {
         if (dir<0) enteringFromBelow=target
         target?.forceActiveFocus(Qt.TabFocusReason)
     }
+    // With a mouse. The focus stays on the name of the page.
+    function turnTo(index) {
+        editor=null
+        section=index
+        viewport.contentItem.contentY=0
+    }
     function step(item, dir) {
         editor=null
         enteringFromBelow=null
@@ -137,16 +143,37 @@ C.Dialog {
         function onPrefs() { if (prefs.tv && prefs.visible) Qt.callLater(prefs.reveal) }
     }
     padding: edge
+    leftPadding: tv ? edge : 0
+    rightPadding: leftPadding
+    topPadding: tv ? edge : 0
+    bottomPadding: topPadding
     font.pixelSize: 14 * ui.scale
     anchors.centerIn: parent
-    width: tv ? ui.width : Math.min(ui.width-36,590)
-    height: tv ? ui.height : Math.min(ui.height-36,680)
+    width: tv ? ui.width : Math.min(ui.width-36,820)
+    height: tv ? ui.height : Math.min(ui.height-36,600)
     title: qsTr("Settings")
-    standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
+    footer: null
+    // The names of the pages, on the left. A small window shows their icons only.
+    readonly property bool slim: !tv && width<680
+    readonly property int column: slim ? 58 : 226
+    background: Rectangle {
+        color: ui.bg
+        radius: prefs.tv ? 0 : 12
+        border.color: ui.line
+        border.width: prefs.tv ? 0 : 1
+        Rectangle {
+            visible: !prefs.tv
+            x: 1; y: 1
+            width: prefs.column-1; height: parent.height-2
+            topLeftRadius: parent.radius-1; bottomLeftRadius: topLeftRadius
+            color: ui.panel
+            Rectangle { x: parent.width; width: 1; height: parent.height; color: ui.line }
+        }
+    }
     // On a television the page fills the screen. In a window the workspace shows around it.
     closePolicy: editor ? C.Popup.NoAutoClose : tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
     header: RowLayout {
-        spacing: prefs.tv ? 14*ui.scale : 5
+        spacing: prefs.tv ? 14*ui.scale : 0
         Image {
             visible: prefs.tv
             Layout.leftMargin: prefs.padding
@@ -158,23 +185,38 @@ C.Dialog {
         }
         C.Label {
             textFormat: Text.PlainText
-            Layout.leftMargin: prefs.tv ? 0 : prefs.padding
-            Layout.topMargin: prefs.padding
-            Layout.fillWidth: true
-            color: prefs.tv ? ui.fg : palette.windowText
-            text: prefs.title
-            font.pixelSize: Math.round((prefs.tv ? 31 : 21) * ui.scale)
+            Layout.leftMargin: prefs.tv ? 0 : prefs.edge
+            Layout.topMargin: prefs.edge
+            Layout.fillWidth: prefs.tv
+            Layout.preferredWidth: prefs.tv ? -1 : prefs.column-prefs.edge
+            Layout.bottomMargin: prefs.tv ? 0 : 12
+            color: ui.fg
+            text: prefs.slim ? "" : prefs.title
+            font.pixelSize: Math.round((prefs.tv ? 31 : 19) * ui.scale)
             font.weight: Font.DemiBold
         }
+        C.Label {
+            objectName: "prefsPage"
+            visible: !prefs.tv
+            Layout.leftMargin: 22
+            Layout.topMargin: prefs.edge
+            Layout.bottomMargin: 12
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            textFormat: Text.PlainText; elide: Text.ElideRight
+            text: prefs.categories[prefs.section].title
+            color: ui.fg
+            font.pixelSize: 19; font.weight: Font.DemiBold
+        }
+        SheetCross { objectName: "prefsCross"; edge: prefs.edge; onClicked: prefs.close() }
         C.Label {
             textFormat: Text.PlainText
             objectName: "prefsUnread"
             Layout.topMargin: prefs.padding
             Layout.rightMargin: prefs.padding
-            visible: client.signedIn && client.unreadRows.length>0
+            visible: prefs.tv && client.signedIn && client.unreadRows.length>0
             text: (client.unreadMentions ? "@ "+client.unreadMentions+"   ·   " : "") +
                   qsTr("%1 unread").arg(client.unreadRows.length)
-            font.pixelSize: (prefs.tv ? 18 : 14)*ui.scale
+            font.pixelSize: 18*ui.scale
             font.weight: Font.DemiBold
             color: client.unreadMentions ? (ui.dark ? "#ff96ac" : "#b82448") : ui.accent
         }
@@ -205,9 +247,13 @@ C.Dialog {
         if (jumpToVerification) {
             selectSection(7,1)
             Qt.callLater(prefs.reveal)
-        } else {
+        } else if (tv) {
             section = 0
             mode.forceActiveFocus(Qt.TabFocusReason)
+        } else {
+            section = 0
+            // The arrow keys work at once, and nothing looks chosen to somebody with a mouse.
+            navigation.itemAt(0)?.forceActiveFocus(Qt.PopupFocusReason)
         }
         jumpToVerification = false
     }
@@ -251,25 +297,37 @@ C.Dialog {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         wrapMode: Text.Wrap
-        font.pixelSize: Math.round((prefs.tv ? 16 : 14) * ui.scale)
-        color: prefs.tv ? ui.muted : palette.windowText
+        font.pixelSize: Math.round((prefs.tv ? 16 : 13) * ui.scale)
+        color: ui.muted
         Layout.topMargin: prefs.tv ? 8*ui.scale : 0
+        // It belongs to what is above it.
+        Layout.bottomMargin: prefs.tv ? 0 : 8
     }
     component Section: C.Label {
         textFormat: Text.PlainText
         Layout.fillWidth: true
         font.bold: true
-        color: prefs.tv ? ui.fg : palette.windowText
-        font.pixelSize: (prefs.tv ? 23 : 16)*ui.scale
-        Layout.topMargin: prefs.tv ? 0 : 12
+        color: ui.fg
+        font.pixelSize: (prefs.tv ? 23 : 15)*ui.scale
+        Layout.topMargin: prefs.tv ? 0 : 14
         Layout.bottomMargin: prefs.tv ? 6*ui.scale : 0
+    }
+    // What a choice beside it is for.
+    component Caption: C.Label {
+        textFormat: Text.PlainText
+        color: ui.fg
+        font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale
+        Layout.fillWidth: !prefs.tv
+        Layout.minimumWidth: 0
+        elide: Text.ElideRight
     }
     component SettingAction: C.Button {
         id: button
         property real trailingWidth: 0
         readonly property bool handlesDpad: prefs.tv
         readonly property bool nativeKeys: prefs.tv
-        Layout.fillWidth: true
+        Layout.fillWidth: prefs.tv
+        Layout.maximumWidth: options.width
         Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
         Keys.onPressed: event=>prefs.settingKey(button,event)
         Binding { target: button.contentItem; property: "visible"; value: false; when: prefs.tv }
@@ -306,7 +364,7 @@ C.Dialog {
             qsTr("Same as %1").arg(inheritFrom.label) : resolved
         objectName: "route_"+key
         Layout.minimumWidth: 0
-        visible: !!client.settings.disposableLinks && (!prefs.tv || prefs.section===3)
+        visible: !!client.settings.disposableLinks && prefs.section===3
         text: qsTr("%1  ·  %2").arg(label).arg(summary)
         Accessible.description: description
         onClicked: routePicker.edit(route)
@@ -390,7 +448,8 @@ C.Dialog {
         }
         Keys.onPressed: event=>prefs.settingKey(choice,event)
         currentIndex: saved
-        Layout.fillWidth: true
+        Layout.fillWidth: prefs.tv
+        Layout.preferredWidth: prefs.tv ? -1 : 250
         onActivated: index=>{ if (!prefs.tv) chosen(index) }
     }
     Binding { target: prefs; property: "margins"; value: 0; when: prefs.tv }
@@ -407,41 +466,46 @@ C.Dialog {
             anchors.fill: parent
             spacing: prefs.tv ? 30*ui.scale : 0
             ColumnLayout {
-                visible: prefs.tv
                 Layout.fillHeight: true
-                Layout.preferredWidth: Math.min(290*ui.scale,ui.width*.32)
+                Layout.preferredWidth: prefs.tv ? Math.min(290*ui.scale,ui.width*.32) : prefs.column-16
+                Layout.leftMargin: prefs.tv ? 0 : 8
+                Layout.rightMargin: Layout.leftMargin
+                Layout.bottomMargin: prefs.tv ? 0 : prefs.edge
                 Layout.minimumWidth: 0
-                spacing: 4*ui.scale
+                spacing: prefs.tv ? 4*ui.scale : 2
                 Repeater {
                     id: navigation
-                    model: prefs.tv ? prefs.categories : []
+                    model: prefs.categories
                     delegate: C.ItemDelegate {
                         id: tab
                         required property var modelData
                         required property int index
                         readonly property bool chosen: prefs.section===index
                         readonly property bool handlesDpad: true
-                        readonly property color ink: activeFocus ? prefs.onAccent : chosen ? ui.accent : ui.fg
+                        readonly property bool lit: prefs.tv && activeFocus
+                        readonly property color ink: lit ? prefs.onAccent : chosen ? ui.accent : ui.fg
                         objectName: "settingsPage"+index
                         Accessible.name: modelData.title
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.min(44*ui.scale,ui.height*.083)
-                        leftPadding: 13*ui.scale
+                        Layout.preferredHeight: prefs.tv ? Math.min(44*ui.scale,ui.height*.083) : 36
+                        leftPadding: (prefs.tv ? 13 : 12)*ui.scale
                         rightPadding: 10*ui.scale
-                        onClicked: prefs.selectSection(index,1)
+                        C.ToolTip.visible: prefs.slim && hovered
+                        C.ToolTip.text: modelData.title
+                        onClicked: if (prefs.tv) prefs.selectSection(index,1); else prefs.turnTo(index)
                         Keys.onPressed: event=>{
-                            if (event.key===Qt.Key_Up && index===0) closeAction.takeFocus()
+                            if (prefs.tv && event.key===Qt.Key_Up && index===0) closeAction.takeFocus()
                             else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down)
-                                prefs.selectSection((index+(event.key===Qt.Key_Up ? -1 : 1))%navigation.count,0)
-                            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) click()
+                                prefs.selectSection((index+(event.key===Qt.Key_Up ? navigation.count-1 : 1))%navigation.count,0)
+                            else if ([Qt.Key_Right,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) prefs.selectSection(index,1)
                             else return
                             event.accepted=true
                         }
                         background: Rectangle {
-                            color: tab.activeFocus ? ui.accent : tab.chosen ? ui.tint : tab.hovered ? ui.panel : "transparent"
-                            radius: 9*ui.scale
-                            border.color: tab.activeFocus ? ui.fg : "transparent"
+                            color: tab.lit ? ui.accent : tab.chosen ? ui.tint : !tab.hovered ? "transparent" : prefs.tv ? ui.panel : Qt.alpha(ui.fg,.065)
+                            radius: (prefs.tv ? 9 : 7)*ui.scale
+                            border.color: tab.lit ? ui.fg : tab.visualFocus ? ui.accent : "transparent"
                             border.width: Math.ceil(2*ui.scale)
                         }
                         contentItem: RowLayout {
@@ -449,32 +513,41 @@ C.Dialog {
                             MediaGlyph {
                                 glyph: tab.modelData.icon
                                 ink: tab.ink
-                                Layout.preferredHeight: 24*ui.scale
+                                Layout.preferredHeight: (prefs.tv ? 24 : 18)*ui.scale
                                 Layout.preferredWidth: Layout.preferredHeight
                             }
                             C.Label {
+                                visible: !prefs.slim
                                 textFormat: Text.PlainText
                                 text: tab.modelData.title
-                                color: tab.ink
+                                color: prefs.tv ? tab.ink : ui.fg
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 elide: Text.ElideRight
-                                font.pixelSize: Math.round(17*ui.scale)
+                                font.pixelSize: Math.round((prefs.tv ? 17 : 14)*ui.scale)
                                 font.weight: tab.chosen ? Font.DemiBold : Font.Normal
                             }
                         }
                     }
                 }
                 Item { Layout.fillHeight: true }
+                C.Label {
+                    objectName: "prefsVersion"
+                    visible: !prefs.tv && !prefs.slim
+                    Layout.leftMargin: 12
+                    textFormat: Text.PlainText
+                    text: "Matty Plasma " + Qt.application.version
+                    color: ui.muted; font.pixelSize: 12
+                }
                 Hint {
-                    visible: ui.height > 530*ui.scale
+                    visible: prefs.tv && ui.height > 530*ui.scale
                     text: prefs.section===7 ? qsTr("OK to check again. Left returns to categories.") :
                           prefs.editor ? qsTr("Left or Right to choose. OK to save. Back to cancel.")
                          : qsTr("OK to edit or toggle. Left returns to categories.")
                 }
                 C.Label {
                     textFormat: Text.PlainText
-                    visible: ui.height > 600*ui.scale
+                    visible: prefs.tv && ui.height > 600*ui.scale
                     color: ui.muted
                     font.pixelSize: Math.round(14*ui.scale)
                     text: qsTr("Back closes settings") + "    ·    " + Qt.application.version
@@ -485,7 +558,10 @@ C.Dialog {
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
                 Layout.minimumHeight: 0
+                Layout.leftMargin: prefs.tv ? 0 : 22
+                Layout.bottomMargin: prefs.tv ? 0 : 1
                 id: viewport
+                objectName: "prefsView"
                 clip: true
                 contentWidth: availableWidth
                 onAvailableHeightChanged: Qt.callLater(prefs.reveal)
@@ -506,23 +582,23 @@ C.Dialog {
                         duration: Math.min(140,K.Units.shortDuration)
                         easing.type: Easing.OutCubic
                     }
-                    width: viewport.availableWidth - Math.max(prefs.tv ? 0 : 16, viewport.effectiveScrollBarWidth)
-                    spacing: Math.round((prefs.tv ? 8 : 5) * ui.scale)
-                    Section { visible: !prefs.tv || prefs.section===0; text: prefs.categories[0].title }
+                    width: viewport.availableWidth - Math.max(prefs.tv ? 0 : 22, viewport.effectiveScrollBarWidth)
+                    spacing: Math.round((prefs.tv ? 8 : 6) * ui.scale)
+                    Section { visible: prefs.tv && prefs.section===0; text: prefs.categories[0].title }
                     GridLayout {
-                        visible: !prefs.tv || prefs.section===0
+                        visible: prefs.section===0
                         columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
                         rowSpacing: prefs.tv ? 8*ui.scale : 5
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Layout") }
+                        Caption { text: qsTr("Layout") }
                         Choice { id: mode; key: "mode"; model: ["Auto","Desktop","Bigscreen"] }
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Theme") }
+                        Caption { text: qsTr("Theme") }
                         Choice { id: theme; key: "theme"; model: ["System","Light","Dim","OLED"] }
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Accent") }
+                        Caption { text: qsTr("Accent") }
                         Choice { id: accent; key: "accent"; model: ["System","Blue","Red"] }
                     }
                     Option {
                         id: burnInProtection
-                        visible: (!prefs.tv || prefs.section===0) && client.settings.theme==="OLED"
+                        visible: prefs.section===0 && client.settings.theme==="OLED"
                         key: "burnInProtection"
                         text: qsTr("OLED burn-in protection")
                         Accessible.description: burnInHint.text
@@ -533,18 +609,18 @@ C.Dialog {
                         text: prefs.tv ? qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10.") :
                               qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input.")
                     }
-                    Option { id: members; visible: !prefs.tv || prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
-                    Option { id: colorNames; visible: !prefs.tv || prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }
-                    Section { visible: !prefs.tv || prefs.section===1; text: prefs.categories[1].title }
-                    Option { id: notifications; visible: !prefs.tv || prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
-                    Option { id: notifyAllDms; visible: !prefs.tv || prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
-                    Option { id: notifyAll; visible: !prefs.tv || prefs.section===1; key: "notifyAll"; enabled: client.settings.notifications; text: qsTr("Also notify for every message in unmuted channels") }
-                    Option { id: previews; visible: !prefs.tv || prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
-                    Option { id: activityBanners; visible: !prefs.tv || prefs.section===1; key: "activityBanners"; enabled: client.settings.notifications; text: qsTr("Show new message banners inside Matty") }
+                    Option { id: members; visible: prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }
+                    Option { id: colorNames; visible: prefs.section===0; key: "colorNames"; text: qsTr("Color names in chat") }
+                    Section { visible: prefs.tv && prefs.section===1; text: prefs.categories[1].title }
+                    Option { id: notifications; visible: prefs.section===1; key: "notifications"; text: qsTr("Notify about mentions") }
+                    Option { id: notifyAllDms; visible: prefs.section===1; key: "notifyAllDms"; enabled: client.settings.notifications; text: qsTr("Also notify for unmuted direct and group messages") }
+                    Option { id: notifyAll; visible: prefs.section===1; key: "notifyAll"; enabled: client.settings.notifications; text: qsTr("Also notify for every message in unmuted channels") }
+                    Option { id: previews; visible: prefs.section===1; key: "previews"; enabled: client.settings.notifications; text: qsTr("Include server, sender and message preview") }
+                    Option { id: activityBanners; visible: prefs.section===1; key: "activityBanners"; enabled: client.settings.notifications; text: qsTr("Show new message banners inside Matty") }
                     GridLayout {
-                        visible: !prefs.tv || prefs.section===1
+                        visible: prefs.section===1
                         columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Sound for") }
+                        Caption { text: qsTr("Sound for") }
                         Choice {
                             id: messageSounds
                             readonly property var values: ["All","Mentions","Off"]
@@ -559,14 +635,14 @@ C.Dialog {
                             }
                         }
                     }
-                    Option { id: stayOpen; visible: !prefs.tv; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
-                    Section { visible: !prefs.tv || prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
-                    Hint { id: pushHint; visible: !prefs.tv || prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
+                    Option { id: stayOpen; visible: !prefs.tv && prefs.section===1; key: "stayOpen"; text: qsTr("Keep running in the system tray when closed") }
+                    Section { visible: prefs.section===1; text: qsTr("UnifiedPush · notifications while closed") }
+                    Hint { id: pushHint; visible: prefs.section===1; text: pushService.status; textFormat: Text.PlainText }
                     SettingAction {
                         id: discover
                         objectName: "discoverPush"
                         enabled: pushService.available && !pushService.enabled
-                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        visible: enabled && prefs.section===1
                         text: qsTr("Find desktop distributors")
                         onClicked: { prefs.distributorIndex=0; pushService.discover() }
                     }
@@ -574,7 +650,7 @@ C.Dialog {
                         id: distributors
                         key: "pushDistributor"
                         enabled: discover.enabled && pushService.choices.length>1
-                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        visible: enabled && prefs.section===1
                         Accessible.name: qsTr("Push distributor")
                         model: pushService.choices
                         saved: prefs.distributorIndex
@@ -584,7 +660,7 @@ C.Dialog {
                         id: enablePush
                         objectName: "togglePush"
                         enabled: pushService.enabled || (pushService.available && pushService.choices.length>prefs.distributorIndex)
-                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        visible: enabled && prefs.section===1
                         text: pushService.enabled ? qsTr("Turn off push for this server") : qsTr("Enable with %1").arg(pushService.choices[prefs.distributorIndex] || "")
                         onClicked: {
                             if (pushService.enabled) pushService.disable()
@@ -594,24 +670,24 @@ C.Dialog {
                     SettingAction {
                         id: testPush
                         enabled: pushService.available && pushService.enabled
-                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        visible: enabled && prefs.section===1
                         text: qsTr("Send a test notification")
                         onClicked: pushService.test()
                     }
                     SettingAction {
                         id: retryPush
                         enabled: testPush.enabled
-                        visible: enabled && (!prefs.tv || prefs.section===1)
+                        visible: enabled && prefs.section===1
                         text: qsTr("Retry registration")
                         onClicked: pushService.retry()
                     }
-                    Section { visible: !prefs.tv || prefs.section===2; text: prefs.categories[2].title }
-                    Option { id: remember; visible: !prefs.tv || prefs.section===2; key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
-                    Option { id: autoConnect; visible: !prefs.tv || prefs.section===2; key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
+                    Section { visible: prefs.tv && prefs.section===2; text: prefs.categories[2].title }
+                    Option { id: remember; visible: prefs.section===2; key: "remember"; text: qsTr("Save sessions in the desktop wallet") }
+                    Option { id: autoConnect; visible: prefs.section===2; key: "autoConnect"; enabled: client.settings.remember; text: qsTr("Reconnect to signed-in servers on startup") }
                     Option {
                         id: startMinimized
                         key: "startMinimized"
-                        visible: !client.template && (!prefs.tv || prefs.section===2)
+                        visible: !client.template && prefs.section===2
                         enabled: !client.template && client.settings.remember && client.settings.autoConnect
                         text: qsTr("Start minimized and reconnect at desktop login")
                     }
@@ -620,25 +696,25 @@ C.Dialog {
                         text: startMinimized.enabled ? qsTr("Uses saved sessions on this device. Open Matty from the launcher to bring it back.") :
                               qsTr("Turn on wallet storage and reconnect to start Matty at login.")
                     }
-                    Option { id: cache; visible: !prefs.tv || prefs.section===2; key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
-                    Option { id: preload; visible: !prefs.tv || prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 chats and 60 pictures ahead") }
-                    Option { id: keepOutbox; visible: !prefs.tv || prefs.section===2; key: "keepOutbox"; enabled: client.settings.remember && client.settings.cache; text: qsTr("Keep an encrypted outbox and send queued posts on reconnect") }
+                    Option { id: cache; visible: prefs.section===2; key: "cache"; enabled: client.settings.remember; text: qsTr("Encrypt recent messages and viewed chat images on disk") }
+                    Option { id: preload; visible: prefs.section===2; key: "preload"; enabled: client.settings.cache; text: qsTr("Load up to 12 chats and 60 pictures ahead") }
+                    Option { id: keepOutbox; visible: prefs.section===2; key: "keepOutbox"; enabled: client.settings.remember && client.settings.cache; text: qsTr("Keep an encrypted outbox and send queued posts on reconnect") }
                     SettingAction {
                         id: review
                         enabled: client.signedIn && client.unsentCount>0
-                        visible: enabled && (!prefs.tv || prefs.section===2)
+                        visible: enabled && prefs.section===2
                         objectName: "reviewUnsent"
                         text: qsTr("Review unsent messages (%1)").arg(client.unsentCount)
                         onClicked: { prefs.close(); client.reviewUnsent() }
                     }
                     Hint {
-                        visible: !prefs.tv || prefs.section===2
+                        visible: prefs.section===2
                         text: client.template ? qsTr("These defaults apply in the app qube. The editor never opens your wallet.") :
                             qsTr("Load ahead runs while Matty is active. After restart, check unsent posts before retrying. Turning off storage clears the saved outbox, messages and pictures.")
                     }
-                    Section { visible: !prefs.tv || prefs.section===3; text: prefs.categories[3].title }
-                    Option { id: confirmLinks; visible: !prefs.tv || prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening external links") }
-                    Option { id: disposableLinks; visible: !prefs.tv || prefs.section===3; key: "disposableLinks"; text: qsTr("Open links and attachments in other qubes") }
+                    Section { visible: prefs.tv && prefs.section===3; text: prefs.categories[3].title }
+                    Option { id: confirmLinks; visible: prefs.section===3; key: "confirmLinks"; text: qsTr("Confirm before opening external links") }
+                    Option { id: disposableLinks; visible: prefs.section===3; key: "disposableLinks"; text: qsTr("Open links and attachments in other qubes") }
                     QubeRoute {
                         id: webRoute
                         key: "qubesWeb"
@@ -665,19 +741,15 @@ C.Dialog {
                         label: qsTr("Documents")
                         description: qsTr("Open documents and other attachments here. Media uses a separate setting.")
                     }
-                    Option { id: autoplayGifs; visible: !prefs.tv || prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
-                    Option { id: remoteGifs; visible: !prefs.tv || prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
-                    Section { visible: !prefs.tv || prefs.section===4; text: prefs.categories[4].title }
+                    Option { id: autoplayGifs; visible: prefs.section===3; key: "autoplayGifs"; text: qsTr("Play GIFs automatically") }
+                    Option { id: remoteGifs; visible: prefs.section===3; key: "remoteGifs"; text: qsTr("Allow remote GIFs and Giphy searches") }
+                    Section { visible: prefs.tv && prefs.section===4; text: prefs.categories[4].title }
                     RowLayout {
-                        visible: !client.template && (!prefs.tv || prefs.section===4)
+                        visible: !client.template && prefs.section===4
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 14*ui.scale
-                        C.Label {
-                            text: qsTr("Microphone")
-                            color: prefs.tv ? ui.fg : palette.windowText
-                            font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale
-                        }
+                        Caption { text: qsTr("Microphone") }
                         Choice {
                             id: microphone
                             key: "microphone"
@@ -713,26 +785,27 @@ C.Dialog {
                         visible: microphone.visible
                         text: qsTr("Used for calls and dictation. Changing this setting mutes your mic. If the selected mic is unavailable, Matty won’t record.")
                     }
-                    Option { id: allowWebRTC; visible: !prefs.tv || prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
-                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
-                    Option { id: voiceSounds; visible: !prefs.tv || prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
-                    Option { id: navigationSounds; visible: !prefs.tv || prefs.section===4; key: "navigationSounds"; text: qsTr("Bigscreen navigation sounds") }
-                    Option { id: normalizeMedia; visible: !prefs.tv || prefs.section===4; key: "normalizeMedia"; text: qsTr("Normalize media volume") }
-                    Hint { visible: !prefs.tv || prefs.section===4; text: qsTr("Soften loud passages in chat videos, clips and live streams. Calls and browser players keep their own volume.") }
+                    Option { id: allowWebRTC; visible: prefs.section===4; key: "allowWebRTC"; text: qsTr("Allow WebRTC for the voice bridge and live video") }
+                    Hint { visible: prefs.section===4; text: qsTr("Direct Mumble uses its own TCP connection and works with WebRTC off. Both voice modes need microphone access to speak.") }
+                    Option { id: voiceSounds; visible: prefs.section===4; key: "voiceSounds"; text: qsTr("Play voice channel sounds") }
+                    Option { id: navigationSounds; visible: prefs.tv && prefs.section===4; key: "navigationSounds"; text: qsTr("Bigscreen navigation sounds") }
+                    Option { id: normalizeMedia; visible: prefs.section===4; key: "normalizeMedia"; text: qsTr("Normalize media volume") }
+                    Hint { visible: prefs.section===4; text: qsTr("Soften loud passages in chat videos, clips and live streams. Calls and browser players keep their own volume.") }
                     Option {
                         id: lockControls
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         key: "lockControls"
                         text: qsTr("Control calls from the Plasma lock screen")
                     }
                     Hint {
-                        visible: (!prefs.tv || prefs.section===4) && client.settings.lockControls
-                        text: qsTr("Pause mutes your mic. Press Next twice to leave. Bigscreen uses the remote’s media keys.")
+                        visible: prefs.section===4 && client.settings.lockControls
+                        text: prefs.tv ? qsTr("Pause mutes your mic. Press Next twice to leave. Bigscreen uses the remote’s media keys.") :
+                              qsTr("Pause mutes your mic. Press Next twice to leave.")
                     }
                     SettingAction {
                         id: lockMic
                         objectName: "lockMicPermission"
-                        visible: (!prefs.tv || prefs.section===4) && enabled
+                        visible: prefs.section===4 && enabled
                         enabled: client.settings.lockControls && callControls.available
                         text: callControls.unmuteAllowed ? qsTr("Revoke locked mic access") : qsTr("Allow Play twice to unmute on next lock")
                         onClicked: callControls.togglePermission()
@@ -741,16 +814,16 @@ C.Dialog {
                         visible: lockMic.visible
                         text: qsTr("Anyone with the remote or session access could open this call’s microphone. Permission ends on unlock or disconnect.")
                     }
-                    Option { id: embedTwitch; visible: !prefs.tv || prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
+                    Option { id: embedTwitch; visible: prefs.section===4; key: "embedTwitch"; enabled: !client.settings.disposableLinks; text: qsTr("Play Twitch inside Matty when the server allows it") }
                     Hint {
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         text: client.settings.disposableLinks ? qsTr("Twitch uses the Media destination in Privacy and Qubes OS.") :
                               qsTr("Opening the player connects to Twitch.")
                     }
                     GridLayout {
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         columns: 2; columnSpacing: 14*ui.scale; Layout.fillWidth: true
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("Open YouTube in") }
+                        Caption { text: qsTr("Open YouTube in") }
                         Choice {
                             id: youTubeApp
                             readonly property var apps: ["VacuumTube","OpenTubeX","FreeTube"]
@@ -774,7 +847,7 @@ C.Dialog {
                     Hint {
                         id: tubeHint
                         objectName: "youTubeHint"
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         onHeightChanged: if (youTubeApp.activeFocus) Qt.callLater(prefs.reveal)
                         text: client.settings.disposableLinks ? qsTr("YouTube uses the destination set in Privacy and Qubes OS.") :
                               youTubeApp.elsewhere ? qsTr("For TV playback, install VacuumTube from Flathub in the viewing environment. OpenTubeX and FreeTube work too.") :
@@ -788,7 +861,7 @@ C.Dialog {
                     Option {
                         id: useOpenTubeX
                         key: "useOpenTubeX"
-                        visible: (!prefs.tv || prefs.section===4) && !client.settings.disposableLinks &&
+                        visible: prefs.section===4 && !client.settings.disposableLinks &&
                                  (youTubeApp.elsewhere || client.playerStatus.OpenTubeX==="installed" ||
                                   // Off, it has to be turned on again before going back to an older version.
                                   client.settings.useOpenTubeX===false)
@@ -807,7 +880,7 @@ C.Dialog {
                     Option {
                         id: useSpotify
                         key: "useSpotify"
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         enabled: !client.settings.disposableLinks
                         text: qsTr("Open Spotify links directly in Spotify")
                         Accessible.description: spotifyHint.text
@@ -815,7 +888,7 @@ C.Dialog {
                     Hint {
                         id: spotifyHint
                         objectName: "spotifyHint"
-                        visible: !prefs.tv || prefs.section===4
+                        visible: prefs.section===4
                         onHeightChanged: if (useSpotify.activeFocus) Qt.callLater(prefs.reveal)
                         text: client.settings.disposableLinks ? qsTr("Spotify uses the Media destination in Privacy and Qubes OS.") :
                               client.template || client.isDemo ? qsTr("Install the Spotify Flatpak in the viewing environment to open music and podcasts.") :
@@ -823,18 +896,18 @@ C.Dialog {
                               client.playerStatus.Spotify==="missing" ? qsTr("Install Spotify from Flathub in Discover. Until then, Spotify links open in your browser.") :
                               qsTr("Checking for Spotify…")
                     }
-                    Section { visible: !prefs.tv || prefs.section===5; text: prefs.categories[5].title }
-                    Option { id: showThreadReplies; visible: !prefs.tv || prefs.section===5; key: "showThreadReplies"; text: qsTr("Show thread replies in main chat") }
-                    Option { id: compact; visible: !prefs.tv || prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
-                    Option { id: previewCards; visible: !prefs.tv || prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
-                    Option { id: showTyping; visible: !prefs.tv || prefs.section===5; key: "showTyping"; text: qsTr("Show who’s typing") }
-                    Option { id: sendTyping; visible: !prefs.tv || prefs.section===5; key: "sendTyping"; text: qsTr("Let others see when I’m typing") }
-                    Option { id: enterSends; visible: !prefs.tv || prefs.section===5; key: "enterToSend"; text: qsTr("Press Enter to send") }
-                    Option { id: gifSend; visible: !prefs.tv || prefs.section===5; key: "sendGifsImmediately"; text: qsTr("Send a picked GIF immediately as a separate post") }
+                    Section { visible: prefs.tv && prefs.section===5; text: prefs.categories[5].title }
+                    Option { id: showThreadReplies; visible: prefs.section===5; key: "showThreadReplies"; text: qsTr("Show thread replies in main chat") }
+                    Option { id: compact; visible: prefs.section===5; key: "compactMessages"; text: qsTr("Compact messages without avatars") }
+                    Option { id: previewCards; visible: prefs.section===5; key: "linkPreviews"; text: qsTr("Show link preview cards") }
+                    Option { id: showTyping; visible: prefs.section===5; key: "showTyping"; text: qsTr("Show who’s typing") }
+                    Option { id: sendTyping; visible: prefs.section===5; key: "sendTyping"; text: qsTr("Let others see when I’m typing") }
+                    Option { id: enterSends; visible: prefs.section===5; key: "enterToSend"; text: qsTr("Press Enter to send") }
+                    Option { id: gifSend; visible: prefs.section===5; key: "sendGifsImmediately"; text: qsTr("Send a picked GIF immediately as a separate post") }
                     // Only there while the server's administrators try out AVIF.
                     Option {
                         id: avifPhotos
-                        visible: (!prefs.tv || prefs.section===5) && plugin.avifPhotos && !client.template
+                        visible: prefs.section===5 && plugin.avifPhotos && !client.template
                         enabled: client.avifReady
                         key: "avifPhotos"
                         text: qsTr("Send photos as AVIF (test)")
@@ -853,7 +926,7 @@ C.Dialog {
                     SettingAction {
                         id: favorite
                         objectName: "chooseReaction"
-                        visible: !prefs.tv || prefs.section===5
+                        visible: prefs.section===5
                         readonly property var choice: prefs.visible && visible ? client.favoriteReaction : ({})
                         readonly property string label: choice.missing ? qsTr("Server emoji unavailable") :
                             choice.image ? ":"+choice.name+":" : choice.symbol || qsTr("None")
@@ -876,21 +949,21 @@ C.Dialog {
                         }
                     }
                     Hint {
-                        visible: client.signedIn && (!prefs.tv || prefs.section===5)
+                        visible: client.signedIn && prefs.section===5
                         text: qsTr("Server emoji stay on this account. Choosing a built-in emoji clears this account’s override and sets the shared default.")
                     }
                     SettingAction {
                         id: quickReactions
                         objectName: "chooseQuickReactions"
-                        visible: !prefs.tv || prefs.section===5
+                        visible: prefs.section===5
                         text: qsTr("Quick reactions")
                         onClicked: reactionDefaults.edit(quickReactions,0)
                     }
-                    Hint { visible: !prefs.tv || prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your favorite and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
-                    Section { visible: !prefs.tv || prefs.section===6; text: prefs.categories[6].title }
+                    Hint { visible: prefs.section===5; text: qsTr("Pin up to six emoji. Automatic slots use your favorite and recent emoji. Ctrl+Enter sends. Shift+Enter starts a new line.") }
+                    Section { visible: prefs.tv && prefs.section===6; text: prefs.categories[6].title }
                     ControllerPanel {
                         id: controllers
-                        visible: !prefs.tv || prefs.section===6
+                        visible: prefs.section===6
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         editing: prefs.editor===controllers
@@ -900,23 +973,22 @@ C.Dialog {
                     Option {
                         id: vimKeys
                         enabled: ui.controller==="Keyboard"
-                        visible: (!prefs.tv || prefs.section===6) && enabled && controllers.keyboard
+                        visible: prefs.section===6 && enabled && controllers.keyboard
                         key: "vimKeys"
                         text: qsTr("Vim shortcuts alongside standard keys")
                         Accessible.description: qsTr("In messages use H J K L to navigate, I to write, slash to search, g twice for the first loaded post and Shift+G for the latest.")
                     }
                     RowLayout {
-                        visible: (!prefs.tv || prefs.section===6) && controllers.hp && ui.controller==="HP MCE"
+                        visible: prefs.section===6 && controllers.hp && ui.controller==="HP MCE"
                         Layout.fillWidth: true
-                        C.Label { color: prefs.tv ? ui.fg : palette.windowText; font.pixelSize: (prefs.tv ? 17 : 14)*ui.scale; text: qsTr("MCE number pad") }
+                        Caption { text: qsTr("MCE number pad") }
                         Choice { id: keypadMode; enabled: ui.controller==="HP MCE"; key: "tvKeypad"; model: ["Predictive","Multi-tap","Digits","Off"] }
                     }
                     VerificationCard {
                         id: verification
-                        visible: !prefs.tv || prefs.section===7
+                        visible: prefs.section===7
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.topMargin: prefs.tv ? 0 : 14
                     }
                     SettingAction {
                         id: recheck
@@ -945,8 +1017,7 @@ C.Dialog {
                         text: qsTr("Copy this computer’s fingerprint")
                         onClicked: client.copyCode(plugin.verificationReport.fingerprint)
                     }
-                    K.Separator { visible: !prefs.tv; Layout.fillWidth: true }
-                    C.Label { textFormat: Text.PlainText; visible: !prefs.tv; text: "Matty Plasma " + Qt.application.version + "   ·   Qt 6 / KDE"; Layout.bottomMargin: 10 }
+                    Item { visible: !prefs.tv; implicitHeight: 12 }
                 }
             }
         }

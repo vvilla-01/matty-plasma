@@ -27,9 +27,9 @@ C.Dialog {
         }
     }
     background: Rectangle {
-        color: prompt.tv ? ui.panel : prompt.palette.window
-        radius: (prompt.tv ? 20 : 8)*prompt.u
-        border.color: prompt.tv ? ui.line : prompt.palette.mid
+        color: prompt.tv ? ui.panel : ui.bg
+        radius: (prompt.tv ? 20 : 12)*prompt.u
+        border.color: ui.line
     }
     header: C.Label {
         text: prompt.title

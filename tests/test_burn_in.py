@@ -263,7 +263,7 @@ class WindowTests(unittest.TestCase):
         def check(win, client, guard):
             client.setting("theme", "OLED")
             self.qml("settings()")
-            QTest.qWait(400)
+            QTest.qWait(1000)  # The shade behind the dialog fades in too.
             bright = brightness(win)
             guard._enter(DIMMED)
             QTest.qWait(1100)

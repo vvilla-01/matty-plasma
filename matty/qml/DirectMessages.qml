@@ -112,7 +112,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.leftMargin: 8*inbox.u
-        Layout.rightMargin: 8*inbox.u
+        // The scroll bar has the gap beside the rows.
+        readonly property int gap: Math.round(8*inbox.u)
         clip: true
         spacing: 2
         model: inbox.keys
@@ -154,7 +155,7 @@ ColumnLayout {
             readonly property int mentions: row?.mentions || 0
             readonly property int count: !group && unread ? Math.max(1, mentions) : mentions
             readonly property bool chosen: !heading && client.channelId === modelData && !ui.showingPlugin
-            width: ListView.view.width - (list.contentHeight > list.height ? 8 : 0)
+            width: ListView.view.width - list.gap
             C.Label {
                 visible: entry.heading
                 textFormat: Text.PlainText
@@ -177,6 +178,10 @@ ColumnLayout {
                                   entry.count ? qsTr("%1 unread").arg(entry.count) : entry.unread ? qsTr("Unread") : ""
                                  ].filter(Boolean).join(", ")
                 onClicked: { list.currentIndex = entry.index; inbox.open(entry.modelData) }
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: inbox.organize(entry.row)
+                }
                 background: Rectangle {
                     radius: 7
                     color: entry.chosen ? ui.tint : conversation.hovered || conversation.down ? Qt.alpha(ui.fg,.065) : "transparent"

@@ -56,9 +56,9 @@ C.Dialog {
         if (button?.visible && button.enabled) button.forceActiveFocus(Qt.TabFocusReason)
     }
     background: Rectangle {
-        color: sheet.tv ? ui.panel : sheet.palette.window
-        radius: (sheet.tv ? 20 : 8)*sheet.u
-        border.color: sheet.tv ? ui.line : sheet.palette.mid
+        color: sheet.tv ? ui.panel : ui.bg
+        radius: (sheet.tv ? 20 : 12)*sheet.u
+        border.color: ui.line
     }
     header: C.Label {
         textFormat: Text.PlainText

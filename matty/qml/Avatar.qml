@@ -6,6 +6,8 @@ Item {
     id: face
     required property var user
     property int size: 36 * ui.scale
+    // What the picture lies on. The dot of the presence is cut out of the picture with it.
+    property color ground: ui.panel
     property bool presence: true
     property string status: user?.status || ""
     property var extra: { let rev = plugin.revision; return user?.id ? plugin.person(user.id) : ({}) }
@@ -36,14 +38,24 @@ Item {
             anchors.fill: parent
             fillMode: Image.PreserveAspectCrop
             // The software renderer cannot draw the shader mask. Keep the photo visible.
+            // It is several times as large as this. Without smaller copies its lines break up.
+            mipmap: true
             layer.enabled: status===Image.Ready && GraphicsInfo.api!==GraphicsInfo.Software
-            layer.effect: MultiEffect { maskEnabled: true; maskSource: mask }
+            layer.smooth: true
+            // As it comes, the mask counts every touched pixel as inside, and the circle gets steps.
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: mask
+                maskThresholdMin: .5
+                maskSpreadAtMin: 1
+            }
         }
-        Rectangle { id: mask; anchors.fill: parent; radius: width/2; layer.enabled: true; visible: false }
+        Rectangle { id: mask; anchors.fill: parent; radius: width/2; layer.enabled: true; layer.smooth: true; visible: false }
     }
     Rectangle {
+        // One pixel of it lies on the picture. Two soft edges side by side let the ground through.
         anchors.fill: parent; anchors.margins: -2
-        radius: width/2; color: "transparent"; border.width: 2; border.color: "#ee4f63"; visible: !!face.extra.live
+        radius: width/2; color: "transparent"; border.width: 3; border.color: "#ee4f63"; visible: !!face.extra.live
     }
     Rectangle {
         visible: face.presence && (!!face.status || !!face.extra.voice)
@@ -52,7 +64,7 @@ Item {
         radius: width/2
         anchors { right: parent.right; bottom: parent.bottom; margins: -1 }
         color: ({online:"#169866",away:"#dc971f",dnd:"#d64550"})[face.status] || "#758198"
-        border.color: ui.panel
+        border.color: face.ground
         border.width: 2
         K.Icon { anchors.fill: parent; anchors.margins: 3; visible: !!face.extra.voice; isMask: true; color: "white"; source: face.extra.deafened ? "audio-volume-muted" : face.extra.muted ? "microphone-sensitivity-muted" : "audio-input-microphone" }
     }

@@ -283,10 +283,11 @@ class CategoryUi(unittest.TestCase):
             win.resize(1120, 700)
             win.requestActivate()
             QTest.qWait(240)
-            button = win.findChild(QObject, "sidebarCategories")
-            pos = button.mapToScene(button.boundingRect().center())
-            QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, QPoint(round(pos.x()), round(pos.y())))
-            QTest.qWait(220)
+            for name in ("workspaceMenu", "openCategories"):
+                button = win.findChild(QObject, name)
+                pos = button.mapToScene(button.boundingRect().center())
+                QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, QPoint(round(pos.x()), round(pos.y())))
+                QTest.qWait(220)
             self.assertEqual(win.activeFocusItem().objectName(), "categoryAction-create-")
             for key in (
                 Qt.Key_Down,

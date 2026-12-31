@@ -37,10 +37,10 @@ C.Popup {
     closePolicy: C.Popup.NoAutoClose
     enter: Transition {}
     exit: Transition {}
-    C.Overlay.modal: Rectangle { color: "#99040b16" }
+    C.Overlay.modal: Rectangle { color: ui.dim }
     background: Surface {}
     component Surface: Rectangle {
-        radius: (sheet.tv ? 18 : 8)*sheet.u; color: ui.bg; border.color: ui.line
+        radius: (sheet.tv ? 18 : 12)*sheet.u; color: ui.bg; border.color: ui.line
     }
     component Label: C.Label {
         Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -195,7 +195,7 @@ C.Popup {
                 Label {
                     textFormat: Text.PlainText
                     text: sheet.titles[sheet.page] || ""
-                    font.weight: Font.DemiBold; font.pixelSize: (sheet.tv ? 25 : 21)*sheet.u
+                    font.weight: Font.DemiBold; font.pixelSize: (sheet.tv ? 25 : 19)*sheet.u
                 }
                 Label {
                     textFormat: Text.PlainText
@@ -206,7 +206,10 @@ C.Popup {
             Control {
                 id: back
                 objectName: "manageBack"
-                text: sheet.page==="menu" ? qsTr("Close") : qsTr("Back")
+                readonly property bool cross: sheet.page==="menu" && !sheet.tv
+                flat: cross
+                text: cross ? "" : sheet.page==="menu" ? qsTr("Close") : qsTr("Back")
+                Accessible.name: cross ? qsTr("Close") : text
                 icon.name: sheet.page==="menu" ? "window-close" : "go-previous"
                 Layout.fillWidth: false
                 onClicked: sheet.goBack()
@@ -495,7 +498,7 @@ C.Popup {
         enter: Transition {}
         exit: Transition {}
         background: Surface {}
-        C.Overlay.modal: Rectangle { color: "#ad040b16" }
+        C.Overlay.modal: Rectangle { color: ui.tv ? "#ad040b16" : ui.dim }
         onClosed: {
             if (sheet.visible) sheet.focusButton(origin)
             origin=null

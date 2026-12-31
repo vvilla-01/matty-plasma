@@ -26,7 +26,8 @@ FocusScope {
     function firstFocus() {
         if (!visible) return
         const item = tabs.itemAt(section)
-        if (item) item.forceActiveFocus(Qt.TabFocusReason)
+        // The arrow keys work at once. Somebody with a mouse needs no ring around a tab.
+        if (item) item.forceActiveFocus(tv ? Qt.TabFocusReason : Qt.PopupFocusReason)
         else if (unlock.visible) unlock.forceActiveFocus(Qt.TabFocusReason)
         else if (retry.visible) retry.forceActiveFocus(Qt.TabFocusReason)
         else if (ownToken.visible) ownToken.enter()
@@ -166,14 +167,16 @@ FocusScope {
     }
 
     Rectangle { anchors.fill: parent; color: ui.bg }
+    HeadStrip {}
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.tv ? ui.tvSafe : Math.round(14 * root.u)
-        anchors.topMargin: !root.tv ? anchors.margins : (ui.hasBars ? 8*root.u : ui.tvSafe)
+        anchors.topMargin: !root.tv ? 0 : (ui.hasBars ? 8*root.u : ui.tvSafe)
         anchors.bottomMargin: root.compact ? 15*root.u : anchors.margins
         spacing: (root.compact ? 6 : 10) * root.u
         RowLayout {
             Layout.fillWidth: true
+            Layout.preferredHeight: root.tv ? -1 : ui.headHeight
             spacing: 7 * root.u
             Tool {
                 id: close
@@ -200,7 +203,8 @@ FocusScope {
             Tool {
                 id: unreadButton
                 objectName: "panelUnread"
-                visible: client.unreadRows.length>0
+                // The list beside the panel says the same.
+                visible: client.unreadRows.length>0 && (root.tv || ui.narrow)
                 icon.name: "mail-unread"
                 text: client.unreadMentions ? "@ "+client.unreadMentions :
                       root.narrow ? String(client.unreadRows.length) : qsTr("%1 unread").arg(client.unreadRows.length)
@@ -323,7 +327,7 @@ FocusScope {
                     }
                     background: Rectangle {
                         radius: (root.tv ? 11 : 7) * root.u
-                        color: root.tv && tab.activeFocus ? ui.accent : tab.selected ? Qt.alpha(ui.accent,.16)
+                        color: root.tv && tab.activeFocus ? ui.accent : tab.selected ? root.tv ? Qt.alpha(ui.accent,.16) : ui.tint
                                : tab.hovered ? ui.subtle : root.tv ? ui.panel : "transparent"
                         border.color: root.tv ? tab.activeFocus ? ui.fg : tab.selected ? ui.accent : ui.line
                                              : tab.visualFocus ? ui.accent : "transparent"
@@ -345,7 +349,7 @@ FocusScope {
                             text: tab.modelData[0]
                             font.pixelSize: (root.tv && !root.narrow ? 18 : root.narrow ? 13 : 14) * root.u
                             font.weight: tab.selected ? Font.DemiBold : Font.Normal
-                            color: tab.ink
+                            color: root.tv ? tab.ink : ui.fg
                         }
                         Item { Layout.fillWidth: true }
                     }
