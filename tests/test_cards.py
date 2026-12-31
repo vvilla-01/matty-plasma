@@ -568,6 +568,7 @@ class Popups(unittest.TestCase):
         policy = "gesturePolicy: TapHandler.ReleaseWithinBounds"
         for name in (
             "ExpressionPicker",
+            "PluginPlayer",
             "ProfileSheet",
             "Soundboard",
             "TvEmojiSections",

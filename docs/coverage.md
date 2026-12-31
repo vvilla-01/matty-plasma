@@ -11,6 +11,10 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - Adding your free times earns an achievement. Its coin shows on profiles and beside names, as far as the server has it. Nothing says what somebody entered.
 - When the remote comes down to the calendar under the plans, all of it is on screen.
 
+- On the desktop a clip opens over the page, inside Matty's window, and a video from the chat stays in the window as well. Before, both took the whole screen. **F**, a double click on a clip or the button shows it full screen, and Escape comes back. See [the guide](guide.md#chat-and-media).
+- A maximized window is maximized again after full screen. Before, it came back in its smaller size.
+- A live stream that you start in a low window begins in the bar, not in full screen.
+
 ## Changes in 0.45.0
 
 - A reply that quotes somebody shows the quoted words and who wrote them above it in the main chat, where the first post of the thread stood before. A quote at the start of a reply is not repeated in the message. This also works for quotes made in a browser, on Android and in earlier versions, and for threads older than the loaded messages. Nobody is named when two people wrote the same, or when the words are not quite those of the message. A click opens the thread at the quoted message. See [the guide](guide.md#reading-messages).
