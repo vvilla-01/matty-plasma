@@ -4,8 +4,9 @@ The reader signs in with their own browser, where the service knows them already
 in between: it opens the address that the server made, and the server's page hands the answer
 back through an address that only Matty opens (SCHEME). That answer is worth nothing by itself.
 The server takes it only from the session that asked for it, and Matty hands on only the answer
-to a sign-in that it started here, and only to the server whose page gave it back. An answer, its
-code and its state are never logged, saved, or put into an error or a notice.
+to a sign-in that it started here, and only to the server whose page gave it back. Matty itself
+never logs or saves an answer, its code or its state, or puts one into an error or a notice.
+docs/security.md says where the desktop can keep the address that brought it.
 """
 
 import re
