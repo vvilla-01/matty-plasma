@@ -7,17 +7,17 @@ C.Dialog {
     readonly property bool tv: client.bigscreen
     readonly property real u: ui.scale
     readonly property color ink: tv ? ui.fg : palette.windowText
-    padding: (tv ? 20 : 14)*u
+    padding: (tv ? 20 : 18)*u
     font.pixelSize: (tv ? 17 : 14) * u
     title: pane.inCall ? qsTr("Mumble · %1").arg(ui.callName) : qsTr("Direct Mumble")
     width: Math.min(ui.width-36, (tv ? 655 : 565)*u)
-    height: Math.min(ui.height-(tv ? 46*u : 36), (tv && recovering ? 355 : 605)*u)
+    height: Math.min(ui.height-(tv ? 46*u : 36), !tv && !inCall ? implicitHeight : (tv && recovering ? 355 : 605)*u)
     anchors.centerIn: parent
-    standardButtons: tv ? C.Dialog.NoButton : C.Dialog.Close
+    footer: null
     background: Rectangle {
-        color: pane.tv ? ui.bg : pane.palette.window
-        border.color: pane.tv ? ui.line : pane.palette.mid
-        radius: (pane.tv ? 16 : 6)*pane.u
+        color: ui.bg
+        border.color: ui.line
+        radius: (pane.tv ? 16 : 12)*pane.u
     }
     header: RowLayout {
         spacing: 12*pane.u
@@ -40,7 +40,7 @@ C.Dialog {
             elide: Text.ElideRight
             text: pane.title
             color: pane.ink
-            font.pixelSize: (pane.tv ? 23 : 18)*pane.u
+            font.pixelSize: (pane.tv ? 23 : 19)*pane.u
             font.weight: Font.DemiBold
         }
         AdaptiveButton {
@@ -54,6 +54,7 @@ C.Dialog {
             tvDown: pane.inCall ? leave.item : server
             onTriggered: pane.close()
         }
+        SheetCross { id: cross; objectName: "voiceCross"; edge: pane.padding; onClicked: pane.close() }
     }
     modal: true
     focus: true
@@ -118,10 +119,10 @@ C.Dialog {
         color: pane.tv ? ui.fg : palette.text
         placeholderTextColor: pane.tv ? ui.muted : palette.placeholderText
         background: Rectangle {
-            radius: (pane.tv ? 8 : 3)*pane.u
-            color: pane.tv ? ui.panel : pane.palette.base
+            radius: (pane.tv ? 8 : 6)*pane.u
+            color: ui.panel
             border.width: parent.activeFocus ? Math.ceil(2*pane.u) : 1
-            border.color: parent.activeFocus ? ui.accent : pane.tv ? ui.line : pane.palette.mid
+            border.color: parent.activeFocus ? ui.accent : ui.line
         }
     }
     contentItem: ColumnLayout {
@@ -138,6 +139,7 @@ C.Dialog {
         }
         C.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true; visible: !mumble.active
+            Layout.preferredHeight: fields.implicitHeight
             id: form
             clip: true
             contentWidth: availableWidth
@@ -170,6 +172,7 @@ C.Dialog {
         }
         RowLayout {
             visible: !mumble.active
+            Item { visible: !pane.tv; Layout.fillWidth: true }
             AdaptiveButton {
                 enabled: !client.isDemo
                 title: qsTr("Save address")
@@ -301,7 +304,7 @@ C.Dialog {
             property int selectedRoom: -1
             function focusRoom(index) {
                 if (index < 0) { (hold.enabled ? hold : leave.item).forceActiveFocus(Qt.TabFocusReason); return }
-                if (index >= count) { (pane.tv ? dismiss.item : pane.standardButton(C.Dialog.Close)).forceActiveFocus(Qt.TabFocusReason); return }
+                if (index >= count) { (pane.tv ? dismiss.item : cross).forceActiveFocus(Qt.TabFocusReason); return }
                 currentIndex = index
                 positionViewAtIndex(index,ListView.Contain)
                 if (currentItem) currentItem.forceActiveFocus(Qt.TabFocusReason)

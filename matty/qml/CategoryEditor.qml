@@ -21,8 +21,8 @@ C.Popup {
     enter: Transition {}
     exit: Transition {}
     closePolicy: C.Popup.NoAutoClose
-    background: Rectangle { radius: 18*sheet.u; color: ui.bg; border.color: ui.line }
-    C.Overlay.modal: Rectangle { color: "#99040b16" }
+    background: Rectangle { radius: (sheet.tv ? 18 : 12)*sheet.u; color: ui.bg; border.color: ui.line }
+    C.Overlay.modal: Rectangle { color: ui.dim }
     readonly property real u: ui.scale
     readonly property bool tv: client.bigscreen
     readonly property var manager: client.categoryEditor
@@ -126,9 +126,9 @@ C.Popup {
         item.forceActiveFocus(Qt.TabFocusReason)
         if (naming) name.selectAll()
     }
+    readonly property bool first: page==="groups" || page==="move" || (page==="detail" && origin.startsWith("category-"))
     function previous() {
-        if (manager.busy || page==="groups" || page==="move" ||
-            (page==="detail" && origin.startsWith("category-"))) close()
+        if (manager.busy || first) close()
         else display(page==="detail" || page==="create" ? "groups" : "detail")
     }
     function choose(row) {
@@ -189,7 +189,7 @@ C.Popup {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: sheet.heading; textFormat: Text.PlainText
                 elide: Text.ElideRight; color: ui.fg
-                font.pixelSize: (sheet.tv ? 24 : 20)*sheet.u; font.weight: Font.DemiBold
+                font.pixelSize: (sheet.tv ? 24 : 19)*sheet.u; font.weight: Font.DemiBold
             }
             C.Label {
                 textFormat: Text.PlainText
@@ -201,7 +201,10 @@ C.Popup {
             PanelButton {
                 id: back
                 objectName: "categoryBack"
-                text: qsTr("Back"); icon.name: "go-previous"
+                readonly property bool cross: sheet.first && !sheet.tv
+                flat: cross
+                text: cross ? "" : qsTr("Back"); icon.name: cross ? "window-close" : "go-previous"
+                Accessible.name: cross ? qsTr("Close") : text
                 onClicked: sheet.previous()
                 Keys.onPressed: event=>{
                     if (event.key===Qt.Key_Select) click()

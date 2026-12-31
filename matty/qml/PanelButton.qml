@@ -45,7 +45,7 @@ QQC.Button {
                control.quiet ? (control.hovered ? ui.subtle : "transparent") : control.mediaFace || (control.drawn && control.highlighted) ?
             (control.highlighted ? Qt.tint(ui.panel,ui.tint) : ui.subtle) : control.hovered ? ui.subtle : ui.panel
         border.color: control.lit || (control.drawn && control.visualFocus) ? ui.fg :
-                      control.highlighted ? ui.accent : control.quiet ? "transparent" : ui.line
+                      control.flat && !client.bigscreen ? "transparent" : control.highlighted ? ui.accent : ui.line
         border.width: control.lit || (control.drawn && control.visualFocus) ? Math.ceil(2*ui.scale) : 1
         opacity: control.enabled ? 1 : .55
         RowLayout {
@@ -70,7 +70,8 @@ QQC.Button {
                 elide: Text.ElideRight
                 font.pixelSize: control.font.pixelSize
                 font.weight: Font.DemiBold
-                color: control.ink
+                // On its tint an accent of the desktop can be too light to read.
+                color: control.highlighted && control.drawn && !control.full && !client.bigscreen ? ui.fg : control.ink
             }
         }
     }

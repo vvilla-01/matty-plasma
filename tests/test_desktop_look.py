@@ -1,0 +1,319 @@
+"""The desktop's own colors, one line below the tops of all columns, and pages that are easy to leave."""
+
+import configparser
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from matty import scheme
+from matty.__main__ import _window
+from matty.config import Config
+
+QML = Path(__file__).parents[1] / "matty/qml"
+THEMES = dict(
+    Light=dict(bg="#ffffff", panel="#f9f9f9", subtle="#f0f0f0", fg="#1d2735", muted="#5c6978"),
+    Dim=dict(bg="#191d24", panel="#1c2028", subtle="#1f252d", fg="#f1f3f8", muted="#a4afbd"),
+    OLED=dict(bg="#000000", panel="#000000", subtle="#15161b", fg="#ccd2db", muted="#a4afbd"),
+)
+
+
+def named(theme, accent="#3daee9"):
+    return {name: QColor(value) for name, value in dict(THEMES[theme], accent=accent).items()}
+
+
+def contrast(one, other):
+    def light(color):
+        parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in color.getRgbF()[:3]]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+    a, b = sorted((light(one), light(other)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def parsed(text):
+    # KDE writes nested groups as [Colors:Header][Inactive].
+    file = configparser.RawConfigParser(strict=True)
+    file.SECTCRE = re.compile(r"\[(?P<header>.+)\]$")
+    file.optionxform = str
+    file.read_string(text)
+    return file
+
+
+class Lending(unittest.TestCase):
+    """Light, Dim and OLED are Matty's. The buttons and fields in them are KDE's."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.temp = tempfile.TemporaryDirectory(prefix="matty-look-")
+        self.addCleanup(self.temp.cleanup)
+        env = patch.dict(os.environ, XDG_CACHE_HOME=self.temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.scheme = scheme.Scheme(self.app)
+        self.addCleanup(self.scheme.lend, None)
+
+    def files(self):
+        return sorted(Path(self.temp.name).rglob("*.colors"))
+
+    def test_every_text_can_be_read_on_its_ground(self):
+        for theme in THEMES:
+            for accent in ("#3daee9", "#bf3541", "#ff8588", "#1666c7", "#77baff"):
+                file = parsed(scheme.scheme(named(theme, accent)))
+                for group in filter(lambda g: g.startswith("Colors:"), file.sections()):
+                    with self.subTest(theme=theme, accent=accent, group=group):
+                        ground, text = (
+                            QColor(*map(int, file[group][key].split(",")))
+                            for key in ("BackgroundNormal", "ForegroundNormal")
+                        )
+                        self.assertGreater(contrast(ground, text), 4.4)
+
+    def test_the_surfaces_are_those_of_matty(self):
+        colors = named("Dim")
+        file = parsed(scheme.scheme(colors))
+        for group, name in (
+            ("View", "bg"),
+            ("Window", "panel"),
+            ("Header", "panel"),
+            ("Selection", "accent"),
+        ):
+            value = QColor(*map(int, file["Colors:" + group]["BackgroundNormal"].split(",")))
+            self.assertEqual(value, colors[name])
+        self.assertIn("Colors:Header][Inactive", file)
+        self.assertIn("activeBackground", file["WM"])
+
+    def test_lend_and_take_back(self):
+        before = self.app.palette().color(QPalette.Window)
+        accent = self.scheme.property("accent")
+        self.assertEqual(accent, self.app.palette().color(QPalette.Highlight))
+        self.scheme.lend(named("OLED", "#ff8588"))
+        (first,) = self.files()
+        self.assertEqual(self.app.property(scheme.PATH), str(first))
+        self.assertEqual(self.app.palette().color(QPalette.Window), QColor("#000000"))
+        self.assertEqual(self.app.palette().color(QPalette.Highlight), QColor("#ff8588"))
+        # The desktop's own accent stays known, for the choice "System" beside another theme.
+        self.assertEqual(self.scheme.property("accent"), accent)
+        with patch("matty.scheme.atomic") as write:
+            self.scheme.lend(named("OLED", "#ff8588"))
+            write.assert_not_called()
+        # KDE keeps what it has read under a name, so other colors need another name.
+        self.scheme.lend(named("Light"))
+        (second,) = self.files()
+        self.assertNotEqual(first.name, second.name)
+        self.scheme.lend(None)
+        self.assertIsNone(self.app.property(scheme.PATH))
+        self.assertEqual(self.app.palette().color(QPalette.Window), before)
+
+    def test_a_full_disk_leaves_the_desktops_colors(self):
+        before = self.app.palette().color(QPalette.Window)
+        with patch("matty.scheme.atomic", side_effect=OSError(28, "No space left on device")):
+            self.scheme.lend(named("OLED"))
+        self.assertIsNone(self.app.property(scheme.PATH))
+        self.assertEqual(self.app.palette().color(QPalette.Window), before)
+        self.scheme.lend(named("OLED"))
+        self.assertEqual(self.app.palette().color(QPalette.Window), QColor("#000000"))
+
+
+class Masks(unittest.TestCase):
+    def test_a_mask_is_smooth(self):
+        # Without these two a mask counts every pixel that it touches as inside, and circles get steps.
+        # The software backend of the tests has no masks, so this looks at the source.
+        found = 0
+        for file in sorted(QML.glob("*.qml")):
+            for effect in re.findall(r"MultiEffect \{(.*?)\}", file.read_text(), re.S):
+                if "maskEnabled: true" not in effect:
+                    continue
+                found += 1
+                with self.subTest(file=file.name):
+                    self.assertRegex(effect, r"maskThresholdMin: \.5\b")
+                    self.assertRegex(effect, r"maskSpreadAtMin: 1\b")
+        self.assertGreater(found, 1)
+
+
+class Look(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.temp = tempfile.TemporaryDirectory(prefix="matty-look-")
+        self.addCleanup(self.temp.cleanup)
+        env = patch.dict(
+            os.environ, XDG_CONFIG_HOME=self.temp.name + "/config", XDG_CACHE_HOME=self.temp.name + "/cache"
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_window(self, check, mode="Desktop"):
+        def probe(win, client):
+            self.win, self.client = win, client
+            client.demo()
+            win.showNormal()
+            win.resize(1180, 760)
+            win.requestActivate()
+            QTest.qWait(600)  # The sidebar slides in.
+            check()
+
+        self.assertEqual(_window(self.app, Config(), mode, probe=probe), 0)
+
+    def qml(self, expression):
+        query = QQmlExpression(QQmlEngine.contextForObject(self.win), self.win, expression)
+        value, undefined = query.evaluate()
+        self.assertFalse(query.hasError(), query.error().toString())
+        return None if undefined else value
+
+    def item(self, name):
+        found = [i for i in self.win.findChildren(QObject, name) if i.property("visible")]
+        self.assertTrue(found, name)
+        return found[0]
+
+    def click(self, name, button=Qt.LeftButton):
+        item = self.item(name)
+        QTest.mouseClick(
+            self.win, button, Qt.NoModifier, item.mapToScene(item.boundingRect().center()).toPoint()
+        )
+        QTest.qWait(260)
+
+    def settle(self, **settings):
+        for name, value in settings.items():
+            self.client.setting(name, value)
+        QTest.qWait(200)
+
+    def drawn(self, item, name):
+        if item.objectName() == name and item.isVisible():
+            return item
+        return next((found for child in item.childItems() if (found := self.drawn(child, name))), None)
+
+    def strips(self):
+        for item in self.win.findChildren(QQuickItem):
+            if item.metaObject().className().startswith("HeadStrip") and item.isVisible():
+                yield item
+
+    def test_the_colors_are_those_of_kde(self):
+        def check():
+            for mine, theirs in (
+                ("bg", "viewColors.back"),
+                ("panel", "windowColors.back"),
+                ("head", "headerColors.back"),
+                ("subtle", "windowColors.other"),
+            ):
+                self.assertTrue(self.qml(f"Qt.colorEqual(ui.{mine},{theirs})"), mine)
+            self.assertGreater(contrast(self.win.property("bg"), self.win.property("muted")), 4.4)
+            self.assertGreater(contrast(self.win.property("panel"), self.win.property("muted")), 4.4)
+            # What is drawn, not only what is asked for.
+            frame = self.win.grabWindow()
+            self.assertEqual(frame.pixelColor(70, 30).name(), self.win.property("head").name())
+            self.assertEqual(frame.pixelColor(4, 400).name(), self.win.property("panel").name())
+
+        self.run_window(check)
+
+    def test_a_theme_of_matty_reaches_kdes_controls_and_goes_again(self):
+        def check():
+            before = self.app.palette().color(QPalette.Window)
+            for theme in ("OLED", "Dim", "Light"):
+                self.settle(theme=theme)
+                self.assertEqual(self.app.palette().color(QPalette.Base), self.win.property("bg"))
+                self.assertEqual(self.app.palette().color(QPalette.Window), self.win.property("panel"))
+                self.assertTrue(self.app.property(scheme.PATH))
+            self.settle(accent="Red")
+            self.assertEqual(self.app.palette().color(QPalette.Highlight), self.win.property("accent"))
+            self.settle(accent="System", theme="System")
+            self.assertIsNone(self.app.property(scheme.PATH))
+            self.assertEqual(self.app.palette().color(QPalette.Window), before)
+
+        self.run_window(check)
+
+    def test_television_keeps_its_own_colors(self):
+        def check():
+            self.assertEqual(self.win.property("bg").name(), "#0c1527")
+            self.assertIsNone(self.app.property(scheme.PATH))
+            self.assertEqual(list(self.strips()), [])
+
+        self.run_window(check, "Bigscreen")
+
+    def test_one_line_below_every_column(self):
+        def check():
+            for width in (1180, 700):
+                for theme in ("System", "Light"):
+                    self.win.resize(width, 760)
+                    self.settle(theme=theme)
+                    with self.subTest(width=width, theme=theme):
+                        spans, bottoms = [], set()
+                        for strip in self.strips():
+                            top = strip.mapToScene(QPointF(0, 0))
+                            bottoms.add(top.y() + strip.height())
+                            spans.append((top.x(), top.x() + strip.width()))
+                        self.assertEqual(len(bottoms), 1, bottoms)
+                        # They meet, from the left edge to the right one.
+                        end = 0
+                        for start, stop in sorted(spans):
+                            self.assertLessEqual(start, end)
+                            end = max(end, stop)
+                        self.assertEqual(end, width)
+                        frame = self.win.grabWindow()
+                        line = {frame.pixelColor(x, round(*bottoms) - 1).name() for x in range(width)}
+                        self.assertEqual(len(line), 1, line)
+                        self.assertNotIn(self.win.property("head").name(), line)
+
+        self.run_window(check)
+
+    def test_activity_opens_where_the_news_is(self):
+        def check():
+            self.assertTrue(self.client.unreadRows)
+            self.click("sidebarActivity")
+            self.assertTrue(self.qml("finder.visible"))
+            self.assertEqual(self.qml("finder.mode"), "unread")
+            self.click("finderCross")
+            self.assertFalse(self.qml("finder.visible"))
+            for name in ("sidebarThreads", "sidebarSaved"):
+                self.assertFalse(self.win.findChild(QObject, name).property("visible"), name)
+
+        self.run_window(check)
+
+    def test_settings_show_one_page_and_close_easily(self):
+        def check():
+            self.qml("ui.settings()")
+            QTest.qWait(200)
+            titles = set()
+            for index in range(8):
+                self.qml(f"preferences.turnTo({index})")
+                QTest.qWait(40)
+                titles.add(self.item("prefsPage").property("text"))
+                for other in range(8):
+                    shown = self.qml(
+                        f"preferences.categories[{other}].controls.filter(c=>c.visible).length"
+                    )
+                    self.assertTrue(shown if other == index else not shown, (index, other))
+            self.assertEqual(len(titles), 8)
+            self.click("prefsCross")
+            self.assertFalse(self.qml("preferences.visible"))
+            # A click beside it is enough too.
+            self.qml("ui.settings()")
+            QTest.qWait(200)
+            self.assertTrue(self.qml("preferences.visible"))
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(20, 700))
+            QTest.qWait(200)
+            self.assertFalse(self.qml("preferences.visible"))
+
+        self.run_window(check)
+
+    def test_a_right_click_opens_the_categories_at_that_chat(self):
+        def check():
+            row = self.drawn(self.win.contentItem(), "channel-announcements")
+            QTest.mouseClick(
+                self.win, Qt.RightButton, Qt.NoModifier, row.mapToScene(QPointF(60, 12)).toPoint()
+            )
+            QTest.qWait(260)
+            self.assertTrue(self.win.findChild(QObject, "categorySheet").property("visible"))
+
+        self.run_window(check)
+
+
+if __name__ == "__main__":
+    unittest.main()

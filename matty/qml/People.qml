@@ -45,10 +45,12 @@ Rectangle {
             roster.forceActiveFocus(Qt.TabFocusReason)
         } else search.forceActiveFocus(Qt.TabFocusReason)
     }
+    readonly property bool strip: !compact && !client.bigscreen
+    HeadStrip { visible: people.strip }
     ColumnLayout {
         anchors.fill: parent; spacing: 0
         RowLayout {
-            Layout.fillWidth: true; Layout.preferredHeight: 62*people.u; Layout.leftMargin: 16; Layout.rightMargin: 8
+            Layout.fillWidth: true; Layout.preferredHeight: ui.headHeight; Layout.leftMargin: 16; Layout.rightMargin: 8
             C.Label {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true; font.weight: Font.DemiBold; font.pixelSize: 16*people.u; color: ui.fg
@@ -69,7 +71,7 @@ Rectangle {
                 onClicked: people.dismiss()
             }
         }
-        Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+        Rectangle { visible: !people.strip; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
         ListView {
             id: roster
             objectName: people.compact ? "channelRoster" : "memberSidebar"
@@ -157,6 +159,7 @@ Rectangle {
                             id: face
                             user: entry.modelData; status: entry.group; size: 36*people.u
                             opacity: entry.dressed ? entry.presence : 1
+                            ground: entry.surface
                             // Initials are tinted for the plain panel. Keep that behind them on a look.
                             Rectangle { z: -1; anchors.fill: parent; radius: width/2; color: ui.panel; visible: entry.dressed }
                         }

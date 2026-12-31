@@ -12,6 +12,11 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - Adding your free times earns an achievement. Its coin shows on profiles and beside names, as far as the server has it. Nothing says what somebody entered.
 - When the remote comes down to the calendar under the plans, all of it is on screen.
 - **Settings → Notifications → Also notify for every message in unmuted channels** shows each new message, on the desktop and on Bigscreen. It is off at first. Without it a message in a channel often makes only a sound. On Bigscreen, notifications over other apps need a program that shows them, which Plasma does not have there yet. See [the guide](guide.md#find-unread-chats).
+- In a desktop window the theme **System** has exactly the colors of Plasma's color scheme, so Matty matches Dolphin and other KDE applications beside it. Before, only the accent was the same. With **Light**, **Dim** and **OLED**, KDE's buttons, fields, menus and title bar take on Matty's colors.
+- One line runs below the tops of all columns. The one above the envelope was two pixels too high.
+- The circles of profile pictures are smooth, in lists, in messages and on opened profiles, also with a scaled display.
+- The sidebar has four entries: **Search**, **Activity**, **Mumble** and **Matty**. Activity brings together what is unread, mentions, threads and saved posts. A right-click on a conversation or a category edits its category.
+- **Settings** has its pages on the left and shows one at a time. Dialogs with nothing to save close with **×**, **Esc** or a click beside them.
 - On Bigscreen a second mention within a few seconds has its banner too, and none is hidden by the on-screen keyboard or by the clock of a resting screen.
 - The banner for a direct message says so, instead of that you were mentioned, and an earlier mention in a channel no longer makes each later message there look like one.
 - A muted channel in a team you have not opened yet no longer brings a banner.

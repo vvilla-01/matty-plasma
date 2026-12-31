@@ -257,6 +257,7 @@ def _window(
     from .plugin import Plugin
     from .push import Push
     from .routing import PanelVoice
+    from .scheme import Scheme
     from .share import Share
     from .shortcuts import Shortcuts
     from .tv_pointer import TvPointer
@@ -344,6 +345,7 @@ def _window(
         messageSound=message_sound,
         shortcuts=shortcuts,
         burnIn=burn_in,
+        colorScheme=Scheme(app, engine),
     ).items():
         engine.rootContext().setContextProperty(name, obj)
 

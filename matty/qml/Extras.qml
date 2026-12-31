@@ -136,6 +136,7 @@ Item {
         id: extensions
         objectName: "serverPlugins"
         title: qsTr("Server plugins")
+        casual: true
         preferred: 500
         ExtraText {
             text: qsTr("Use slash commands, message actions and forms in chat. The Matty Plugin also has its own panel.")

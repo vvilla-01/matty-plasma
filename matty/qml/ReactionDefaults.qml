@@ -25,8 +25,8 @@ C.Popup {
     focus: true
     enter: Transition {}
     exit: Transition {}
-    C.Overlay.modal: Rectangle { color: "#99040b16" }
-    background: Rectangle { radius: 19*editor.u; color: ui.bg; border.color: ui.line }
+    C.Overlay.modal: Rectangle { color: ui.dim }
+    background: Rectangle { radius: (ui.tv ? 19 : 12)*editor.u; color: ui.bg; border.color: ui.line }
     function edit(button, index) {
         if (visible) return
         origin=button
