@@ -430,8 +430,7 @@ class MultiServer(unittest.TestCase):
             post(server, label, sender="<Otto>", message="<img> & hi")
             self.until(lambda: self.notes and self.notes[-1][5] == label)
             note = self.notes[-1]
-            self.assertIn(label, note[1])
-            self.assertIn("&lt;Otto&gt;", note[1])
+            self.assertEqual(note[1], f"{label} · <Otto>")
             self.assertEqual(note[2], "&lt;img&gt; &amp; hi")
             for token in (a.token, b.token):
                 action(c, note, "reply", f"please check {token}")

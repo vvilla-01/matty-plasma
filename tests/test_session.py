@@ -1155,7 +1155,7 @@ class SessionTests(unittest.TestCase):
         arrives("off", [])
         c._settings["notifyAll"] = True
         c._settings["previews"] = True
-        title = f"@otto · # Town Square · {site}"
+        title = f"{site} · # Town Square · @otto"
         arrives("one", [(title, "Doors at &lt;eight&gt;", "one")])
         # A busy channel keeps one notification, with its newest message.
         arrives("two", [(title, "Doors at &lt;eight&gt;", "two")])
@@ -1253,6 +1253,29 @@ class SessionTests(unittest.TestCase):
         arrives("first", "last")
         account.close()
         self.assertEqual(later(), [])
+
+    def test_the_title_of_a_notification_is_short_plain_text(self):
+        self.login()
+        c, notes = self.client, []
+        c._settings.update(notifyAll=True, previews=True)
+        c.serverNotification.connect(lambda *args: notes.append(args[1:3]))
+        site = c.accountName(c.site)
+        long = "Release planning for the summer festival 2027"
+        for sender, channel, expected in (
+            ("@otto", "Q&A Victor's <b>room</b>", "# Q&A Victor's <b>room</b> · @otto"),
+            ("Otto\n\n\nO'Brien", " Town\u2028 \u2029Square\t", "# Town Square · Otto O'Brien"),
+            ("o" * 41, long, "# " + long[:39] + "… · " + "o" * 39 + "…"),
+            ("\n", "\n", "# Channel · Mattermost"),
+        ):
+            for mentions, title in (("[]", expected), ('["iris"]', expected.split(" · ")[1])):
+                with self.subTest(title):
+                    notes.clear()
+                    c._passing.clear()
+                    c._alert(
+                        dict(HELLO, message="Bread & <b>"),
+                        dict(sender_name=sender, channel_display_name=channel, mentions=mentions),
+                    )
+                    self.assertEqual(notes, [(f"{site} · {title}", "Bread &amp; &lt;b&gt;")])
 
     def test_only_the_newest_message_shows_once_its_channel_is_known(self):
         self.login()

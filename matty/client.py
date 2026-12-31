@@ -95,6 +95,12 @@ def postlist(doc):
     return [posts[k] for k in doc.get("order") or posts if k in posts and not posts[k].get("delete_at")]
 
 
+def _short(name):
+    """One part of a notification's title. Plasma shows three lines of it, and all parts should fit."""
+    name = " ".join(str(name).split())
+    return name if len(name) <= 40 else name[:39] + "…"
+
+
 class Client(QObject):
     changed = Signal()
     prefs = Signal()
@@ -3275,8 +3281,8 @@ class Client(QObject):
             if not direct or self._settings["notifyAll"]:
                 self._arrived(account, cid, thread, False)
             if self._tells_all():
-                name = data.get("channel_display_name") or channel.get("display_name") or "Channel"
-                room = "" if direct else "# " + str(name)[:100]
+                name = data.get("channel_display_name") or channel.get("display_name") or ""
+                room = "" if direct else "# " + (_short(name) or "Channel")
                 self._pass(account, post, data, team, room)
 
         # Every direct message mentions its reader, also in a muted conversation.
@@ -3353,7 +3359,7 @@ class Client(QObject):
         """Hand a message to the desktop's notifications."""
         cid, root, stamp = post["channel_id"], post.get("root_id") or "", conv.number(post.get("create_at"))
         preview = self._settings["previews"]
-        title = str(data.get("sender_name") or "Mattermost")[:100] if preview else "Matty"
+        title = (_short(data.get("sender_name") or "") or "Mattermost") if preview else "Matty"
         body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
         account.record(cid, root, post["id"], stamp, passing)
         fields = (html.escape(body), cid, root, post["id"], team, float(stamp))
@@ -3361,10 +3367,11 @@ class Client(QObject):
             self.notify.emit(title, body, cid)
             self.notification.emit(html.escape(title), *fields)
         if preview:
-            place = self.accountName(account.site)
-            # The end is cut off first where the desktop has little room.
-            title = " · ".join((title, room, place) if room else (place, title))
-        self.serverNotification.emit(account.serial, html.escape(title), *fields)
+            # The server comes first. It is the only part that the reader chose, and the end is cut off
+            # where the desktop has little room.
+            title = " · ".join(filter(None, (self.accountName(account.site), room, title)))
+        # A title is plain text. Only the body is markup.
+        self.serverNotification.emit(account.serial, title, *fields)
 
     def _open_destination(self, team, channel, thread):
         if not self._teams:
