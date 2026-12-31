@@ -159,7 +159,8 @@ class Check:
         self.path(self.tree, owner, tree=True)
         for missing in sorted(self.required):
             self.fail(missing, "missing required application file")
-        self.path(share / "applications" / (APP + ".desktop"), owner)
+        for launcher in (APP, APP + ".Linked"):
+            self.path(share / "applications" / (launcher + ".desktop"), owner)
         self.path(share / "metainfo" / (APP + ".metainfo.xml"), owner)
         self.path(share / "knotifications6" / (NAME + ".notifyrc"), owner)
         icons = share / "icons/hicolor"

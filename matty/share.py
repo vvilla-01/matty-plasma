@@ -1,4 +1,7 @@
-"""Receive text and local files from Dolphin without choosing a chat or sending anything."""
+"""Receive text and local files from Dolphin without choosing a chat or sending anything.
+
+A sign-in that the browser hands back for Connected accounts comes in the same way.
+"""
 
 import json
 import os
@@ -14,6 +17,7 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusUnixFileDe
 from .desktop import APP_ID
 from .extras import sensitive_command
 from .files import desktop_files, named, receive, send
+from .linked_accounts import deliver, opened
 from .local_files import CHANGED, INVALID, LIMIT_MESSAGE, MAX_FILES, local_path
 from .paste import reviewed
 
@@ -105,6 +109,10 @@ class _Receiver(QObject):
     def ActivateWithToken(self, token):
         return bool(_TOKEN.fullmatch(token)) and self.parent().activate(token)
 
+    @Slot(str, str, result=bool)
+    def Finish(self, link, token):
+        return (not token or bool(_TOKEN.fullmatch(token))) and self.parent().finish(link, token)
+
     @Slot(str, result=bool)
     def Offer(self, payload):
         try:
@@ -132,20 +140,22 @@ class Share(QObject):
         self._closed = False
         self._raise_pending = None
         self._files = []
-        self._text = ""
+        self._text = self._link = ""
 
-    def start(self, files=None, text=None, *, background=False, primary=True, recover=None):
+    def start(self, files=None, text=None, link=None, *, background=False, primary=True, recover=None):
         try:
             if files and text is not None:
                 raise ValueError("Share either files or text.")
             files = selection(files) if files else []
             text = "" if text is None else plain_text(text)
+            if link is not None and not opened(link):
+                raise ValueError("Not an address from the end of a sign-in.")
         except (ValueError, OSError) as exc:
             print(exc, file=sys.stderr)
             return 1
         bus = QDBusConnection.sessionBus()
         if not primary:
-            status = self._forward(bus, files, text, background)
+            status = self._forward(bus, files, text, link, background)
             if status == 0:
                 return 0
             # A closing owner may vanish during activation. Never replay a
@@ -180,6 +190,8 @@ class Share(QObject):
             return 0
         if (files or text) and not self.offer(files, text):
             return 1
+        # Whoever began it is no longer there. The window says so once it is up.
+        self._link = link or ""
         return None
 
     @staticmethod
@@ -193,7 +205,7 @@ class Share(QObject):
         return reply.type() != QDBusMessage.ReplyMessage or reply.arguments() != [False]
 
     @staticmethod
-    def _forward(bus, files, text, background):
+    def _forward(bus, files, text, linked, background):
         if background:
             return 0
         # A concurrent launch can win the profile lock just before exporting
@@ -207,11 +219,15 @@ class Share(QObject):
                     method, argument = "OfferFiles", QDBusUnixFileDescriptor(link.fileno())
             elif text:
                 method, argument = "Offer", json.dumps({"text": text}, ensure_ascii=False)
+            elif linked:
+                method = "Finish"
             elif use_token:
                 method, argument = "ActivateWithToken", token
             call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, method)
             call.setAutoStartService(False)
-            if argument is not None:
+            if linked:
+                call.setArguments([linked, token if use_token else ""])
+            elif argument is not None:
                 call.setArguments([argument])
             until = time.monotonic() + 1
             while True:
@@ -219,7 +235,11 @@ class Share(QObject):
                 reply = bus.call(call, QDBus.Block, 3000 if files or text else 6000)
                 if reply.type() == QDBusMessage.ReplyMessage and reply.arguments() == [True]:
                     return 0
-                if use_token and reply.errorName() == "org.freedesktop.DBus.Error.UnknownMethod":
+                if (
+                    use_token
+                    and not linked
+                    and reply.errorName() == "org.freedesktop.DBus.Error.UnknownMethod"
+                ):
                     # Matty may still be running the previous RPM.
                     use_token = False
                     call = QDBusMessage.createMethodCall(SERVICE, OBJECT, SERVICE, "Activate")
@@ -249,10 +269,13 @@ class Share(QObject):
             bus.unregisterObject(OBJECT)
         self._client = self._show = self._context = None
         self._files.clear()
-        self._text = ""
+        self._text = self._link = ""
 
     def bind(self, client, show):
         self._client, self._show = client, show
+        link, self._link = self._link, ""
+        if link:
+            deliver(client, link)
         if self._raise_pending is not None:
             self.activate(self._raise_pending)
 
@@ -262,6 +285,17 @@ class Share(QObject):
         self._raise_pending = token if self._show is None else None
         if self._show:
             self._show(token=token)
+        return True
+
+    def finish(self, link, token=""):
+        """The browser is done with a sign-in. Only the account that began it takes the answer."""
+        if self._closed or not opened(link):
+            return False
+        self.activate(token)
+        if self._client:
+            deliver(self._client, link)
+        else:
+            self._link = link
         return True
 
     def offer(self, files=(), text=""):

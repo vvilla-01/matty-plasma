@@ -22,6 +22,7 @@ ExtraSheet {
     signal bannerRemoval()
     signal lookRemoval()
     signal lookEditing()
+    signal accountsWanted()
     // Something of the owner's is over this sheet, so the banner holds still.
     property bool covered: false
     // Counts the interface pictures that came in.
@@ -149,7 +150,7 @@ ExtraSheet {
         function groups() {
             const lines = [[camera, bannerButton], [statusButton], [...links.icons, level], [bioToggle],
                            [messageButton, mentionButton, manageButton], [presenceButton],
-                           [editButton], [lookButton], [pluginsButton], [adminButton], [watchButton]]
+                           [editButton], [lookButton], [accountsButton], [pluginsButton], [adminButton], [watchButton]]
             for (let i = 0; i < ranks.rows.count; ++i) {
                 if (i % ranks.across === 0) lines.push([])
                 lines[lines.length - 1].push(ranks.rows.itemAt(i))
@@ -661,6 +662,16 @@ ExtraSheet {
                     text: qsTr("Your look")
                     icon.name: "preferences-desktop-theme"
                     onClicked: sheet.lookEditing()
+                }
+                Tile {
+                    id: accountsButton
+                    objectName: "profileAccounts"
+                    row: true
+                    width: pages.width
+                    visible: plugin.accountsOffered
+                    text: qsTr("Connected accounts")
+                    icon.name: "insert-link"
+                    onClicked: sheet.accountsWanted()
                 }
                 Tile { id: pluginsButton; objectName: "profilePlugins"; row: true; width: pages.width; text: qsTr("Plugins"); icon.name: "plugins"; onClicked: sheet.owner.plugins() }
                 Tile { id: adminButton; objectName: "profileAdmin"; row: true; width: pages.width; visible: sheet.owner.isAdmin; text: qsTr("Server admin"); icon.name: "security-high"; onClicked: sheet.owner.admin() }

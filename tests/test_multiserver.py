@@ -3,12 +3,14 @@
 import json
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
 from matty.emblem import ROUTE
+from matty.linked_accounts import NOT_OURS, SCHEME, deliver
 from matty.media import Media
 from matty.plugin import BASE, CLIPS, PREFIX
 
@@ -336,6 +338,54 @@ class MultiServer(unittest.TestCase):
         a.plugin._drop()
         c._trim_panels()
         self.assertFalse(a.panel_running)
+
+    def test_a_sign_in_comes_back_to_the_server_that_it_was_started_on(self):
+        c, state, asked, said = self.client, "5f" * 32, [], []
+        for server, color in ((self.server, "red"), (self.other, "blue")):
+            serve_panel(server, color)
+        panel = self.server._dispatch
+
+        def dispatch(method, path, body, headers):
+            route = path.removeprefix(BASE)
+            if route == "/access":
+                return 200, panel(method, path, body, headers)[1] | {"version": "4.16.0"}
+            if route == "/me?key=no":
+                return 200, {"steam": {"available": True}}
+            if not route.startswith("/steam/"):
+                return panel(method, path, body, headers)
+            asked.append((method, route, json.loads(body) if isinstance(body, (bytes, str)) else body))
+            back = quote(f"{self.server.url}{BASE}/steam/callback?state={state}", safe="")
+            url = f"https://steamcommunity.com/openid/login?openid.return_to={back}"
+            return 200, {"ok": True} if route == "/steam/app-finish" else {"url": url, "returnTo": SCHEME}
+
+        self.server._dispatch = dispatch
+        self.connect_both()
+        c.feedback.connect(said.append)
+        c.activateServer(self.server.url)
+        self.ready(self.server)
+        self.until(lambda: c.plugin.version == "4.16.0")
+        own, opened = c.plugin.linkedAccounts, []
+        own.browse.connect(opened.append)
+        own.show()
+        self.until(lambda: not own.loading)
+        own.start("steam")
+        self.until(lambda: own.waiting)
+        self.assertEqual(len(opened), 1)
+        # The reader looks at another server meanwhile.
+        c.activateServer(self.other.url)
+        self.ready(self.other)
+        c._trim_panels()
+        self.assertTrue(c._accounts[self.server.url].panel_running)
+        query = f"state={state}&openid.mode=id_res"
+        self.assertFalse(deliver(c, f"{SCHEME}:/twitch?{query}"))
+        self.assertTrue(deliver(c, f"{SCHEME}:/steam?{query}"))
+        self.until(lambda: "Steam is connected." in said)
+        self.assertEqual(said, [NOT_OURS, "Steam is connected."])
+        finish = ("POST", "/steam/app-finish", {"query": query})
+        self.assertEqual(asked, [("POST", "/steam/app-connect", {"returnTo": SCHEME}), finish])
+        self.assertFalse(any("/steam/" in path for _, path, *_ in self.other.calls))
+        c._trim_panels()
+        self.assertFalse(c._accounts[self.server.url].panel_running)
 
     def test_background_mute_and_remote_read_are_scoped_to_one_server(self):
         a, b = self.server, self.other

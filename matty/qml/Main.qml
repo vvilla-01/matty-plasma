@@ -336,6 +336,7 @@ C.ApplicationWindow {
         else if (chat.visible) chat.focusMessages()
     }
     function profile(user) { extraUI.profile(user) }
+    function connectedAccounts() { extraUI.connections() }
     function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
         if (!showingPlugin) panelFromHome=tvLanding

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Matty
+Comment=Finish connecting an account that you signed in to in your browser
+Icon=ceo.villa.MattyPlasma
+Exec=matty-plasma --linked %u
+MimeType=x-scheme-handler/ceo.villa.mattyplasma;
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=ceo.villa.MattyPlasma

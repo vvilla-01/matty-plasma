@@ -3,12 +3,16 @@
 import os
 import unittest
 from configparser import ConfigParser
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
+from matty.command_line import arguments
 from matty.desktop import APP_ID, application_icon, bigscreen_mode
+from matty.linked_accounts import SCHEME
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,3 +57,18 @@ class PlatformTests(unittest.TestCase):
             self.assertFalse(application_icon().pixmap(size).isNull())
             self.assertEqual(icon.pixelColor(0, 0).alpha(), 0)
             self.assertGreater(icon.pixelColor(size // 2, size // 2).alpha(), 0)
+
+    def test_the_browser_starts_matty_at_the_end_of_a_sign_in(self):
+        entry = ConfigParser(interpolation=None)
+        entry.optionxform = str
+        entry.read(ROOT / f"data/{APP_ID}.Linked.desktop")
+        entry = entry["Desktop Entry"]
+        self.assertEqual(entry["MimeType"], f"x-scheme-handler/{SCHEME};")
+        self.assertEqual((entry["Exec"], entry["NoDisplay"]), ("matty-plasma --linked %u", "true"))
+        self.assertEqual((entry["Icon"], entry["StartupWMClass"]), (APP_ID, APP_ID))
+        link = f"{SCHEME}:/steam?state=a"
+        with patch("sys.argv", ["matty-plasma", "--linked", link]):
+            self.assertEqual(arguments().linked, link)
+        for words in (["--linked"], ["--linked", link, "--demo"], ["--linked", link, "--share-text", "a"]):
+            with patch("sys.argv", ["matty-plasma", *words]), patch("sys.stderr", StringIO()):
+                self.assertRaises(SystemExit, arguments)
