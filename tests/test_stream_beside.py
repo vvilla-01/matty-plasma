@@ -393,17 +393,6 @@ class StreamBeside(unittest.TestCase):
 
         self.run_in("Bigscreen", check)
 
-    def test_a_clip_opens_full_screen_as_before(self):
-        def check():
-            self.play()
-            self.player._open("A clip", path="/clips/video?id=x")
-            self.settle()
-            self.assertTrue(self.qml("playback.expanded && !playback.open"))
-            self.press("Escape")
-            self.assertFalse(self.player.active or self.qml("playback.expanded"))
-
-        self.run_in("Desktop", check)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -297,6 +297,10 @@ def run(*_):
             QTest.keyClick(window, Qt.Key_Down)
             assert window.activeFocusItem().objectName() == "playbackPause"
             QTest.keyClick(window, Qt.Key_Up)
+            if not tv:
+                # A card has its bar between the picture and the buttons.
+                assert window.activeFocusItem().objectName() == "clipSeek"
+                QTest.keyClick(window, Qt.Key_Up)
             assert window.activeFocusItem().objectName() == "playbackSurface"
             p.seek(p.duration - 350)
             wait(lambda: p.ended)
