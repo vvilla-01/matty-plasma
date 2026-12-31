@@ -4,6 +4,14 @@ import org.kde.notification as KN
 Item {
     id: notices
     property var pending: []
+    // KDE can close a notification only once Plasma has answered for it, which takes a while when it is
+    // busy. Ask again until it is closed, and let go of one that nothing on the desktop ever took.
+    function drop(note) {
+        note.close()
+        if (!pending.includes(note)) return
+        if (note.tries++<5) note.retry.restart()
+        else note.forget()
+    }
     Connections {
         target: client
         function onServerNotification(session,title,body,channel,thread,post,team,shownAt) {
@@ -20,10 +28,10 @@ Item {
             messageSound.play(!(ui.active && ui.visibility===Window.FullScreen))
         }
         function onAccountEnded(session) {
-            for (const n of notices.pending.slice()) if (n && n.serial===session) n.close()
+            for (const n of notices.pending.slice()) if (n && n.serial===session) notices.drop(n)
         }
         function onDismissAlert(session,post) {
-            for (const n of notices.pending.slice()) if (n && n.serial===session && n.post===post) n.close()
+            for (const n of notices.pending.slice()) if (n && n.serial===session && n.post===post) notices.drop(n)
         }
     }
     Component {
@@ -36,6 +44,12 @@ Item {
             required property string team
             required property double shownAt
             required property string serial
+            property int tries: 0
+            readonly property Timer retry: Timer { interval: 1000; onTriggered: notices.drop(note) }
+            function forget() {
+                notices.pending=notices.pending.filter(n=>n!==note)
+                destroy()
+            }
             componentName: "matty-plasma"
             eventId: "message"
             iconName: "ceo.villa.MattyPlasma"
@@ -54,10 +68,7 @@ Item {
             replyAction.label: qsTr("Reply")
             replyAction.placeholderText: qsTr("Write a reply…")
             replyAction.onReplied: text=>note.act("reply",text)
-            onClosed: {
-                notices.pending=notices.pending.filter(n=>n!==note)
-                destroy()
-            }
+            onClosed: forget()
         }
     }
 }
