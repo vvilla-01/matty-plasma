@@ -69,6 +69,34 @@ class Unreads(unittest.TestCase):
         self.until(lambda: not c.unreadRows)
         self.assertFalse(c.channel["unread"])
 
+    def test_channels_viewed_on_another_device_are_read_here_up_to_their_time(self):
+        self.login()
+        c, account, redrawn = self.client, self.client._active, []
+        self.send("ping", mention=True)
+        self.send("dm", channel="direct")
+        self.send("later", channel="direct", create_at=1700000000100)
+        c.navigation.connect(lambda: redrawn.append(1))
+        for times in ({"elsewhere": 1700000000000}, {"town": True, "direct": 0}, {"town": "1"}, [], None):
+            account._event("multiple_channels_viewed", {"channel_times": times})
+        self.assertFalse(redrawn)
+        self.assertEqual(set(account.unreads), {"ping", "dm", "later"})
+        times = {"town": 1700000000000, "direct": 1700000000000}
+        account._event("multiple_channels_viewed", {"channel_times": times})
+        self.until(lambda: len(c.unreadRows) == 1)
+        self.assertEqual((set(account.unreads), set(account.alerts)), ({"later"}, {"later"}))
+        self.assertFalse(c.channel["unread"])
+        row = next(row for row in c.channels if row["id"] == "direct")
+        self.assertEqual((row["unread"], row["unreadCount"]), (True, 1))
+        # A mark that only the server's counters gave goes as well, and what is read stays untouched.
+        c.channel.update(unread=True, unreadCount=4, last_post_at=1600000000000)
+        redrawn.clear()
+        account._event(
+            "multiple_channels_viewed",
+            {"channel_times": {"town": 1600000000000, **{f"read{i}": 1600000000000 for i in range(50)}}},
+        )
+        self.assertFalse(c.channel["unread"])
+        self.assertEqual(len(redrawn), 1)
+
     def test_muting_deletion_and_expired_desktop_notification(self):
         self.server.overrides["GET", "/users/me/teams/dev/channels/members"] = (
             200,
