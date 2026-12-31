@@ -814,7 +814,7 @@ FocusScope {
                     onContextRequested: (at,link)=>chat.menu(modelData,this,at,link)
                     onReactionRequested: reactions.show(modelData.id)
                     onSaveRequested: file=>chat.saveAttachment(file)
-                    onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id, !!files[position]?.video || chat.tv)
+                    onViewRequested: (files, position)=>galleryView.present(files, position, modelData.id, chat.tv)
                 }
                 onInteractingChanged: if (interacting) motion.stop()
                 onMovementEnded: {

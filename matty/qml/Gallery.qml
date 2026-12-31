@@ -14,7 +14,11 @@ C.Popup {
     modal: true
     focus: true
     padding: 0
-    closePolicy: C.Popup.CloseOnEscape
+    // The viewer made the window full screen.
+    readonly property bool grown: ui.visibility===Window.FullScreen && priorVisibility!==Window.FullScreen
+    // On the desktop somebody asked for that, and Escape goes back to the window first.
+    readonly property bool stepsBack: grown && !client.bigscreen
+    closePolicy: stepsBack ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape
     enter: Transition {}
     exit: Transition {}
     background: Rectangle {
@@ -197,7 +201,8 @@ C.Popup {
         postId=post
         chrome=!immersive
         if (!visible) priorVisibility=ui.visibility
-        if (immersive && ui.visibility!==Window.FullScreen) ui.showFullScreen()
+        // On the desktop the viewer stays in the window until somebody asks for more.
+        if (client.bigscreen && immersive && ui.visibility!==Window.FullScreen) ui.showFullScreen()
         release()
         files=list.slice()
         open()
@@ -286,12 +291,16 @@ C.Popup {
             files=[]
             postId=ownerSite=""
         }
-        if (ui.visibility===Window.FullScreen && priorVisibility!==Window.FullScreen)
-            ui.visibility=priorVisibility
+        if (grown) leaveFullScreen()
+    }
+    function leaveFullScreen() {
+        // KWin does not maximize a window that is still full screen.
+        if (priorVisibility===Window.Maximized) ui.showNormal()
+        ui.visibility=priorVisibility
     }
     function fullscreen() {
         if (priorVisibility===Window.FullScreen) return
-        if (ui.visibility===Window.FullScreen) ui.visibility=priorVisibility
+        if (grown) leaveFullScreen()
         else ui.showFullScreen()
     }
     function elapsed(ms) {
@@ -353,7 +362,8 @@ C.Popup {
     function handle(event) {
         const key=event.key
         const right=key===Qt.Key_Right
-        if ([Qt.Key_Close, Qt.Key_Back, Qt.Key_Escape, Qt.Key_MediaStop].includes(key)) close()
+        if (stepsBack && [Qt.Key_Back, Qt.Key_Escape].includes(key)) leaveFullScreen()
+        else if ([Qt.Key_Close, Qt.Key_Back, Qt.Key_Escape, Qt.Key_MediaStop].includes(key)) close()
         else if (movie && previewHost && (key===Qt.Key_Menu || (key===Qt.Key_S &&
                  (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)))) {
             minimize()
@@ -788,6 +798,7 @@ C.Popup {
                     to: Math.max(1,player.duration)
                     value: player.position
                     stepSize: 1000
+                    K.StyleHints.tickMarkStepSize: -1
                     onActiveFocusChanged: if (activeFocus) gallery.reveal()
                     onMoved: { player.position=value; gallery.reveal() }
                     Keys.onPressed: event=>{

@@ -30,6 +30,12 @@ Item {
     property bool shrunk: false
     readonly property real u: ui.scale
     readonly property bool expanded: screen.visible
+    // The person asked for full screen. Nothing on the desktop takes it by itself.
+    property bool grown: false
+    readonly property bool fills: client.bigscreen || player.live || grown && ui.visibility===Window.FullScreen
+    // On the desktop a clip lies over the page like a dialog, with Matty and the screen still around it.
+    readonly property bool card: expanded && !fills
+    readonly property bool filled: expanded && fills
     // On the desktop a live stream plays in the window, and everything around it stays in use.
     // A TV has no pointer to share between the two, so it has only the bar and the full screen.
     readonly property bool canStay: player.active && player.live && !client.bigscreen && roomy
@@ -38,7 +44,7 @@ Item {
         !player.error && !player.paused && !player.ended && !player.held
     // What must stay bright while the still page around it dims.
     readonly property Item moving: open && playing ? picture : null
-    readonly property real barHeight: Math.round((expanded ? (client.bigscreen ? 76 : 66) : open ? 58 : 78)*u)
+    readonly property real barHeight: Math.round((filled ? (client.bigscreen ? 76 : 66) : card ? 84 : open ? 58 : 78)*u)
     readonly property real shape: {
         const size=video.sourceRect
         return size.width>0 && size.height>0 ? Math.max(4/3,Math.min(size.width/size.height,3.6)) : 16/9
@@ -47,15 +53,16 @@ Item {
         return Math.round(Math.max(barHeight,Math.min(width/shape+barHeight,most)))
     }
     readonly property bool clipReady: !player.live && player.ready
-    // A moving picture fills the window. A paused or finished one is as still as any page.
+    // A moving picture fills the window or lies in front of it. A paused or finished one is as still as any page.
     readonly property bool watching: expanded && playing
     readonly property var info: player.clipInfo
     readonly property bool present: clipReady && !awayFromOwner && !!info.id && plugin.enabled && !plugin.demoMode
     readonly property bool canAct: present && plugin.access==="linked"
+    readonly property bool canVote: present && plugin.canVote && info.canVote===true
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
     property real overlayOpacity: 1
-    readonly property bool canHide: expanded && chrome && player.active && player.ready &&
+    readonly property bool canHide: filled && chrome && player.active && player.ready &&
         !player.error && !player.paused && !player.ended &&
         (player.live ? !mute.pressed && !resizeButton.pressed && !done.pressed
                      : surface.activeFocus && !seek.pressed)
@@ -119,6 +126,19 @@ Item {
         if (expanded && !player.live) { surface.forceActiveFocus(Qt.OtherFocusReason); return }
         resizeButton.forceActiveFocus(Qt.TabFocusReason)
     }
+    function grow() {
+        screen.before=ui.visibility
+        if (screen.before!==Window.FullScreen) ui.showFullScreen()
+        grown=true
+    }
+    function ungrow() {
+        if (!grown) return
+        grown=false
+        if (ui.visibility!==Window.FullScreen) return
+        if ([Window.Windowed,Window.Maximized].includes(screen.before)) ui.showNormal()
+        // KWin does not maximize a window that is still full screen.
+        if (screen.before===Window.Maximized) ui.showMaximized()
+    }
     function expand() {
         if (!player.active) return
         if (expanded) {
@@ -128,16 +148,25 @@ Item {
         }
         rememberFocusRequested()
         screen.restoreFocus=true
-        screen.before = ui.visibility
-        if (screen.before !== Window.FullScreen) ui.showFullScreen()
+        if (client.bigscreen || player.live) grow()
         chrome=true
         screen.open()
         surface.forceActiveFocus(Qt.OtherFocusReason)
     }
     function toggleSize() {
-        if (!player.live) return
-        if (expanded) screen.close()
-        else expand()
+        if (player.live) {
+            if (expanded) screen.close()
+            else expand()
+        } else if (expanded && !client.bigscreen) {
+            if (filled) ungrow()
+            else grow()
+        }
+    }
+    // Plasma can also take full screen away. The card and the full screen do not have all the same controls.
+    onFillsChanged: {
+        if (!expanded || player.live || client.bigscreen) return
+        reveal()
+        if (!resizeButton.activeFocus) surface.forceActiveFocus(Qt.OtherFocusReason)
     }
     function shrink(small) {
         const item=ui.activeFocusItem
@@ -171,7 +200,8 @@ Item {
         case Qt.Key_Back:
         case Qt.Key_Close:
         case Qt.Key_Escape:
-            if (expanded && !player.live) dismiss()
+            if (filled && !player.live && !client.bigscreen && event.key!==Qt.Key_Close) toggleSize()
+            else if (expanded && !player.live) dismiss()
             else if (expanded) screen.close()
             else backRequested()
             break
@@ -225,7 +255,7 @@ Item {
             root.player.attach(video.videoSink)
             root.shrunk=false
             if (root.canStay) root.stayed()
-            else root.expand()
+            else if (client.bigscreen || !root.player.live) root.expand()
         }
         function onChanged() {
             if (ui.quitting) return
@@ -243,32 +273,50 @@ Item {
         property int before: Window.Windowed
         property bool restoreFocus: true
         parent: QQC.Overlay.overlay
-        width: parent ? parent.width : 0
-        height: parent ? parent.height : 0
+        readonly property real roomWide: parent ? parent.width : 0
+        readonly property real roomHigh: parent ? parent.height : 0
+        // Room for the page around a card, and for the card around its picture.
+        readonly property real edge: Math.round(Math.max(14*root.u,Math.min(roomWide,roomHigh)*.05))
+        readonly property real rim: root.fills ? 0 : Math.round(8*root.u)
+        x: Math.round((roomWide-width)/2)
+        y: Math.round((roomHigh-height)/2)
+        width: root.fills ? roomWide : Math.round(Math.min(roomWide-2*edge,Math.max(640*root.u,roomWide*.8),1280*root.u,
+            (roomHigh-2*edge-rim-root.barHeight)*root.shape+2*rim))
+        height: root.fills ? roomHigh : rim+root.heightFor(width-2*rim,roomHigh-2*edge-rim)
         padding: 0
         modal: true
         focus: true
-        closePolicy: QQC.Popup.NoAutoClose
-        background: Rectangle { color: "#07090c" }
+        closePolicy: root.fills ? QQC.Popup.NoAutoClose : QQC.Popup.CloseOnPressOutside
+        QQC.Overlay.modal: Rectangle { color: "#99040b16" }
+        background: Rectangle {
+            color: root.fills ? "#07090c" : ui.panel
+            radius: root.fills ? 0 : 14*root.u
+            border.width: root.fills ? 0 : 1
+            border.color: ui.line
+            // Holds a press on the card, or Qt offers it to the page behind as well.
+            TapHandler {
+                acceptedButtons: Qt.AllButtons
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+            }
+        }
         enter: Transition {}
         exit: Transition {}
         onClosed: {
             if (ui.quitting) return
-            if (ui.visibility === Window.FullScreen) {
-                if (before === Window.Maximized) ui.showMaximized()
-                else if (before === Window.Windowed) ui.showNormal()
-            }
+            root.ungrow()
             // The original live tile may have been destroyed by a refresh.
             if (restoreFocus) root.backRequested()
             root.chrome=true
+            // A press beside the card closed it.
+            if (root.player.active && !root.player.live) root.dismiss()
         }
     }
 
     component Control: ActionIcon {
         readonly property bool nativeKeys: true
         mediaAction: true
-        // A click must not take the keyboard from a message that is being written.
-        focusPolicy: client.bigscreen || !root.player.live ? Qt.StrongFocus : Qt.TabFocus
+        // A click must not take the keyboard from a message that is being written, or from the clip.
+        focusPolicy: client.bigscreen ? Qt.StrongFocus : Qt.TabFocus
         selected: client.bigscreen && activeFocus
         onActiveFocusChanged: if (activeFocus && root.expanded && root.player.live) root.reveal()
         implicitWidth: Math.round((mediaFace ? 52 : 38) * root.u)
@@ -280,6 +328,27 @@ Item {
                 event.accepted = true
             } else root.key(event)
         }
+    }
+
+    component SeekBar: QQC.Slider {
+        readonly property bool nativeKeys: true
+        focusPolicy: client.bigscreen ? Qt.StrongFocus : Qt.TabFocus
+        from: 0
+        to: Math.max(1, root.player.duration)
+        value: root.player.position
+        stepSize: 1000
+        // The desktop's style would draw a mark for every second.
+        K.StyleHints.tickMarkStepSize: -1
+        Accessible.name: qsTr("Clip position")
+        onMoved: root.player.seek(value)
+        Keys.onPressed: event => {
+            if ([Qt.Key_Select, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) {
+                root.playPause()
+                event.accepted = true
+            }
+        }
+        Keys.onUpPressed: event => event.accepted = false
+        Keys.onDownPressed: event => event.accepted = false
     }
 
     // Only live streams can dock. A clip keeps its sink when the user
@@ -311,7 +380,7 @@ Item {
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                const items=[pause, seek, mute, vote, save, share, owner, shrinkButton, resizeButton, done]
+                const items=[cardSeek, pause, seek, mute, vote, like, save, share, owner, shrinkButton, resizeButton, done]
                             .filter(item=>item.visible && item.enabled)
                 const at=items.indexOf(ui.activeFocusItem)
                 const target=items[at+(fwd ? 1 : -1)]
@@ -352,14 +421,15 @@ Item {
         }
         Rectangle {
             id: bar
-            z: root.expanded ? 1 : 0
-            opacity: root.expanded ? root.overlayOpacity : 1
+            z: root.filled ? 1 : 0
+            opacity: root.filled ? root.overlayOpacity : 1
             visible: opacity>0
             anchors.bottom: parent.bottom
             width: parent.width
             height: root.expanded || root.open ? root.barHeight : parent.height
-            color: root.expanded && root.player.live ? Qt.alpha(ui.panel,.9) : ui.panel
+            color: root.card ? "transparent" : root.expanded && root.player.live ? Qt.alpha(ui.panel,.9) : ui.panel
             Rectangle {
+                visible: !root.card
                 anchors.bottom: parent.bottom
                 width: parent.width
                 height: 1
@@ -370,10 +440,10 @@ Item {
             id: picture
             objectName: "playbackPicture"
             readonly property bool wide: root.expanded || root.open
-            x: wide ? 0 : Math.round(12 * root.u)
-            y: wide ? 0 : Math.round(7 * root.u)
-            height: Math.max(0, parent.height - (root.expanded ? 0 : root.open ? bar.height : 2 * y))
-            width: wide ? parent.width : Math.round(height * 16 / 9)
+            x: root.card ? screen.rim : wide ? 0 : Math.round(12 * root.u)
+            y: root.card ? screen.rim : wide ? 0 : Math.round(7 * root.u)
+            height: Math.max(0, parent.height - (root.filled ? 0 : wide ? y + bar.height : 2 * y))
+            width: wide ? parent.width - 2 * x : Math.round(height * 16 / 9)
             color: "#07090c"
             VideoOutput {
                 id: video
@@ -410,6 +480,7 @@ Item {
                 cursorShape: root.expanded && root.player.live && !root.chrome ? Qt.BlankCursor :
                              root.open ? Qt.ArrowCursor : Qt.PointingHandCursor
                 property point previous: Qt.point(-1,-1)
+                property bool replayed: false
                 onPositionChanged: mouse => {
                     // Burn-in protection moves the picture under a parked pointer.
                     const p=mapToItem(null,mouse.x,mouse.y)
@@ -423,13 +494,18 @@ Item {
                     else {
                         root.reveal()
                         surface.forceActiveFocus(Qt.OtherFocusReason)
+                        replayed=root.player.ended
                         if (!root.player.live) root.playPause()
                     }
                 }
                 onDoubleClicked: mouse => {
                     if (root.expanded && root.player.live) root.minimize()
                     else if (root.open) root.expand()
-                    else mouse.accepted=false
+                    else if (root.expanded && !client.bigscreen) {
+                        // Take back what the first of the two clicks did, unless it started a finished clip again.
+                        if (!replayed) root.playPause()
+                        root.toggleSize()
+                    } else mouse.accepted=false
                 }
             }
             QQC.Label {
@@ -445,25 +521,46 @@ Item {
             }
         }
         RowLayout {
+            id: track
+            objectName: "clipTrack"
+            visible: root.card && root.clipReady
+            anchors { left: bar.left; right: bar.right; top: bar.top; leftMargin: screen.rim; rightMargin: screen.rim }
+            height: Math.round(30*root.u)
+            spacing: Math.round(10*root.u)
+            SeekBar { id: cardSeek; objectName: "clipSeek"; Layout.fillWidth: true }
+            QQC.Label {
+                objectName: "clipTime"
+                text: root.elapsed(root.player.position)+" / "+root.elapsed(root.player.duration)
+                textFormat: Text.PlainText
+                color: ui.muted
+                font.pixelSize: 13*root.u
+                // Digits of different widths must not move the end of the bar.
+                font.features: ({tnum:1})
+            }
+        }
+        RowLayout {
             z: 2
             visible: bar.visible
             opacity: bar.opacity
-            enabled: !root.expanded || root.chrome
+            enabled: !root.filled || root.chrome
             objectName: "playbackControls"
             anchors.fill: bar
-            anchors.leftMargin: (picture.wide ? 0 : picture.x + picture.width) + Math.round(12 * root.u)
-            anchors.rightMargin: Math.round(12 * root.u)
+            anchors.topMargin: root.card ? track.height-Math.round(6*root.u) : 0
+            anchors.leftMargin: root.card ? screen.rim : (picture.wide ? 0 : picture.x + picture.width) + Math.round(12 * root.u)
+            anchors.rightMargin: root.card ? screen.rim : Math.round(12 * root.u)
             spacing: Math.round((client.bigscreen ? 9 : 5) * root.u)
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 spacing: 2 * root.u
                 QQC.Label {
+                    id: title
                     Layout.fillWidth: true
                     objectName: "playbackTitle"
                     readonly property string clipper: root.info.clipper?.name || ""
+                    readonly property string clipped: clipper ? qsTr("Clipped by %1").arg(clipper) : ""
                     text: (root.player.title || root.ownerName || plugin.name) +
-                          (clipper ? qsTr("  ·  Clipped by %1").arg(clipper) : "")
+                          (clipped && !root.card ? "  ·  " + clipped : "")
                     textFormat: Text.PlainText
                     color: ui.fg
                     elide: Text.ElideRight
@@ -475,9 +572,12 @@ Item {
                     objectName: "playbackState"
                     readonly property string stateText: root.player.error ? (picture.wide ? qsTr("Playback failed") : root.player.error) :
                           !root.player.ready ? qsTr("Loading…") :
-                          root.player.live ? qsTr("Live") :
+                          root.player.live ? qsTr("Live") : root.card ? "" :
                           root.elapsed(root.player.position) + " / " + root.elapsed(root.player.duration)
-                    text: [root.ownerName,stateText,root.info.streamer?.name].filter(Boolean).join("  ·  ")
+                    readonly property string streamer: root.info.streamer?.name || ""
+                    // A card has the time beside its bar, and the server's own name is behind it.
+                    text: (root.card ? [root.awayFromOwner ? root.ownerName : "",stateText,streamer,title.clipped]
+                                     : [root.ownerName,stateText,streamer]).filter(Boolean).join("  ·  ")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: ui.muted
@@ -485,14 +585,18 @@ Item {
                 }
                 QQC.Label {
                     Layout.fillWidth: true
-                    visible: root.expanded && !!text
+                    visible: root.filled && !!text
                     text: root.callStatus
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: ui.fg
                     font.pixelSize: 13 * root.u
                 }
-                TapHandler { enabled: !root.open; onTapped: root.expanded ? root.toggleSize() : root.enlarge() }
+                TapHandler {
+                    enabled: !root.open && root.player.live
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: root.expanded ? root.toggleSize() : root.enlarge()
+                }
             }
             Control {
                 id: pause
@@ -502,26 +606,11 @@ Item {
                 tip: root.player.ended ? qsTr("Replay") : root.player.paused ? qsTr("Resume") : qsTr("Pause")
                 onClicked: root.player.togglePause()
             }
-            QQC.Slider {
+            SeekBar {
                 id: seek
                 objectName: "playbackSeek"
-                readonly property bool nativeKeys: true
-                visible: root.clipReady && (root.expanded || stage.width > 710 * root.u)
+                visible: root.clipReady && root.filled
                 Layout.preferredWidth: Math.min(stage.width * 0.28, 520 * root.u)
-                from: 0
-                to: Math.max(1, root.player.duration)
-                value: root.player.position
-                stepSize: 1000
-                Accessible.name: qsTr("Clip position")
-                onMoved: root.player.seek(value)
-                Keys.onPressed: event => {
-                    if ([Qt.Key_Select, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) {
-                        root.playPause()
-                        event.accepted = true
-                    }
-                }
-                Keys.onUpPressed: event => event.accepted = false
-                Keys.onDownPressed: event => event.accepted = false
             }
             Control {
                 id: mute
@@ -536,10 +625,26 @@ Item {
             Control {
                 id: vote
                 objectName: "playbackVote"
-                visible: root.present && plugin.canVote && root.info.canVote===true
+                visible: root.canVote && !root.card
                 glyph: root.info.voted ? "like-liked" : "like"
                 tip: (root.info.voted ? qsTr("Remove upvote") : qsTr("Upvote clip")) + " · " + (root.info.upvotes || 0)
                 onClicked: if (visible) plugin.vote(root.info.id, !root.info.voted)
+            }
+            PanelButton {
+                id: like
+                objectName: "clipLike"
+                visible: root.canVote && root.card
+                focusPolicy: Qt.TabFocus
+                highlighted: !!root.info.voted
+                drawn: true
+                icon.name: highlighted ? "like-liked" : "like"
+                text: String(root.info.upvotes || 0)
+                readonly property string tip: highlighted ? qsTr("Remove upvote") : qsTr("Upvote clip")
+                Accessible.name: tip+" · "+text
+                QQC.ToolTip.visible: hovered
+                QQC.ToolTip.text: tip
+                QQC.ToolTip.delay: 450
+                onClicked: plugin.vote(root.info.id, !root.info.voted)
             }
             Control {
                 id: save
@@ -580,10 +685,10 @@ Item {
             }
             Control {
                 id: resizeButton
-                visible: root.player.live
+                visible: root.player.live || root.expanded && !client.bigscreen
                 objectName: "playbackResize"
-                glyph: root.expanded ? "view-restore" : "view-fullscreen"
-                tip: !root.expanded ? qsTr("Full screen") : root.canStay ? qsTr("Leave full screen") : qsTr("Minimize player")
+                glyph: root.filled ? "view-restore" : "view-fullscreen"
+                tip: !root.filled ? qsTr("Full screen") : root.canStay || !root.player.live ? qsTr("Leave full screen") : qsTr("Minimize player")
                 onClicked: root.toggleSize()
             }
             Control {
