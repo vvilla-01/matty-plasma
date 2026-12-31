@@ -1,5 +1,6 @@
 """Long lists, words and blocks of code in the window. None of these tests looks at the time."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 from matty.__main__ import _window
 from matty.config import Config
 from matty.conversations import grouped_channels
+from matty.formatting import LANGUAGES
 from matty.plugin import CLIPS
 
 
@@ -55,6 +57,21 @@ class Window(unittest.TestCase):
         value, _ = expr.evaluate()
         self.assertFalse(expr.hasError(), expr.error().toString())
         return value
+
+    def newest(self, test, **fields):
+        """Post a message with these fields. The item in its row for which the test is true."""
+        post = dict(id="long", channel_id=self.client.channelId, user_id="finn", root_id="", message="")
+        post.update(create_at=self.client.posts[-1]["create_at"] + 1, props={})
+        self.client.updatePost(post | fields)
+        QTest.qWait(150)
+        find = """(function find(item) {
+            if (item.visible && %s) return item
+            for (const child of item.children) { const hit=find(child); if (hit) return hit }
+            return null
+        })(this.itemAtIndex(this.count-1))"""
+        item = self.qml(find % test, self.win.findChild(QObject, "timeline"))
+        self.assertIsNotNone(item, test)
+        return item
 
     def test_the_channels_are_read_once(self):
         def check():
@@ -97,5 +114,25 @@ class Window(unittest.TestCase):
             self.assertEqual(rows.reads, 1)
             order.setProperty("currentIndex", 0)
             self.assertEqual(self.qml("this.rows[0].id", cards), "c0")
+
+        self.run_window(check)
+
+    def test_the_code_of_a_message_has_colors_up_to_a_length(self):
+        def check():
+            known = self.qml("""Qt.createQmlObject('import QtQml; import org.kde.syntaxhighlighting as H;
+                QtObject { function name(of) { return H.Repository.definitionForName(of).name } }', ui)""")
+            for name in {*LANGUAGES.values()}:
+                self.assertEqual(self.qml(f"this.name({name!r})", known), name)
+            blocks = ["a = 1  # one\n" * lines for lines in (200, 190, 80)]
+            text = "".join(f"```py\n{code}```\n" for code in blocks)
+            for code, colored in zip(blocks, (True, False, True)):
+                item = self.newest(f"item.text==={json.dumps(code.strip())}", message=text)
+                # In PySide the text goes with the last name for the object that holds it.
+                holder = item.property("textDocument")
+                doc = holder.textDocument()
+                colors = {
+                    part.format.foreground().color().name() for part in doc.begin().layout().formats()
+                }
+                self.assertIs(len(colors) > 1, colored)
 
         self.run_window(check)

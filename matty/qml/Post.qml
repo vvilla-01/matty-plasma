@@ -260,7 +260,11 @@ Item {
                         sourceComponent: modelData.code !== undefined ? snippet : prose
                         Component {
                             id: snippet
-                            CodeBlock { language: segment.modelData.language; code: segment.modelData.code }
+                            CodeBlock {
+                                language: segment.modelData.language
+                                code: segment.modelData.code
+                                syntax: segment.modelData.syntax
+                            }
                         }
                         Component {
                             id: prose

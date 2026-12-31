@@ -22,6 +22,7 @@ from matty.formatting import (
     markdown,
     one_line,
     plain_row,
+    rich_parts,
 )
 from matty.server_json import LEVELS, loads
 
@@ -118,6 +119,30 @@ class StrangePosts(unittest.TestCase):
         self.assertEqual(parts[1]["code"], ("- b\n" * 900).strip())
         cards = attachments(*[dict(text="- a\n" * 900)] * 4)
         self.assertEqual(sum(card_words(card["text"]).count("<li") for card in cards), MAX_ITEMS)
+
+    def test_the_code_of_a_message_shares_one_limit_for_colors(self):
+        def colored(*blocks, name="py"):
+            text = "".join(f"```{name}\n{code}\n```\n" for code in blocks)
+            parts = rich_parts(text, "", {})
+            self.assertEqual([part["code"] for part in parts], [*blocks])
+            return [part["syntax"] for part in parts]
+
+        lines = ("a" * 99 + "\n") * 48 + "a"
+        self.assertEqual(colored(lines, lines, lines), ["Python", "", ""])
+        self.assertEqual(colored(lines, lines, "a" * 199, "a"), ["Python", "", "Python", ""])
+        self.assertEqual(colored("a\n" * 199, "a\n" * 100, "a\n" * 99), ["Python", "", "Python"])
+        for end in ("\n", "\r", "\r\n", "\u2029", "\ufdd0", "\ufdd1"):
+            self.assertEqual(colored(f"a{end}" * 299 + "a", "a"), ["Python", ""], ascii(end))
+            self.assertEqual(colored(f"a{end}" * 299 + f"a{end}a"), [""], ascii(end))
+        self.assertEqual(colored("a" * 1000, "a" * 1001, "a\n" + "a" * 1000), ["Python", "", "Python"])
+        self.assertEqual(colored("\U0001f600" * 500, "\U0001f600" * 501), ["Python", ""])
+        # Code that has none anyway takes nothing from the others.
+        text = f"```\n{lines}\n```\n```cobol\n{lines}\n```\n```Rust\n{lines}\n```\n```a.py\na\n```"
+        parts = rich_parts(text, "", {})
+        self.assertEqual([part["syntax"] for part in parts], ["", "", "Rust", ""])
+        self.assertEqual([part["language"] for part in parts], ["", "cobol", "Rust", "a.py"])
+        for name, known in (("JS", "JavaScript"), ("shell", "Bash"), ("c++", "C++"), ("C#", "C#")):
+            self.assertEqual(colored("a", name=name), [known])
 
     def test_the_first_character_is_read_as_any_other(self):
         for first in ("\ufeff", "\ufffe", "\ufffe\u2d00\u2000", "\ud800", "\udc00"):

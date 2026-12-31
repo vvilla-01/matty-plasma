@@ -7,18 +7,12 @@ Rectangle {
     id: block
     required property string language
     required property string code
+    // The language as KDE calls it, or nothing for code without colors.
+    required property string syntax
     implicitHeight: column.implicitHeight+16*ui.scale
     radius: 8*ui.scale
     color: "#171c23"
     border.color: "#364252"
-    readonly property string syntax: {
-        const name = block.language.toLowerCase()
-        const aliases = {"js":"JavaScript","ts":"TypeScript","py":"Python","sh":"Bash","bash":"Bash",
-            "c++":"C++","cpp":"C++","c":"C","html":"HTML","json":"JSON","java":"Java",
-            "rs":"Rust","md":"Markdown","kotlin":"Kotlin","go":"Go","yaml":"YAML","sql":"SQL"}
-        const known=Highlight.Repository.definitionForName(aliases[name] || block.language)
-        return known.name || Highlight.Repository.definitionForFileName("file."+name).name || ""
-    }
     ColumnLayout {
         id: column
         anchors { verticalCenter: parent.verticalCenter; left: parent.left; right: parent.right; margins: 12*ui.scale }

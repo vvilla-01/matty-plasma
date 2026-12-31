@@ -312,6 +312,63 @@ FENCE = re.compile(
 )
 
 
+# The languages that get colors, as people call them in a chat and as KDE does. Measure a long block
+# before you add one.
+LANGUAGES = {
+    name: known
+    for known, names in {
+        "Bash": "bash shell sh",
+        "Zsh": "zsh",
+        "C": "c h",
+        "C++": "c++ cpp hpp",
+        "C#": "c# cs csharp",
+        "CMake": "cmake",
+        "CSS": "css",
+        "SCSS": "scss",
+        "Dart": "dart",
+        "Diff": "diff patch",
+        "Dockerfile": "docker dockerfile",
+        "Go": "go golang",
+        "Haskell": "haskell hs",
+        "HTML": "html",
+        "XML": "xml svg",
+        "INI Files": "ini conf",
+        "Java": "java",
+        "JavaScript": "javascript js",
+        "JavaScript React (JSX)": "jsx",
+        "JSON": "json",
+        "Kotlin": "kotlin kt",
+        "LaTeX": "latex tex",
+        "Lua": "lua",
+        "Makefile": "make makefile",
+        "Markdown": "markdown md",
+        "Nix": "nix",
+        "Perl": "perl pl",
+        "PHP (HTML)": "php",
+        "PowerShell": "powershell ps1",
+        "Python": "python py",
+        "QML": "qml",
+        "R Script": "r",
+        "Ruby": "ruby rb",
+        "Rust": "rust rs",
+        "SQL": "sql",
+        "Swift": "swift",
+        "TOML": "toml",
+        "TypeScript": "typescript ts",
+        "TypeScript React (TSX)": "tsx",
+        "YAML": "yaml yml",
+    }.items()
+    for name in names.split()
+}
+# All the code of a message has colors for this many characters and lines, and no line is longer.
+# What does not fit stays plain.
+MAX_COLORED = 5000
+MAX_COLORED_LINES = 300
+MAX_COLORED_LINE = 1000
+# Where Qt begins a new line of a plain text.
+_LINE_END = re.compile("\r\n?|[\n\u2029\ufdd0\ufdd1]")
+
+
 def rich_parts(text, body, custom):
     """Separate complete fenced blocks for the native KDE highlighter."""
     if "```" not in text and "~~~" not in text:
@@ -319,11 +376,20 @@ def rich_parts(text, body, custom):
     result = []
     cursor = 0
     tables = Tables()
+    room, rows = MAX_COLORED, MAX_COLORED_LINES
     for m in FENCE.finditer(text):
         prefix = text[cursor : m.start()].strip("\n")
         if prefix:
             result.append({"html": markdown(prefix, custom, tables)})
-        result.append({"code": m["code"].removesuffix("\n"), "language": m["lang"]})
+        code, syntax = m["code"].removesuffix("\n"), LANGUAGES.get(m["lang"].lower(), "")
+        if syntax:
+            lines = [units(line) for line in _LINE_END.split(code)]
+            if units(code) <= room and len(lines) <= rows and max(lines) <= MAX_COLORED_LINE:
+                room -= units(code)
+                rows -= len(lines)
+            else:
+                syntax = ""
+        result.append({"code": code, "language": m["lang"], "syntax": syntax})
         cursor = m.end()
         if len(result) > 60:
             break
