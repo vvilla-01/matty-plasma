@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property bool away: !ui.visible || ui.visibility === Window.Minimized || (tv && !ui.active)
     readonly property string news: own.news === "unsure" ? qsTr("Your bearer token may have been replaced. Check that OBS has the one you have now.") :
                                    own.news === "made" ? qsTr("You have a new bearer token. The old one no longer works, so put the new one into OBS.") :
-                                                         qsTr("You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes.")
+                                                         qsTr("You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes, or when an admin resets it.")
     // What the arrow keys go through.
     readonly property var controls: [copyAddress, line, show, copy, renew]
     // The question was open as the part went, and what had the focus is gone with it.

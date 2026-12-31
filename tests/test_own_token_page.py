@@ -30,7 +30,7 @@ DOTS = "•" * 12
 FIRST, SECOND = (f"{n * 8}-3d5f-4a86-b2e9-0f6d8a4c15e7" for n in "7b")
 NEWS = (
     "You have a new bearer token. The old one no longer works, so put the new one into OBS. "
-    "This happens when your password or your account changes."
+    "This happens when your password or your account changes, or when an admin resets it."
 )
 SENTENCES = {
     "letIn": "You will be able to watch only, until you set up streaming again or enter a bearer token.",

@@ -67,6 +67,7 @@ Item {
             query.clear()
             manager.wipe(password)
             settings.dismiss()
+            streams.dismissAll()
             for (const popup of [dashboard, account, tvAccount, approval]) ui.dismissForSwitch(popup)
         }
         function onActionDone(action) {
@@ -108,6 +109,13 @@ Item {
             glyph: "configure"
             enabled: !manager.info.installing
             onTriggered: extras.pluginSettings.open()
+        }
+        AdaptiveButton {
+            objectName: "streamPeopleOpen"
+            title: qsTr("Streams and bearer tokens")
+            glyph: "document-share"
+            visible: extras.streamPeople.people.length > 0
+            onTriggered: streams.start()
         }
         ExtraText {
             visible: !!manager.update.running
@@ -200,6 +208,7 @@ Item {
     }
 
     PluginSettings { id: settings }
+    StreamPeople { id: streams }
 
     ExtraSheet {
         id: account

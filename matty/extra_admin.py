@@ -10,6 +10,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import plugin_bundle, policy
 from .plugin_settings import PluginSettings
+from .stream_people import StreamPeople
 from .streaming_blocks import StreamingBlocks
 
 MM = "/api/v4"
@@ -191,6 +192,7 @@ class Admin(QObject):
     adminInfo = Property("QVariantMap", lambda self: self._admin, notify=adminChanged)
     pluginSettings = Property(QObject, lambda self: self._plugin_settings, constant=True)
     streamingBlocks = Property(QObject, lambda self: self._streaming_blocks, constant=True)
+    streamPeople = Property(QObject, lambda self: self._stream_people, constant=True)
 
     def __init__(self, api):
         super().__init__()
@@ -199,6 +201,7 @@ class Admin(QObject):
         self._watched_plugin = None
         self._plugin_settings = PluginSettings(self)
         self._streaming_blocks = StreamingBlocks(self)
+        self._stream_people = StreamPeople(self._streaming_blocks)
         self._reset_admin()
 
     def watch_plugin(self, plugin):
