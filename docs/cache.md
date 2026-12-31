@@ -8,7 +8,7 @@ Matty requests the latest 100 posts in each opened conversation. Scrolling up lo
 
 When encrypted history is off, an online session can reuse the latest 100 eligible posts and their formatted message text while a fresh page loads. Unsent drafts, deleted posts and temporary notices do not count toward the 100. Matty holds up to six conversations in RAM with limits of 4 MiB per page and 8 MiB total. The least recently used page is evicted first. Pages stay eligible throughout the connected team session, including rapid switches while refreshes are pending.
 
-Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. A server response denying access clears the displayed page. This feature adds no disk storage, background fetches or TemplateVM requests.
+Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. When Mattermost denies access, the displayed page is cleared. A refusal that is not in Mattermost's own form comes from a web server in front of it and counts as a connection problem: Matty keeps the sign-in, the messages and the outbox. It asks for the conversation again when you open it or the connection returns, and with encrypted history on also by itself. This feature adds no disk storage, background fetches or TemplateVM requests.
 
 ## What stays on disk
 

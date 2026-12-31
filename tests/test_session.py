@@ -112,6 +112,9 @@ class Mattermost:
         route = path.removeprefix("/api/v4")
         self.calls.append((method, route, body, headers))
         code, result = self._dispatch(method, route, body, headers)
+        if code >= 400 and path != route and isinstance(result, dict):
+            # Mattermost gives each of its errors these three.
+            result = {"id": "test.app_error", "message": "Refused.", "status_code": code, **result}
         extra = ""
         if route == "/users/login" and code == 200:
             extra = f"Token: {self.token}\r\nSet-Cookie: MMAUTHTOKEN=forbidden\r\n"

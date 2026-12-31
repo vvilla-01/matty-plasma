@@ -1,5 +1,6 @@
 """Synthetic sessions and browser events only. No network, wallet or embedded browser."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -227,8 +228,42 @@ class TransportTests(unittest.TestCase):
             self.reply(huge, 200)
             self.assertEqual(len(done.call_args.args[0]), 30001)
         self.api.request("GET", "/api/v4/files/a", Mock(), raw=True, media=True)
-        self.reply(b"{}", 401)
+        self.reply(b'{"id":"api.expired","message":"Sign in","status_code":401}', 401)
         expired.assert_called_once_with()
+
+    def test_only_mattermosts_own_error_ends_or_takes_away_anything(self):
+        self.api.my_id, self.api.token = "iris", "synthetic"
+        expired = Mock()
+        self.api.expired.connect(expired)
+
+        def answered(body, status, path="/api/v4/users/me"):
+            done = Mock()
+            self.api.request("GET", path, done)
+            self.reply(body, status)
+            return done.call_args.args[1:3]
+
+        for status in (401, 403, 404, 410):
+            own = json.dumps({"id": "api.error", "message": "No.", "status_code": status}).encode()
+            for body in (
+                b"<html>Forbidden</html>",
+                b"",
+                b"[]",
+                b'{"message":"No."}',
+                own.replace(b'"api.error"', b"5"),
+                own.replace(str(status).encode(), b"400"),
+            ):
+                with self.subTest(status=status, body=body):
+                    error, seen = answered(body, status)
+                    self.assertIn(error, (f"HTTP {status}", "No."))
+                    self.assertEqual(seen, 502)
+            self.assertEqual(answered(b"<html>" + b" " * 17 * 1024 * 1024, status)[1], 502)
+            expired.assert_not_called()
+            self.assertEqual(answered(own, status), ("No.", status))
+            self.assertEqual(expired.call_count, int(status == 401))
+            expired.reset_mock()
+            # A plugin has errors of its own form.
+            self.assertEqual(answered(b"Not found", status, BASE + "/access")[1], status)
+        self.assertEqual(answered(b"<html>", 400)[1], 400)
 
     def test_wrong_websocket_target_receives_no_credentials(self):
         self.api.my_id, self.api.token = "iris", "synthetic"

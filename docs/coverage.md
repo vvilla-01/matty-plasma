@@ -24,6 +24,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - On the desktop a clip opens over the page, inside Matty's window, and a video from the chat stays in the window as well. Before, both took the whole screen. **F**, a double click on a clip or the button shows it full screen, and Escape comes back. See [the guide](guide.md#chat-and-media).
 - A maximized window is maximized again after full screen. Before, it came back in its smaller size.
 - A live stream that you start in a low window begins in the bar, not in full screen.
+- When a web server in front of Mattermost refuses requests for a while, Matty stays signed in and keeps saved and unsent messages.
 
 ## Changes in 0.45.0
 
