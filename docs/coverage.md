@@ -26,6 +26,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - A live stream that you start in a low window begins in the bar, not in full screen.
 - When a web server in front of Mattermost refuses requests for a while, Matty stays signed in and keeps saved and unsent messages.
 - What you read on another device or in the browser is read here at once, also on a server in the background.
+- With encrypted recent messages on, a conversation with new messages opens with the saved ones at once, and the new ones follow.
 
 ## Changes in 0.45.0
 

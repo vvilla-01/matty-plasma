@@ -3056,6 +3056,9 @@ class Client(QObject):
             or not self.visibleChat
             or not self._posts
             or self._loading
+            # The rows can be the saved ones, while what came since is still missing.
+            or not self._page_came
+            or self._catchup.isActive()
         ):
             return
         newest = self._last_delivered()
@@ -3507,8 +3510,12 @@ class Client(QObject):
             self.outbox.forget(p.get("channel_id"), p["id"])
         if self.outbox.acknowledge(p):
             self.changed.emit()
+        # What is saved stays true when a post is added. Opening the channel asks for all that came since.
+        added = fresh and not p.get("delete_at")
         if p.get("channel_id") != self._channelId:
-            self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
+            self._recent_pages.drop(p.get("channel_id"))
+            if not added:
+                self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
             return
         pid = p["id"]
         changed_at = conv.number(p.get("update_at"))
@@ -3583,7 +3590,8 @@ class Client(QObject):
         if new and p.get("root_id"):
             self._complete_replies()
         if self._rootId and self.history:
-            self._drop_history(self._channelId, pid if p.get("delete_at") else None)
+            if not added:
+                self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
             self._cache(self._channelId, self.raw.values())
         if (
@@ -3719,9 +3727,7 @@ class Client(QObject):
             ):
                 box.discard(item.key)
                 if owner.active:
-                    self.updatePost(post)
-                else:
-                    owner.invalidate(item.channel)
+                    self.updatePost(post, fresh=True)
             else:
                 item.error = error or "No delivery confirmation from the server."
                 # Preserve the existing correction workflow on a definite

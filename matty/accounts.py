@@ -521,7 +521,8 @@ class Account(QObject):
                 self.outbox.acknowledge(post)
             elif event == "post_deleted":
                 self.outbox.forget(cid, pid)
-            self.invalidate(cid, pid if event == "post_deleted" else None)
+            if event != "posted":
+                self.invalidate(cid, pid if event == "post_deleted" else None)
             if event == "posted" and post.get("user_id") != self.api.my_id:
                 self.client._alert(post, data, self)
         elif event in (

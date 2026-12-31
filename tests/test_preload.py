@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtNetwork import QNetworkInformation
 
+from matty.accounts import Account
 from matty.plugin import Plugin
 from matty.preload import ahead_channels, merge_changes, network_ready, power_saver
 from matty.storage import History, ahead_pictures
@@ -251,6 +252,101 @@ class LoadAhead(unittest.TestCase):
         fresh = self.sent(f"/channels/{fixture.CID}/posts?per_page=100")
         fresh({"posts": {"third": latest}}, "", 200, {})
         self.assertEqual(list(c.raw), ["third"])
+
+    def test_a_new_post_leaves_the_saved_page_and_joins_it_when_the_channel_opens(self):
+        c, h = self.prepare()
+        c._active = account = Account(c, fixture.SITE, "session", False)
+        self.addCleanup(setattr, c, "_active", None)
+        account.api.my_id, account.history = fixture.USER, h
+        kept = fixture.post(id="kept", channel_id="elsewhere", create_at=12)
+        later = fixture.post(id="later", channel_id="elsewhere", create_at=30, user_id="other")
+
+        def saved():
+            return [row["id"] for row in h.get("elsewhere").get("posts", ())]
+
+        def save():
+            h.put("elsewhere", [kept, dict(kept, id="gone", create_at=13)], c.users, watermark=20)
+            self.assertEqual(saved(), ["kept", "gone"])
+
+        for active in (True, False):
+            with self.subTest(active=active):
+                c._active = account if active else None
+                save()
+                account.recent.clear()
+                account._event("posted", {"post": later})
+                self.assertEqual(saved(), ["kept", "gone"])
+                account._event("post_deleted", {"post": dict(kept, id="gone")})
+                self.assertEqual(saved(), ["kept"])
+                account._event("post_edited", {"post": dict(kept, message="Changed", edit_at=40)})
+                self.assertEqual(saved(), [])
+        c._active = account
+        save()
+        c._open("elsewhere")
+        self.assertEqual([row["id"] for row in c.posts], ["kept", "gone"])
+        self.sent("/channels/elsewhere/posts?since=20")({"posts": {"later": later}}, "", 200, {})
+        self.assertEqual([row["id"] for row in c.posts], ["kept", "gone", "later"])
+        self.assertEqual(saved(), ["kept", "gone", "later"])
+        # The page of the channel stays as well while one of its threads is open.
+        c._open("elsewhere", "kept")
+        account._event("posted", {"post": dict(later, id="reply", root_id="kept", create_at=50)})
+        self.assertEqual(saved(), ["kept", "gone", "later"])
+        account._event("post_edited", {"post": dict(kept, message="Changed", edit_at=60)})
+        self.assertEqual(saved(), [])
+
+    def test_a_channel_counts_as_read_once_the_posts_since_its_saved_ones_are_there(self):
+        c, h = self.prepare()
+        kept = fixture.post(id="kept", channel_id="elsewhere", create_at=12)
+        since, whole = "/channels/elsewhere/posts?since=20", "/channels/elsewhere/posts?per_page=100"
+
+        def views():
+            c.visibleState(True, True)
+            return sum(call.args[1] == "/channels/members/me/view" for call in c.req.call_args_list)
+
+        # The first is asked again by itself. After the second the whole page is asked for.
+        for answers in (((since, 503),), ((since, 400), (whole, 503))):
+            with self.subTest(answers=answers):
+                h.put("elsewhere", [kept], c.users, watermark=20)
+                c._open("elsewhere")
+                for path, status in answers:
+                    self.sent(path)(None, "Later", status, {})
+                self.assertEqual([row["id"] for row in c.posts], ["kept"])
+                self.assertEqual(views(), 0)
+                # A post that comes meanwhile does not fill the gap before it.
+                c.updatePost(fixture.post(id="live", channel_id="elsewhere", create_at=40), fresh=True)
+                self.assertEqual([row["id"] for row in c.posts], ["kept", "live"])
+                self.assertEqual(views(), 0)
+                c.load()
+                later = fixture.post(id="later", channel_id="elsewhere", create_at=30)
+                self.sent("/channels/elsewhere/posts?")({"posts": {"later": later}}, "", 200, {})
+                self.assertEqual(views(), 1)
+                c.req.reset_mock()
+        # The same holds for what was missed while there was no connection.
+        c.load()
+        self.sent("/channels/elsewhere/posts?since=")(None, "Later", 503, {})
+        c.updatePost(fixture.post(id="next", channel_id="elsewhere", create_at=60), fresh=True)
+        self.assertEqual((c.posts[-1]["id"], views()), ("next", 0))
+        c.load()
+        self.sent("/channels/elsewhere/posts?since=")({"posts": {}}, "", 200, {})
+        self.assertEqual(views(), 1)
+
+    def test_an_own_post_leaves_the_saved_page_once_it_is_delivered(self):
+        c, h = self.prepare()
+        c._active = account = Account(c, fixture.SITE, "session", False)
+        self.addCleanup(setattr, c, "_active", None)
+        account.api.my_id, account.history, c._teamId = fixture.USER, h, "team"
+        for active in (True, False):
+            with self.subTest(active=active), patch.object(account, "request") as request:
+                c._open("elsewhere")
+                h.put("elsewhere", [fixture.post(channel_id="elsewhere")], c.users, watermark=20)
+                item = c.outbox.add("elsewhere", "", fixture.USER, "hello", [], 1)
+                c._open(fixture.CID)
+                c._active = account if active else None
+                account.outbox = c.outbox
+                c._deliver(account, item)
+                answer = item.payload() | {"id": "mine", "user_id": fixture.USER, "create_at": 40}
+                request.call_args.args[2](answer, "", 201, {})
+                self.assertFalse(c.outbox.items)
+                self.assertEqual(len(h.get("elsewhere")["posts"]), 1)
 
     def test_pre_upgrade_snapshot_serves_its_rows_while_filling_the_larger_page(self):
         c, h = self.prepare()
