@@ -17,7 +17,7 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusUnixFileDe
 from .desktop import APP_ID
 from .extras import sensitive_command
 from .files import desktop_files, named, receive, send
-from .linked_accounts import NOT_OURS, deliver, opened
+from .linked_accounts import NOT_OURS, deliver, encoded, opened
 from .local_files import CHANGED, INVALID, LIMIT_MESSAGE, MAX_FILES, local_path
 from .paste import reviewed
 
@@ -149,8 +149,10 @@ class Share(QObject):
                 raise ValueError("Share either files or text.")
             files = selection(files) if files else []
             text = "" if text is None else plain_text(text)
-            if link is not None and not opened(link):
-                raise ValueError("Not an address from the end of a sign-in.")
+            if link is not None:
+                link = encoded(link)
+                if not opened(link):
+                    raise ValueError("Not an address from the end of a sign-in.")
         except (ValueError, OSError) as exc:
             print(exc, file=sys.stderr)
             return 1

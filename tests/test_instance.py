@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtDBus import QDBusMessage
 
 from matty.instance import claim, reclaim
@@ -164,13 +164,17 @@ class InstanceTests(unittest.TestCase):
             self.assertEqual(Share().start(link=LINK, primary=False), 0)
             sent = bus.call.call_args.args[0]
             self.assertEqual((sent.member(), sent.arguments()), ("Finish", [LINK, token]))
+        # KDE's opener writes a space out. What goes on is the address as the server's page wrote it.
+        spaced = LINK + "&openid.error=Not%20now"
+        self.assertEqual(Share().start(link=QUrl(spaced).toString(), primary=False), 0)
+        self.assertEqual(bus.call.call_args.args[0].arguments(), [spaced, ""])
         # Matty of the previous RPM runs still. It did not start a sign-in, so nothing is tried again.
         bus.call.reset_mock()
         bus.call.return_value = QDBusMessage.createError("org.freedesktop.DBus.Error.UnknownMethod", "old")
         with patch("builtins.print"):
             self.assertEqual(Share().start(link=LINK, primary=False), 1)
         bus.call.assert_called_once()
-        for link in ("", LINK.replace("steam", "gitlab"), "https://example.com/?a=b", LINK + " "):
+        for link in ("", LINK.replace("steam", "gitlab"), "https://example.com/?a=b", LINK + "\n"):
             with patch("builtins.print") as said:
                 self.assertEqual(Share().start(link=link), 1)
             self.assertNotIn("a-state", str(said.call_args))
