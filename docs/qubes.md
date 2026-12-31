@@ -97,6 +97,7 @@ The double-click or double-OK shortcut also accepts a server emoji in the app qu
 
 - [Encrypted outbox](cache.md#offline-outbox) needs both the wallet and encrypted history. The public preference `keepOutbox` defaults to false. Posts waiting for the first connection can be sent when it returns. Recovered posts always need review.
 - [UnifiedPush](push.md) is set up after sign-in in the app qube, never in a TemplateVM. The distributor uses the same session bus. No extra qrexec policies or inter-qube listeners are installed.
+- [Connected accounts](guide.md#connect-twitch-steam-and-hytale) cannot be connected from Matty while links open in another qube, because a sign-in cannot come back from there. Matty shows them and leads to the server's website instead.
 - [Embedded Twitch](twitch.md) starts off. Disposable links override `embedTwitch`. Leave disposable links on for external browsing in a separate qube.
 - Sharing works within a qube. Review files after transferring them to the destination qube through the usual Qubes flow. No cross-qube clipboard or filesystem access is added.
 - Mumble reconnects only after an established call drops. It does not start from a saved address alone and it keeps the microphone muted after reconnecting.

@@ -4,12 +4,12 @@ import re
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from .linked_accounts import KEYLESS, reaches
 from .server_json import line
 
 IDENT = re.compile(r"(?:tmdb:(?:movie|tv)|steam|igdb):[0-9]{1,12}")
 KINDS = ("movie", "game")
 TITLE_MOST, PLAYING_MOST = 200, 80
-KEYLESS = (4, 11)  # From this version the server leaves the stream key out when asked.
 SECRET = "That looks like your bearer token. Everybody would see it, so it was not saved."
 
 
@@ -68,8 +68,7 @@ class MyStream(QObject):
     suggestions = Property("QVariantList", lambda self: self._suggestions, notify=found)
 
     def _keyless(self):
-        numbers = re.match(r"(\d+)\.(\d+)", self.plugin.version)
-        return bool(numbers) and tuple(map(int, numbers.groups())) >= KEYLESS
+        return reaches(self.plugin.version, KEYLESS)
 
     @Slot()
     def show(self):

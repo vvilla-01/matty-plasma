@@ -534,8 +534,14 @@ class Client(QObject):
                 and not account.plugin.downloading
                 # The keys of its sounds work whenever the reader is in voice there, also after a break.
                 and not account.plugin.soundboard.awaited
+                # Their browser has a sign-in for it, or the server its answer, and what came of it is said here.
+                and not account.plugin.linkedAccounts.awaited
             ):
                 account.stop_panel()
+
+    def panels(self):
+        """Every server's plugin that was opened, and whether it is the one on screen."""
+        return [(a.plugin, a.active) for a in self._accounts.values() if a.plugin and not a.closed]
 
     def show_pictures(self, provider):
         """Every server has a panel of its own. Each one, also a later one, shows pictures from here."""

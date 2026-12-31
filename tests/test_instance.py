@@ -10,10 +10,23 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtDBus import QDBusMessage
 
 from matty.instance import claim, reclaim
+from matty.linked_accounts import NOT_OURS, SCHEME
 from matty.share import Share
+
+LINK = f"{SCHEME}:/steam?from=https%3A%2F%2Fchat.example.com%2Fback&state=a-state&openid.sig=a%2Bb%3D"
+
+
+class Starting(QObject):
+    feedback = Signal(str)
+    openChat = Signal()
+    startupFallback = Signal()
+    changed = Signal()
+    retrying = busy = signedIn = False
+    error = ""
 
 
 class InstanceTests(unittest.TestCase):
@@ -73,6 +86,7 @@ class InstanceTests(unittest.TestCase):
             self.assertFalse(share._receiver.Activate())
             self.assertFalse(share._receiver.ActivateWithToken("kwin-late"))
             self.assertFalse(share._receiver.Offer('{"text":"private"}'))
+            self.assertFalse(share._receiver.Finish(LINK, ""))
 
         bus.unregisterService.side_effect = late_request
         share.retire()
@@ -140,6 +154,77 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual((launch.member(), launch.arguments()), ("ActivateWithToken", ["kwin-test-2"]))
         self.assertEqual((fallback.member(), fallback.arguments()), ("Activate", []))
         self.assertEqual((offer.member(), offer.arguments()), ("Offer", ['{"text": "hello"}']))
+
+    def test_the_end_of_a_sign_in_goes_to_the_matty_that_runs(self):
+        bus = self.bus()
+        bus.call.return_value.type.return_value = QDBusMessage.ReplyMessage
+        bus.call.return_value.arguments.return_value = [True]
+        for token in ("kwin-test-3", ""):
+            os.environ["XDG_ACTIVATION_TOKEN"] = token
+            self.assertEqual(Share().start(link=LINK, primary=False), 0)
+            sent = bus.call.call_args.args[0]
+            self.assertEqual((sent.member(), sent.arguments()), ("Finish", [LINK, token]))
+        # Matty of the previous RPM runs still. It did not start a sign-in, so nothing is tried again.
+        bus.call.reset_mock()
+        bus.call.return_value = QDBusMessage.createError("org.freedesktop.DBus.Error.UnknownMethod", "old")
+        with patch("builtins.print"):
+            self.assertEqual(Share().start(link=LINK, primary=False), 1)
+        bus.call.assert_called_once()
+        for link in ("", LINK.replace("steam", "gitlab"), "https://example.com/?a=b", LINK + " "):
+            with patch("builtins.print") as said:
+                self.assertEqual(Share().start(link=link), 1)
+            self.assertNotIn("a-state", str(said.call_args))
+        bus.registerService.assert_not_called()
+
+    def test_only_an_answer_from_a_sign_in_is_taken(self):
+        share, show = Share(), Mock()
+        client = Mock()
+        plugin = client.panels.return_value = [(Mock(), True)]
+        own = plugin[0][0].linkedAccounts
+        for link, token in ((LINK, "a b"), (LINK, "a" * 513), ("", ""), (LINK.replace(":/", "://"), "")):
+            self.assertFalse(share._receiver.Finish(link, token))
+        # Before the window is up it waits for it.
+        self.assertTrue(share._receiver.Finish(LINK, "kwin-test-4"))
+        own.finish.assert_not_called()
+        share.bind(client, show)
+        answer = "https://chat.example.com/back", "state=a-state&openid.sig=a%2Bb%3D"
+        own.finish.assert_called_once_with("steam", *answer, True)
+        show.assert_called_once_with(token="kwin-test-4")
+        share.bind(client, show)
+        own.finish.assert_called_once()
+        self.assertTrue(share._receiver.Finish(LINK, ""))
+        self.assertEqual(own.finish.call_count, 2)
+        client.feedback.emit.assert_not_called()
+        # Started by the browser alone: whoever began the sign-in is gone.
+        own.finish.return_value = False
+        self.bus()
+        share = Share()
+        self.assertIsNone(share.start(link=LINK))
+        client, said = Starting(), []
+        client.feedback.connect(said.append)
+        share.bind(client, show)
+        # Opening the first of several servers takes away what was said before.
+        self.assertEqual(said, [])
+        client.changed.emit()
+        self.assertEqual(said, [])
+        client.openChat.emit()
+        client.startupFallback.emit()
+        client.error = "Offline."
+        client.changed.emit()
+        self.assertEqual(said, [NOT_OURS])
+        # Or the only server's session has ended.
+        self.bus()
+        share = Share()
+        self.assertIsNone(share.start(link=LINK))
+        client.error = ""
+        share.bind(client, show)
+        client.busy, client.error = True, "Session expired."
+        client.changed.emit()
+        self.assertEqual(said, [NOT_OURS])
+        client.busy = False
+        client.changed.emit()
+        client.openChat.emit()
+        self.assertEqual(said, [NOT_OURS] * 2)
 
     def test_pending_token_activates_once_and_malformed_input_is_rejected(self):
         share, show = Share(), Mock()

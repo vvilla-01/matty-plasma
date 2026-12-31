@@ -132,7 +132,7 @@ FocusScope {
                    event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const item = root.Window.window.activeFocusItem
             const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Down
-            const header = [close, unreadButton, yours, refresh, settings].filter(x => x.visible && x.enabled)
+            const header = [close, unreadButton, yours, links, refresh, settings].filter(x => x.visible && x.enabled)
             const index = header.indexOf(item)
             if (index >= 0) {
                 if (event.key === Qt.Key_Up) {
@@ -220,6 +220,17 @@ FocusScope {
                 text: root.narrow ? "" : qsTr("Your stream")
                 hint: qsTr("Edit your stream")
                 onClicked: streamEditor.edit()
+                onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
+            }
+            Tool {
+                id: links
+                objectName: "panelAccounts"
+                // Your profile has it as well, for a television and a window too small for one more button.
+                visible: root.linked && plugin.accountsOffered && !client.bigscreen && root.width >= 520 * ui.scale
+                icon.name: "insert-link"
+                text: root.narrow ? "" : qsTr("Accounts")
+                hint: qsTr("Connected accounts")
+                onClicked: ui.connectedAccounts()
                 onVisibleChanged: if (!visible && activeFocus && root.visible) root.firstFocus()
             }
             Tool {

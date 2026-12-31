@@ -54,6 +54,7 @@ Item {
         profileSheet.open()
     }
     function members() { memberPane.open() }
+    function connections() { accounts.show() }
     function returnToChat() { profileSheet.close(); memberPane.close() }
     function admin() { extras.openAdmin("") }
     function plugins() {
@@ -93,7 +94,7 @@ Item {
             plugin.bannerEditor.cancel()
             plugin.rowEditor.cancel()
             for (const popup of [integration, commandLink, extensions, ...profileSheet.menus, profileSheet, editSheet, statusSheet, removeBanner,
-                                  memberPane, statusEmoji, lookEditor, removeLook])
+                                  memberPane, statusEmoji, lookEditor, removeLook, accounts])
                 ui.dismissForSwitch(popup)
         }
         function onAdminReady(uid) {
@@ -245,13 +246,15 @@ Item {
         id: profileSheet
         owner: hub
         error: hub.state.profileError || ""
-        covered: bannerEditor.visible || lookEditor.visible || removeBanner.visible || removeLook.visible
+        covered: bannerEditor.visible || lookEditor.visible || removeBanner.visible || removeLook.visible || accounts.visible
         onClosed: { extras.closeProfile(); plugin.closeProfile() }
         onBannerRemoval: removeBanner.open()
         onLookRemoval: removeLook.open()
         onLookEditing: lookEditor.edit()
+        onAccountsWanted: accounts.show()
     }
 
+    ConnectedAccounts { id: accounts }
     BannerEditor { id: bannerEditor }
     BannerEditor {
         id: rowEditor

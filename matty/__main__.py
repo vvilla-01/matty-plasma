@@ -71,6 +71,7 @@ def main(args=None):
         demo=args.demo,
         share_files=args.share,
         share_text=args.share_text,
+        linked=args.linked,
     )
 
 
@@ -217,7 +218,18 @@ def _show_window(win, bigscreen, wayland, token=""):
         win.requestActivate()
 
 
-def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_text=None, minimized=False):
+def _window(
+    app,
+    cfg,
+    mode,
+    *,
+    demo=False,
+    probe=None,
+    share_files=None,
+    share_text=None,
+    linked=None,
+    minimized=False,
+):
     from time import monotonic
 
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThreadPool, QTimer, QUrl
@@ -270,6 +282,7 @@ def _window(app, cfg, mode, *, demo=False, probe=None, share_files=None, share_t
             status = share.start(
                 share_files,
                 share_text,
+                linked,
                 background=minimized,
                 primary=primary,
                 recover=lambda: reclaim(cfg.path.parent, started),

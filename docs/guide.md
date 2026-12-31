@@ -331,6 +331,20 @@ In **Browse channels**, search by name or purpose. **Joined** opens an existing 
 
 **Your stream.** With a linked stream account, **Your stream** at the top of the Matty panel edits the title of your stream and says what is on: a game, or a movie or show, with suggestions as you type where the server can look titles up. It also has the switches for clips of your stream and for downloading them. The switches need Matty Plugin 4.11 or newer. In voice, **Soundboard** plays the sounds of the server. See [Soundboard](voice.md#soundboard), also for keyboard shortcuts that work in every program.
 
+### Connect Twitch, Steam and Hytale
+
+Open **Your profile → Connected accounts**, or **Accounts** at the top of the Matty panel. Everyone who can open the Matty panel then sees your accounts on your profile and what you play on Steam. While you are live on Twitch, everyone on the server sees that, with your title, category, viewers and picture. The page offers the services that your server has set up, to people who linked their stream.
+
+1. Choose **Connect**. The service's own page opens in your browser. Sign in there, so Matty never sees your password.
+2. The page at the end says **Back to Matty**. Your browser may ask whether it may open Matty. Allow it.
+3. Matty shows the page again with your account on it.
+
+You have ten minutes for this. **Open again** opens the page once more if you closed it, and **Cancel** ends it. **Disconnect** removes the account from the server, after a question.
+
+Connecting needs Matty Plugin 4.16.0. With an older one, from 4.11 on, the page shows what is connected and leads to the server's website, where you can connect accounts too. It also does so while your links open in another qube, because a sign-in cannot come back from there. On Bigscreen, use Matty on a computer or a phone, or the website. An account that you connect in one place shows in all of them.
+
+The page is there while your server has one of the three services on. Before Matty Plugin 4.14 it does not know of Twitch alone. Where all three are off, disconnect an account on the website.
+
 ### Somebody's account
 
 System admins choose **Manage** on a person's profile, or find the person under **Server admin**. There you can make or remove a system admin, turn off two-factor, deactivate or reactivate the account, send a reset email, set a password, sign out one device or all of them, and remove the person from a team. Each change asks first.

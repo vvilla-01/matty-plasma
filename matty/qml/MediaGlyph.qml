@@ -72,6 +72,7 @@ Loader {
                                 (glyph==="zoom-in" ? " M10 7 V13" : "")
         case "zoom-fit-best": return "M3 8 V3 H8 M16 3 H21 V8 M21 16 V21 H16 M8 21 H3 V16 M8 9 H16 V15 H8 Z"
         case "search": return "M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21"
+        case "insert-link": return "M9.5 14.5 L14.5 9.5 M10.5 7 L13.8 3.7 A4.6 4.6 0 0 1 20.3 10.2 L17 13.5 M13.5 17 L10.2 20.3 A4.6 4.6 0 0 1 3.7 13.8 L7 10.5"
         case "pin": return "M14 2 L22 10 M15 3 L8 8 L5 8 L4 9 L15 20 L16 19 V16 L21 9 M9.5 14.5 L3 21"
         case "documentinfo": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M12 7 V7.5 M12 11 V17"
         case "group": return "M12 8 A3.5 3.5 0 1 1 5 8 A3.5 3.5 0 1 1 12 8 M2 20 V19 C2 12.5 15 12.5 15 19 V20 M16 5 A3.5 3.5 0 0 1 16 11.5 M17.5 15 Q22 16 22 20"

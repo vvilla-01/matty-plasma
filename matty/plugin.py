@@ -28,6 +28,7 @@ from .computer_key import Key, fingerprint
 from .emblem import Emblem
 from .files import desktop_files
 from .free_times import FreeTimes
+from .linked_accounts import SERVICES, LinkedAccounts
 from .my_stream import MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
 from .own_token import PATH as OWN_TOKEN
@@ -255,6 +256,7 @@ class Plugin(QObject):
         self._soundboard = Soundboard(self)
         self._my_stream = MyStream(self, looks_like_token)
         self._own_token = OwnToken(self)
+        self._linked_accounts = LinkedAccounts(self)
         self._free_times = FreeTimes(self)
         self._work_hours = WorkHours(self)
         self._planning = Planning(self, looks_like_token)
@@ -384,6 +386,7 @@ class Plugin(QObject):
         self._soundboard.clear()
         self._my_stream.clear()
         self._own_token.close()
+        self._linked_accounts.clear()
         self._free_times.clear()
         self._work_hours.clear()
         self._planning.clear()
@@ -400,6 +403,7 @@ class Plugin(QObject):
         self._soundboard.show(False)
         self._my_stream.clear()
         self._own_token.close()
+        self._linked_accounts.hide()
         self._work_hours.clear()
         self._planning.hide()
         self.closeProfile()
@@ -667,6 +671,7 @@ class Plugin(QObject):
     soundboard = Property(QObject, lambda self: self._soundboard, constant=True)
     myStream = Property(QObject, lambda self: self._my_stream, constant=True)
     ownToken = Property(QObject, lambda self: self._own_token, constant=True)
+    linkedAccounts = Property(QObject, lambda self: self._linked_accounts, constant=True)
     freeTimes = Property(QObject, lambda self: self._free_times, constant=True)
     workHours = Property(QObject, lambda self: self._work_hours, constant=True)
     planning = Property(QObject, lambda self: self._planning, constant=True)
@@ -1389,6 +1394,7 @@ class Plugin(QObject):
         kind = name[len(PREFIX) :]
         if kind == "me":
             self.refreshAccess()
+            self._linked_accounts.heard()
         elif kind == "accounts":
             self._read("accounts")
         elif kind == "sound":
@@ -1972,6 +1978,19 @@ class Plugin(QObject):
                 self._notify()
 
         self._request("GET", _query("/people/seen", id=uid), seen)
+
+    @Property(bool, notify=changed)
+    def accountsOffered(self):
+        """Whether this server has any service that people connect an account of."""
+        return (
+            self.enabled
+            and not self._preview
+            and any(_map(self._accounts.get(name)).get("on") is True for name in SERVICES)
+        )
+
+    def steam_of(self, uid):
+        """What Steam says of somebody right now, while the server has it on and hears from it."""
+        return self._connected(_map(_map(self._accounts.get("people")).get(uid)), "steam")
 
     def _connected(self, account, service):
         """What is known of somebody's account at a service, while the server has that one on."""

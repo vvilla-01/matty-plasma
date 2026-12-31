@@ -17,6 +17,8 @@ def arguments():
     )
     mode.add_argument("--share-text", metavar="TEXT", help="Review shared text before adding to a draft")
     mode.add_argument("--push", action="store_true", help=argparse.SUPPRESS)
+    # What the browser starts, at the end of a sign-in for Connected accounts.
+    mode.add_argument("--linked", metavar="ADDRESS", help=argparse.SUPPRESS)
     mode.add_argument(
         "--share", metavar="FILE", nargs="+", help="Review local files before uploading to a chat draft"
     )
@@ -49,6 +51,8 @@ def arguments():
         parser.error("Use --check-encoding FILE by itself.")
     if args.autostart and sys.argv[1:] != ["--autostart"]:
         parser.error("Use --autostart by itself.")
+    if args.linked is not None and len(sys.argv) != 3:
+        parser.error("Use --linked only with the address from the browser.")
     if args.push and len(sys.argv) != 2:
         parser.error("Use --push only with the desktop notification service.")
     if (args.share or args.share_text is not None) and (args.validate_config or args.defaults):

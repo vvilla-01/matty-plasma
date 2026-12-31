@@ -35,7 +35,7 @@ Dialog {
     // Where a remote or the arrow keys come from to the buttons, and go back to. Past the buttons is nothing.
     property Item above: null
     // The button that they come to: the way on, or the way out while there is none.
-    readonly property Item ahead: submit.visible && submit.enabled ? submit.item : dismiss.item
+    readonly property Item ahead: submit.visible && submit.enabled ? submit.item : crossed ? cross : dismiss.item
     // A sheet with its own remote navigation can include the footer in
     // that navigation. Other forms keep their default close/cancel button.
     property Item initialFocus: null

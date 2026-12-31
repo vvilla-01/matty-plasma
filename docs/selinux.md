@@ -115,7 +115,7 @@ The client uses the filtered bus for the tray and notifications, its helpers for
 
 Server addresses and ports are user-configurable. The client can initiate outbound TCP, use DNS and bind unprivileged UDP ports for media. Apply server allowlists and network isolation through the firewall or qube policy. Offline template mode blocks application transport in code. The policy does not create a network namespace for the template editor.
 
-The desktop client and the D-Bus activated push receiver enter the same application domain through the RPM launcher. Only the bus filter may acquire names, for Dolphin sharing, the UnifiedPush connector, the tray and the call controls. The SELinux permission covers the session bus as a class, and the filter's rules name the services. The policy checker rejects a direct session-bus connection from the application, and name ownership on the system bus or by any other Matty domain.
+The desktop client and the D-Bus activated push receiver enter the same application domain through the RPM launcher. Only the bus filter may acquire names, for Dolphin sharing and the end of a sign-in in your browser, the UnifiedPush connector, the tray and the call controls. The SELinux permission covers the session bus as a class, and the filter's rules name the services. The policy checker rejects a direct session-bus connection from the application, and name ownership on the system bus or by any other Matty domain.
 
 ## Verify the installed process and audit events
 

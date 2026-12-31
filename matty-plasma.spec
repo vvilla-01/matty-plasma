@@ -115,7 +115,7 @@ install -Dm0644 matty_plasma.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/mat
 install -Dm0644 tools/audit_matty.py %{buildroot}%{_datadir}/matty-plasma/tools/audit_matty.py
 install -Dm0644 tools/check_selinux.py %{buildroot}%{_datadir}/matty-plasma/tools/check_selinux.py
 install -Dm0644 tools/check_matty_policy.py %{buildroot}%{_datadir}/matty-plasma/tools/check_matty_policy.py
-sed -i 's|^Exec=matty-plasma|Exec=%{_bindir}/matty-plasma|' %{buildroot}%{_datadir}/applications/ceo.villa.MattyPlasma.desktop %{buildroot}%{_datadir}/kio/servicemenus/matty-plasma-share.desktop
+sed -i 's|^Exec=matty-plasma|Exec=%{_bindir}/matty-plasma|' %{buildroot}%{_datadir}/applications/ceo.villa.MattyPlasma{,.Linked}.desktop %{buildroot}%{_datadir}/kio/servicemenus/matty-plasma-share.desktop
 
 %if 0%{?matty_signed}
 release="%{buildroot}%{_datadir}/matty-plasma/release"
@@ -178,6 +178,7 @@ fi
 %{_datadir}/dbus-1/services/ceo.villa.MattyPlasma.VacuumTube.service
 %{_datadir}/kio/servicemenus/matty-plasma-share.desktop
 %{_datadir}/applications/ceo.villa.MattyPlasma.desktop
+%{_datadir}/applications/ceo.villa.MattyPlasma.Linked.desktop
 %{_datadir}/icons/hicolor/*x*/apps/ceo.villa.MattyPlasma.png
 %{_datadir}/icons/hicolor/scalable/apps/ceo.villa.MattyPlasma.svg
 %{_datadir}/metainfo/ceo.villa.MattyPlasma.metainfo.xml
