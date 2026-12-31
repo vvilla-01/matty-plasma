@@ -3,6 +3,7 @@
 import html
 import json
 import re
+import secrets
 from functools import lru_cache
 from itertools import takewhile
 from urllib.parse import parse_qs, urlsplit
@@ -87,12 +88,15 @@ _PICTURE = re.compile(
     + _TITLE
     + ")"
 )
-# What Qt reads in place of a picture: a link with the number of it. Nobody writes these characters.
-_MARK, _DRAWN = "\ufdd2", "\ufdd3"
-_LINKED = f"[{_MARK}%d{_MARK}](matty:picture)"
+# What Qt reads in place of a picture: a link with the number of it. The number is in the address too,
+# for Qt makes one link of two side by side with the same address. The marks around a number are
+# others each time Matty starts, so none can come from a message, however it writes its characters.
+_KEY = secrets.token_hex(8)
+_MARK, _DRAWN = "\ufdd2" + _KEY, "\ufdd3" + _KEY
+_LINKED = f"[{_MARK}%d{_MARK}](matty:picture%d)"
 _NUMBER = re.compile(f"{_MARK}([0-9]+){_MARK}")
-_IN_CODE = re.compile(rf"\[{_NUMBER.pattern}\]\(matty:picture\)")
-_IN_BODY = re.compile(rf'<a href="matty:picture"([^>]*>(?:<[^>]*>)*){_NUMBER.pattern}')
+_IN_CODE = re.compile(rf"\[{_NUMBER.pattern}\]\(matty:picture[0-9]+\)")
+_IN_BODY = re.compile(rf'<a href="matty:picture[0-9]+"([^>]*>(?:<[^>]*>)*){_NUMBER.pattern}')
 
 
 def _marked(text):
@@ -101,11 +105,17 @@ def _marked(text):
     if "![" in text:
 
         def mark(match):
+            number = len(pictures)
             pictures.append(match)
-            return _LINKED % (len(pictures) - 1)
+            return _LINKED % (number, number)
 
-        text = _PICTURE.sub(mark, text.replace(_MARK, "").replace(_DRAWN, ""))
+        text = _PICTURE.sub(mark, text)
     return text, pictures
+
+
+def _picture(number, pictures):
+    """The picture with this number, or None if there is no such one."""
+    return pictures[int(number)] if len(number) < 6 and int(number) < len(pictures) else None
 
 
 def _name(picture):
@@ -119,13 +129,23 @@ def _unmarked(body, pictures):
     if not pictures:
         return body
 
+    def code(match):
+        picture = _picture(match[1], pictures)
+        return html.escape(picture[0]) if picture else match[0]
+
     def link(match):
-        picture = pictures[int(match[2])]
+        picture = _picture(match[2], pictures)
+        if not picture:
+            return match[0]
         address = html.escape(picture["link"] or picture["url"])
         return f'<a href="{address}"{match[1]}{html.escape(_name(picture))}'
 
-    body = _IN_CODE.sub(lambda m: html.escape(pictures[int(m[1])][0]), body)
-    return _IN_BODY.sub(link, body)
+    def name(match):
+        picture = _picture(match[1], pictures)
+        return html.escape(_name(picture)) if picture else match[0]
+
+    # Behind other words of a link, a picture is one of them.
+    return _NUMBER.sub(name, _IN_BODY.sub(link, _IN_CODE.sub(code, body)))
 
 
 def _document(text, dialect=QTextDocument.MarkdownFeature.MarkdownDialectGitHub):
@@ -171,8 +191,10 @@ def one_line(text):
     doc = _document(TOKENS.sub(lambda match: _token(match, None, False), _FLAT + joined), _INLINE)
     words = doc.toPlainText().replace("\ufffc", " ")
     if pictures:
-        words = _IN_CODE.sub(lambda m: pictures[int(m[1])][0], words)
-        words = _NUMBER.sub(lambda m: _name(pictures[int(m[1])]), words)
+        words = _IN_CODE.sub(lambda m: (_picture(m[1], pictures) or m)[0], words)
+        words = _NUMBER.sub(
+            lambda m: _name(picture) if (picture := _picture(m[1], pictures)) else m[0], words
+        )
     words = " ".join(words.split())
     return words + "…" if len(text) > MAX_LINE else words
 
@@ -939,7 +961,8 @@ def card_parts(text, room=CARD_PICTURES):
         if i % 3 == 0 and re.sub(r"<(?!hr\b)[^>]*>", "", piece).strip():
             parts.append({"html": _unmarked(piece, pictures)})
         elif i % 3 == 2:
-            parts.append({"pictures": [_shown(pictures[int(number)]) for number in piece.split()]})
+            drawn = [_picture(number, pictures) for number in piece.split()]
+            parts.append({"pictures": [_shown(picture) for picture in drawn if picture]})
     return tuple(parts)
 
 

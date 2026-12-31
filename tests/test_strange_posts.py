@@ -8,10 +8,23 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
-from matty.formatting import MAX_TEXT, Tables, card_words, decorate, markdown
+from matty.formatting import (
+    _DRAWN,
+    _KEY,
+    _MARK,
+    MAX_TEXT,
+    Tables,
+    card_parts,
+    card_words,
+    decorate,
+    inline_markdown,
+    markdown,
+    one_line,
+)
 from matty.server_json import LEVELS, loads
 
 app = QApplication.instance() or QApplication([])
+PICTURE = "![a](http://b.c/d.png)"
 
 
 def table(columns, rows, end="\n"):
@@ -75,6 +88,55 @@ class StrangePosts(unittest.TestCase):
         limit.cells = -1
         self.assertEqual(limit.limit("a|b\n-|-\nc|d"), "a|b\n-\\|-\nc|d")
         self.assertEqual(limit.limit("a - b | c"), "a - b | c")
+
+    def test_only_a_picture_has_the_number_of_one(self):
+        link = 'href="http://b.c/d.png"'
+        for mark, drawn in (
+            ("\ufdd2", "\ufdd3"),
+            ("&#64978;", "&#64979;"),
+            ("&#xFDD2;", "&#Xfdd3;"),
+            ("&#x00fdd2;", "&#x00fdd3;"),
+            ("&#9979904;", "&#9980928;"),
+            ("&#649\ud80078;", "&#649\ud80079;"),
+        ):
+            for number in ("0", "5"):
+                for text in (
+                    f"{mark}{number}{mark} {PICTURE}",
+                    f"[{mark}{number}{mark}](matty:picture{number}) {PICTURE}",
+                    f"\\[{mark}{number}{mark}\\](matty:picture{number}) {PICTURE}",
+                ):
+                    for html in (markdown(text), inline_markdown(text), card_words(text)):
+                        self.assertEqual(html.count(link), 1, ascii(text))
+                    self.assertIn(number, one_line(text))
+                    self.assertTrue(one_line(text).endswith(" a"), ascii(text))
+                    row = decorate(
+                        dict(id="p", message=text, props=dict(attachments=[dict(text=text)])), {}, set()
+                    )
+                    self.assertEqual(row["links"].count("http://b.c/d.png"), 1)
+            parts = card_parts(f"{drawn}0 0 0 5{drawn}\n\n{PICTURE}")
+            self.assertEqual(sum(len(part.get("pictures", ())) for part in parts), 1, drawn)
+
+    def test_a_number_without_a_picture_stays_as_it_is(self):
+        for number in ("1", "99999", "7" * 900):
+            for text in (
+                f"[{_MARK}{number}{_MARK}](matty:picture{number})",
+                f"`[{_MARK}{number}{_MARK}](matty:picture{number})`",
+            ):
+                for read in (markdown, inline_markdown, one_line, card_words):
+                    self.assertIn(number, read(f"{text} {PICTURE}"))
+        parts = card_parts(f"{_DRAWN}0 1 99999{_DRAWN}\n\n{PICTURE}")
+        self.assertEqual([len(part["pictures"]) for part in parts], [1, 1])
+
+    def test_pictures_side_by_side_have_a_link_each(self):
+        first, second = PICTURE.replace("a", "first", 1), "![second](http://b.c/e.png)"
+        for text in (first + second, f"[{first}](http://b.c/d.png)[{second}](http://b.c/e.png)"):
+            for read in (markdown, inline_markdown, card_words):
+                self.assertRegex(read(text), r'"http://b.c/d.png".*>first<.*"http://b.c/e.png".*>second<')
+        for text in (first + second, f"- {first}{second}", f"[\\{first}", f"[b {first}](http://b.c)"):
+            for read in (markdown, inline_markdown, one_line, card_words, card_parts):
+                shown = str(read(text))
+                self.assertIn("first", shown, text)
+                self.assertNotIn(_KEY, shown, text)
 
     def test_long_and_repeated_marks_are_quick(self):
         for text in ("[" * 60000, "![" * 30000, "[a](" * 20000, ":" * 60000, "`" * 60000, "* " * 30000):
