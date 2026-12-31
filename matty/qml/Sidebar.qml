@@ -17,11 +17,13 @@ Rectangle {
     readonly property color onAccent: ui.accent.hslLightness>.56 ? "#111723" : "white"
     readonly property var team: client.teams.find(t=>t.id===client.teamId) || ({})
     readonly property real u: ui.scale
-    readonly property var rooms: visible && plugin.enabled ? voice.channels.filter(c=>c.number>=0) : []
+    // Of all that changes about the plugin, only this changes the rooms.
+    readonly property bool plugged: plugin.enabled
+    readonly property var rooms: visible && plugged ? voice.channels.filter(c=>c.number>=0) : []
     readonly property var conversations: {
         // A hidden TV guide needs no Python list conversion or delegate rebuild.
         if (!visible) return []
-        return client.sidebarRows.concat(rooms.map(r=>({type:"V",room:r})))
+        return ui.copied(client.sidebarRows).concat(rooms.map(r=>({type:"V",room:r})))
     }
     // In a window the direct messages take the place of the team's channels. A television has its own inbox.
     property bool direct: false
