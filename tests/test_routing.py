@@ -1,6 +1,8 @@
 """Route selection, authorization and session isolation for Matty panel joins."""
 
+import itertools
 import os
+import struct
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -9,7 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QAbstractSocket, QSslSocket
 from PySide6.QtWidgets import QApplication
 
-from matty.mumble import Mumble, pb
+from matty.mumble import LONG, NAME, SLICE, Mumble, pb
 from matty.routing import PanelVoice
 from matty.voice import Voice
 
@@ -585,6 +587,17 @@ class DirectReconnectTests(unittest.TestCase):
         self.client.alpha.voice.roster(ACCESS, {"voice": {"connected": True, "channels": []}})
         self.ended()
 
+    def test_what_arrives_is_read_after_the_socket_has_reported_it(self):
+        m = self.start()
+        m.buffer.extend(struct.pack(">HI", 8, 0))
+        with patch.object(QSslSocket, "isEncrypted", return_value=True), patch.object(m, "_receive") as got:
+            m.socket.readyRead.emit()
+            m.socket.readyRead.emit()
+            got.assert_not_called()
+            while m.rest.isActive():
+                self.app.processEvents()
+            got.assert_called_once_with(8, b"")
+
     def test_leave_and_revocation_cancel_scheduled_attempts(self):
         m, c = self.start(), self.client
         m.socket.disconnected.emit()
@@ -682,3 +695,150 @@ class DirectReconnectTests(unittest.TestCase):
         self.ended()
         self.start().socket.errorOccurred.emit(QAbstractSocket.SocketError.SslHandshakeFailedError)
         self.ended()
+
+
+class Arrived:
+    """An encrypted connection on which these packets wait."""
+
+    def __init__(self, *messages):
+        kinds = {pb.ServerSync: 5, pb.ChannelState: 7, pb.UserRemove: 8, pb.UserState: 9}
+        packets = ((kinds[type(m)], m.SerializeToString()) for m in messages)
+        self.waiting = b"".join(struct.pack(">HI", kind, len(data)) + data for kind, data in packets)
+
+    def readAll(self):
+        data, self.waiting = self.waiting, b""
+        return data
+
+    def isEncrypted(self):
+        return True
+
+    def bytesToWrite(self):
+        return 0
+
+    def write(self, data):
+        pass
+
+    def abort(self):
+        pass
+
+    deleteLater = abort
+
+
+class DirectReadingTests(unittest.TestCase):
+    """What a Mumble server sends is read for a moment at a time, and the roster is not shown for each message."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.api = ClientStub().api
+        self.start()
+
+    def start(self):
+        self.call = m = Mumble(self.api, playback=False)
+        self.addCleanup(m.leave)
+        m._owner = m._account()
+        self.receive(
+            pb.ChannelState(channel_id=0, name="Community"),
+            pb.UserState(session=1, name="sam", channel_id=0),
+            pb.ServerSync(session=1),
+        )
+        self.assertTrue(m.connected)
+        return m
+
+    def receive(self, *messages):
+        self.call.socket = Arrived(*messages)
+        with patch("matty.mumble.time.monotonic", return_value=100.0):
+            self.call._read()
+
+    def rested(self, seconds):
+        """The pause after a roster ends this long after it was shown."""
+        self.call.shown.stop()
+        with patch("matty.mumble.time.monotonic", return_value=100.0 + seconds):
+            self.call.shown.timeout.emit()
+
+    def test_names_have_a_longest_length(self):
+        for message in (pb.ChannelState(channel_id=7), pb.UserState(session=7)):
+            with self.subTest(type(message).__name__):
+                m = self.start()
+                message.name = "\u00e9" * NAME
+                self.receive(message)
+                self.assertEqual((m.rooms.get(7) or m.users.get(7))["name"], message.name)
+                message.name += "a"
+                self.receive(message)
+                self.assertEqual((m.active, m.status), (False, "Invalid Mumble packet."))
+
+    def test_roster_shows_a_burst_at_once(self):
+        m = self.call
+        m.shown.stop()  # Some time after joining.
+        shown = []
+        m.rosterChanged.connect(lambda: shown.append(sum(len(room["people"]) for room in m.channels)))
+        self.receive(pb.UserState(session=2, name="Ben"))
+        self.assertEqual(shown, [2])
+        self.receive(*(pb.UserState(session=n, name="Ben") for n in range(3, 60)))
+        m._listen(3, b"packet")
+        self.assertEqual(shown, [2])
+        self.assertTrue(m.shown.isActive())
+        self.rested(0.05)
+        self.assertEqual(shown, [2, 59])
+        self.receive(pb.UserRemove(session=2))
+        self.assertTrue(m.shown.isActive())
+        m.leave()
+        self.assertFalse(m.shown.isActive())
+        self.assertEqual(shown[-1], 0)
+
+    def test_a_long_roster_rests_longer_when_drawing_it_took_long(self):
+        for people, took, pause in ((LONG, 1.125, 50), (LONG + 1, 0.0625, 50), (LONG + 1, 1.125, 4500)):
+            with self.subTest(people=people, took=took):
+                m = self.start()
+                m.users.update({n: {"name": "Ben"} for n in range(2, people)})  # The room counts too.
+                m.shown.stop()  # Some time after joining.
+                shown = Mock()
+                m.rosterChanged.connect(shown)
+                self.receive(pb.UserState(session=2, self_mute=True))
+                self.receive(pb.UserState(session=2, self_mute=False))
+                shown.assert_called_once_with()
+                self.rested(took)
+                self.assertTrue(m.shown.isActive())
+                self.assertEqual(m.shown.interval(), pause)
+                if pause > 50:
+                    shown.assert_called_once_with()
+                    self.rested(took + 4.5)
+                self.assertEqual((shown.call_count, m.shown.interval()), (2, 50))
+
+    def test_reading_takes_turns_with_the_window(self):
+        m = self.call
+        m.socket = arrived = Arrived(*(pb.UserState(session=n, name="Ben") for n in range(2, 60)))
+        with patch("matty.mumble.time.monotonic", side_effect=itertools.count(100, SLICE / 8)):
+            m._read()
+            self.assertTrue(m.rest.isActive())
+            self.assertTrue(1 < len(m.users) < 20)
+            arrived.waiting = b"\0"  # Read once everything before it is done.
+            m._read()
+            self.assertEqual(arrived.waiting, b"\0")
+            while m.rest.isActive():
+                self.app.processEvents()
+        self.assertEqual((list(m.users), arrived.waiting), (list(range(1, 60)), b""))
+
+    def test_what_arrived_before_the_end_counts(self):
+        m = self.call
+        m._stable_since = 0
+        messages = [pb.UserState(session=n, name="Ben") for n in range(2, 60)]
+        sock = m.socket = Arrived(*messages, pb.UserRemove(session=1))
+        with patch("matty.mumble.time.monotonic", side_effect=itertools.count(100, SLICE / 8)):
+            m._read()
+            m._ended(sock, m._lost, "Mumble disconnected.")
+            self.assertTrue(m.connected)
+            while m.rest.isActive():
+                self.app.processEvents()
+        self.assertEqual((m.active, m.status), (False, "Removed from Mumble."))
+        m = self.start()
+        sock = m.socket = Arrived(*messages)
+        with patch("matty.mumble.time.monotonic", side_effect=itertools.count(100, SLICE / 8)):
+            m._read()
+            m._ended(sock, m._lost, "Mumble disconnected.")
+            while m.rest.isActive():
+                self.app.processEvents()
+        self.assertTrue(m.reconnecting and not m.connected)
