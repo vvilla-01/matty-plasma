@@ -103,11 +103,13 @@ def _place(address):
     try:
         url = urlsplit(address)
         port = url.port
+        # A server may write its own name with other letters. Matty has it as the network does.
+        host = (url.hostname or "").encode("idna").decode("ascii")
     except ValueError:
         return None
-    if url.scheme not in ("https", "http") or not url.hostname or url.username is not None or url.fragment:
+    if url.scheme not in ("https", "http") or not host or url.username is not None or url.fragment:
         return None
-    return url.scheme, url.hostname, port or (443 if url.scheme == "https" else 80), url.path
+    return url.scheme, host, port or (443 if url.scheme == "https" else 80), url.path
 
 
 def _starts(start, home):
@@ -174,7 +176,7 @@ class LinkedAccounts(QObject):
         self._late = QTimer(self, singleShot=True)
         self._late.timeout.connect(self._ran_out)
         self._pending = None
-        self._finishing = 0  # How many answers the server has now. Also without the page.
+        self._finishing = set()  # The answers that the server has now. Also without the page.
         self._handed = None  # The last answer that was handed on, by its service and state.
         self._forget()
         plugin.changed.connect(self.changed)
@@ -188,7 +190,7 @@ class LinkedAccounts(QObject):
 
     def clear(self):
         """The server is gone, or what the reader may do there."""
-        self._finishing, self._handed = 0, None
+        self._finishing = set()
         self._drop_pending()
         self._forget()
         self.changed.emit()
@@ -219,34 +221,35 @@ class LinkedAccounts(QObject):
     def note(self):
         """Why nothing can be connected here, if that is so."""
         version = self.plugin.version
+        if self.plugin.access != "linked":
+            return "Connecting an account is for people who have linked their stream."
         if not reaches(version, BROWSER):
             return (
                 f"To connect accounts from Matty, this server needs Matty Plugin 4.16.0. It has {version}. "
                 "Until then, connect them on the server’s website."
                 + (" They show here as well." if reaches(version, KEYLESS) else "")
             )
-        if self.plugin.access != "linked":
-            return "Connecting an account is for people who have linked their stream."
         if self._me is not None and not self._rows():
             return "This server has no accounts to connect."
         return ""
 
     @Property(bool, notify=changed)
     def outdated(self):
-        return not reaches(self.plugin.version, BROWSER)
+        """Whether the reader could connect one here if the server were newer."""
+        return self.plugin.access == "linked" and not reaches(self.plugin.version, BROWSER)
 
     @Property(str, notify=changed)
     def website(self):
         return self.plugin.api.base
 
-    def _held(self, service):
+    def _held(self, service, me=None):
         """The reader's own document about one service. Nothing of one that an admin keeps them from."""
-        held = _map(_map(self._me).get(service))
+        held = _map(_map(self._me if me is None else me).get(service))
         return {} if held.get("blocked") is True else held
 
-    def _name(self, service):
+    def _name(self, service, me=None):
         """Their name there, None while nothing is connected."""
-        held = self._held(service)
+        held = self._held(service, me)
         if service == "twitch":
             login = line(held.get("login"), 60)
             return (line(held.get("displayName"), 120) or login) if login else None
@@ -353,6 +356,7 @@ class LinkedAccounts(QObject):
             self._read()
 
     def _read(self, then=None):
+        """then gets what was read, or None. It is told even if the page is gone by then."""
         # An older server would send the stream key along, and Matty never asks for that.
         if not reaches(self.plugin.version, KEYLESS):
             self._me = {}
@@ -360,17 +364,16 @@ class LinkedAccounts(QObject):
         ticket = self._ticket
 
         def read(data, error, *_):
-            if ticket != self._ticket:
-                return
-            if error:
-                if self._me is None:
+            me = None if error else {name: _map(data).get(name) for name in (*SERVICES, "isAdmin")}
+            if ticket == self._ticket:
+                if me is not None:
+                    self._me = me
+                    if self._pending and self._name(self._pending.service) is not None:
+                        self._drop_pending()  # Done somewhere else meanwhile.
+                elif self._me is None:
                     self._problem = error
-            else:
-                self._me = {name: _map(data).get(name) for name in (*SERVICES, "isAdmin")}
-                if self._pending and self._name(self._pending.service) is not None:
-                    self._drop_pending()  # Done somewhere else meanwhile.
             if then:
-                then()
+                then(me)
             self.changed.emit()
 
         self.plugin._request("GET", "/me?key=no", read, lasting=True)
@@ -454,46 +457,48 @@ class LinkedAccounts(QObject):
             or state != pending.state
         ):
             return False
-        self._finishing += 1
+        answer = object()
+        self._finishing.add(answer)
         self._handed = service, state
         self._drop_pending()
         if here and not self._shown:
             self.show()
-        known = SERVICES[service]
-        self._problem = self._told = ""
-        self._working[service] = "Connecting…"
-        ticket = self._ticket if self._shown else None
+        title = SERVICES[service].title
+        ticket = None
+        if self._shown:
+            ticket = self._ticket
+            self._problem = self._told = ""
+            self._working[service] = "Connecting…"
 
-        def finished(data, error, status, *_):
-            code = _map(data).get("code")
-            self._finishing -= 1
+        def tell(words, worked):
+            self._finishing.discard(answer)
+            if ticket != self._ticket:
+                self.said.emit(words)  # The page is gone, so say it where the reader is now.
+            else:
+                self._working.pop(service, None)
+                if worked:
+                    self._told = words
+                else:
+                    self._problem = words
+            self.changed.emit()
             if not self.awaited:
                 self.rested.emit()
-            if ticket != self._ticket:
-                # The page is gone, so say it where the reader is now.
-                self._working.pop(service, None)
-                self.said.emit(error or f"{known.title} is connected.")
-                self.changed.emit()
-                return
-            self._working.pop(service, None)
 
-            def settled():
-                if self._name(service) is None:
-                    self._problem = (
-                        error or "The server did not say whether it worked. Try again in a moment."
-                    )
+        def finished(data, error, status, *_):
+            def settled(me):
+                name = None if me is None else self._name(service, me)
+                if name is not None:
+                    tell(f"{title} is connected as {name}." if name else f"{title} is connected.", True)
+                elif error or me is not None:
+                    tell(error or "The server did not say whether it worked. Try again in a moment.", False)
                 else:
-                    name = self._name(service)
-                    self._told = (
-                        f"{known.title} is connected as {name}." if name else f"{known.title} is connected."
-                    )
+                    tell(f"{title} is connected.", True)
 
-            if error and status and code != "expired":
-                self._problem = error
+            if error and status and _map(data).get("code") != "expired":
+                tell(error, False)
             else:
                 # Without an answer, or when it was used already, it may have worked all the same.
                 self._read(settled)
-            self.changed.emit()
 
         self.plugin._request("POST", f"/{service}/app-finish", finished, {"query": query}, lasting=True)
         self.changed.emit()

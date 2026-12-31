@@ -107,6 +107,16 @@ class Begin(unittest.TestCase):
             self.assertIn("signed in at chat.example.com/mm", str(refused.exception))
             self.assertNotIn(STATE, str(refused.exception))
 
+    def test_a_name_with_other_letters(self):
+        """The server writes its name as people do, and Matty has it as the network does."""
+        back = "https://b\u00fccher.example/plugins/ceo.villa.matty/api/v1/twitch/callback"
+        begin("twitch", sign_in("twitch", back=back), "https://xn--bcher-kva.example")
+        with self.assertRaises(ValueError):
+            begin("twitch", sign_in("twitch", back=back), "https://bucher.example")
+        for host in ("b" * 64 + ".example", ".example", "a..example"):
+            with self.assertRaises(ValueError):
+                begin("twitch", sign_in("twitch", back=back.replace("b\u00fccher.example", host)), BASE)
+
     def test_a_service_begins_at_its_own_page(self):
         """Steam's others can lead on to a sign-in for somebody else's server."""
         answer = sign_in("steam")
@@ -271,6 +281,11 @@ class Accounts(unittest.TestCase):
         self.start(version="4.10.2", me=None)
         self.assertEqual((self.api.calls, self.own.loading, self.own.rows), ([], False, []))
         self.assertNotIn("show here", self.own.note)
+        # The website would not connect them either.
+        self.p.reset()
+        self.start(version="4.15.0", access="letIn")
+        self.assertIn("linked their stream", self.own.note)
+        self.assertFalse(self.own.outdated)
 
     def test_connecting(self):
         self.start()
@@ -294,6 +309,10 @@ class Accounts(unittest.TestCase):
         # The page in the browser has a button that opens Matty again. An answer counts once.
         self.assertTrue(self.finish("steam", query))
         self.assertEqual((self.api.calls, self.own.told), ([], "Steam is connected as Dave."))
+        # Also after the panel was stopped, because nobody looked at it any more.
+        self.p.reset()
+        self.assertTrue(self.finish("steam", query))
+        self.start()
         self.own.start("twitch")
         self.assertFalse(self.finish("steam", query))
 
@@ -336,14 +355,49 @@ class Accounts(unittest.TestCase):
         self.own.hide()
         self.assertEqual((self.own.awaited, self.own.waiting, rested), (True, "", []))
         self.api.resolve("/steam/app-finish", {"ok": True})
+        self.assertEqual((self.own.awaited, rested, self.said), (True, [], []))
+        self.read(ME | {"steam": {"available": True, "connected": True, "name": "Dave"}})
         self.assertEqual((self.own.awaited, rested), (False, [False]))
-        self.own.show()
-        self.read(ME)
-        self.begin("steam")
-        self.finish("steam", f"state={STATE}")
-        rested.clear()
-        self.own.clear()
-        self.assertEqual((self.own.awaited, rested), (False, [False]))
+        self.assertEqual(self.said, ["Steam is connected as Dave."])
+        # The panel is emptied meanwhile, as when the server cannot check the app. The answer still comes.
+        for state in ("a" * 64, "b" * 64):
+            self.own.show()
+            self.read(ME)
+            self.begin("steam", state=state)
+            self.finish("steam", f"state={state}")
+            self.assertTrue(self.own.awaited)
+            rested.clear()
+            self.own.clear()
+            self.assertEqual((self.own.awaited, rested), (False, [False]))
+            self.api.resolve("/steam/app-finish", {"code": "blocked"}, "Not you.", 403)
+            self.assertFalse(self.own.awaited)
+        self.assertEqual(self.said[1:], ["Not you."] * 2)
+
+    def test_the_page_is_closed_while_it_is_read_again(self):
+        connected = ME | {"steam": {"available": True, "connected": True, "name": "Dave"}}
+        for error, me, trouble, words in (
+            ("", connected, "", "Steam is connected as Dave."),
+            ("", None, "Offline.", "Steam is connected."),
+            ("", ME, "", "The server did not say whether it worked. Try again in a moment."),
+            ("Timed out.", connected, "", "Steam is connected as Dave."),
+            ("Timed out.", None, "Offline.", "Timed out."),
+            ("Timed out.", ME, "", "Timed out."),
+        ):
+            for closed in (True, False):
+                with self.subTest(error=error, trouble=trouble, words=words, closed=closed):
+                    self.p.reset()
+                    self.said.clear()
+                    self.start()
+                    self.begin("steam")
+                    self.finish("steam", f"state={STATE}")
+                    self.api.resolve("/steam/app-finish", {"ok": not error}, error, 0 if error else 200)
+                    if closed:
+                        self.own.hide()
+                    self.api.resolve("/me?key=no", me, trouble, 0 if trouble else 200)
+                    self.assertEqual(self.said, [words] if closed else [])
+                    if not closed:
+                        self.assertIn(words, (self.own.told, self.own.problem))
+                    self.assertFalse(self.own.awaited)
 
     def test_the_next_one_replaces_the_last(self):
         self.start()
@@ -414,7 +468,9 @@ class Accounts(unittest.TestCase):
         self.assertTrue(self.finish("steam", f"state={STATE}"))
         self.assertEqual((self.own.shown, self.back), (True, [1]))
         self.own.hide()
+        self.read(ME)  # What the page asked for when it came back.
         self.api.resolve("/steam/app-finish", {"ok": True})
+        self.api.resolve("/me?key=no", None, "Offline.", 0)
         self.assertEqual(self.said, ["Steam is connected."])
 
     def test_another_server_is_on_screen(self):

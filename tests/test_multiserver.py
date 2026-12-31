@@ -351,8 +351,8 @@ class MultiServer(unittest.TestCase):
             route = path.removeprefix(BASE)
             if route == "/access":
                 return 200, panel(method, path, body, headers)[1] | {"version": "4.16.0"}
-            if route == "/me?key=no":
-                return 200, {"steam": {"available": True}}
+            if route.partition("?")[0] == "/me":
+                return 200, {"steam": {"available": True, "connected": answered.is_set(), "name": "Iris"}}
             if not route.startswith("/steam/"):
                 return panel(method, path, body, headers)
             asked.append((method, route, json.loads(body) if isinstance(body, (bytes, str)) else body))
@@ -394,10 +394,10 @@ class MultiServer(unittest.TestCase):
             self.until(lambda site=site: c.site == site)
             c._trim_panels()
         self.assertTrue(c._accounts[self.server.url].panel_running)
-        self.assertNotIn("Steam is connected.", said)
+        self.assertEqual(said, [NOT_OURS])
         answered.set()
-        self.until(lambda: "Steam is connected." in said)
-        self.assertEqual(said, [NOT_OURS, "Steam is connected."])
+        self.until(lambda: len(said) == 2)
+        self.assertEqual(said, [NOT_OURS, "Steam is connected as Iris."])
         finish = ("POST", "/steam/app-finish", {"query": query})
         self.assertEqual(asked, [("POST", "/steam/app-connect", {"returnTo": SCHEME}), finish])
         self.assertFalse(any("/steam/" in path for _, path, *_ in self.other.calls))

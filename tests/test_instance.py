@@ -24,6 +24,9 @@ class Starting(QObject):
     feedback = Signal(str)
     openChat = Signal()
     startupFallback = Signal()
+    changed = Signal()
+    retrying = busy = signedIn = False
+    error = ""
 
 
 class InstanceTests(unittest.TestCase):
@@ -202,9 +205,26 @@ class InstanceTests(unittest.TestCase):
         share.bind(client, show)
         # Opening the first of several servers takes away what was said before.
         self.assertEqual(said, [])
+        client.changed.emit()
+        self.assertEqual(said, [])
         client.openChat.emit()
         client.startupFallback.emit()
+        client.error = "Offline."
+        client.changed.emit()
         self.assertEqual(said, [NOT_OURS])
+        # Or the only server's session has ended.
+        self.bus()
+        share = Share()
+        self.assertIsNone(share.start(link=LINK))
+        client.error = ""
+        share.bind(client, show)
+        client.busy, client.error = True, "Session expired."
+        client.changed.emit()
+        self.assertEqual(said, [NOT_OURS])
+        client.busy = False
+        client.changed.emit()
+        client.openChat.emit()
+        self.assertEqual(said, [NOT_OURS] * 2)
 
     def test_pending_token_activates_once_and_malformed_input_is_rejected(self):
         share, show = Share(), Mock()

@@ -281,15 +281,23 @@ class Share(QObject):
         if self._stale:
             client.openChat.connect(self._late)
             client.startupFallback.connect(self._late)
+            client.changed.connect(self._failed)
         if self._raise_pending is not None:
             self.activate(self._raise_pending)
 
     @Slot()
     def _late(self):
         """Matty has started. A notice before that would go with the start screen."""
-        stale, self._stale = self._stale, False
-        if stale:
+        if self._stale:
+            self._stale = False
+            self._client.changed.disconnect(self._failed)
             self._client.feedback.emit(NOT_OURS)
+
+    @Slot()
+    def _failed(self):
+        client = self._client
+        if self._stale and (client.retrying or (client.error and not client.busy and not client.signedIn)):
+            self._late()
 
     def activate(self, token=""):
         if self._closed:

@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -241,6 +241,22 @@ class ConnectedAccounts(OnScreen, unittest.TestCase):
                 self.click("accountsWebsite")
             self.assertEqual([url.toString() for url in self.opened], [SITE])
             self.opened.clear()
+            # Nothing is left to press in its row, and nobody presses what they cannot see.
+            self.until(TAB, "accountDisconnect-hytale")
+            self.press(SPACE)
+            self.settle(lambda: self.find("accountWarning"))
+            QTest.qWait(300)
+            # A press beside the question closes neither of the two.
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(8, 300))
+            QTest.qWait(300)
+            self.assertTrue(self.find("accountWarning") and self.find("accountsNote"))
+            self.press(TAB, SPACE)
+            self.settle(lambda: self.words("accountAbout-hytale") == "Not connected")
+            QTest.qWait(300)
+            self.on("sheetCross")
+            QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, QPoint(8, 300))
+            self.settle(lambda: not self.find("accountsNote"))
+            self.me["hytale"] = {"available": True, "connected": True, "name": "Marrow_Moss"}
 
         for version, settings in (("4.15.0", {}), ("4.16.0", {"disposableLinks": True})):
             with self.subTest(version=version):
