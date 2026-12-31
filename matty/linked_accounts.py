@@ -4,14 +4,15 @@ The reader signs in with their own browser, where the service knows them already
 in between: it opens the address that the server made, and the server's page hands the answer
 back through an address that only Matty opens (SCHEME). That answer is worth nothing by itself.
 The server takes it only from the session that asked for it, and Matty hands on only the answer
-to a sign-in that it started here, and only to the server whose page gave it back. An answer, its
-code and its state are never logged, saved, or put into an error or a notice.
+to a sign-in that it started here, and only to the server whose page gave it back. Matty itself
+never logs or saves an answer, its code or its state, or puts one into an error or a notice.
+docs/security.md says where the desktop can keep the address that brought it.
 """
 
 import re
 import time
 from collections import namedtuple
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
@@ -23,6 +24,9 @@ LINK = re.compile(
     re.escape(SCHEME) + r":/(twitch|steam|hytale)\?from=([A-Za-z0-9\-._~%]{1,2048})"
     r"&([A-Za-z0-9\-._~!$&'()*+,;=:@/?%]{1,7168})"
 )
+LINK_MOST = 10_000  # Longer than any address that LINK takes.
+# What KDE's opener writes out in an address, as people read it: spaces and letters beyond ASCII.
+READABLE = re.compile(r"[ \u0080-\ud7ff\ue000-\U0010ffff]+")
 STATE = re.compile(r"[0-9a-f]{64}")
 KEYLESS = (4, 11)  # From this version the server leaves the stream key out when asked.
 BROWSER = (4, 16)  # From this version it can hand a sign-in back from the reader's browser.
@@ -87,9 +91,17 @@ def reaches(version, least):
     return bool(numbers) and tuple(map(int, numbers.groups())) >= least
 
 
+def encoded(link):
+    """An address from the browser as the server's page wrote it, whichever opener handed it on."""
+    # Encoding makes no address shorter, so one that is longer than this never matches.
+    if not isinstance(link, str) or len(link) > LINK_MOST:
+        return ""
+    return READABLE.sub(lambda part: quote(part[0]), link)
+
+
 def opened(link):
     """The service, the page that gave it back and what the service said, of an address from the browser."""
-    match = LINK.fullmatch(link) if isinstance(link, str) else None
+    match = LINK.fullmatch(encoded(link))
     return (match[1], unquote(match[2]), match[3]) if match else None
 
 

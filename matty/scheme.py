@@ -5,9 +5,11 @@ their colors from a scheme. Light, Dim and OLED therefore lend KDE theirs. KDE's
 read a scheme from a file, and its path from a property of the application, as in KDE's own programs.
 """
 
+import os
 from zlib import crc32
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import SLOT, Property, QObject, QTimer, Signal, Slot
+from PySide6.QtDBus import QDBusConnection
 from PySide6.QtGui import QColor, QPalette
 
 from .appearance import folder
@@ -130,6 +132,18 @@ class Scheme(QObject):
             self._take_back()
         self._look()
         app.paletteChanged.connect(self._look)
+        # KDE's libraries read the settings again on the same signal, before or after this object hears it.
+        self._again = QTimer(self, singleShot=True, interval=100)
+        self._again.timeout.connect(self._look_behind)
+        if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            QDBusConnection.sessionBus().connect(
+                "",
+                "/KGlobalSettings",
+                "org.kde.KGlobalSettings",
+                "notifyChange",
+                self,
+                SLOT("_desktop_changed(int,int)"),
+            )
 
     def _look(self, *_):
         # KDE's own accent. While Matty's colors are lent, the palette has nothing of KDE's.
@@ -138,6 +152,21 @@ class Scheme(QObject):
             if accent != self._accent:
                 self._accent = accent
                 self.changed.emit()
+
+    @Slot(int, int)
+    def _desktop_changed(self, kind, _):
+        if not kind:  # Colors. The others are fonts, icons and the like.
+            self._again.start()
+
+    def _look_behind(self):
+        """Read KDE's accent while Matty's colors are lent, by taking them back for a moment."""
+        lent = self._lent
+        if lent is not None:
+            self._lent = None
+            self._take_back()
+            self._look()
+            # With a new accent the window may lend other colors next.
+            self.lend(lent)
 
     @Property(QColor, notify=changed)
     def accent(self):

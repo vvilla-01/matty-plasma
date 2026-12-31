@@ -8,10 +8,26 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
-from matty.formatting import MAX_TEXT, Tables, card_words, decorate, markdown
+from matty.formatting import (
+    _DRAWN,
+    _KEY,
+    _MARK,
+    MAX_ITEMS,
+    MAX_TEXT,
+    Tables,
+    card_parts,
+    card_words,
+    decorate,
+    inline_markdown,
+    markdown,
+    one_line,
+    plain_row,
+    rich_parts,
+)
 from matty.server_json import LEVELS, loads
 
 app = QApplication.instance() or QApplication([])
+PICTURE = "![a](http://b.c/d.png)"
 
 
 def table(columns, rows, end="\n"):
@@ -75,6 +91,128 @@ class StrangePosts(unittest.TestCase):
         limit.cells = -1
         self.assertEqual(limit.limit("a|b\n-|-\nc|d"), "a|b\n-\\|-\nc|d")
         self.assertEqual(limit.limit("a - b | c"), "a - b | c")
+
+    def test_a_long_list_ends_as_text(self):
+        for item in ("- a\n", "1. a\n", "2) a\n", "- a\n\n", "> - a\n", "-\ta\r\n"):
+            items = MAX_ITEMS + 200
+            html = markdown(item * items + "- **last**")
+            self.assertEqual(html.count("<li"), MAX_ITEMS, item)
+            self.assertIn("- <span", html[html.rindex("<li") :], item)
+            self.assertIn("font-weight", html, item)
+            self.assertLessEqual(card_words(item * items).count("<li"), MAX_ITEMS, item)
+
+    def test_a_list_in_a_list_in_a_list(self):
+        self.assertEqual(markdown("- - 1. a\n- b").count("<li"), 4)
+        self.assertEqual(markdown("- + * " * 5 + "a").count("<li"), 15)
+        self.assertLess(markdown("- + a\n" * 2500).count("<li"), MAX_ITEMS)
+        for text in ("- + " * 4000, "1. 1) " * 2700 + "a", "- > " * 4000, "> - + " * 2700):
+            html = markdown("- first\n\n" + text)
+            self.assertEqual(html.count("<li"), 1, text[:9])
+            self.assertLess(len(html), 3 * MAX_TEXT, text[:9])
+        for rule in ("- " * 40, "* " * 40, "***", "- - -"):
+            self.assertIn("<hr", markdown("a\n\n" + rule), rule)
+
+    def test_several_lists_share_one_limit(self):
+        text = "- a\n" * 900 + "\n```\n" + "- b\n" * 900 + "```\n"
+        parts = decorate(dict(id="p", message=text * 2 + "- c\n" * 900), {}, set())["parts"]
+        self.assertEqual(sum(part.get("html", "").count("<li") for part in parts), MAX_ITEMS)
+        self.assertEqual(parts[1]["code"], ("- b\n" * 900).strip())
+        cards = attachments(*[dict(text="- a\n" * 900)] * 4)
+        self.assertEqual(sum(card_words(card["text"]).count("<li") for card in cards), MAX_ITEMS)
+
+    def test_the_code_of_a_message_shares_one_limit_for_colors(self):
+        def colored(*blocks, name="py"):
+            text = "".join(f"```{name}\n{code}\n```\n" for code in blocks)
+            parts = rich_parts(text, "", {})
+            self.assertEqual([part["code"] for part in parts], [*blocks])
+            return [part["syntax"] for part in parts]
+
+        lines = ("a" * 99 + "\n") * 48 + "a"
+        self.assertEqual(colored(lines, lines, lines), ["Python", "", ""])
+        self.assertEqual(colored(lines, lines, "a" * 199, "a"), ["Python", "", "Python", ""])
+        self.assertEqual(colored("a\n" * 199, "a\n" * 100, "a\n" * 99), ["Python", "", "Python"])
+        for end in ("\n", "\r", "\r\n", "\u2029", "\ufdd0", "\ufdd1"):
+            self.assertEqual(colored(f"a{end}" * 299 + "a", "a"), ["Python", ""], ascii(end))
+            self.assertEqual(colored(f"a{end}" * 299 + f"a{end}a"), [""], ascii(end))
+        self.assertEqual(colored("a" * 1000, "a" * 1001, "a\n" + "a" * 1000), ["Python", "", "Python"])
+        self.assertEqual(colored("\U0001f600" * 500, "\U0001f600" * 501), ["Python", ""])
+        # Code that has none anyway takes nothing from the others.
+        text = f"```\n{lines}\n```\n```cobol\n{lines}\n```\n```Rust\n{lines}\n```\n```a.py\na\n```"
+        parts = rich_parts(text, "", {})
+        self.assertEqual([part["syntax"] for part in parts], ["", "", "Rust", ""])
+        self.assertEqual([part["language"] for part in parts], ["", "cobol", "Rust", "a.py"])
+        for name, known in (("JS", "JavaScript"), ("shell", "Bash"), ("c++", "C++"), ("C#", "C#")):
+            self.assertEqual(colored("a", name=name), [known])
+
+    def test_the_first_character_is_read_as_any_other(self):
+        for first in ("\ufeff", "\ufffe", "\ufffe\u2d00\u2000", "\ud800", "\udc00"):
+            for text in ("- a", "- a \U0001f600"):
+                html = markdown(first + text)
+                self.assertNotIn("<li", html, ascii(first + text))
+                self.assertIn(text, html)
+        self.assertIn("&#649\ufffd78;", markdown("&#649\ud80078;").replace("&amp;", "&"))
+
+    def test_only_a_picture_has_the_number_of_one(self):
+        link = 'href="http://b.c/d.png"'
+        for mark, drawn in (
+            ("\ufdd2", "\ufdd3"),
+            ("&#64978;", "&#64979;"),
+            ("&#xFDD2;", "&#Xfdd3;"),
+            ("&#x00fdd2;", "&#x00fdd3;"),
+            ("&#9979904;", "&#9980928;"),
+            ("&#649\ud80078;", "&#649\ud80079;"),
+        ):
+            for number in ("0", "5"):
+                for text in (
+                    f"{mark}{number}{mark} {PICTURE}",
+                    f"[{mark}{number}{mark}](matty:picture{number}) {PICTURE}",
+                    f"\\[{mark}{number}{mark}\\](matty:picture{number}) {PICTURE}",
+                ):
+                    for html in (markdown(text), inline_markdown(text), card_words(text)):
+                        self.assertEqual(html.count(link), 1, ascii(text))
+                    self.assertIn(number, one_line(text))
+                    self.assertTrue(one_line(text).endswith(" a"), ascii(text))
+                    row = decorate(
+                        dict(id="p", message=text, props=dict(attachments=[dict(text=text)])), {}, set()
+                    )
+                    self.assertEqual(row["links"].count("http://b.c/d.png"), 1)
+            parts = card_parts(f"{drawn}0 0 0 5{drawn}\n\n{PICTURE}")
+            self.assertEqual(sum(len(part.get("pictures", ())) for part in parts), 1, drawn)
+
+    def test_a_number_without_a_picture_stays_as_it_is(self):
+        for number in ("1", "99999", "7" * 900):
+            for text in (
+                f"[{_MARK}{number}{_MARK}](matty:picture{number})",
+                f"`[{_MARK}{number}{_MARK}](matty:picture{number})`",
+            ):
+                for read in (markdown, inline_markdown, one_line, card_words):
+                    self.assertIn(number, read(f"{text} {PICTURE}"))
+        parts = card_parts(f"{_DRAWN}0 1 99999{_DRAWN}\n\n{PICTURE}")
+        self.assertEqual([len(part["pictures"]) for part in parts], [1, 1])
+
+    def test_pictures_side_by_side_have_a_link_each(self):
+        first, second = PICTURE.replace("a", "first", 1), "![second](http://b.c/e.png)"
+        for text in (first + second, f"[{first}](http://b.c/d.png)[{second}](http://b.c/e.png)"):
+            for read in (markdown, inline_markdown, card_words):
+                self.assertRegex(read(text), r'"http://b.c/d.png".*>first<.*"http://b.c/e.png".*>second<')
+        for text in (first + second, f"- {first}{second}", f"[\\{first}", f"[b {first}](http://b.c)"):
+            for read in (markdown, inline_markdown, one_line, card_words, card_parts):
+                shown = str(read(text))
+                self.assertIn("first", shown, text)
+                self.assertNotIn(_KEY, shown, text)
+
+    def test_a_message_that_fails_is_shown_as_it_was_written(self):
+        text = "*a* < b\n\n  <b>c</b>"
+        row = plain_row(dict(id="p", user_id="u", message=text, props=7, metadata=5), {}, {"p"})
+        self.assertEqual((row["message"], row["saved"]), (text, True))
+        [part] = row["parts"]
+        self.assertIn("*a* &lt; b\n\n  &lt;b&gt;c", part["html"])
+        for message in ("", None, 5):
+            row = plain_row(dict(id="p", message=message), {}, set())
+            self.assertIn("cannot be shown", row["parts"][0]["html"])
+        row = plain_row(dict(id="p", message="a", user_id=["u"], channel_id={}, root_id=5), {}, set())
+        self.assertEqual((row["user_id"], row["channel_id"], row["root_id"]), ("", "", ""))
+        self.assertIn("a", row["parts"][0]["html"])
 
     def test_long_and_repeated_marks_are_quick(self):
         for text in ("[" * 60000, "![" * 30000, "[a](" * 20000, ":" * 60000, "`" * 60000, "* " * 30000):

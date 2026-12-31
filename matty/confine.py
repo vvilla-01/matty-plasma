@@ -110,10 +110,11 @@ def limit_sockets(paths):
     """Connect only to these sockets, to sockets below these directories and to Matty's own.
 
     Also holds for every program started later. False if this kernel cannot do it.
+    New privileges are given up for good on every kernel.
     """
+    _no_new_privileges()
     if _libc.syscall(_CREATE_RULESET, None, C.c_size_t(0), C.c_uint32(1)) < 9:
         return False
-    _no_new_privileges()
     # Sockets without a path have no owner or label that would keep Matty out, and signals reach every program.
     _restrict(_SOCKETS, 0, 3, {path: _SOCKETS for path in paths})
     return True

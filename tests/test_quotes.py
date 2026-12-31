@@ -393,6 +393,15 @@ class Chat(unittest.TestCase):
             self.assertIn("Only after nine", self.words())
             self.assertIn("Fine", self.words())
 
+    def test_a_reply_is_shown_without_the_words_above_it(self):
+        with patch("matty.client.excerpt", side_effect=IndexError):
+            self.show(
+                [post("root", "Eight tonight?", 0), post("reply", "Yes", 20), post("plain", "See you", 30)]
+            )
+        self.assertEqual([row["id"] for row in self.client.posts], ["root", "reply", "plain"])
+        self.assertEqual((self.row()["replyTo"], self.row()["quotedPost"]), ("", ""))
+        self.assertIn("Yes", self.words())
+
     def test_a_live_reply_and_one_with_other_words_first(self):
         self.show([post("root", "Eight tonight?", 0), post("snacks", "Only after nine", 10, user="finn")])
         self.client.updatePost(post("reply", "Really?\n\n> after nine", 20))

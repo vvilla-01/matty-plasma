@@ -10,6 +10,7 @@ from itertools import count
 HEADER = struct.Struct("<II")  # Number of the request, or 0 to forget a speaker, and the speaker.
 PACKET = 8192
 SPEAKERS = 32
+MISSES = 10  # Packets in a row without an answer, half a second, until the helper is replaced.
 
 
 class Opus:
@@ -55,7 +56,9 @@ class Voices:
 
     def __init__(self):
         self.link = self.process = None
-        self.number = 0
+        self.number = self.missed = 0
+        # A busy computer drops a packet instead of delaying the window.
+        self.wait = 0.05
         self.started = -60.0
         self.ids = count(1)
 
@@ -81,9 +84,7 @@ class Voices:
             except OSError:
                 ours.close()
                 return
-        # A busy computer drops a packet instead of delaying the window.
-        ours.settimeout(0.05)
-        self.link, self.ready = ours, False
+        self.link, self.ready, self.missed = ours, False, 0
 
     def stop(self):
         if self.link is not None:
@@ -103,17 +104,25 @@ class Voices:
                     self.ready = self.link.recv(1) == b"!"
                 except BlockingIOError:
                     return b""
-                finally:
-                    self.link.settimeout(0.05)
+            until = time.monotonic() + self.wait
+            self.link.settimeout(self.wait)
             self.number = self.number % 0xFFFFFFFF + 1
             self.link.send(HEADER.pack(self.number, speaker) + packet)
             number = None
-            # Skip the answer to a packet that took too long.
+            # Skip the answer to a packet that took too long. All of them share one deadline.
             while number != self.number:
+                if number is not None and time.monotonic() >= until:
+                    raise TimeoutError
+                # An answer that is already there counts, however late this process looks.
+                self.link.settimeout(max(0.001, until - time.monotonic()))
                 answer = self.link.recv(HEADER.size + 11520)
                 number, _ = HEADER.unpack_from(answer)
+            self.missed = 0
             return answer[HEADER.size :] if len(answer) % 2 == 0 else b""
         except TimeoutError:
+            self.missed += 1
+            if self.missed >= MISSES:
+                self.stop()  # It hangs, and is replaced as well.
             return b""
         except (OSError, struct.error):
             self.stop()  # A broken helper is replaced with the next packet.

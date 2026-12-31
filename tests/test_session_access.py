@@ -472,6 +472,21 @@ assert session_access.program(os.getpid()) == me
 """
         subprocess.run([sys.executable, "-B", "-c", code], check=True, timeout=20)
 
+    def test_new_privileges_are_given_up_on_every_kernel(self):
+        code = f"""
+import sys
+sys.path.insert(0, {str(ROOT)!r})
+from matty import confine
+class Older:
+    prctl = confine._libc.prctl
+    def syscall(self, *_):
+        return 8  # Cannot limit sockets with a path.
+confine._libc = Older()
+assert confine.limit_sockets([]) is False
+assert "NoNewPrivs:\\t1\\n" in open("/proc/self/status").read()
+"""
+        subprocess.run([sys.executable, "-B", "-c", code], check=True, timeout=20)
+
     def test_other_session_sockets_are_out_of_reach(self):
         with tempfile.TemporaryDirectory() as temp:
             for name in ("allowed", "other"):

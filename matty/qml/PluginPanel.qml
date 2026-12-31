@@ -492,7 +492,7 @@ FocusScope {
             readonly property var rows: {
                 if (root.section === 0) return plugin.streams
                 if (root.section === 1) return order.currentIndex === 1 ?
-                        plugin.clips.slice().sort((a,b) => b.upvotes-a.upvotes) : plugin.clips
+                        ui.copied(plugin.clips).sort((a,b) => b.upvotes-a.upvotes) : plugin.clips
                 if (root.section === 2) return plugin.plans
                 if (root.section === 4) return board
                 return []

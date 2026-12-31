@@ -92,6 +92,8 @@ Before you install 0.44.0, open **Settings → Voice and video**, set the first 
 
 After 0.45.0 the same goes for **Also notify for every message in unmuted channels** under **Settings → Notifications**. Turn it off before you go back to 0.45.0 or older. Its entry is `notifyAll`.
 
+Versions after 0.45.0 use the rest of the file when a newer version has added something to it, and leave the addition in the file. When they do not accept the value of a setting they know, its default applies and Matty says which one it is. **Reconnect to signed-in servers on startup** is then off as well, until you turn it on again under **Settings → Sessions and storage**. Before they write over a file with such a value, or over one they cannot read at all, they keep it beside the new one as `settings.json.bad`.
+
 ## Make the package key
 
 This was done on 2026-12-22 and is only repeated to replace a lost or exposed key. It runs on the computer that signs releases. `tools/package_signing.sh` needs only Podman there. It runs Fedora's RPM tools in a container that has no network while it holds the key.

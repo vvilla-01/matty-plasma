@@ -212,6 +212,7 @@ class Film(QObject):
         """Start the sound output, then let the helper send samples for the current position."""
         if not self._sound:
             return
+        self._silence()  # There is never more than one output.
         fd = self.peer.sound
         os.set_blocking(fd, False)
         try:
@@ -281,6 +282,8 @@ class Film(QObject):
         elif value["turn"] != self._turn:
             return
         elif kind == "sought":
+            if self._sought is None:
+                return  # Answers no move. Its sound goes on as it is.
             newer, self._sought = self._sought, None
             if newer:
                 self._move()

@@ -149,6 +149,29 @@ class PrivateData(unittest.TestCase):
         self.assertIsNone(fresh.history)
         self.assertTrue(original.exists())
 
+    def test_only_what_cannot_be_fetched_again_waits_for_the_disk(self):
+        history, picture = self.history, "users/alice/image?_=0"
+        row = dict(id="one", user_id="alice", channel_id="room", create_at=1, message="hello")
+        with patch("os.fsync", wraps=os.fsync) as sync:
+            history.put("room", [row], {"alice": {"id": "alice", "username": "alice"}})
+            history.keep("people", {"alice": {"id": "alice"}})
+            history.put_media("room", picture, GIF)
+            self.assertEqual(history.get("room")["posts"], [row])
+            self.assertEqual(history.get_media("room", picture), GIF)
+            self.assertTrue(history.read_kept("people"))
+            sync.assert_not_called()
+            box = Outbox()
+            box.attach(history, self.fail)
+            box.add("room", "", "alice", "pending", [], 1)
+            sync.assert_called_once()
+            Config().save()
+            self.assertEqual(sync.call_count, 2)
+        # A file that is not complete counts as not saved.
+        saved = history.path("room").read_bytes()
+        for rest in (saved[:-1], saved[:20], b""):
+            history.path("room").write_bytes(rest)
+            self.assertEqual(history.get("room"), {})
+
     def test_cleanup_only_evicts_matty_cache_names(self):
         history = self.history
         history.put("room", [], {})

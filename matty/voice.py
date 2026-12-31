@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
@@ -10,11 +11,18 @@ from shiboken6 import isValid
 
 from . import policy
 from .decoder import helper
+from .sdp import checked_offer
 from .server_json import loads
 
 ROOT = "/plugins/ceo.villa.matty/api/v1/voice/"
 HERE = Path(__file__).parent
 BYE_SINCE = (4, 8, 0)
+# The helper prints one message in a line. An offer or a signal of 8192 characters is always shorter.
+LINE = 128 * 1024
+# Messages in a second, far above what any call needs. Each full KiB counts as another one.
+RATE = 500
+STOPPED = "The voice process stopped. Check GStreamer and your audio devices."
+INVALID = "The voice process sent invalid data. Call ended."
 
 
 def voice_command(tcp=False):
@@ -271,6 +279,7 @@ class Voice(QObject):
         self._safety_pending = False
         self._capture_epoch = 0
         self._talking = []
+        self._offered, self._spent, self._begun = False, 0, 0.0
         worker, self._worker = self._worker, None
         if worker and bye:
             self._dismiss(worker)
@@ -377,7 +386,7 @@ class Voice(QObject):
         if self._worker is worker:
             self._read(worker)
         if self._worker is worker:
-            self._finish("The voice process stopped. Check GStreamer and your audio devices.")
+            self._finish(STOPPED)
 
     def _write(self, **packet):
         if self._worker:
@@ -385,16 +394,19 @@ class Voice(QObject):
 
     def _read(self, worker):
         while self._worker is worker and worker.canReadLine():
+            line = bytes(worker.readLine(LINE))
+            now = time.monotonic()
+            if now - self._begun >= 1:
+                self._spent, self._begun = 0, now
+            self._spent += 1 + len(line) // 1024
+            if self._spent > RATE or not line.endswith(b"\n"):
+                return self._finish(INVALID)
             try:
-                event = as_map(json.loads(bytes(worker.readLine())))
+                event = as_map(json.loads(line))
             except (ValueError, RecursionError):
                 continue
             if "offer" in event:
-                self._post(
-                    "join",
-                    {"channel": self.channel, "muted": True, "deafened": self._deaf, "sdp": event["offer"]},
-                    self._answer,
-                )
+                self._send_offer(event["offer"])
             elif "signal" in event:
                 self._signal(event["signal"])
             elif event.get("lost"):
@@ -404,7 +416,25 @@ class Voice(QObject):
                 self._status = "Check your microphone and its permissions, then unmute to try again."
                 self.changed.emit()
             elif "error" in event:
-                self._finish(event["error"])
+                error = event["error"]
+                self._finish(error[:512] if isinstance(error, str) else STOPPED)
+        if self._worker is worker and worker.bytesAvailable() > LINE:
+            self._finish(INVALID)
+
+    def _send_offer(self, offer):
+        """Each helper makes one offer. A reconnect starts another helper."""
+        try:
+            if self._offered:
+                raise ValueError("Repeated offer")
+            offer = checked_offer(offer)
+        except ValueError:
+            return self._finish(INVALID)
+        self._offered = True
+        self._post(
+            "join",
+            {"channel": self.channel, "muted": True, "deafened": self._deaf, "sdp": offer},
+            self._answer,
+        )
 
     def _post(self, operation, body, done):
         serial, account = self._serial, self._identity

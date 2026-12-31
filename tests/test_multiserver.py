@@ -422,6 +422,55 @@ class MultiServer(unittest.TestCase):
         a.broadcast("channel_viewed", channel_id="town", user_id="iris")
         self.until(lambda: self.client.alertCount == 0)
 
+    def test_what_was_read_on_another_device_is_read_on_a_background_server(self):
+        self.connect_both()
+        c, a, b = self.client, self.server, self.other
+        parked = c._accounts[a.url]
+        self.until(lambda: not (parked.refresh.isActive() or parked.api.replies))
+        for server in (a, b):
+            post(server, "ping")
+        self.until(lambda: c.unreadMentions == 2)
+        asked = len(a.calls)
+        a.broadcast("multiple_channels_viewed", channel_times={"town": 1797000100450})
+        self.until(lambda: c.unreadMentions == 1)
+        self.assertEqual([row["siteName"] for row in c.unreadRows], ["Beta"])
+        self.assertFalse(parked.alerts)
+        self.assertEqual(len(a.calls), asked)
+        b.broadcast("multiple_channels_viewed", channel_times={"town": 1797000100450})
+        self.until(lambda: not c.unreadRows)
+
+    def test_counters_asked_for_before_a_view_on_another_device_do_not_undo_it(self):
+        self.connect_both()
+        c = self.client
+        parked = c._accounts[self.server.url]
+        self.until(lambda: not (parked.refresh.isActive() or parked.api.replies))
+        base = "/users/me/teams/dev/channels"
+        rooms = [dict(room, total_msg_count=4) for room in fixture.CHANNELS]
+        counts = [{"channel_id": room["id"], "msg_count": 0} for room in rooms]
+        rows = {
+            parked: lambda: parked.channels,
+            c._active: lambda: {row["id"]: row for row in c.channels},
+        }
+        for account, sender, ask in (
+            (parked, parked, parked.memberships),
+            (c._active, c, lambda: c._channelsForTeam("dev", False)),
+        ):
+            with self.subTest(active=account.active):
+                account.seen("town", "")
+                account.seen("direct", "")
+                name = "req" if account.active else "request"
+                with patch.object(sender, name) as request:
+                    ask()
+                    if not account.active:
+                        request.call_args.args[2]([fixture.TEAM], "")
+                    answers = {call.args[1]: call.args[2] for call in request.call_args_list}
+                    account._event("multiple_channels_viewed", {"channel_times": {"town": 1797000100450}})
+                    answers[base + "?include_deleted=false"]([dict(room) for room in rooms], "")
+                    answers[base + "/members"](counts, "")
+                now = rows[account]()
+                self.assertFalse(now["town"].get("unread"))
+                self.assertEqual((now["direct"]["unread"], now["direct"]["unreadCount"]), (True, 4))
+
     def test_previews_identify_origin_and_replies_reject_both_tokens(self):
         self.connect_both()
         c, a, b = self.client, self.server, self.other
@@ -430,8 +479,7 @@ class MultiServer(unittest.TestCase):
             post(server, label, sender="<Otto>", message="<img> & hi")
             self.until(lambda: self.notes and self.notes[-1][5] == label)
             note = self.notes[-1]
-            self.assertIn(label, note[1])
-            self.assertIn("&lt;Otto&gt;", note[1])
+            self.assertEqual(note[1], f"{label} · <Otto>")
             self.assertEqual(note[2], "&lt;img&gt; &amp; hi")
             for token in (a.token, b.token):
                 action(c, note, "reply", f"please check {token}")

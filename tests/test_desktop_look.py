@@ -4,11 +4,13 @@ import configparser
 import os
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+from PySide6.QtDBus import QDBusConnection, QDBusMessage
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
@@ -47,6 +49,18 @@ def parsed(text):
     file.optionxform = str
     file.read_string(text)
     return file
+
+
+def desktop(lender, accent):
+    """Stand in for KDE's libraries, whose palette has this accent once Matty's colors are gone."""
+    colors = QPalette()
+    colors.setColor(QPalette.Highlight, QColor(accent))
+
+    def take_back():
+        lender._app.setProperty(scheme.PATH, None)
+        lender._app.setPalette(colors)
+
+    return patch.object(lender, "_take_back", take_back)
 
 
 class Lending(unittest.TestCase):
@@ -112,6 +126,43 @@ class Lending(unittest.TestCase):
         self.scheme.lend(None)
         self.assertIsNone(self.app.property(scheme.PATH))
         self.assertEqual(self.app.palette().color(QPalette.Window), before)
+
+    def test_a_new_accent_is_read_while_colors_are_lent(self):
+        heard = []
+        self.scheme.changed.connect(lambda: heard.append(self.scheme.property("accent").name()))
+        self.scheme.lend(named("Dim"))
+        (file,) = self.files()
+        for accent, expected in (("#c8140a", ["#c8140a"]), ("#c8140a", []), ("#14b41e", ["#14b41e"])):
+            with self.subTest(accent=accent), desktop(self.scheme, accent):
+                heard.clear()
+                self.scheme._look_behind()
+                self.assertEqual(heard, expected)
+                # The window can keep its colors, so the same ones are lent again.
+                self.assertEqual(self.app.property(scheme.PATH), str(file))
+                self.assertEqual(self.app.palette().color(QPalette.Window), QColor("#1c2028"))
+                self.assertEqual(self.app.palette().color(QPalette.Highlight), QColor("#3daee9"))
+        # Without lent colors the palette itself says so.
+        self.scheme.lend(None)
+        with patch.object(self.scheme, "_take_back") as take:
+            self.scheme._look_behind()
+            take.assert_not_called()
+
+    def test_a_change_in_system_settings_is_heard(self):
+        bus = QDBusConnection.sessionBus()
+        if not bus.isConnected():
+            self.skipTest("Needs a session bus")
+        self.scheme.lend(named("Dim"))
+        with desktop(self.scheme, "#c8140a"):
+            # Only for this process, not for the desktop that the tests run on.
+            signal = QDBusMessage.createTargetedSignal(
+                bus.baseService(), "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange"
+            )
+            signal.setArguments([0, 0])
+            self.assertTrue(bus.send(signal))
+            end = time.monotonic() + 20
+            while self.scheme.property("accent") != QColor("#c8140a") and time.monotonic() < end:
+                QTest.qWait(20)
+        self.assertEqual(self.scheme.property("accent"), QColor("#c8140a"))
 
     def test_a_full_disk_leaves_the_desktops_colors(self):
         before = self.app.palette().color(QPalette.Window)
@@ -226,6 +277,26 @@ class Look(unittest.TestCase):
             self.settle(accent="System", theme="System")
             self.assertIsNone(self.app.property(scheme.PATH))
             self.assertEqual(self.app.palette().color(QPalette.Window), before)
+
+        self.run_window(check)
+
+    def test_a_new_accent_of_the_desktop_reaches_a_theme_of_matty(self):
+        def check():
+            lender = QQmlEngine.contextForObject(self.win).contextProperty("colorScheme")
+            for chosen, follows in (("System", True), ("Red", False)):
+                self.settle(theme="Dim", accent=chosen)
+                before = self.win.property("accent")
+                accent = QColor("#14b41e" if follows else "#c8140a")
+                with self.subTest(chosen=chosen), desktop(lender, accent):
+                    lender._look_behind()
+                    QTest.qWait(50)
+                    self.assertEqual(self.win.property("accent"), accent if follows else before)
+                    self.assertEqual(
+                        self.app.palette().color(QPalette.Highlight), self.win.property("accent")
+                    )
+                    self.assertEqual(self.app.palette().color(QPalette.Window), self.win.property("panel"))
+                    self.assertTrue(self.app.property(scheme.PATH))
+            self.settle(accent="System", theme="System")
 
         self.run_window(check)
 

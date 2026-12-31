@@ -40,7 +40,7 @@ from .formatting import (
     inline_markdown,
     is_link,
     message_links,
-    unreadable,
+    plain_row,
     words,
 )
 from .media import filename
@@ -80,6 +80,8 @@ LIST = "QVariantList"
 PLAYERS = {"VacuumTube": vacuumtube, "OpenTubeX": opentubex, "FreeTube": freetube, "Spotify": spotify}
 PRESENCE = ("online", "away", "dnd", "offline")
 THREAD_FIELDS = ("id", "root_id", "channel_id", "user_id", "create_at", "update_at", "message")
+# What stands above a reply when it is not known what it answers.
+NOT_FOUND = {"replyWriter": "", "replyWords": "", "quotedPost": "", "ownWords": None}
 
 
 def prop(key, t, signal):
@@ -93,6 +95,12 @@ def clock():
 def postlist(doc):
     posts = doc.get("posts") or {}
     return [posts[k] for k in doc.get("order") or posts if k in posts and not posts[k].get("delete_at")]
+
+
+def _short(name):
+    """One part of a notification's title. Plasma shows three lines of it, and all parts should fit."""
+    name = " ".join(str(name).split())
+    return name if len(name) <= 40 else name[:39] + "…"
 
 
 class Client(QObject):
@@ -432,12 +440,18 @@ class Client(QObject):
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
         self._closing = set()
+        # The channels with a notification in the last second, each with the message that waits for the next.
+        self._passing = {}
         self._quitting = False
         self._ahead = LoadAhead(self)
         self._upload_previews = UploadPreviews(self)
         self._names_timer = QTimer(self, singleShot=True, interval=1500)
         self._names_timer.timeout.connect(self._save_names)
         self.sessionEnded.connect(self._names_timer.stop)
+        # Adding several people to a channel brings an event for each. One read answers them all.
+        self._memberships = QTimer(self, singleShot=True, interval=500)
+        self._memberships.timeout.connect(self._read_memberships)
+        self.sessionEnded.connect(self._memberships.stop)
         self.sessionEnded.connect(desktop_files.dismiss)
         desktop_files.watcher = weakref.WeakMethod(self._dialogs_changed)
         self._catchup = QTimer(self, singleShot=True)
@@ -1757,6 +1771,7 @@ class Client(QObject):
         self._ahead.reset()
         self._upload_previews.shutdown()
         self._names_timer.stop()
+        self._memberships.stop()
         self._catchup.stop()
         self.disconnectServer()
         self._trim.stop()
@@ -1861,6 +1876,11 @@ class Client(QObject):
                 self.load()
         else:
             self.req("GET", "/users/me/teams", self._got_teams)
+
+    def _read_memberships(self):
+        self._sync()
+        if self._signedIn and self._channelId:
+            self._loadMembers(self._channelId)
 
     @Slot()
     def refresh(self):
@@ -2175,7 +2195,9 @@ class Client(QObject):
 
     def _fetchUsers(self, ids, *, refresh=False):
         want = [
-            i for i in set(ids) if i and i not in self._requestedUsers and (refresh or i not in self.users)
+            i
+            for i in set(filter(conv.valid_id, ids))
+            if i not in self._requestedUsers and (refresh or i not in self.users)
         ]
         if not want or self._demo:
             return
@@ -2923,13 +2945,21 @@ class Client(QObject):
             quoted, certain, words, below = self.raw.get(root) or self._context.get(root), True, "", None
         if not quoted or quoted.get("delete_at") or quoted.get("channel_id") != self._channelId:
             # The words of a quote stay in the message if nobody here wrote them.
-            return {"replyWriter": "", "replyWords": "", "quotedPost": "", "ownWords": None}
+            return NOT_FOUND
+        writer = quoted.get("user_id")
         return {
-            "replyWriter": quoted.get("user_id") or "" if certain else "",
+            "replyWriter": writer if certain and isinstance(writer, str) else "",
             "replyWords": excerpt(words or said(quoted)),
             "quotedPost": quoted["id"] if words else "",
             "ownWords": below,
         }
+
+    def _drawn(self, post, body=None, **options):
+        """A post as a row, and whether that is all of it. One strange post must not hide the others."""
+        try:
+            return decorate(post, self.users, self.flagged, body, self._custom, **options), True
+        except Exception:
+            return plain_row(post, self.users, self.flagged), False
 
     def _name_thread(self, row):
         """Add the current names and faces of the people in the thread of a row."""
@@ -2959,8 +2989,12 @@ class Client(QObject):
         self._quotes.read({**self._context, **self.raw}.values())
         divider = False
         for p in items:
-            text = p.get("message") or ""
-            answered = self._answered(p)
+            text = said(p)
+            try:
+                answered = self._answered(p)
+            except Exception:
+                # The words above a reply come from another post, and must not hide this one.
+                answered = NOT_FOUND
             cached = prior.get(p["id"])
             if (
                 cached is not None
@@ -2975,19 +3009,10 @@ class Client(QObject):
                     row.update(answered)
                     self._name_thread(row)
             else:
-                try:
-                    row = decorate(
-                        p,
-                        self.users,
-                        self.flagged,
-                        self._html.get(text),
-                        self._custom,
-                        link_previews=previews,
-                        own_words=answered.get("ownWords"),
-                    )
-                except (AttributeError, KeyError, TypeError, ValueError):
-                    # One strange post must not hide all the others.
-                    row = decorate(unreadable(p), self.users, self.flagged, custom=self._custom)
+                row, whole = self._drawn(
+                    p, self._html.get(text), link_previews=previews, own_words=answered.get("ownWords")
+                )
+                if not whole:
                     text = ""
                 row["localOnly"] = False
                 if row.get("clip") or row.get("plan"):
@@ -3014,7 +3039,7 @@ class Client(QObject):
         # Local rows are presentation only. They never enter raw, the cache,
         # pagination cursors, or read receipts.
         for item in self.outbox.rows(self._channelId, self._rootId):
-            row = decorate(item.post(), self.users, self.flagged, custom=self._custom, link_previews=False)
+            row, _ = self._drawn(item.post(), link_previews=False)
             row.update(localOnly=True, sendError=item.error, inlineGifs=[], grouped=False, newDivider=False)
             out.append(row)
         if self._posts != out:
@@ -3048,6 +3073,9 @@ class Client(QObject):
             or not self.visibleChat
             or not self._posts
             or self._loading
+            # The rows can be the saved ones, while what came since is still missing.
+            or not self._page_came
+            or self._catchup.isActive()
         ):
             return
         newest = self._last_delivered()
@@ -3184,9 +3212,8 @@ class Client(QObject):
                         self._close_lost_channel()
                     else:
                         self.navigation.emit()
-            self._sync()
-            if self._channelId:
-                self._loadMembers(self._channelId)
+            if not self._memberships.isActive():
+                self._memberships.start()
         elif event == "license_changed":
             # The settings that people get depend on it, and nothing else tells which.
             self._read_config()
@@ -3273,9 +3300,9 @@ class Client(QObject):
             if not direct or self._settings["notifyAll"]:
                 self._arrived(account, cid, thread, False)
             if self._tells_all():
-                name = data.get("channel_display_name") or channel.get("display_name") or "Channel"
-                room = "" if direct else "# " + str(name)[:100]
-                self._tell(account, post, data, team, room, passing=True)
+                name = data.get("channel_display_name") or channel.get("display_name") or ""
+                room = "" if direct else "# " + (_short(name) or "Channel")
+                self._pass(account, post, data, team, room)
 
         # Every direct message mentions its reader, also in a muted conversation.
         account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None), unmuted)
@@ -3323,11 +3350,35 @@ class Client(QObject):
             and not (banner and self.window and self.window.isActive())
         )
 
+    def _pass(self, account, post, *rest):
+        """Show a message for nobody in particular. A channel gets one a second, with its newest message."""
+        key = account.serial, post["channel_id"]
+        if key in self._passing:
+            self._passing[key] = account, post, *rest
+            return
+        self._passing[key] = None
+        QTimer.singleShot(1000, self, lambda: self._passed(key))
+        self._tell(account, post, *rest, passing=True)
+
+    def _passed(self, key):
+        waiting = self._passing.pop(key, None)
+        if not waiting:
+            return
+        account, post = waiting[:2]
+        # The message can be gone or read by now, and Matty can be in front.
+        if (
+            post["id"] in account.unreads
+            and not account.closed
+            and account not in self._closing
+            and self._tells_all()
+        ):
+            self._pass(*waiting)
+
     def _tell(self, account, post, data, team, room="", passing=False):
         """Hand a message to the desktop's notifications."""
         cid, root, stamp = post["channel_id"], post.get("root_id") or "", conv.number(post.get("create_at"))
         preview = self._settings["previews"]
-        title = str(data.get("sender_name") or "Mattermost")[:100] if preview else "Matty"
+        title = (_short(data.get("sender_name") or "") or "Mattermost") if preview else "Matty"
         body = str(post.get("message") or "Attachment")[:200] if preview else "New message"
         account.record(cid, root, post["id"], stamp, passing)
         fields = (html.escape(body), cid, root, post["id"], team, float(stamp))
@@ -3335,10 +3386,11 @@ class Client(QObject):
             self.notify.emit(title, body, cid)
             self.notification.emit(html.escape(title), *fields)
         if preview:
-            place = self.accountName(account.site)
-            # The end is cut off first where the desktop has little room.
-            title = " · ".join((title, room, place) if room else (place, title))
-        self.serverNotification.emit(account.serial, html.escape(title), *fields)
+            # The server comes first. It is the only part that the reader chose, and the end is cut off
+            # where the desktop has little room.
+            title = " · ".join(filter(None, (self.accountName(account.site), room, title)))
+        # A title is plain text. Only the body is markup.
+        self.serverNotification.emit(account.serial, title, *fields)
 
     def _open_destination(self, team, channel, thread):
         if not self._teams:
@@ -3474,8 +3526,12 @@ class Client(QObject):
             self.outbox.forget(p.get("channel_id"), p["id"])
         if self.outbox.acknowledge(p):
             self.changed.emit()
+        # What is saved stays true when a post is added. Opening the channel asks for all that came since.
+        added = fresh and not p.get("delete_at")
         if p.get("channel_id") != self._channelId:
-            self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
+            self._recent_pages.drop(p.get("channel_id"))
+            if not added:
+                self._drop_history(p.get("channel_id"), p["id"] if p.get("delete_at") else None)
             return
         pid = p["id"]
         changed_at = conv.number(p.get("update_at"))
@@ -3550,7 +3606,8 @@ class Client(QObject):
         if new and p.get("root_id"):
             self._complete_replies()
         if self._rootId and self.history:
-            self._drop_history(self._channelId, pid if p.get("delete_at") else None)
+            if not added:
+                self._drop_history(self._channelId, pid if p.get("delete_at") else None)
         elif self.history:
             self._cache(self._channelId, self.raw.values())
         if (
@@ -3686,9 +3743,7 @@ class Client(QObject):
             ):
                 box.discard(item.key)
                 if owner.active:
-                    self.updatePost(post)
-                else:
-                    owner.invalidate(item.channel)
+                    self.updatePost(post, fresh=True)
             else:
                 item.error = error or "No delivery confirmation from the server."
                 # Preserve the existing correction workflow on a definite

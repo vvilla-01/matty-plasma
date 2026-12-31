@@ -27,6 +27,10 @@ ERROR_LIMIT = 64 * 1024
 FETCHED_ADDRESS = 8000
 
 
+# These end a sign-in or take a conversation away, but only in Mattermost's own words.
+FINAL = (401, 403, 404, 410)
+BAD_GATEWAY = 502
+
 # Routes the plugin answers before it has verified this session.
 BOOTSTRAP = ("access", "release", "app/challenge", "app/attest")
 
@@ -40,6 +44,16 @@ def valid_site(base):
 
 def valid_token(token):
     return isinstance(token, str) and bool(re.fullmatch(r"[!-~]{1,2048}", token))
+
+
+def own_error(data, status):
+    """Whether Mattermost itself wrote this error. It gives each of them these three."""
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("id"), str)
+        and isinstance(data.get("message"), str)
+        and data.get("status_code") == status
+    )
 
 
 def error_message(data, status, failure, credentials):
@@ -266,8 +280,13 @@ class Transport(QObject):
                 err.ProxyNotFoundError,
                 err.ProxyTimeoutError,
             )
+            # A web server in front of Mattermost can answer with one of these for a while. That says
+            # nothing about the session or the conversation, so it counts as a bad gateway.
+            final = status in FINAL and path.startswith("/api/v4/") and not foreign
             if reply.property("oversize") or reply.bytesAvailable() > limit:
-                return callback(None, "Response exceeds the size limit.", status, meta)
+                return callback(
+                    None, "Response exceeds the size limit.", BAD_GATEWAY if final else status, meta
+                )
             buf = bytes(reply.readAll()) if reply.isOpen() else b""
             error = ""
             good = (
@@ -288,15 +307,10 @@ class Transport(QObject):
                     route = path[len(_PLUGIN_API) :].partition("?")[0]
                     if route not in BOOTSTRAP and code in ("app_unverified", "app_outdated"):
                         self.appRefused.emit(code)
+            if final and not own_error(data, status):
+                final, status = False, BAD_GATEWAY
             callback(data, error, status, meta)
-            if (
-                current()
-                and status == 401
-                and self.my_id
-                and path.startswith("/api/v4/")
-                and not foreign
-                and path != "/api/v4/users/logout"
-            ):
+            if current() and final and status == 401 and self.my_id and path != "/api/v4/users/logout":
                 self.expired.emit()
 
         reply.finished.connect(finish)

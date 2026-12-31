@@ -3,6 +3,7 @@
 import html
 import json
 import re
+import secrets
 from functools import lru_cache
 from itertools import takewhile
 from urllib.parse import parse_qs, urlsplit
@@ -36,15 +37,26 @@ def status_text(user):
 # The time for a table grows with the square of its rows, so a short message
 # could keep the window busy for minutes. People read far smaller ones in a chat.
 MAX_CELLS = 1000
+# A message shows this many items of its lists as a list, and the rest as text.
+MAX_ITEMS = 2000
+# Lists in each other on one line, as in "- - 1. item". A line with more of them is text.
+MAX_NESTED = 20
 MAX_TEXT = 16384  # As in a Mattermost post.
 _TABLE = re.compile(r"(?m)^(?=[^\n]*-)[ \t\v\f>*+\d.)|:-]*\|[ \t\v\f|:-]*$")
+# The marks of the items that begin on a line, unless it is a line across the text, like "- - -".
+_ITEMS = re.compile(
+    r"(?m)^[ \t>]*+(?!(?:(?:-[ \t]*+){3,}+|(?:\*[ \t]*+){3,}+)$)"
+    r"(?:(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t]|$)[ \t>]*+)+"
+)
+_ITEM = re.compile(r"[-+*.)]")
 
 
 class Tables:
-    """How much of the tables in one post is shown as a table. The rest stays text."""
+    """How much of the tables and lists in one post is shown as such. The rest stays text."""
 
     def __init__(self):
         self.cells = MAX_CELLS
+        self.items = MAX_ITEMS
 
     def check(self, match):
         if self.cells >= 0:
@@ -54,8 +66,17 @@ class Tables:
         # Without this line under the titles, the rest is no table.
         return match[0] if self.cells >= 0 else match[0].replace("|", "\\|")
 
+    def count(self, match):
+        items = len(_ITEM.findall(match[0]))
+        if items <= MAX_NESTED:
+            self.items -= items
+            if self.items >= 0:
+                return match[0]
+        # Behind a mark that is no mark, the others on the line are none either.
+        return _ITEM.sub(r"\\\g<0>", match[0], count=1)
+
     def limit(self, text):
-        text = re.sub("\r\n?", "\n", text)
+        text = _ITEMS.sub(self.count, re.sub("\r\n?", "\n", text))
         return _TABLE.sub(self.check, text) if "|" in text else text
 
 
@@ -87,12 +108,15 @@ _PICTURE = re.compile(
     + _TITLE
     + ")"
 )
-# What Qt reads in place of a picture: a link with the number of it. Nobody writes these characters.
-_MARK, _DRAWN = "\ufdd2", "\ufdd3"
-_LINKED = f"[{_MARK}%d{_MARK}](matty:picture)"
+# What Qt reads in place of a picture: a link with the number of it. The number is in the address too,
+# for Qt makes one link of two side by side with the same address. The marks around a number are
+# others each time Matty starts, so none can come from a message, however it writes its characters.
+_KEY = secrets.token_hex(8)
+_MARK, _DRAWN = "\ufdd2" + _KEY, "\ufdd3" + _KEY
+_LINKED = f"[{_MARK}%d{_MARK}](matty:picture%d)"
 _NUMBER = re.compile(f"{_MARK}([0-9]+){_MARK}")
-_IN_CODE = re.compile(rf"\[{_NUMBER.pattern}\]\(matty:picture\)")
-_IN_BODY = re.compile(rf'<a href="matty:picture"([^>]*>(?:<[^>]*>)*){_NUMBER.pattern}')
+_IN_CODE = re.compile(rf"\[{_NUMBER.pattern}\]\(matty:picture[0-9]+\)")
+_IN_BODY = re.compile(rf'<a href="matty:picture[0-9]+"([^>]*>(?:<[^>]*>)*){_NUMBER.pattern}')
 
 
 def _marked(text):
@@ -101,11 +125,17 @@ def _marked(text):
     if "![" in text:
 
         def mark(match):
+            number = len(pictures)
             pictures.append(match)
-            return _LINKED % (len(pictures) - 1)
+            return _LINKED % (number, number)
 
-        text = _PICTURE.sub(mark, text.replace(_MARK, "").replace(_DRAWN, ""))
+        text = _PICTURE.sub(mark, text)
     return text, pictures
+
+
+def _picture(number, pictures):
+    """The picture with this number, or None if there is no such one."""
+    return pictures[int(number)] if len(number) < 6 and int(number) < len(pictures) else None
 
 
 def _name(picture):
@@ -119,16 +149,33 @@ def _unmarked(body, pictures):
     if not pictures:
         return body
 
+    def code(match):
+        picture = _picture(match[1], pictures)
+        return html.escape(picture[0]) if picture else match[0]
+
     def link(match):
-        picture = pictures[int(match[2])]
+        picture = _picture(match[2], pictures)
+        if not picture:
+            return match[0]
         address = html.escape(picture["link"] or picture["url"])
         return f'<a href="{address}"{match[1]}{html.escape(_name(picture))}'
 
-    body = _IN_CODE.sub(lambda m: html.escape(pictures[int(m[1])][0]), body)
-    return _IN_BODY.sub(link, body)
+    def name(match):
+        picture = _picture(match[1], pictures)
+        return html.escape(_name(picture)) if picture else match[0]
+
+    # Behind other words of a link, a picture is one of them.
+    return _NUMBER.sub(name, _IN_BODY.sub(link, _IN_CODE.sub(code, body)))
+
+
+# Qt leaves out one half of a surrogate pair without the other.
+_HALF = re.compile("[\ud800-\udfff]")
 
 
 def _document(text, dialect=QTextDocument.MarkdownFeature.MarkdownDialectGitHub):
+    # Qt has to read the same text as the patterns before it. It takes the first character for a
+    # byte order mark if it can be one, so it gets one that is.
+    text = "\ufeff" + _HALF.sub("\ufffd", text)
     # No raw HTML.
     doc = QTextDocument()
     doc.setMarkdown(text, dialect | QTextDocument.MarkdownFeature.MarkdownNoHTML)
@@ -171,8 +218,10 @@ def one_line(text):
     doc = _document(TOKENS.sub(lambda match: _token(match, None, False), _FLAT + joined), _INLINE)
     words = doc.toPlainText().replace("\ufffc", " ")
     if pictures:
-        words = _IN_CODE.sub(lambda m: pictures[int(m[1])][0], words)
-        words = _NUMBER.sub(lambda m: _name(pictures[int(m[1])]), words)
+        words = _IN_CODE.sub(lambda m: (_picture(m[1], pictures) or m)[0], words)
+        words = _NUMBER.sub(
+            lambda m: _name(picture) if (picture := _picture(m[1], pictures)) else m[0], words
+        )
     words = " ".join(words.split())
     return words + "…" if len(text) > MAX_LINE else words
 
@@ -263,6 +312,63 @@ FENCE = re.compile(
 )
 
 
+# The languages that get colors, as people call them in a chat and as KDE does. Measure a long block
+# before you add one.
+LANGUAGES = {
+    name: known
+    for known, names in {
+        "Bash": "bash shell sh",
+        "Zsh": "zsh",
+        "C": "c h",
+        "C++": "c++ cpp hpp",
+        "C#": "c# cs csharp",
+        "CMake": "cmake",
+        "CSS": "css",
+        "SCSS": "scss",
+        "Dart": "dart",
+        "Diff": "diff patch",
+        "Dockerfile": "docker dockerfile",
+        "Go": "go golang",
+        "Haskell": "haskell hs",
+        "HTML": "html",
+        "XML": "xml svg",
+        "INI Files": "ini conf",
+        "Java": "java",
+        "JavaScript": "javascript js",
+        "JavaScript React (JSX)": "jsx",
+        "JSON": "json",
+        "Kotlin": "kotlin kt",
+        "LaTeX": "latex tex",
+        "Lua": "lua",
+        "Makefile": "make makefile",
+        "Markdown": "markdown md",
+        "Nix": "nix",
+        "Perl": "perl pl",
+        "PHP (HTML)": "php",
+        "PowerShell": "powershell ps1",
+        "Python": "python py",
+        "QML": "qml",
+        "R Script": "r",
+        "Ruby": "ruby rb",
+        "Rust": "rust rs",
+        "SQL": "sql",
+        "Swift": "swift",
+        "TOML": "toml",
+        "TypeScript": "typescript ts",
+        "TypeScript React (TSX)": "tsx",
+        "YAML": "yaml yml",
+    }.items()
+    for name in names.split()
+}
+# All the code of a message has colors for this many characters and lines, and no line is longer.
+# What does not fit stays plain.
+MAX_COLORED = 5000
+MAX_COLORED_LINES = 300
+MAX_COLORED_LINE = 1000
+# Where Qt begins a new line of a plain text.
+_LINE_END = re.compile("\r\n?|[\n\u2029\ufdd0\ufdd1]")
+
+
 def rich_parts(text, body, custom):
     """Separate complete fenced blocks for the native KDE highlighter."""
     if "```" not in text and "~~~" not in text:
@@ -270,11 +376,20 @@ def rich_parts(text, body, custom):
     result = []
     cursor = 0
     tables = Tables()
+    room, rows = MAX_COLORED, MAX_COLORED_LINES
     for m in FENCE.finditer(text):
         prefix = text[cursor : m.start()].strip("\n")
         if prefix:
             result.append({"html": markdown(prefix, custom, tables)})
-        result.append({"code": m["code"].removesuffix("\n"), "language": m["lang"]})
+        code, syntax = m["code"].removesuffix("\n"), LANGUAGES.get(m["lang"].lower(), "")
+        if syntax:
+            lines = [units(line) for line in _LINE_END.split(code)]
+            if units(code) <= room and len(lines) <= rows and max(lines) <= MAX_COLORED_LINE:
+                room -= units(code)
+                rows -= len(lines)
+            else:
+                syntax = ""
+        result.append({"code": code, "language": m["lang"], "syntax": syntax})
         cursor = m.end()
         if len(result) > 60:
             break
@@ -939,7 +1054,8 @@ def card_parts(text, room=CARD_PICTURES):
         if i % 3 == 0 and re.sub(r"<(?!hr\b)[^>]*>", "", piece).strip():
             parts.append({"html": _unmarked(piece, pictures)})
         elif i % 3 == 2:
-            parts.append({"pictures": [_shown(pictures[int(number)]) for number in piece.split()]})
+            drawn = [_picture(number, pictures) for number in piece.split()]
+            parts.append({"pictures": [_shown(picture) for picture in drawn if picture]})
     return tuple(parts)
 
 
@@ -1014,12 +1130,6 @@ def _attachments(value):
     return result
 
 
-def unreadable(post):
-    """What remains of a post with content that Matty cannot show."""
-    kept = ("id", "user_id", "channel_id", "root_id", "create_at", "update_at")
-    return {key: post[key] for key in kept if key in post} | {"message": "*This message cannot be shown.*"}
-
-
 def decorate_people(row, users):
     """Project the current directory onto a fresh row or shallow copy of a displayed row."""
     user = users.get(row.get("user_id"))
@@ -1036,6 +1146,20 @@ def decorate_people(row, users):
             dict(group, users=[display(users.get(uid, {})) for uid in group["ids"]])
             for group in row["reacts"]
         ]
+
+
+def plain_row(post, users, saved):
+    """The row of a post with content that Matty cannot show: its words as they were written, if it has any."""
+    row = {key: post[key] for key in ("id", "create_at", "update_at") if key in post}
+    for key in ("user_id", "channel_id", "root_id"):
+        row[key] = post[key] if isinstance(post.get(key), str) else ""
+    row = decorate(row | {"message": "*This message cannot be shown.*"}, users, saved)
+    text = post.get("message")
+    if isinstance(text, str) and text.strip():
+        row["message"] = text
+        row["body"] = f'<p style="white-space: pre-wrap;">{html.escape(text[:MAX_TEXT])}</p>'
+        row["parts"] = [{"html": row["body"]}]
+    return row
 
 
 def decorate(post, users, saved, body=None, custom=None, *, link_previews=True, own_words=None):

@@ -17,6 +17,9 @@ from .opus import Opus, Voice, voices
 
 # The first four delays in Android's VoiceProtocol. Do not retry indefinitely.
 RETRY_SECONDS = (1, 2, 5, 10)
+NAME = 512  # Characters in the name of a room or a person, at most.
+SLICE = 0.02  # Seconds of reading at a time. The window then gets its turn.
+LONG = 200  # Rooms and people in a roster that can take a while to draw.
 TRANSIENT = {
     QAbstractSocket.SocketError.RemoteHostClosedError,
     QAbstractSocket.SocketError.ConnectionRefusedError,
@@ -156,6 +159,11 @@ class Mumble(QObject):
         self.arrival.timeout.connect(
             lambda: self._failed_move("Mumble did not confirm the requested channel.")
         )
+        # Not 0, which would wait until the window has nothing else to do.
+        self.rest = QTimer(self, singleShot=True, interval=1)
+        self.rest.timeout.connect(self._read)
+        self.shown = QTimer(self, singleShot=True)
+        self.shown.timeout.connect(self._rested)
         self._audible_room = None
         self._listeners = set()
         self._was_deafened = False
@@ -255,6 +263,10 @@ class Mumble(QObject):
         self._retry.stop()
         self.meter.stop()
         self.confirm.stop()
+        self.rest.stop()
+        self.shown.stop()
+        self._unseen = False
+        self._end = None
         self.sent_state = None
         self._stop_mic()
         self._quiet()
@@ -340,22 +352,24 @@ class Mumble(QObject):
         sock.setReadBufferSize(9 * 1024 * 1024)
         sock.sslErrors.connect(lambda errors: self._tls_errors(errors) if self.socket is sock else None)
         sock.encrypted.connect(lambda: self._login() if self.socket is sock else None)
-        sock.readyRead.connect(lambda: self._read() if self.socket is sock else None)
+        sock.readyRead.connect(lambda: self._arrived() if self.socket is sock else None)
         sock.errorOccurred.connect(lambda error: self._socket_error(sock, error))
-        sock.disconnected.connect(
-            lambda: self._lost("Mumble disconnected.") if self.socket is sock else None
-        )
+        sock.disconnected.connect(lambda: self._ended(sock, self._lost, "Mumble disconnected."))
         self.started = self.last = time.monotonic()
         self.timer.start()
         sock.connectToHostEncrypted(host, port)
         self.changed.emit()
 
     def _socket_error(self, sock, error):
+        self._ended(sock, self._lost if error in TRANSIENT else self._error, sock.errorString())
+
+    def _ended(self, sock, end, reason):
+        """What arrived before the connection ended still counts, such as the removal from the server."""
         if self.socket is sock:
-            if error in TRANSIENT:
-                self._lost(sock.errorString())
+            if self.rest.isActive():
+                self._end = self._end or (end, reason)
             else:
-                self._error(sock.errorString())
+                end(reason)
 
     def network_changed(self, online, moved=False):
         if not self.active:
@@ -466,17 +480,33 @@ class Mumble(QObject):
         elif self.connected:
             self._send(3, pb.Ping(timestamp=int(now * 1000000)))
 
+    def _arrived(self):
+        # Read later. The socket can report several times before the window gets its turn.
+        if self.socket.isEncrypted() and not self.rest.isActive():
+            self.rest.start()
+
     def _read(self):
-        if not self.socket or not self.socket.isEncrypted():
-            return
-        self.buffer.extend(bytes(self.socket.readAll()))
-        while self.socket and len(self.buffer) >= 6:
-            kind, size = struct.unpack_from(">HI", self.buffer)
+        """Go on with what arrived, also when the connection has ended since."""
+        sock = self.socket
+        self.rest.stop()
+        until = time.monotonic() + SLICE
+        while sock and self.socket is sock:
+            kind, size = struct.unpack_from(">HI", self.buffer) if len(self.buffer) >= 6 else (0, 0)
             if size > 8 * 1024 * 1024:
                 self._error("Mumble packet exceeds size limit.")
                 return
             if len(self.buffer) < 6 + size:
-                break
+                # Not before this, or packets would pile up here instead of at the server.
+                if more := bytes(sock.readAll()):
+                    self.buffer.extend(more)
+                    continue
+                if self._end:
+                    end, reason = self._end
+                    end(reason)
+                return
+            if time.monotonic() >= until:
+                self.rest.start()
+                return
             payload = bytes(self.buffer[6 : 6 + size])
             del self.buffer[: 6 + size]
             self.last = time.monotonic()
@@ -566,7 +596,7 @@ class Mumble(QObject):
         elif kind == 6:
             self.rooms.pop(msg.channel_id, None)
         elif kind == 7:
-            if len(self.rooms) > 5000:
+            if len(self.rooms) > 5000 or len(msg.name) > NAME:
                 raise ValueError()
             self.rooms.setdefault(msg.channel_id, {}).update(
                 {k.name: v for k, v in msg.ListFields() if k.name in ("name", "parent", "position")}
@@ -579,7 +609,7 @@ class Mumble(QObject):
             if msg.session in self.speakers:
                 self.speakers.pop(msg.session).stop()
         elif kind == 9:
-            if len(self.users) > 20000:
+            if len(self.users) > 20000 or len(msg.name) > NAME:
                 raise ValueError()
             self.users.setdefault(msg.session, {}).update(
                 {
@@ -620,7 +650,27 @@ class Mumble(QObject):
                     if self.playback:
                         self._room_sounds(sync_only=True)
             self.changed.emit()
+            self._show_roster()
+
+    def _show_roster(self):
+        """At once, but then not again for a moment. The changes of a burst are shown together."""
+        self._unseen = self.shown.isActive()
+        if not self._unseen:
+            self._drawn = time.monotonic()
             self.rosterChanged.emit()
+            self.shown.start(50)
+
+    def _rested(self):
+        """A long roster rests for four times as long as it kept the window busy."""
+        drawn, self._drawn = self._drawn, None
+        if drawn is not None and len(self.rooms) + len(self.users) > LONG:
+            # Most rows are drawn after the signal, so this timer is late if they take long.
+            took = time.monotonic() - drawn
+            if took > 0.1:
+                self.shown.start(int(took * 4000))
+                return
+        if self._unseen:
+            self._show_roster()
 
     def matches(self, room):
         """Use IDs plus the visible name and parent. A hidden parent is not an error."""
@@ -711,7 +761,7 @@ class Mumble(QObject):
         first = session not in self.speaking
         self.speaking[session] = time.monotonic()
         if first:
-            self.rosterChanged.emit()
+            self._show_roster()
 
     def _decay(self):
         old = [k for k, t in self.speaking.items() if time.monotonic() - t > 0.4]
@@ -720,7 +770,7 @@ class Mumble(QObject):
             if k in self.speakers:
                 self.speakers.pop(k).stop()
         if old:
-            self.rosterChanged.emit()
+            self._show_roster()
 
     def _quiet(self):
         for speaker in self.speakers.values():

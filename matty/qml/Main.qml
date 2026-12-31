@@ -29,10 +29,14 @@ C.ApplicationWindow {
     property bool canHide: false
     readonly property var call: routing.call
     readonly property bool inCall: !!call?.active
-    readonly property bool windowAudioActive: inCall || !!client.playback?.active || !!chat.viewer?.movie
+    readonly property bool attachmentActive: !!chat.viewer?.movie
+    // One that failed has no sound to mute.
+    readonly property bool attachmentMuted: attachmentActive && (chat.viewer.audio.muted || !!chat.viewer.problem)
+    readonly property bool windowAudioActive: inCall || !!client.playback?.active || attachmentActive
     readonly property bool audioActive: windowAudioActive || !!client.twitch?.active
     onAudioActiveChanged: audioRoutes.watch(audioActive)
     function protectAttachment() { return chat.viewer.protectOutput() }
+    function stopAttachment() { chat.viewer.reset() }
     readonly property bool awayFromCall: inCall && (!client.signedIn || routing.callSite!==client.site)
     readonly property string callName: routing.callName
     readonly property bool hasPlayback: playback.visible || twitchPlayback.visible || attachmentPlayback.visible
@@ -325,6 +329,12 @@ C.ApplicationWindow {
     function fullname(u) { return u?.nickname || [u?.first_name,u?.last_name].filter(Boolean).join(" ") || u?.username || "…" }
     // For native controls that would read a name as markup.
     function plain(text) { return String(text).replace(/</g,"‹") }
+    // concat, slice and the like ask Python for the whole list again with each row of it that they read.
+    function copied(list) {
+        const rows=[]
+        for (let i=0;i<list.length;++i) rows.push(list[i])
+        return rows
+    }
     function toast(s) { if (s) { alertLabel.text = s; alert.open(); hideToast.restart() } }
     property int voiceSelection: -1
     signal focusRoom(int number)

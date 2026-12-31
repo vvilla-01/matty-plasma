@@ -8,7 +8,7 @@ Matty requests the latest 100 posts in each opened conversation. Scrolling up lo
 
 When encrypted history is off, an online session can reuse the latest 100 eligible posts and their formatted message text while a fresh page loads. Unsent drafts, deleted posts and temporary notices do not count toward the 100. Matty holds up to six conversations in RAM with limits of 4 MiB per page and 8 MiB total. The least recently used page is evicted first. Pages stay eligible throughout the connected team session, including rapid switches while refreshes are pending.
 
-Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. A server response denying access clears the displayed page. This feature adds no disk storage, background fetches or TemplateVM requests.
+Matty discards these pages on disconnect, account or team changes, and invalidates affected conversations when it receives message or reaction changes. When Mattermost denies access, the displayed page is cleared. A refusal that is not in Mattermost's own form comes from a web server in front of it and counts as a connection problem: Matty keeps the sign-in, the messages and the outbox. It asks for the conversation again when you open it or the connection returns, and with encrypted history on also by itself. This feature adds no disk storage, background fetches or TemplateVM requests.
 
 ## What stays on disk
 
@@ -19,9 +19,9 @@ Matty discards these pages on disconnect, account or team changes, and invalidat
 | Recent display names and picture versions | 2,000 people, up to 4 MiB |
 | Matty Plugin board and banner directories | Up to 4 MiB each |
 
-Matty encrypts each file with AES-GCM using the wallet-backed key. The server, user and content type are authenticated with each file. Chat snapshots and image variants also belong to a specific conversation. An unrecognized or unreadable cache entry is a cache miss. The first open after upgrading from 0.9 refreshes the old chat format from the server.
+Matty encrypts each file with AES-GCM using the wallet-backed key. The server, user and content type are authenticated with each file. Chat snapshots and image variants also belong to a specific conversation. An unrecognized or unreadable cache entry is a cache miss. Matty does not wait for the disk when it writes these files, so a power cut can leave one incomplete. It then counts as missing too. The first open after upgrading from 0.9 refreshes the old chat format from the server.
 
-Opening a conversation shows its saved messages while Matty checks for changes. The server supplies the update time for the next check. Edits and deletions update the saved conversation. A full change page triggers a fresh read to avoid a gap. Loading older pages extends the saved window. Switching between inline and collapsed replies requires a matching snapshot. The application still needs an authenticated session to open a workspace.
+Opening a conversation shows its saved messages while Matty checks for changes. The server supplies the update time for the next check. Edits and deletions update the saved conversation. A new message in a conversation that is not open leaves the saved ones in place, and joins them when you open it. Until it has come, the conversation stays unread. A full change page triggers a fresh read to avoid a gap. Loading older pages extends the saved window. Switching between inline and collapsed replies requires a matching snapshot. The application still needs an authenticated session to open a workspace.
 
 If you dismiss a server's system-wide notification, Matty remembers that in `dismissed-notifications` beside its settings. The file has one line for each account, up to 256, with a hash of the account and a hash of the text. It names no server, person or words. Signing out removes the line. Matty writes the file only while it saves sessions in the wallet, and never in a TemplateVM.
 

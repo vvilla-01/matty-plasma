@@ -479,6 +479,8 @@ class Account(QObject):
             and data.get("user_id", self.api.my_id) == self.api.my_id
         ):
             self.seen(cid, "")
+        if event == "multiple_channels_viewed":
+            self._seen_elsewhere(decoded(data.get("channel_times")))
         if event == "post_deleted":
             removed = decoded(data.get("post"))
             self.dismiss(removed.get("id"))
@@ -519,7 +521,8 @@ class Account(QObject):
                 self.outbox.acknowledge(post)
             elif event == "post_deleted":
                 self.outbox.forget(cid, pid)
-            self.invalidate(cid, pid if event == "post_deleted" else None)
+            if event != "posted":
+                self.invalidate(cid, pid if event == "post_deleted" else None)
             if event == "posted" and post.get("user_id") != self.api.my_id:
                 self.client._alert(post, data, self)
         elif event in (
@@ -624,6 +627,28 @@ class Account(QObject):
                 self.dismiss(pid)
             if pid == through:
                 break
+
+    def _seen_elsewhere(self, times):
+        """Take in when the reader viewed channels, also on another device.
+
+        The list can name all channels of a team. One without a mark has nothing to change here, but
+        an answer with its counters that is still on its way is older than this.
+        """
+        rows = list(self.channels.items())
+        if self.active:
+            rows.extend((row.get("id"), row) for row in (*self.client.channels, self.client.channel))
+        marked = {cid for cid, row in rows if row.get("unread") or row.get("mentions")}
+        marked.update(note.channel for note in (*self.unreads.values(), *self.alerts.values()))
+        known = {cid for cid, _ in rows}
+        for cid, stamp in times.items():
+            if not conv.number(stamp):
+                continue
+            if cid in marked:
+                self.seen(cid, "", stamp)
+            elif cid in known:
+                self.read_revision[cid] = object()
+                if self.active:
+                    self.client._count_revision[cid] = object()
 
     def close(self):
         if self.closed:

@@ -7,18 +7,12 @@ Rectangle {
     id: block
     required property string language
     required property string code
+    // The language as KDE calls it, or nothing for code without colors.
+    required property string syntax
     implicitHeight: column.implicitHeight+16*ui.scale
     radius: 8*ui.scale
     color: "#171c23"
     border.color: "#364252"
-    readonly property string syntax: {
-        const name = block.language.toLowerCase()
-        const aliases = {"js":"JavaScript","ts":"TypeScript","py":"Python","sh":"Bash","bash":"Bash",
-            "c++":"C++","cpp":"C++","c":"C","html":"HTML","json":"JSON","java":"Java",
-            "rs":"Rust","md":"Markdown","kotlin":"Kotlin","go":"Go","yaml":"YAML","sql":"SQL"}
-        const known=Highlight.Repository.definitionForName(aliases[name] || block.language)
-        return known.name || Highlight.Repository.definitionForFileName("file."+name).name || ""
-    }
     ColumnLayout {
         id: column
         anchors { verticalCenter: parent.verticalCenter; left: parent.left; right: parent.right; margins: 12*ui.scale }
@@ -38,7 +32,8 @@ Rectangle {
             Layout.preferredWidth: 0
             Layout.preferredHeight: Math.ceil(contentHeight)
             color: "#deebf8"
-            readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
+            // It has a width only after its text. Broken for none, each letter would be a line.
+            readOnly: true; selectByMouse: true; wrapMode: width>0 ? TextEdit.Wrap : TextEdit.NoWrap
             textFormat: TextEdit.PlainText; text: block.code
             font.family: "monospace"; font.pixelSize: Math.round(14*ui.scale)
             Highlight.SyntaxHighlighter {

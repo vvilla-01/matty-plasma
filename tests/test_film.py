@@ -190,6 +190,29 @@ class FilmTests(unittest.TestCase):
         self.until(lambda: self.film.ready)
         self.assertEqual(self.film.duration, 2000)
 
+    def test_one_sound_output_at_a_time(self):
+        f = self.film
+        samples, end = os.pipe()
+        self.addCleanup(os.close, samples)
+        self.addCleanup(os.close, end)
+        peer = Mock(sound=samples)
+        f.peer, f.Gst = peer, Mock()
+        f.play()
+        with patch.object(film, "sound", side_effect=lambda *_: Mock()) as sound:
+            f._hear(peer, "loaded", {"duration": 4000, "seekable": True, "sound": True})
+            first = f.pipe
+            f._hear(peer, "sought", {"turn": 0})  # Nobody asked for another position.
+            self.assertIs(f.pipe, first)
+            f.seek(1000)
+            first.set_state.assert_called_with(f.Gst.State.NULL)
+            for _ in range(3):
+                f._hear(peer, "sought", {"turn": 1})
+            self.assertEqual(sound.call_count, 2)
+            second = f.pipe
+            f._listen()
+            second.set_state.assert_called_with(f.Gst.State.NULL)
+        self.assertIsNot(f.pipe, second)
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "Making a video with sound requires ffmpeg")
     def test_sound_is_leveled_muted_and_optional(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "loud.webm"

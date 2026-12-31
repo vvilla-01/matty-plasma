@@ -53,7 +53,9 @@ Control {
             }
         }
     }
-    component Section: ExtraText {
+    // A text has a width only after its words. Broken for none, each letter would be a line.
+    component Words: ExtraText { wrapMode: width>0 ? Text.Wrap : Text.NoWrap }
+    component Section: Words {
         property string link: ""
         readonly property string sentLink: link
         visible: text.length > 0
@@ -66,7 +68,7 @@ Control {
         HoverHandler { id: hovered; enabled: !!parent.link; cursorShape: Qt.PointingHandCursor }
     }
 
-    component Prose: ExtraText {
+    component Prose: Words {
         property string html
         visible: !!html
         textFormat: Text.RichText

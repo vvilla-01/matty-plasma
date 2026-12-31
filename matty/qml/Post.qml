@@ -260,7 +260,11 @@ Item {
                         sourceComponent: modelData.code !== undefined ? snippet : prose
                         Component {
                             id: snippet
-                            CodeBlock { language: segment.modelData.language; code: segment.modelData.code }
+                            CodeBlock {
+                                language: segment.modelData.language
+                                code: segment.modelData.code
+                                syntax: segment.modelData.syntax
+                            }
                         }
                         Component {
                             id: prose
@@ -277,7 +281,8 @@ Item {
                                     target: row
                                     function onPostChanged() { bodyText.deselect() }
                                 }
-                                textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
+                                // It has a width only after its text. Broken for none, each letter would be a line.
+                                textFormat: TextEdit.RichText; wrapMode: width>0 ? TextEdit.Wrap : TextEdit.NoWrap
                                 text: {
                                     const rev=revision
                                     const content=rendered.replace(/<a href="matty:([@~][\w.-]+)"><span style="([^"]*)">\1<\/span><\/a>/g,row.styleMention)

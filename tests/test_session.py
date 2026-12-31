@@ -112,6 +112,9 @@ class Mattermost:
         route = path.removeprefix("/api/v4")
         self.calls.append((method, route, body, headers))
         code, result = self._dispatch(method, route, body, headers)
+        if code >= 400 and path != route and isinstance(result, dict):
+            # Mattermost gives each of its errors these three.
+            result = {"id": "test.app_error", "message": "Refused.", "status_code": code, **result}
         extra = ""
         if route == "/users/login" and code == 200:
             extra = f"Token: {self.token}\r\nSet-Cookie: MMAUTHTOKEN=forbidden\r\n"
@@ -1059,6 +1062,30 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn(("play", ""), c.drafts)
         self.assertNotIn("play", [x.get("id") for x in c.sidebarRows])
 
+    def test_several_membership_events_are_answered_with_one_read(self):
+        self.login()
+        c, timer = self.client, self.client._memberships
+        self.assertEqual({u["id"] for u in c.members}, {"iris", "otto"})
+        self.server.calls.clear()
+        with patch.object(timer, "start", wraps=timer.start) as start:
+            for number in range(20):
+                c.receive("user_added", {"channel_id": "town", "user_id": f"new{number}"})
+            # What is known already shows at once.
+            c.receive("user_removed", {"channel_id": "town", "user_id": "otto"})
+            self.assertEqual([u["id"] for u in c.members], ["iris"])
+            # Another event does not put it off.
+            start.assert_called_once_with()
+        self.assertFalse(c.api.replies)
+        self.until(lambda: not (timer.isActive() or c.api.replies))
+        asked = [path for _, path, *_ in self.server.calls]
+        for path in ("/users/me/teams/dev/channels", "/users/me/teams/dev/channels/members", "/users"):
+            self.assertEqual(asked.count(path), 1, path)
+        self.assertEqual({u["id"] for u in c.members}, {"iris", "otto"})
+        c.receive("channel_updated", {})
+        self.assertTrue(timer.isActive())
+        c.chooseServers()
+        self.assertFalse(timer.isActive())
+
     def test_revoke_membership_drops_displayed_posts_and_jumps_to_next(self):
         self.login()
         c = self.client
@@ -1148,13 +1175,14 @@ class SessionTests(unittest.TestCase):
 
         def arrives(pid, expected, **changes):
             notes.clear()
+            c._passing.clear()  # More than a second after the one before.
             c._alert(dict(post, id=pid, **changes), data)
             self.assertEqual([(n[1], n[2], n[5]) for n in notes], expected, pid)
 
         arrives("off", [])
         c._settings["notifyAll"] = True
         c._settings["previews"] = True
-        title = f"@otto · # Town Square · {site}"
+        title = f"{site} · # Town Square · @otto"
         arrives("one", [(title, "Doors at &lt;eight&gt;", "one")])
         # A busy channel keeps one notification, with its newest message.
         arrives("two", [(title, "Doors at &lt;eight&gt;", "two")])
@@ -1193,6 +1221,89 @@ class SessionTests(unittest.TestCase):
         account.seen("town", "")
         self.assertEqual(set(account.alerts), {"dm"})
 
+    def test_a_busy_channel_has_one_notification_a_second(self):
+        self.login()
+        c, notes, gone = self.client, [], []
+        c._settings.update(notifyAll=True, notifyAllDms=False)
+        c.serverNotification.connect(lambda *args: notes.append(args[5]))
+        c.dismissAlert.connect(lambda session, post: gone.append(post))
+        account = c._active
+        post = dict(HELLO, create_at=1797000100450)
+        timer = self.enterContext(patch("matty.client.QTimer.singleShot"))
+
+        def arrives(*pids, **changes):
+            for pid in pids:
+                c._alert(dict(post, id=pid, **changes), {"team_id": "dev"})
+
+        def later():
+            wait, _, done = timer.call_args.args
+            timer.reset_mock()
+            self.assertEqual(wait, 1000)
+            notes.clear()
+            done()
+            return notes
+
+        # The first shows at once, and of the others the newest.
+        arrives("one", "two", "three")
+        self.assertEqual((notes, gone), (["one"], []))
+        self.assertEqual((later(), gone), (["three"], ["one"]))
+        arrives("four")
+        self.assertEqual(later(), ["four"])
+        self.assertEqual((later(), set(account.alerts)), ([], {"four"}))
+        # Another channel and a mention do not wait for it.
+        arrives("five")
+        notes.clear()
+        arrives("chat", channel_id="direct")
+        c._alert(dict(post, id="ping"), {"team_id": "dev", "mentions": '["iris"]'})
+        self.assertEqual(notes, ["chat", "ping"])
+        c._passing.clear()
+
+        # What was read or deleted in that second stays away, and so does all of it in front.
+        front = []
+        c.window = type("Window", (), {"isActive": lambda _: bool(front)})()
+        self.addCleanup(setattr, c, "window", None)
+        for name, change in (
+            ("read", lambda: account.seen("town", "")),
+            ("deleted", lambda: account._remove_unread("last")),
+            ("in front", lambda: front.append(True)),
+            ("off", lambda: (front.clear(), c._settings.update(notifyAll=False))),
+        ):
+            with self.subTest(name):
+                c._settings["notifyAll"] = True
+                front.clear()
+                arrives("first", "last")
+                change()
+                self.assertEqual(later(), [])
+                self.assertEqual(c._passing, {})
+        c._settings["notifyAll"] = True
+        front.clear()
+        arrives("first", "last")
+        account.close()
+        self.assertEqual(later(), [])
+
+    def test_the_title_of_a_notification_is_short_plain_text(self):
+        self.login()
+        c, notes = self.client, []
+        c._settings.update(notifyAll=True, previews=True)
+        c.serverNotification.connect(lambda *args: notes.append(args[1:3]))
+        site = c.accountName(c.site)
+        long = "Release planning for the summer festival 2027"
+        for sender, channel, expected in (
+            ("@otto", "Q&A Victor's <b>room</b>", "# Q&A Victor's <b>room</b> · @otto"),
+            ("Otto\n\n\nO'Brien", " Town\u2028 \u2029Square\t", "# Town Square · Otto O'Brien"),
+            ("o" * 41, long, "# " + long[:39] + "… · " + "o" * 39 + "…"),
+            ("\n", "\n", "# Channel · Mattermost"),
+        ):
+            for mentions, title in (("[]", expected), ('["iris"]', expected.split(" · ")[1])):
+                with self.subTest(title):
+                    notes.clear()
+                    c._passing.clear()
+                    c._alert(
+                        dict(HELLO, message="Bread & <b>"),
+                        dict(sender_name=sender, channel_display_name=channel, mentions=mentions),
+                    )
+                    self.assertEqual(notes, [(f"{site} · {title}", "Bread &amp; &lt;b&gt;")])
+
     def test_only_the_newest_message_shows_once_its_channel_is_known(self):
         self.login()
         c, notes, asked = self.client, [], []
@@ -1227,6 +1338,7 @@ class SessionTests(unittest.TestCase):
             with self.subTest(event):
                 notes.clear()
                 account._mutes.clear()
+                c._passing.clear()
                 arrives("three")
                 account._event(event, data)
                 asked.pop()(loud, "")
@@ -1594,17 +1706,47 @@ class SessionTests(unittest.TestCase):
         )
 
         def failing(post, *args, **options):
-            if post.get("message") == "text b":
-                raise TypeError
+            if post.get("message") in ("text b", "Pending"):
+                raise IndexError
             return decorate(post, *args, **options)
 
         with patch("matty.client.decorate", failing):
             self.login()
+            self.client.outbox.add("town", "", "iris", "Pending", [], 2000000)
+            self.client._render()
         posts = self.client.posts
-        self.assertEqual([row["id"] for row in posts], ["a", "b", "c"])
+        self.assertEqual([row["id"] for row in posts[:3]], ["a", "b", "c"])
         self.assertEqual(posts[0]["attachments"][0]["fields"], [])
-        self.assertIn("cannot be shown", posts[1]["body"])
+        self.assertIn("text b", posts[1]["body"])
         self.assertIn("text c", posts[2]["body"])
+        self.assertIn("Pending", posts[3]["body"])
+        self.assertTrue(posts[3]["localOnly"])
+        # Another message with these words is read as usual.
+        self.assertNotIn("text b", self.client._html)
+
+    def test_a_message_with_other_than_text_leaves_the_others(self):
+        rows = self.server.messages = {}
+        for number, fields in enumerate(
+            (
+                dict(message=["x"]),
+                dict(message={"x": 1}),
+                dict(user_id=["x"]),
+                dict(user_id="iris", root_id="p2"),
+                dict(),
+            )
+        ):
+            pid = f"p{number}"
+            rows[pid] = dict(HELLO, id=pid, message=f"text {pid}", create_at=number + 1) | fields
+        self.login()
+        for pid, writer in (("p5", ["x"]), ("p6", "otto")):
+            row = dict(HELLO, id=pid, message=f"text {pid}", create_at=9, user_id=writer)
+            self.client.receive("posted", {"post": row})
+        posts = self.client.posts
+        self.assertEqual([row["id"] for row in posts], [*rows, "p5", "p6"])
+        for row in posts[:2]:
+            self.assertIn("cannot be shown", row["body"])
+        for row in posts[2:]:
+            self.assertIn("text " + row["id"], row["body"])
 
     def test_member_pages_update_author_and_outbox_without_reformatting(self):
         self.login()

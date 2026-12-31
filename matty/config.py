@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+from functools import partial
 from pathlib import Path
 from secrets import token_hex
 from urllib.parse import urlsplit, urlunsplit
@@ -71,6 +72,10 @@ PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "str
 # setting it does not know. Written only where they say something, for a step back to it.
 # 0.45.0 knows all of them but notifyAll.
 NEWER = ("messageSounds", "useOpenTubeX", "notifyAll")
+# What the file, and each server on its list, can hold.
+FIELDS = ("servers", "default", "settings", "version")
+PRIVATE_FIELDS = ("accountReactions", "accountFavorites")
+SERVER_FIELDS = ("name", "url", "mumble", "sha256")
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),
@@ -144,10 +149,52 @@ def fingerprint(text):
     return pin
 
 
+def valid_setting(key, v, private):
+    return not (
+        (key not in DEFAULTS and not (private and key in PERSONAL))
+        or type(v) is not type(DEFAULTS.get(key, PERSONAL.get(key)))
+        or (key == "microphone" and v and not re.fullmatch("[0-9a-f]{64}", v))
+        or (key == "streamShare" and not 0 <= v < 1000)
+        or (key in QUBE_ROUTES and not valid_qube_target(v))
+        or (key in CHOICES and v not in CHOICES[key])
+        or (key == "doubleTapReaction" and v and v not in EMOJI)
+        or (key == "quickReactions" and not valid_pins(v))
+    )
+
+
+def understood(data):
+    """Part what this version can use of a person's own settings from what it can't.
+
+    It returns the first, then what it does not know, such as from a newer version, and then the
+    names of the settings it knows with a value that it does not accept.
+    """
+    foreign, wrong = {"file": {}, "settings": {}, "servers": {}}, []
+    if not isinstance(data, dict):
+        return data, foreign, wrong
+
+    def known(part, rest, keys):
+        rest.update((key, v) for key, v in part.items() if key not in keys)
+        return {key: v for key, v in part.items() if key in keys}
+
+    data = known(data, foreign["file"], (*FIELDS, *PRIVATE_FIELDS))
+    if isinstance(data.get("settings"), dict):
+        # validate() turns the oldest of them into another.
+        old = "collapsed"
+        settings = known(data["settings"], foreign["settings"], (*DEFAULTS, *PERSONAL, old))
+        wrong = [key for key, v in settings.items() if key != old and not valid_setting(key, v, True)]
+        data["settings"] = {key: v for key, v in settings.items() if key not in wrong}
+    if isinstance(data.get("servers"), list):
+        for at, server in enumerate(data["servers"]):
+            if isinstance(server, dict) and isinstance(server.get("url"), str):
+                fields = foreign["servers"].setdefault(normalize(server["url"]), {})
+                data["servers"][at] = known(server, fields, SERVER_FIELDS)
+    # It has to be possible to write it again.
+    json.dumps(foreign, indent=2, ensure_ascii=False).encode()
+    return data, foreign, wrong
+
+
 def validate(data, *, private=False):
-    allowed = {"servers", "default", "settings", "version"}
-    if private:
-        allowed.update(("accountReactions", "accountFavorites"))
+    allowed = {*FIELDS, *(PRIVATE_FIELDS if private else ())}
     if not isinstance(data, dict) or set(data) - allowed or data.get("version", 1) != 1:
         raise ValueError("Unknown configuration format.")
     if not isinstance(data.get("servers", []), list) or not isinstance(data.get("settings", {}), dict):
@@ -158,7 +205,7 @@ def validate(data, *, private=False):
         if (
             not isinstance(server, dict)
             or not {"name", "url"} <= set(server)
-            or set(server) - {"name", "url", "mumble", "sha256"}
+            or set(server) - set(SERVER_FIELDS)
             or not all(isinstance(v, str) for v in server.values())
         ):
             raise ValueError("Expected name and url, with optional mumble and sha256.")
@@ -190,16 +237,7 @@ def validate(data, *, private=False):
             if private and v:
                 continue
             key, v = "showThreadReplies", not v
-        if (
-            (key not in DEFAULTS and not (private and key in PERSONAL))
-            or type(v) is not type(DEFAULTS.get(key, PERSONAL.get(key)))
-            or (key == "microphone" and v and not re.fullmatch("[0-9a-f]{64}", v))
-            or (key == "streamShare" and not 0 <= v < 1000)
-            or (key in QUBE_ROUTES and not valid_qube_target(v))
-            or (key in CHOICES and v not in CHOICES[key])
-            or (key == "doubleTapReaction" and v and v not in EMOJI)
-            or (key == "quickReactions" and not valid_pins(v))
-        ):
+        if not valid_setting(key, v, private):
             raise ValueError("Unknown or invalid setting: " + str(key))
         clean["settings"][key] = v
     if private:
@@ -273,19 +311,33 @@ def unlink_private(path, *, levels=1):
         pass
 
 
-def read(path, *, private=False):
+def read(path):
     """path is also a file that the person opened, which has no name to open again."""
     if isinstance(path, Opened):
         raw = path.read(256000)
     else:
-        raw = read_regular(path, 256000, private_levels=1 if private else 0)
+        raw = read_regular(path, 256000)
     try:
-        return validate(json.loads(raw.decode("utf-8")), private=private)
+        return validate(json.loads(raw.decode("utf-8")))
     except RecursionError as exc:
         raise ValueError("Configuration is too deeply nested.") from exc
 
 
-def atomic(path, content):
+def read_own(path):
+    """The private settings of one user, and what understood() could not take from them."""
+    raw = read_regular(path, 256000, private_levels=1)
+    try:
+        data, foreign, wrong = understood(json.loads(raw.decode("utf-8")))
+        return validate(data, private=True), foreign, wrong
+    except RecursionError as exc:
+        raise ValueError("Configuration is too deeply nested.") from exc
+
+
+def atomic(path, content, *, lasting=True, aside=""):
+    """Replace a file as a whole. One that is only a cache need not wait until the disk has it.
+
+    With a name in aside, the file that was there stays beside the new one under it, with its rights.
+    """
     private_directory(path.parent, create=True)
     # Keep creation, rename and cleanup relative to the same directory descriptor.
     directory = os.open(path.parent, os.O_DIRECTORY | os.O_PATH | os.O_NOFOLLOW)
@@ -302,9 +354,20 @@ def atomic(path, content):
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(content)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(name, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+                if lasting:
+                    f.flush()
+                    os.fsync(f.fileno())
+            move = partial(os.replace, src_dir_fd=directory, dst_dir_fd=directory)
+            aside = aside if target else ""
+            # The old file stays in its place until the new one is complete.
+            if aside:
+                move(path.name, aside)
+            try:
+                move(name, path.name)
+            except OSError:
+                if aside:
+                    move(aside, path.name)
+                raise
         except BaseException:
             os.unlink(name, dir_fd=directory)
             raise
@@ -322,6 +385,10 @@ class Config:
         ) / "matty-plasma/settings.json"
         self.template = template
         self.warning = ""
+        # What the person's own file holds that this version does not know. It is saved again as it was.
+        self.foreign = {"file": {}, "settings": {}, "servers": {}}
+        # Something else in that file could not be used. It is set aside when another takes its place.
+        self.unusable = False
         self.settings = dict(DEFAULTS, quickReactions=[], **PERSONAL)
         self.account_reactions = {}
         self.account_favorites = {}
@@ -335,11 +402,22 @@ class Config:
         for file in paths:
             # What the last of them, the one that is saved, is laid over.
             self.inherited = self.settings.copy()
+            own = file == self.path
             try:
-                self.load(read(file, private=file == self.path))
+                if own:
+                    data, self.foreign, wrong = read_own(file)
+                    if wrong:
+                        self.unusable = True
+                        self.warning = (
+                            f"Cannot load {', '.join(wrong)} from {file.name}. The default applies."
+                        )
+                else:
+                    data = read(file)
+                self.load(data)
             except FileNotFoundError:
                 continue
             except (OSError, ValueError) as e:
+                self.unusable = own
                 self.warning = f"Cannot load {file.name}. {e}"
         if self.warning:
             self.settings["autoConnect"] = False
@@ -428,6 +506,11 @@ class Config:
         if personal and self.account_favorites:
             data["accountFavorites"] = self.account_favorites
         data = validate(data, private=personal)
+        if personal:
+            for server in data["servers"]:
+                server.update(self.foreign["servers"].get(server["url"], {}))
+            data["settings"].update(self.foreign["settings"])
+            data.update(self.foreign["file"])
         return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
 
     def public(self):
@@ -437,4 +520,5 @@ class Config:
     def save(self):
         data = self._data(not self.template)
         if not self.template:
-            atomic(self.path, data)
+            atomic(self.path, data, aside=self.path.name + ".bad" if self.unusable else "")
+            self.unusable = False

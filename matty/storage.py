@@ -186,7 +186,7 @@ class History:
                 unlink_private(path, levels=3)
                 return
             self._ensure_directory()
-            atomic(path, self._seal(data, context))
+            atomic(path, self._seal(data, context), lasting=False)
         except (OSError, ValueError, RecursionError):
             # A missing optional index must not interrupt chat.
             pass
@@ -365,7 +365,7 @@ class History:
         self._ensure_directory()
         path = self.path(channel)
         try:
-            atomic(path, self._seal(data, self._context(channel)))
+            atomic(path, self._seal(data, self._context(channel)), lasting=False)
         except OSError:
             # A failed rewrite must not leave the old copy of a deleted post available.
             self.remove(channel)
@@ -443,7 +443,7 @@ class History:
                     ):
                         return
                     self._reserve(path, len(sealed))
-                    atomic(path, sealed)
+                    atomic(path, sealed, lasting=False)
             except OSError:
                 # Media is optional even when the message cache remains usable.
                 pass

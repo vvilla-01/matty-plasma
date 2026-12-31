@@ -5,10 +5,11 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
+from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QApplication
 
 from matty import linked_accounts
-from matty.linked_accounts import LATE, NOT_OURS, ODD, SCHEME, begin, deliver, opened, reaches
+from matty.linked_accounts import LATE, NOT_OURS, ODD, SCHEME, begin, deliver, encoded, opened, reaches
 from matty.plugin import Plugin
 
 if __package__:
@@ -151,15 +152,32 @@ class Begin(unittest.TestCase):
             f"{SCHEME}:/gitlab?from=a&a=b",
             f"{SCHEME}:/steam/../hytale?from=a&a=b",
             good + "a=b\n",
-            good + "a=b c",
             good + 'a="b"',
             good + "a=b#c",
-            good + "a=\u00e9",
+            good + "a=\udce9",
             good + "a=" + "b" * 7168,
+            good + "a=" + "\u00e9" * 1200,
+            good + "a=" + "\u00e9" * 100_000,
             f"{SCHEME}:/steam?from=" + "a" * 2049 + "&a=b",
             "https://chat.example.com/steam?from=a&a=b",
         ):
             self.assertIsNone(opened(address), address)
+
+    def test_addresses_as_kdes_opener_writes_them(self):
+        """It writes out spaces and other letters. Every answer is taken as the server's page wrote it."""
+        named = "https://b\u00fccher.example/plugins/ceo.villa.matty/api/v1/{}/callback"
+        for query, back in (
+            (f"error=access_denied&error_description=The%20user%20denied%20you&state={STATE}", BACK),
+            (f"code=a%2Bb%3D%26%25%2520&scope=openid%20hytale%3Aprofile&state={STATE}", BACK),
+            (f"code=a&state={STATE}", named),
+            ("a=%C3%A9%20%E2%82%AC%F0%9F%98%80%C2%85&b=%20", named),
+        ):
+            with self.subTest(query=query, back=back):
+                sent = link("hytale", query, back)
+                shown = QUrl(sent).toString()
+                self.assertNotEqual(shown, sent)
+                self.assertEqual((encoded(shown), encoded(sent)), (sent, sent))
+                self.assertEqual(opened(shown), ("hytale", back.format("hytale"), query))
 
     def test_versions(self):
         for version, least, answer in (
