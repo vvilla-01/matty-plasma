@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QUrl
-from PySide6.QtNetwork import QHostAddress, QNetworkCookie, QNetworkReply, QTcpServer
+from PySide6.QtNetwork import QHostAddress, QNetworkCookie, QNetworkProxy, QNetworkReply, QTcpServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -15,6 +15,7 @@ from matty.client import Client
 from matty.config import Config
 from matty.extras import Extras
 from matty.network import FETCHED_ADDRESS, Transport
+from matty.offline import keep_interface_offline
 from matty.plugin import BASE, Plugin
 from matty.server_json import loads
 from matty.sso_process import SignIn as SignInProcess
@@ -346,6 +347,40 @@ class TransportTests(unittest.TestCase):
         nav.url.return_value = QUrl(SITE + "-other/")
         SignIn.navigation(flow, nav)
         self.assertFalse(flow.callback or flow.tokens)
+
+    def test_the_interface_is_off_the_network_again_after_the_signin_window(self):
+        from matty.sso import QWebEngineView, SignIn
+
+        kind = QNetworkProxy.ProxyType
+        self.addCleanup(QNetworkProxy.setApplicationProxy, QNetworkProxy(kind.NoProxy))
+        # The window without a browser in it.
+        self.enterContext(patch("matty.sso.QWebEngineProfile"))
+        self.enterContext(patch("matty.sso.SignInRequests"))
+        self.enterContext(patch("matty.sso.PrivatePage"))
+        self.enterContext(patch.multiple(SignIn, setPage=Mock(), page=Mock(), load=Mock()))
+        self.enterContext(patch.object(SignIn, "url", return_value=QUrl(SITE)))
+        self.enterContext(patch.object(QWebEngineView, "closeEvent"))
+
+        def way_out():
+            return QNetworkProxy.applicationProxy().type()
+
+        for finished in (True, False):
+            keep_interface_offline()
+            said, before = [], []
+
+            def told(value):
+                said.append(value)
+                before.append(way_out())
+
+            flow = SignIn(SITE, told, told)
+            self.assertEqual(way_out(), kind.NoProxy)
+            if finished:
+                flow.callback, flow.tokens = True, {"sample"}
+                flow.loaded(True)
+            else:
+                flow.close()
+            self.assertEqual(said, ["sample" if finished else "Sign-in cancelled."])
+            self.assertEqual((before, way_out()), ([kind.Socks5Proxy], kind.Socks5Proxy))
 
     def test_signin_requests_allow_only_secure_pages_and_inline_images_or_fonts(self):
         from matty.sso import QWebEngineUrlRequestInfo, SignInRequests

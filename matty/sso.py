@@ -92,8 +92,11 @@ class SignIn(QWebEngineView):
     def __init__(self, base, accept, cancel):
         site_line(base)
         # A checkout runs this browser in the app, where Qt has no way out by default.
+        # That holds again once this window is closed.
+        proxy = QNetworkProxy.applicationProxy()
         QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
         super().__init__()
+        self.proxy = proxy
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle("Matty • GitLab")
         self.resize(800, 760)
@@ -171,6 +174,7 @@ class SignIn(QWebEngineView):
         self.accept = self.cancel = None
         self.tokens.clear()
         self.session.cookieStore().deleteAllCookies()
+        QNetworkProxy.setApplicationProxy(self.proxy)
         if cancel:
             cancel("Sign-in cancelled.")
         super().closeEvent(event)
