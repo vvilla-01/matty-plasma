@@ -9,7 +9,7 @@ from unittest.mock import Mock, call, patch
 from PySide6.QtWidgets import QApplication
 
 from matty import voice_peer
-from matty.voice import Voice, channels_for, takes_bye
+from matty.voice import INVALID, LINE, RATE, STOPPED, Voice, channels_for, takes_bye
 from matty.voice_peer import check_answer, voice_offer
 
 
@@ -30,6 +30,29 @@ class FakeAPI:
 
     def request(self, method, path, callback, body):
         self.calls.append((path.split("/")[-1], body, callback))
+
+
+class Printed:
+    """A worker that has printed these bytes, as QProcess hands them over."""
+
+    def __init__(self, *lines):
+        self.data = b"".join(lines)
+
+    def bytesAvailable(self):
+        return len(self.data)
+
+    def canReadLine(self):
+        return b"\n" in self.data
+
+    def readLine(self, limit):
+        end = min(self.data.index(b"\n") + 1, limit)
+        line, self.data = self.data[:end], self.data[end:]
+        return line
+
+    def kill(self):
+        pass
+
+    waitForFinished = deleteLater = lambda *_: None
 
 
 class VoiceTests(unittest.TestCase):
@@ -225,6 +248,72 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(self.voice._recover.isActive())
         self.voice.leave()
         self.assertFalse(self.voice._recover.isActive())
+
+    def printed(self, *lines):
+        self.voice._worker = worker = Printed(*lines)
+        self.voice._read(worker)
+        return worker
+
+    def test_each_worker_makes_one_offer(self):
+        v = self.voice
+        offer = json.dumps({"offer": "v=0\r\ns=-\r\n"}).encode() + b"\n"
+        for _ in range(2):
+            v.join(2)
+            self.printed(offer)
+            op, body, _ = self.api.calls[-1]
+            self.assertEqual((op, body["sdp"]), ("join", "v=0\r\ns=-\r\n"))
+            v._retry("Lost the voice connection.")
+            worker = self.printed(offer)  # Another worker makes its own.
+            self.assertEqual((len(self.api.calls), v.active), (2, True))
+            worker.data = offer
+            v._read(worker)
+            self.assertEqual((len(self.api.calls), v.active, v.status), (2, False, INVALID))
+            self.api.calls.clear()
+
+    def test_an_offer_is_a_session_description(self):
+        for offer in (None, ["v=0\r\n"], "", "v=1\r\n", "v=0\r\n\u00e9", "v=0\r\n" + "a" * 65536):
+            with self.subTest(offer=str(offer)[:20]):
+                self.voice.join(2)
+                self.printed(json.dumps({"offer": offer}).encode() + b"\n")
+                self.assertEqual((self.voice.active, self.voice.status), (False, INVALID))
+        self.assertEqual(self.api.calls, [])
+
+    def test_lines_have_a_longest_length(self):
+        # The longest signal that the worker passes on.
+        self.join()
+        longest = json.dumps({"signal": "\U0001f600" * 8192}).encode() + b"\n"
+        worker = self.printed(longest, b'{"signal":"unfinished')
+        self.assertTrue(self.voice.connected)
+        self.assertEqual(worker.data, b'{"signal":"unfinished')
+        self.printed(b'{"signal":"' + b"a" * LINE)  # No end yet.
+        self.assertEqual((self.voice.active, self.voice.status), (False, INVALID))
+        self.join()
+        self.printed(b'{"signal":"' + b"a" * LINE + b'"}\n')
+        self.assertEqual((self.voice.active, self.voice.status), (False, INVALID))
+
+    def test_messages_in_a_second_are_counted(self):
+        self.join()
+        line = json.dumps({"signal": json.dumps({"talking": [15]})}).encode() + b"\n"
+        with patch("matty.voice.time.monotonic", return_value=100.0) as clock:
+            self.printed(line * RATE)
+            self.assertTrue(self.voice.connected)
+            clock.return_value += 1
+            self.printed(line * RATE)
+            self.assertTrue(self.voice.connected)
+            left = self.printed(line * 3)
+        self.assertEqual((self.voice.active, self.voice.status), (False, INVALID))
+        self.assertEqual(left.data, line * 2)
+
+    def test_error_of_the_worker_is_a_short_text(self):
+        for error, status in (
+            ("Voice needs an IPv4 network connection.", "Voice needs an IPv4 network connection."),
+            ("a" * 5000, "a" * 512),
+            ({"a": 1}, STOPPED),
+            (None, STOPPED),
+        ):
+            self.voice.join(2)
+            self.printed(json.dumps({"error": error}).encode() + b"\n")
+            self.assertEqual((self.voice.active, self.voice.status), (False, status))
 
     def test_ice_filters(self):
         audio = "m=audio 0 UDP/TLS/RTP/SAVPF 111\r\n"

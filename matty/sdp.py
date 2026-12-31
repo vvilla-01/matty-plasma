@@ -7,6 +7,18 @@ import re
 _LINE = re.compile(r"s=[^\x00-\x1f\x7f]*|[a-z]=[^\s\x00-\x1f\x7f][^\x00-\x1f\x7f]*")
 
 
+def checked_offer(text):
+    """An offer from a helper, which the application passes on to a server. ValueError for anything else."""
+    if (
+        not isinstance(text, str)
+        or not text.isascii()
+        or len(text) > 65536
+        or not re.match(r"v=0\r?\n", text)
+    ):
+        raise ValueError("Invalid offer")
+    return text
+
+
 def answer_lines(text):
     """Split an answer into lines that mean what they look like. ValueError for any other."""
     if not isinstance(text, str) or len(text) > 65536:

@@ -3,7 +3,6 @@
 import json
 import mmap
 import os
-import re
 import socket
 import subprocess
 from array import array
@@ -16,6 +15,7 @@ from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 
 from .decoder import helper, start
 from .raw_video import PLANES, rows, unpack
+from .sdp import checked_offer
 
 # GStreamer only carries sound in this one fixed format from here to the output.
 SAMPLES = "audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved"
@@ -303,14 +303,7 @@ class LivePeer(Peer):
         elif op == "frame":
             self.frame(self._picture(message))
         elif op == "offer":
-            text = message["sdp"]
-            if (
-                not isinstance(text, str)
-                or not text.isascii()
-                or len(text) > 65536
-                or not re.match(r"v=0\r?\n", text)
-            ):
-                raise ValueError("Invalid offer")
+            text = checked_offer(message["sdp"])
             self._first(op)
             self.event("offer", text)
         elif op == "media":
