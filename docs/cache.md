@@ -19,7 +19,7 @@ Matty discards these pages on disconnect, account or team changes, and invalidat
 | Recent display names and picture versions | 2,000 people, up to 4 MiB |
 | Matty Plugin board and banner directories | Up to 4 MiB each |
 
-Matty encrypts each file with AES-GCM using the wallet-backed key. The server, user and content type are authenticated with each file. Chat snapshots and image variants also belong to a specific conversation. An unrecognized or unreadable cache entry is a cache miss. The first open after upgrading from 0.9 refreshes the old chat format from the server.
+Matty encrypts each file with AES-GCM using the wallet-backed key. The server, user and content type are authenticated with each file. Chat snapshots and image variants also belong to a specific conversation. An unrecognized or unreadable cache entry is a cache miss. Matty does not wait for the disk when it writes these files, so a power cut can leave one incomplete. It then counts as missing too. The first open after upgrading from 0.9 refreshes the old chat format from the server.
 
 Opening a conversation shows its saved messages while Matty checks for changes. The server supplies the update time for the next check. Edits and deletions update the saved conversation. A new message in a conversation that is not open leaves the saved ones in place, and joins them when you open it. Until it has come, the conversation stays unread. A full change page triggers a fresh read to avoid a gap. Loading older pages extends the saved window. Switching between inline and collapsed replies requires a matching snapshot. The application still needs an authenticated session to open a workspace.
 

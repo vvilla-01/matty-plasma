@@ -333,8 +333,8 @@ def read_own(path):
         raise ValueError("Configuration is too deeply nested.") from exc
 
 
-def atomic(path, content, *, aside=""):
-    """Replace a file as a whole.
+def atomic(path, content, *, lasting=True, aside=""):
+    """Replace a file as a whole. One that is only a cache need not wait until the disk has it.
 
     With a name in aside, the file that was there stays beside the new one under it, with its rights.
     """
@@ -354,8 +354,9 @@ def atomic(path, content, *, aside=""):
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(content)
-                f.flush()
-                os.fsync(f.fileno())
+                if lasting:
+                    f.flush()
+                    os.fsync(f.fileno())
             move = partial(os.replace, src_dir_fd=directory, dst_dir_fd=directory)
             aside = aside if target else ""
             # The old file stays in its place until the new one is complete.
