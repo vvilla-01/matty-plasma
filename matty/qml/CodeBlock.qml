@@ -32,7 +32,8 @@ Rectangle {
             Layout.preferredWidth: 0
             Layout.preferredHeight: Math.ceil(contentHeight)
             color: "#deebf8"
-            readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
+            // It has a width only after its text. Broken for none, each letter would be a line.
+            readOnly: true; selectByMouse: true; wrapMode: width>0 ? TextEdit.Wrap : TextEdit.NoWrap
             textFormat: TextEdit.PlainText; text: block.code
             font.family: "monospace"; font.pixelSize: Math.round(14*ui.scale)
             Highlight.SyntaxHighlighter {

@@ -136,3 +136,24 @@ class Window(unittest.TestCase):
                 self.assertIs(len(colors) > 1, colored)
 
         self.run_window(check)
+
+    def test_a_text_without_a_width_is_one_line(self):
+        def check():
+            word = "a" * 300
+            for test, fields in (
+                ('item.objectName==="postText-long"', dict(message=word)),
+                (f'item.text==="{word}"', dict(message=f"```\n{word}\n```")),
+                (f'item.html?.includes("{word}")', dict(props=dict(attachments=[dict(text=word)]))),
+                (f'item.text==="{word}"', dict(props=dict(attachments=[dict(title=word)]))),
+            ):
+                item = self.newest(test, **fields)
+                width = item.property("width")
+                lines = item.property("contentHeight")
+                item.setProperty("width", 0)
+                line = item.property("contentHeight")
+                self.assertLess(line, 60)
+                self.assertGreater(lines, 1.5 * line)
+                item.setProperty("width", width)
+                self.assertEqual(item.property("contentHeight"), lines)
+
+        self.run_window(check)
