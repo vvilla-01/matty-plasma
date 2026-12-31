@@ -402,7 +402,7 @@ Uploads show progress with a picture or video frame when supported. Select a pen
 
 For up to twelve recently opened channels, Matty keeps the membership list in workspace memory and refreshes it when you return. In the admin session list, Matty appears as **Android · Matty** and **Linux · Matty**, next to devices such as **Windows 10 · Chrome**. The Android app uses the same labels. A GitLab sign-in from Matty Plasma 0.43.0 or Matty for Android 0.1.45 and older shows as Chrome until that person signs in again.
 
-Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
+Type an emoji shortcode such as `:rocket:` to see the icon in the composer. The original shortcode goes to Mattermost. Fenced code uses KDE syntax highlighting and has a copy action. Of the lists in a message, the first 2,000 items show as a list and the rest as text. Paste a screenshot or files to review the destination before upload. Sending the message is a separate step.
 
 From Dolphin choose **Share with Matty…** for up to ten local files. Select a server and conversation, review the destination and add the files to an unsent draft. Other applications can use `matty-plasma --share /absolute/file` or `matty-plasma --share-text "Message"`. Arguments can appear in process lists and shell history. Use the composer for private text.
 

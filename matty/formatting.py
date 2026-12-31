@@ -37,15 +37,26 @@ def status_text(user):
 # The time for a table grows with the square of its rows, so a short message
 # could keep the window busy for minutes. People read far smaller ones in a chat.
 MAX_CELLS = 1000
+# A message shows this many items of its lists as a list, and the rest as text.
+MAX_ITEMS = 2000
+# Lists in each other on one line, as in "- - 1. item". A line with more of them is text.
+MAX_NESTED = 20
 MAX_TEXT = 16384  # As in a Mattermost post.
 _TABLE = re.compile(r"(?m)^(?=[^\n]*-)[ \t\v\f>*+\d.)|:-]*\|[ \t\v\f|:-]*$")
+# The marks of the items that begin on a line, unless it is a line across the text, like "- - -".
+_ITEMS = re.compile(
+    r"(?m)^[ \t>]*+(?!(?:(?:-[ \t]*+){3,}+|(?:\*[ \t]*+){3,}+)$)"
+    r"(?:(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t]|$)[ \t>]*+)+"
+)
+_ITEM = re.compile(r"[-+*.)]")
 
 
 class Tables:
-    """How much of the tables in one post is shown as a table. The rest stays text."""
+    """How much of the tables and lists in one post is shown as such. The rest stays text."""
 
     def __init__(self):
         self.cells = MAX_CELLS
+        self.items = MAX_ITEMS
 
     def check(self, match):
         if self.cells >= 0:
@@ -55,8 +66,17 @@ class Tables:
         # Without this line under the titles, the rest is no table.
         return match[0] if self.cells >= 0 else match[0].replace("|", "\\|")
 
+    def count(self, match):
+        items = len(_ITEM.findall(match[0]))
+        if items <= MAX_NESTED:
+            self.items -= items
+            if self.items >= 0:
+                return match[0]
+        # Behind a mark that is no mark, the others on the line are none either.
+        return _ITEM.sub(r"\\\g<0>", match[0], count=1)
+
     def limit(self, text):
-        text = re.sub("\r\n?", "\n", text)
+        text = _ITEMS.sub(self.count, re.sub("\r\n?", "\n", text))
         return _TABLE.sub(self.check, text) if "|" in text else text
 
 

@@ -12,6 +12,7 @@ from matty.formatting import (
     _DRAWN,
     _KEY,
     _MARK,
+    MAX_ITEMS,
     MAX_TEXT,
     Tables,
     card_parts,
@@ -89,6 +90,34 @@ class StrangePosts(unittest.TestCase):
         limit.cells = -1
         self.assertEqual(limit.limit("a|b\n-|-\nc|d"), "a|b\n-\\|-\nc|d")
         self.assertEqual(limit.limit("a - b | c"), "a - b | c")
+
+    def test_a_long_list_ends_as_text(self):
+        for item in ("- a\n", "1. a\n", "2) a\n", "- a\n\n", "> - a\n", "-\ta\r\n"):
+            items = MAX_ITEMS + 200
+            html = markdown(item * items + "- **last**")
+            self.assertEqual(html.count("<li"), MAX_ITEMS, item)
+            self.assertIn("- <span", html[html.rindex("<li") :], item)
+            self.assertIn("font-weight", html, item)
+            self.assertLessEqual(card_words(item * items).count("<li"), MAX_ITEMS, item)
+
+    def test_a_list_in_a_list_in_a_list(self):
+        self.assertEqual(markdown("- - 1. a\n- b").count("<li"), 4)
+        self.assertEqual(markdown("- + * " * 5 + "a").count("<li"), 15)
+        self.assertLess(markdown("- + a\n" * 2500).count("<li"), MAX_ITEMS)
+        for text in ("- + " * 4000, "1. 1) " * 2700 + "a", "- > " * 4000, "> - + " * 2700):
+            html = markdown("- first\n\n" + text)
+            self.assertEqual(html.count("<li"), 1, text[:9])
+            self.assertLess(len(html), 3 * MAX_TEXT, text[:9])
+        for rule in ("- " * 40, "* " * 40, "***", "- - -"):
+            self.assertIn("<hr", markdown("a\n\n" + rule), rule)
+
+    def test_several_lists_share_one_limit(self):
+        text = "- a\n" * 900 + "\n```\n" + "- b\n" * 900 + "```\n"
+        parts = decorate(dict(id="p", message=text * 2 + "- c\n" * 900), {}, set())["parts"]
+        self.assertEqual(sum(part.get("html", "").count("<li") for part in parts), MAX_ITEMS)
+        self.assertEqual(parts[1]["code"], ("- b\n" * 900).strip())
+        cards = attachments(*[dict(text="- a\n" * 900)] * 4)
+        self.assertEqual(sum(card_words(card["text"]).count("<li") for card in cards), MAX_ITEMS)
 
     def test_the_first_character_is_read_as_any_other(self):
         for first in ("\ufeff", "\ufffe", "\ufffe\u2d00\u2000", "\ud800", "\udc00"):
