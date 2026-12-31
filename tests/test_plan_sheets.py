@@ -90,8 +90,12 @@ class Sheets(unittest.TestCase):
         return item.objectName() if item else ""
 
     def on(self, name):
+        def there():
+            # For a moment after a sheet closes it can be on the calendar's old place, which is hidden by then.
+            return self.focus() == name and self.win.activeFocusItem().isVisible()
+
         try:
-            self.settle(lambda: self.focus() == name, 1.5)
+            self.settle(there, 1.5)
         except AssertionError:
             self.fail(f"Expected focus on {name}, and it is on {self.focus()}")
         self.shows(name)
