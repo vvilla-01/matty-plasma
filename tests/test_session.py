@@ -1706,17 +1706,47 @@ class SessionTests(unittest.TestCase):
         )
 
         def failing(post, *args, **options):
-            if post.get("message") == "text b":
-                raise TypeError
+            if post.get("message") in ("text b", "Pending"):
+                raise IndexError
             return decorate(post, *args, **options)
 
         with patch("matty.client.decorate", failing):
             self.login()
+            self.client.outbox.add("town", "", "iris", "Pending", [], 2000000)
+            self.client._render()
         posts = self.client.posts
-        self.assertEqual([row["id"] for row in posts], ["a", "b", "c"])
+        self.assertEqual([row["id"] for row in posts[:3]], ["a", "b", "c"])
         self.assertEqual(posts[0]["attachments"][0]["fields"], [])
-        self.assertIn("cannot be shown", posts[1]["body"])
+        self.assertIn("text b", posts[1]["body"])
         self.assertIn("text c", posts[2]["body"])
+        self.assertIn("Pending", posts[3]["body"])
+        self.assertTrue(posts[3]["localOnly"])
+        # Another message with these words is read as usual.
+        self.assertNotIn("text b", self.client._html)
+
+    def test_a_message_with_other_than_text_leaves_the_others(self):
+        rows = self.server.messages = {}
+        for number, fields in enumerate(
+            (
+                dict(message=["x"]),
+                dict(message={"x": 1}),
+                dict(user_id=["x"]),
+                dict(user_id="iris", root_id="p2"),
+                dict(),
+            )
+        ):
+            pid = f"p{number}"
+            rows[pid] = dict(HELLO, id=pid, message=f"text {pid}", create_at=number + 1) | fields
+        self.login()
+        for pid, writer in (("p5", ["x"]), ("p6", "otto")):
+            row = dict(HELLO, id=pid, message=f"text {pid}", create_at=9, user_id=writer)
+            self.client.receive("posted", {"post": row})
+        posts = self.client.posts
+        self.assertEqual([row["id"] for row in posts], [*rows, "p5", "p6"])
+        for row in posts[:2]:
+            self.assertIn("cannot be shown", row["body"])
+        for row in posts[2:]:
+            self.assertIn("text " + row["id"], row["body"])
 
     def test_member_pages_update_author_and_outbox_without_reformatting(self):
         self.login()

@@ -1037,12 +1037,6 @@ def _attachments(value):
     return result
 
 
-def unreadable(post):
-    """What remains of a post with content that Matty cannot show."""
-    kept = ("id", "user_id", "channel_id", "root_id", "create_at", "update_at")
-    return {key: post[key] for key in kept if key in post} | {"message": "*This message cannot be shown.*"}
-
-
 def decorate_people(row, users):
     """Project the current directory onto a fresh row or shallow copy of a displayed row."""
     user = users.get(row.get("user_id"))
@@ -1059,6 +1053,20 @@ def decorate_people(row, users):
             dict(group, users=[display(users.get(uid, {})) for uid in group["ids"]])
             for group in row["reacts"]
         ]
+
+
+def plain_row(post, users, saved):
+    """The row of a post with content that Matty cannot show: its words as they were written, if it has any."""
+    row = {key: post[key] for key in ("id", "create_at", "update_at") if key in post}
+    for key in ("user_id", "channel_id", "root_id"):
+        row[key] = post[key] if isinstance(post.get(key), str) else ""
+    row = decorate(row | {"message": "*This message cannot be shown.*"}, users, saved)
+    text = post.get("message")
+    if isinstance(text, str) and text.strip():
+        row["message"] = text
+        row["body"] = f'<p style="white-space: pre-wrap;">{html.escape(text[:MAX_TEXT])}</p>'
+        row["parts"] = [{"html": row["body"]}]
+    return row
 
 
 def decorate(post, users, saved, body=None, custom=None, *, link_previews=True, own_words=None):

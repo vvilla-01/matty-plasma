@@ -40,7 +40,7 @@ from .formatting import (
     inline_markdown,
     is_link,
     message_links,
-    unreadable,
+    plain_row,
     words,
 )
 from .media import filename
@@ -80,6 +80,8 @@ LIST = "QVariantList"
 PLAYERS = {"VacuumTube": vacuumtube, "OpenTubeX": opentubex, "FreeTube": freetube, "Spotify": spotify}
 PRESENCE = ("online", "away", "dnd", "offline")
 THREAD_FIELDS = ("id", "root_id", "channel_id", "user_id", "create_at", "update_at", "message")
+# What stands above a reply when it is not known what it answers.
+NOT_FOUND = {"replyWriter": "", "replyWords": "", "quotedPost": "", "ownWords": None}
 
 
 def prop(key, t, signal):
@@ -2193,7 +2195,9 @@ class Client(QObject):
 
     def _fetchUsers(self, ids, *, refresh=False):
         want = [
-            i for i in set(ids) if i and i not in self._requestedUsers and (refresh or i not in self.users)
+            i
+            for i in set(filter(conv.valid_id, ids))
+            if i not in self._requestedUsers and (refresh or i not in self.users)
         ]
         if not want or self._demo:
             return
@@ -2941,13 +2945,21 @@ class Client(QObject):
             quoted, certain, words, below = self.raw.get(root) or self._context.get(root), True, "", None
         if not quoted or quoted.get("delete_at") or quoted.get("channel_id") != self._channelId:
             # The words of a quote stay in the message if nobody here wrote them.
-            return {"replyWriter": "", "replyWords": "", "quotedPost": "", "ownWords": None}
+            return NOT_FOUND
+        writer = quoted.get("user_id")
         return {
-            "replyWriter": quoted.get("user_id") or "" if certain else "",
+            "replyWriter": writer if certain and isinstance(writer, str) else "",
             "replyWords": excerpt(words or said(quoted)),
             "quotedPost": quoted["id"] if words else "",
             "ownWords": below,
         }
+
+    def _drawn(self, post, body=None, **options):
+        """A post as a row, and whether that is all of it. One strange post must not hide the others."""
+        try:
+            return decorate(post, self.users, self.flagged, body, self._custom, **options), True
+        except Exception:
+            return plain_row(post, self.users, self.flagged), False
 
     def _name_thread(self, row):
         """Add the current names and faces of the people in the thread of a row."""
@@ -2977,8 +2989,12 @@ class Client(QObject):
         self._quotes.read({**self._context, **self.raw}.values())
         divider = False
         for p in items:
-            text = p.get("message") or ""
-            answered = self._answered(p)
+            text = said(p)
+            try:
+                answered = self._answered(p)
+            except Exception:
+                # The words above a reply come from another post, and must not hide this one.
+                answered = NOT_FOUND
             cached = prior.get(p["id"])
             if (
                 cached is not None
@@ -2993,19 +3009,10 @@ class Client(QObject):
                     row.update(answered)
                     self._name_thread(row)
             else:
-                try:
-                    row = decorate(
-                        p,
-                        self.users,
-                        self.flagged,
-                        self._html.get(text),
-                        self._custom,
-                        link_previews=previews,
-                        own_words=answered.get("ownWords"),
-                    )
-                except (AttributeError, KeyError, TypeError, ValueError):
-                    # One strange post must not hide all the others.
-                    row = decorate(unreadable(p), self.users, self.flagged, custom=self._custom)
+                row, whole = self._drawn(
+                    p, self._html.get(text), link_previews=previews, own_words=answered.get("ownWords")
+                )
+                if not whole:
                     text = ""
                 row["localOnly"] = False
                 if row.get("clip") or row.get("plan"):
@@ -3032,7 +3039,7 @@ class Client(QObject):
         # Local rows are presentation only. They never enter raw, the cache,
         # pagination cursors, or read receipts.
         for item in self.outbox.rows(self._channelId, self._rootId):
-            row = decorate(item.post(), self.users, self.flagged, custom=self._custom, link_previews=False)
+            row, _ = self._drawn(item.post(), link_previews=False)
             row.update(localOnly=True, sendError=item.error, inlineGifs=[], grouped=False, newDivider=False)
             out.append(row)
         if self._posts != out:

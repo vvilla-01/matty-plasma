@@ -20,6 +20,7 @@ from matty.formatting import (
     inline_markdown,
     markdown,
     one_line,
+    plain_row,
 )
 from matty.server_json import LEVELS, loads
 
@@ -137,6 +138,19 @@ class StrangePosts(unittest.TestCase):
                 shown = str(read(text))
                 self.assertIn("first", shown, text)
                 self.assertNotIn(_KEY, shown, text)
+
+    def test_a_message_that_fails_is_shown_as_it_was_written(self):
+        text = "*a* < b\n\n  <b>c</b>"
+        row = plain_row(dict(id="p", user_id="u", message=text, props=7, metadata=5), {}, {"p"})
+        self.assertEqual((row["message"], row["saved"]), (text, True))
+        [part] = row["parts"]
+        self.assertIn("*a* &lt; b\n\n  &lt;b&gt;c", part["html"])
+        for message in ("", None, 5):
+            row = plain_row(dict(id="p", message=message), {}, set())
+            self.assertIn("cannot be shown", row["parts"][0]["html"])
+        row = plain_row(dict(id="p", message="a", user_id=["u"], channel_id={}, root_id=5), {}, set())
+        self.assertEqual((row["user_id"], row["channel_id"], row["root_id"]), ("", "", ""))
+        self.assertIn("a", row["parts"][0]["html"])
 
     def test_long_and_repeated_marks_are_quick(self):
         for text in ("[" * 60000, "![" * 30000, "[a](" * 20000, ":" * 60000, "`" * 60000, "* " * 30000):
