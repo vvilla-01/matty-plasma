@@ -27,6 +27,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - When a web server in front of Mattermost refuses requests for a while, Matty stays signed in and keeps saved and unsent messages.
 - What you read on another device or in the browser is read here at once, also on a server in the background.
 - With encrypted recent messages on, a conversation with new messages opens with the saved ones at once, and the new ones follow.
+- Matty reads settings that a newer version has added something to, and leaves the addition in the file. A settings file that it cannot read is kept as `settings.json.bad` beside the new one. See [going back to an older version](updates.md#go-back-to-an-older-version).
 
 ## Changes in 0.45.0
 
