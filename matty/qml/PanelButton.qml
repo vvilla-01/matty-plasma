@@ -10,11 +10,18 @@ QQC.Button {
     readonly property bool mediaFace: mediaAction && client.bigscreen
     // Also draw the button on the desktop, where the native one hardly shows that it is chosen.
     property bool drawn: false
+    // The one thing to do here. On TV only the focus fills a button, and this one is tinted.
+    property bool filled: false
+    // Of words that are drawn without a face, where the button is not what matters.
+    property color words: ui.fg
+    readonly property bool full: filled && !client.bigscreen
     readonly property bool face: drawn || client.bigscreen
     readonly property bool quiet: flat && !highlighted && !client.bigscreen
     readonly property bool nativeKeys: true
     readonly property bool lit: down || (activeFocus && client.bigscreen)
-    readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : highlighted ? ui.accent : ui.fg
+    readonly property color ink: lit ? ui.dark ? "#07182a" : "white" :
+                                 full ? ui.accent.hslLightness > .56 ? "#09172a" : "white" :
+                                 highlighted ? ui.accent : quiet ? words : ui.fg
     font.pixelSize: (mediaFace ? 18 : client.bigscreen ? 16 : 14) * ui.scale
     implicitHeight: Math.max((mediaFace ? 50 : client.bigscreen ? 43 : 34) * ui.scale, implicitContentHeight + 10)
     focusPolicy: Qt.StrongFocus
@@ -34,7 +41,8 @@ QQC.Button {
         anchors.fill: parent
         visible: control.face
         radius: client.bigscreen ? control.mediaFace ? 11*ui.scale : height/2 : 6*ui.scale
-        color: control.lit ? ui.accent : control.quiet ? (control.hovered ? ui.subtle : "transparent") : control.mediaFace || (control.drawn && control.highlighted) ?
+        color: control.lit || control.full ? control.full && control.hovered ? Qt.lighter(ui.accent, 1.08) : ui.accent :
+               control.quiet ? (control.hovered ? ui.subtle : "transparent") : control.mediaFace || (control.drawn && control.highlighted) ?
             (control.highlighted ? Qt.tint(ui.panel,ui.tint) : ui.subtle) : control.hovered ? ui.subtle : ui.panel
         border.color: control.lit || (control.drawn && control.visualFocus) ? ui.fg :
                       control.highlighted ? ui.accent : control.quiet ? "transparent" : ui.line
@@ -52,7 +60,7 @@ QQC.Button {
                 visible: !!control.icon.name
                 Layout.preferredHeight: Math.round((control.mediaFace ? 30 : 20)*ui.scale)
                 Layout.preferredWidth: Layout.preferredHeight
-                ink: control.lit ? control.ink : ui.accent
+                ink: control.lit || control.full ? control.ink : ui.accent
             }
             QQC.Label {
                 visible: !!control.text

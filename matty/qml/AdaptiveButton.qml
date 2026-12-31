@@ -7,6 +7,8 @@ Loader {
     property string glyph
     property string about  // For a screen reader.
     property bool primary: false
+    // Filled on the desktop, where the native button hardly shows that it is the way on.
+    property bool filled: false
     property Item tvUp: null
     property Item tvDown: null
     property Item tvLeft: null
@@ -15,7 +17,7 @@ Loader {
     function takeFocus() { if (item) item.forceActiveFocus(Qt.TabFocusReason) }
     function loadStyle() {
         if (client.bigscreen) source = "TvButton.qml"
-        else sourceComponent = standard
+        else sourceComponent = filled ? full : standard
     }
     onStatusChanged: if (status === Loader.Error) sourceComponent = standard
     Component.onCompleted: loadStyle()
@@ -39,6 +41,18 @@ Loader {
             highlighted: holder.primary
             implicitHeight: client.bigscreen ? Math.round(44 * ui.scale) : 36
             font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
+            onClicked: holder.triggered()
+        }
+    }
+    Component {
+        id: full
+        PanelButton {
+            objectName: holder.objectName ? holder.objectName + "Button" : ""
+            text: holder.title
+            Accessible.description: holder.about
+            filled: true
+            drawn: true
+            implicitHeight: 36
             onClicked: holder.triggered()
         }
     }

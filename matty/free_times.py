@@ -16,8 +16,10 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 REST = 300  # Milliseconds a time has to stay chosen before the server is asked about it.
 AGAIN = 300  # Seconds before an open page asks again only because time has passed.
 SOMEBODY = "Somebody"
-NOBODY = "Add your work hours to see when everyone’s free."
+NOBODY = "Nobody has added their free times yet."
 NEVER = "No time in the next two weeks suits enough people."
+NOT_COUNTED = "You’re not counted yet."
+COUNTED = "Saved. You’re counted now."
 
 
 def _map(value):
@@ -58,6 +60,24 @@ def clock(hour, minute):
 
 def say_day(day, form="ddd d MMM"):
     return QLocale().toString(QDate(day.year, day.month, day.day), form)
+
+
+def short_days():
+    """The names of the days from Sunday on, short enough to stand over a column.
+
+    Some languages' short names are the whole word. In Latin letters its first three do, and any other script
+    has one letter for each.
+    """
+
+    def names(form):
+        return [QLocale().standaloneDayName(day or 7, form) for day in range(7)]
+
+    short = names(QLocale.ShortFormat)
+    if max(map(len, short)) <= 5:
+        return short
+    cut = [name[:3] for name in short]
+    latin = re.fullmatch("[A-Za-z\u00c0-\u024f.]+", "".join(cut)) and len(set(cut)) == 7
+    return cut if latin else names(QLocale.NarrowFormat)
 
 
 def at(ms, zone):
@@ -202,18 +222,17 @@ def note(people, days, me):
     if len(people) == 1:
         ((who, name),) = people.items()
         if who == me:
-            return "Only you have added your hours so far."
-        return f"Only {name} has added their hours so far."
+            return "Only you have added your free times so far."
+        return f"Only {name} has added free times so far."
     return "" if any(day["best"] for day in days) else NEVER
 
 
-def counting(people, me):
-    """Who everyone is, from two people on."""
+def counting(people, days, me):
+    """What the times on the days are, and who everyone is, from two people on."""
     if len(people) < 2:
         return ""
-    if len(people) > 3:
-        return f"Counting {len(people)} people"
-    return f"Counting {joined(names(people, people, me))}"
+    who = f"{len(people)} people" if len(people) > 3 else joined(names(people, people, me))
+    return ("The best time each day for " if any(day["best"] for day in days) else "Added so far: ") + who
 
 
 def state(best):
@@ -294,6 +313,7 @@ class FreeTimes(QObject):
         self._read_at = 0
         self._day = None  # Chosen by the reader. Otherwise the server's pick shows.
         self._entered = None  # What /me/hours last said, until the free times say it too.
+        self._thanked = False  # The reader has just been counted for the first time.
         self._zone = None
         self._quiet()
 
@@ -387,13 +407,23 @@ class FreeTimes(QObject):
             self._day = None
         self.changed.emit()
 
-    def heard_hours(self, entered):
+    def heard_hours(self, entered, first=False):
         """What the reader just saved or removed. It counts before the next answer says so."""
-        self._entered = entered
+        self._entered, self._thanked = entered, first
         self.changed.emit()
+
+    def left(self):
+        """Nobody looks any more, and the next time there is nothing new to say of the reader."""
+        if self._thanked:
+            self._thanked = False
+            self.changed.emit()
 
     def _me(self):
         return self.plugin.api.my_id
+
+    def _behind(self):
+        """The last answer is older than what the reader just saved or removed."""
+        return self._entered is not None and self._entered != (self._me() in self._data["people"])
 
     def _said(self):
         return self._data["people"], self._me(), self._zone
@@ -406,23 +436,46 @@ class FreeTimes(QObject):
 
     @Property(bool, notify=changed)
     def mine(self):
-        """Whether the reader has entered their hours."""
+        """Whether the reader has said when they are free."""
         if self._entered is not None:
             return self._entered
         return self._data is not None and self._me() in self._data["people"]
 
     @Property(str, notify=changed)
+    def asks(self):
+        """Over the button that asks a reader who is not counted for their free times."""
+        if not self._data or self.mine:
+            return ""
+        others = {uid: who for uid, who in self._data["people"].items() if uid != self._me()}
+        return NOT_COUNTED if len(others) > 1 else note(others, [], self._me())
+
+    @Property(str, notify=changed)
+    def thanks(self):
+        return COUNTED if self._thanked else ""
+
+    @Property(bool, notify=changed)
+    def calendar(self):
+        """Whether any of the days has a time that suits enough people."""
+        return self._data is not None and not note(self._data["people"], self._data["days"], self._me())
+
+    @Property(str, notify=changed)
     def note(self):
-        return note(self._data["people"], self._data["days"], self._me()) if self._data else ""
+        """What stands in place of the calendar, unless the question to the reader says it."""
+        if not self._data or self._behind() or (len(self._data["people"]) < 2 and not self.mine):
+            return ""
+        return note(self._data["people"], self._data["days"], self._me())
 
     @Property(str, notify=changed)
     def counting(self):
-        return counting(self._data["people"], self._me()) if self._data else ""
+        if not self._data or (self._behind() and not self.calendar):
+            return ""
+        return counting(self._data["people"], self._data["days"], self._me())
 
     @Property("QVariantList", notify=changed)
-    def letters(self):
+    def weekdays(self):
         days = self._data["days"][:7] if self._data else []
-        return [QLocale().standaloneDayName(day["date"].isoweekday(), QLocale.NarrowFormat) for day in days]
+        names = short_days()
+        return [names[day["date"].isoweekday() % 7] for day in days]
 
     @Property("QVariantList", notify=changed)
     def days(self):

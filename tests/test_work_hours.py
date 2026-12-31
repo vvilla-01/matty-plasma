@@ -1,7 +1,6 @@
-"""The reader's own work hours and holidays: the form, and what goes to the server."""
+"""When the reader is free and on holiday: the form, and what goes to the server."""
 
 import unittest
-from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import available_timezones
@@ -11,15 +10,18 @@ from PySide6.QtWidgets import QApplication
 
 from matty import work_hours
 from matty.free_times import zone_info
+from matty.free_week import NEVER
 from matty.plugin import PLANS, Plugin
 from matty.work_hours import (
     NO_DAY,
+    NO_TIME,
     RENAMED,
-    another,
+    TOO_MANY,
+    begin,
     body,
-    complete,
     differs,
     find,
+    needs,
     next_day,
     place,
     say_days,
@@ -88,7 +90,7 @@ class Form(unittest.TestCase):
         form = tidy(old)
         self.assertEqual((form["zone"], form["off"][2]["zone"]), ("Asia/Kolkata", "Europe/Kyiv"))
 
-    def test_a_shift_that_ends_on_the_day_after(self):
+    def test_times_that_end_on_the_day_after(self):
         for start, end, after in (
             ("09:00", "17:00", False),
             ("22:00", "06:00", True),
@@ -130,7 +132,7 @@ class Form(unittest.TestCase):
         self.assertEqual(body(self.saved), sent)
 
     def test_only_a_change_can_be_saved(self):
-        form = deepcopy(self.saved)
+        form = begin(self.saved, "UTC")
         self.assertFalse(differs(form, self.saved))
         form["off"].reverse()  # The server puts them in order.
         form["off"][2]["zone"] = "America/Chicago"  # And this is where the hours are.
@@ -141,24 +143,36 @@ class Form(unittest.TestCase):
         form["off"][1]["away"] = True
         form["shifts"][0]["to"] = "17:30"
         self.assertTrue(differs(form, self.saved))
-        fresh = tidy(fixture("hours-none"))
-        self.assertTrue(differs(deepcopy(fresh), fresh))
 
-    def test_every_shift_needs_a_day(self):
-        self.assertTrue(complete(self.saved))
-        self.saved["shifts"][1]["days"] = []
-        self.assertFalse(complete(self.saved))
-        self.assertTrue(complete({"zone": "UTC", "shifts": [], "off": []}))
-        self.assertFalse(complete({"zone": "", "shifts": [], "off": []}))
+    def test_the_same_week_written_in_another_way_is_no_change(self):
+        form = begin(self.saved, "UTC")
+        form["shifts"] = [
+            {"days": [6], "from": "22:00", "to": "00:00"},
+            {"days": [0], "from": "00:00", "to": "06:00"},
+            {"days": [5, 4, 3], "from": "09:00", "to": "17:00"},
+            {"days": [1, 2], "from": "09:00", "to": "17:00"},
+        ]
+        self.assertFalse(differs(form, self.saved))
 
-    def test_other_hours_are_for_the_days_without_any(self):
-        usual = another([])
-        self.assertEqual(usual, {"days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00"})
-        rest = another([usual])
-        self.assertEqual(rest, {"days": [0, 6], "from": "09:00", "to": "17:00"})
-        self.assertEqual(another([usual, rest])["days"], [])
-        usual["days"].append(6)  # The next form begins with the usual week all the same.
-        self.assertEqual(another([])["days"], [1, 2, 3, 4, 5])
+    def test_it_begins_with_what_is_saved_or_with_nothing_chosen(self):
+        form = begin(self.saved, "Europe/London")
+        self.assertEqual((form["zone"], form["shifts"]), ("America/Chicago", self.saved["shifts"]))
+        form["shifts"].clear()
+        self.assertTrue(self.saved["shifts"])
+        fresh = begin(tidy(fixture("hours-none")), "Europe/London")
+        self.assertEqual((fresh["zone"], fresh["shifts"]), ("Europe/London", NEVER))
+        fresh["shifts"][0]["days"].clear()  # The next form begins with nothing chosen all the same.
+        self.assertEqual(len(NEVER[0]["days"]), 7)
+
+    def test_what_a_save_waits_for(self):
+        form = {"shifts": NEVER, "exact": None}
+        self.assertEqual(needs(form), NO_TIME)
+        self.assertEqual(needs({"shifts": [], "exact": None}), "")
+        row = {"days": [], "from": "18:00", "to": "23:00"}
+        self.assertEqual(needs({"shifts": [], "exact": [row | {"days": [1]}, row]}), NO_DAY)
+        self.assertEqual(needs({"shifts": NEVER, "exact": [row]}), NO_DAY)
+        many = [{"days": [1], "from": "09:00", "to": f"10:{i:02}"} for i in range(15)]
+        self.assertEqual(needs({"shifts": many, "exact": None}), TOO_MANY)
 
     def test_the_days_of_a_holiday(self):
         self.assertEqual(say_days("2026-12-24", "2027-01-02"), "24 Dec – 2 Jan")
@@ -202,29 +216,48 @@ class Editor(unittest.TestCase):
         self.assertTrue(self.hours.shown and self.hours.loading)
         self.api.resolve("/me/hours", fixture(name))
 
-    def test_the_first_time_has_the_usual_week(self):
+    def press(self, *parts):
+        for day, part in parts:
+            self.hours.pressPart(day, part)
+
+    def test_the_first_time_nothing_is_chosen(self):
         self.show("hours-none")
         self.assertEqual(self.log, ["opened"])
         self.assertFalse(self.hours.entered)
         self.assertEqual((self.hours.zone, self.hours.here), ("Europe/London", "Europe/London"))
-        (shift,) = self.hours.shifts
-        self.assertEqual(
-            (shift["days"], shift["fromText"], shift["toText"]), ([1, 2, 3, 4, 5], "09:00", "17:00")
-        )
-        self.assertEqual(self.hours.off, [])
-        self.assertTrue(self.hours.canSave)
+        self.assertEqual({cell["state"] for row in self.hours.cells for cell in row}, {"none"})
+        self.assertEqual((self.hours.exact, self.hours.times, self.hours.off), (False, [], []))
+        self.assertEqual(self.hours.missing, NO_TIME)
+        self.assertFalse(self.hours.canSave)
+        self.hours.save()
+        self.assertFalse(self.hours.busy)
         self.assertFalse(self.p.freeTimes.mine)
 
-    def test_saving_changed_hours(self):
+    def test_three_evenings_are_enough(self):
+        self.show("hours-none")
+        self.press((1, 2), (3, 2), (5, 2))
+        self.assertEqual((self.hours.missing, self.hours.canSave), ("", True))
+        self.hours.save()
+        method, _, sent, *_ = self.api.resolve("/me/hours", {})
+        case = next(case for case in fixture("free-weeks")["presses"] if "three evenings" in case["what"])
+        self.assertEqual(method, "PUT")
+        self.assertEqual(sent, {"zone": "Europe/London", "shifts": case["saved"], "off": []})
+        self.assertEqual(self.log, ["opened", "closed"])
+        self.assertTrue(self.p.freeTimes.mine)
+        self.assertEqual(self.p.freeTimes.thanks, "Saved. You’re counted now.")
+
+    def test_a_later_save_thanks_nobody(self):
+        self.show()
+        self.press((1, 0))
+        self.hours.save()
+        self.api.resolve("/me/hours", {})
+        self.assertEqual((self.log, self.p.freeTimes.thanks), (["opened", "closed"], ""))
+
+    def test_saving_what_was_changed(self):
         self.show()
         self.assertTrue(self.hours.entered and self.p.freeTimes.mine)
         self.assertFalse(self.hours.canSave)
-        self.assertTrue(self.hours.shifts[1]["nextDay"])
-        self.hours.setTime(1, "to", "23:30")
-        self.assertFalse(self.hours.shifts[1]["nextDay"])
-        self.hours.toggleDay(1, 0)
-        self.hours.toggleDay(1, 6)
-        self.assertEqual(self.hours.shifts[1]["days"], [0])
+        self.press((1, 0), (6, 2))
         self.hours.setHolidayZone(2, "America/Chicago")
         self.assertEqual(self.hours.off[2]["zone"], "")
         self.hours.setHolidayZone(0, "Europe/London")
@@ -236,7 +269,14 @@ class Editor(unittest.TestCase):
         self.hours.save()
         method, _, sent, *_ = self.api.resolve("/me/hours", fixture("hours"))
         self.assertEqual(method, "PUT")
-        self.assertEqual(sent["shifts"][1], {"days": [0], "from": "22:00", "to": "23:30"})
+        self.assertEqual(
+            sent["shifts"],
+            [
+                {"days": [1], "from": "12:00", "to": "17:00"},
+                {"days": [2, 3, 4, 5], "from": "09:00", "to": "17:00"},
+                {"days": [0], "from": "02:00", "to": "06:00"},  # What the night says is left alone.
+            ],
+        )
         self.assertEqual(
             sent["off"],
             [
@@ -248,40 +288,102 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.log, ["opened", "closed"])
         self.assertEqual(len(self.reads()), 1)
 
-    def test_a_refusal_shows_the_servers_sentence_and_keeps_the_form(self):
-        self.show()
-        self.hours.addShift()
-        self.assertEqual(self.hours.shifts[2]["days"], [0])
-        self.assertTrue(self.hours.canSave)
-        self.hours.toggleDay(2, 0)
-        refusal = fixture("refusal-hours-days")
-        self.assertEqual((self.hours.missing, NO_DAY), (refusal["error"], refusal["error"]))
-        self.assertFalse(self.hours.canSave)
-        self.hours.save()
-        self.assertFalse(self.hours.busy)
-        self.hours.toggleDay(2, 3)
-        self.assertEqual(self.hours.missing, "")
-        self.hours.save()
-        self.api.resolve("/me/hours", refusal, refusal["error"], 400)
-        self.assertEqual(self.hours.problem, refusal["error"])
-        self.assertEqual(len(self.hours.shifts), 3)
-        self.assertEqual((self.log, self.reads()), (["opened"], []))
-        self.hours.removeShift(2)
-        self.assertEqual(self.hours.problem, "")
-
-    def test_no_fixed_hours(self):
+    def test_exact_times(self):
         self.show("hours-none")
-        self.hours.removeShift(0)
+        self.hours.setExact(True)
+        self.assertTrue(self.hours.exact)
+        (row,) = self.hours.times
+        self.assertEqual((row["days"], row["fromText"], row["toText"]), ([], "18:00", "23:00"))
+        self.assertEqual(self.hours.missing, NO_DAY)
+        self.hours.removeTimes(0)  # There is always one.
+        self.assertEqual(len(self.hours.times), 1)
+        self.hours.toggleDay(0, 6)
+        self.hours.toggleDay(0, 5)
+        self.assertEqual((self.hours.times[0]["days"], self.hours.missing), ([5, 6], ""))
+        self.assertFalse(self.hours.times[0]["nextDay"])
+        self.hours.setTime(0, "to", "01:30")
+        self.assertTrue(self.hours.times[0]["nextDay"])
+        self.hours.addTimes()
+        self.assertEqual((len(self.hours.times), self.hours.missing), (2, NO_DAY))
+        self.hours.toggleDay(1, 0)
+        self.hours.setTime(1, "from", "09:15")
+        self.hours.setTime(1, "to", "12:00")
         self.assertTrue(self.hours.canSave)
-        self.hours.addShift()
-        self.assertEqual(self.hours.shifts[0]["days"], [1, 2, 3, 4, 5])
-        self.hours.removeShift(0)
+        # The week shows the same.
+        saturday, sunday = self.hours.cells[5:]
+        self.assertEqual([cell["words"] for cell in saturday], ["", "", "until 01:30"])
+        self.assertEqual([cell["words"] for cell in sunday], ["from 09:15", "", ""])
+        self.hours.setExact(False)
+        self.assertEqual((self.hours.exact, self.hours.times), (False, []))
+        self.assertTrue(self.hours.canSave)
+        self.hours.setExact(True)
+        self.assertEqual(
+            [(row["days"], row["from"], row["to"]) for row in self.hours.times],
+            [([5, 6], "18:00", "01:30"), ([0], "09:15", "12:00")],
+        )
+        self.hours.removeTimes(1)
         self.hours.save()
         _, _, sent, *_ = self.api.resolve("/me/hours", {})
-        self.assertEqual(sent, {"zone": "Europe/London", "shifts": [], "off": []})
-        self.assertTrue(self.p.freeTimes.mine)
+        self.assertEqual(
+            sent["shifts"],
+            [
+                {"days": [0, 1, 2, 3, 4], "from": "02:00", "to": "02:00"},
+                {"days": [5, 6], "from": "02:00", "to": "18:00"},
+                {"days": [0, 6], "from": "01:30", "to": "02:00"},
+            ],
+        )
 
-    def test_removing_the_hours(self):
+    def test_times_that_only_want_a_day_are_a_change(self):
+        self.show("hours-none")
+        self.hours.setExact(True)
+        self.hours.addTimes()
+        self.assertFalse(self.hours.edited)  # A new row says nothing yet.
+        self.hours.setTime(1, "from", "19:00")
+        self.assertTrue(self.hours.edited)
+        self.assertFalse(self.hours.canSave)
+        self.hours.removeTimes(1)
+        self.assertFalse(self.hours.edited)
+
+    def test_a_refusal_shows_the_servers_sentence_and_keeps_the_form(self):
+        self.show()
+        self.press((0, 0))
+        self.hours.setExact(True)
+        rows = len(self.hours.times)
+        self.hours.save()
+        refusal = fixture("refusal-hours-days")
+        self.api.resolve("/me/hours", refusal, refusal["error"], 400)
+        self.assertEqual(self.hours.problem, refusal["error"])
+        self.assertEqual((self.hours.exact, len(self.hours.times)), (True, rows))
+        self.assertTrue(self.hours.canSave)
+        self.assertEqual((self.log, self.reads(), self.p.freeTimes.thanks), (["opened"], [], ""))
+        self.press((0, 0))
+        self.assertEqual(self.hours.problem, "")
+
+    def test_no_fixed_hours_from_an_older_app(self):
+        self.hours.show()
+        self.api.resolve("/me/hours", {"set": True, "zone": "Europe/London", "shifts": [], "off": []})
+        self.assertEqual({cell["state"] for row in self.hours.cells for cell in row}, {"all"})
+        self.assertEqual((self.hours.missing, self.hours.canSave), ("", False))
+        self.press((-1, 0), (-1, 0))
+        self.assertFalse(self.hours.edited)
+        self.press((-1, 0))
+        self.assertTrue(self.hours.canSave)
+
+    def test_more_times_than_the_server_takes(self):
+        self.show("hours-none")
+        self.hours.setExact(True)
+        for i in range(8):
+            if i:
+                self.hours.addTimes()
+            self.hours.toggleDay(i, i % 7)
+            self.hours.setTime(i, "from", f"{8 + i:02}:10")
+            self.hours.setTime(i, "to", f"{8 + i:02}:50")
+        self.assertEqual(self.hours.missing, TOO_MANY)
+        self.assertFalse(self.hours.canSave)
+        self.hours.removeTimes(7)
+        self.assertTrue(self.hours.canSave)
+
+    def test_removing_them(self):
         self.show()
         self.hours.remove()
         method, _, sent, *_ = self.api.resolve("/me/hours", {})
@@ -289,13 +391,24 @@ class Editor(unittest.TestCase):
         self.assertEqual((self.log, len(self.reads())), (["opened", "closed"], 1))
         self.assertFalse(self.p.freeTimes.mine)
 
-    def test_a_new_holiday_is_tomorrow_where_the_reader_works(self):
+    def test_removing_them_leaves_nothing_to_lose(self):
+        self.show()
+        self.hours.setExact(True)
+        self.hours.addTimes()
+        self.hours.setTime(len(self.hours.times) - 1, "from", "19:00")
+        self.assertTrue(self.hours.edited)
+        self.hours.remove()
+        self.api.resolve("/me/hours", {})
+        self.assertEqual(self.log, ["opened", "closed"])
+        self.assertFalse(self.hours.edited)  # Or the sheet would ask whether to discard it.
+
+    def test_a_new_holiday_is_tomorrow_where_the_reader_is(self):
         self.show()
         self.hours.setZone("Pacific/Kiritimati")
         self.hours.addHoliday()
         tomorrow = (datetime.now(zone_info("Pacific/Kiritimati")) + timedelta(days=1)).date().isoformat()
         row = self.hours.off[3]
-        self.assertEqual((row["first"], row["last"], row["away"]), (tomorrow, tomorrow, False))
+        self.assertEqual((row["first"], row["last"], row["away"]), (tomorrow, tomorrow, True))
         self.hours.setDates(3, "2026-05-09", "2026-05-02")
         self.assertEqual(self.hours.off[3]["text"], "2 May – 9 May")
         self.hours.removeHoliday(3)
@@ -303,13 +416,16 @@ class Editor(unittest.TestCase):
 
     def test_as_many_rows_as_the_server_takes(self):
         self.show("hours-none")
+        self.hours.addTimes()
+        self.assertEqual(self.hours.times, [])  # The week is what shows.
+        self.hours.setExact(True)
         for _ in range(30):
-            self.hours.addShift()
+            self.hours.addTimes()
             self.hours.addHoliday()
-        self.assertEqual((len(self.hours.shifts), len(self.hours.off)), (14, 20))
-        self.assertFalse(self.hours.roomForShift or self.hours.roomForHoliday)
+        self.assertEqual((len(self.hours.times), len(self.hours.off)), (14, 20))
+        self.assertFalse(self.hours.roomForTimes or self.hours.roomForHoliday)
 
-    def test_hours_that_cannot_be_read_are_not_saved_over(self):
+    def test_what_cannot_be_read_is_not_saved_over(self):
         self.hours.show()
         self.api.resolve("/me/hours", None, "The server is busy.", 503)
         self.assertEqual(self.hours.problem, "The server is busy.")
@@ -321,11 +437,12 @@ class Editor(unittest.TestCase):
 
     def test_what_closing_would_lose(self):
         self.show("hours-none")
-        self.assertFalse(self.hours.edited)  # The usual week is not theirs yet.
-        self.hours.toggleDay(0, 6)
-        self.assertTrue(self.hours.edited)
-        self.hours.toggleDay(0, 6)
         self.assertFalse(self.hours.edited)
+        self.press((6, 0))
+        self.assertTrue(self.hours.edited)
+        self.press((6, 0))
+        self.assertFalse(self.hours.edited)
+        self.press((6, 0))
         self.hours.addHoliday()
         self.hours.save()
         self.assertTrue(self.hours.edited)
@@ -339,14 +456,14 @@ class Editor(unittest.TestCase):
         self.hours.setTime(0, "from", "10:00")
         self.hours.setDates(0, "2026-05-02", "2026-05-09")
         self.hours.setHolidayZone(0, "Asia/Tokyo")
-        self.assertEqual((self.hours.shifts, self.hours.off), ([], []))
+        self.assertEqual((self.hours.times, self.hours.off), ([], []))
 
     def test_an_answer_after_the_sheet_is_closed_is_dropped(self):
         self.hours.show()
         self.hours.hide()
         self.api.resolve("/me/hours", fixture("hours"))
         self.assertFalse(self.hours.shown)
-        self.assertEqual((self.log, self.hours.shifts), ([], []))
+        self.assertEqual((self.log, self.hours.times), ([], []))
 
 
 if __name__ == "__main__":

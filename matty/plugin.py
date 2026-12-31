@@ -572,6 +572,7 @@ class Plugin(QObject):
                             steps=[
                                 dict(id="streamed", tier=3, name="Streamed 100 hours"),
                                 dict(id="podium", tier=2, name="On the podium 3 months"),
+                                dict(id="freetimes", tier=1, name="Added free times"),
                                 dict(id="android", tier=1, name="Official Matty for Android"),
                                 dict(id="plasma", tier=1, name="Official Matty Plasma"),
                             ],
@@ -790,7 +791,9 @@ class Plugin(QObject):
     @Slot(bool)
     def panelVisible(self, visible):
         self._visible = visible
-        if visible and not self._preview:
+        if not visible:
+            self._free_times.left()
+        elif not self._preview:
             self.refresh()
 
     def _periodic(self):
@@ -1407,6 +1410,8 @@ class Plugin(QObject):
         if LIVE <= index <= ACCOUNT:
             self._section = index
             self._target = ""
+            if index != PLANS:
+                self._free_times.left()
             self.sectionChanged.emit()
             self.cardsChanged.emit()
             self._read_section()

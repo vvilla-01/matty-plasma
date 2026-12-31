@@ -484,8 +484,14 @@ FocusScope {
             }
             property string selectedKey: ""
             readonly property bool timed: root.section === 2 && plugin.canJoin && plugin.freeTimes.shown
-            // On TV what is planned comes first, and when everybody is free after it.
-            readonly property bool timesLast: timed && root.tv && count > 0
+            // On TV what is planned comes first, and when everybody is free after it. A reader who is not
+            // counted is asked above both, where they see it.
+            readonly property bool split: timed && root.tv && count > 0
+            readonly property bool asked: split && !plugin.freeTimes.mine
+            readonly property bool timesLast: split && (!asked || plugin.freeTimes.calendar)
+            // The reader can be counted, or no longer, from another device while the remote is on them.
+            readonly property string places: [timed, asked, timesLast, plugin.freeTimes.calendar].join()
+            onPlacesChanged: Qt.callLater(followTimes)
             // The focus is above or below the rows.
             readonly property bool beside: !!(headerItem?.activeFocus || footerItem?.activeFocus)
             onModelChanged: if (activeFocus && selectedKey && !beside) Qt.callLater(restoreSelection)
@@ -503,7 +509,11 @@ FocusScope {
             // It can come back to them from a sheet that was open meanwhile.
             onActiveFocusChanged: Qt.callLater(followTimes)
             function followTimes() {
-                if (beside && !ui.activeFocusItem.visible) (timesLast ? footerItem : headerItem).enter(false)
+                if (!beside || ui.activeFocusItem.visible) return
+                if (timesLast) footerItem.enter(false)
+                else if (headerItem.visible) headerItem.enter(false)
+                else if (count) focusCard()
+                else root.firstFocus()
             }
             function indexForKey(key) {
                 return model.findIndex(x => (x.id || x.handle || "") === key)
@@ -551,7 +561,7 @@ FocusScope {
             // What stands above the plans: when everybody is free, and the way to plan a stream.
             header: FocusScope {
                 id: top
-                readonly property bool timed: cards.timed && !cards.timesLast
+                readonly property bool timed: cards.timed && (!cards.split || cards.asked)
                 visible: root.section === 2 && (timed || plugin.canPlan)
                 width: cards.width - (root.tv ? 0 : 12)
                 height: visible ? above.implicitHeight + cards.spacing : 0
@@ -581,6 +591,7 @@ FocusScope {
                     FreeTimesCard {
                         id: freeTimes
                         visible: top.timed
+                        brief: cards.asked
                         Layout.fillWidth: true
                         onHoursRequested: hoursEditor.edit()
                         onPlanRequested: start => planEditor.plan(start)
@@ -627,6 +638,7 @@ FocusScope {
                     y: cards.spacing
                     width: parent.width
                     sourceComponent: FreeTimesCard {
+                        asking: !cards.asked
                         onHoursRequested: hoursEditor.edit()
                         onPlanRequested: start => planEditor.plan(start)
                         onUpRequested: {
@@ -643,12 +655,16 @@ FocusScope {
                 if (!part) return
                 const from = item.mapToItem(contentItem, 0, 0).y - 14*root.u
                 const to = from + item.height + 28*root.u
-                if (from >= contentY && to <= contentY + height) return
+                // Nothing moves away under a mouse that is pressing it.
+                if (item.focusReason === Qt.MouseFocusReason && from >= contentY && to <= contentY + height) return
                 const end = Math.max(originY, originY + contentHeight - height)
+                // All of a part that fits, and of another one what is wanted.
                 if (part.height <= height) contentY = part === headerItem ? originY : end
                 else if (from < contentY) contentY = Math.max(originY, from)
                 else if (to > contentY + height) contentY = Math.min(end, to - height)
             }
+            // What the remote is on stays in sight while the page grows or shrinks round it.
+            onContentHeightChanged: if (root.tv && beside) Qt.callLater(() => reveal(ui.activeFocusItem))
             Connections {
                 target: root.Window.window
                 function onActiveFocusItemChanged() { cards.reveal(target.activeFocusItem) }

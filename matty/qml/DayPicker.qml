@@ -121,7 +121,7 @@ PickerPopup {
                 delegate: PickerPopup.Words {
                     required property var modelData
                     Layout.fillWidth: true
-                    text: modelData.letter
+                    text: modelData.short
                     color: ui.muted
                     font.pixelSize: Math.round((picker.tv ? 14 : 12)*picker.u)
                     Accessible.ignored: true

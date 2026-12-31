@@ -26,6 +26,7 @@ from matty.free_times import (
     names,
     note,
     read,
+    short_days,
     state,
 )
 from matty.plugin import CLIPS, PLANS, Plugin
@@ -132,9 +133,9 @@ class Words(unittest.TestCase):
     def test_one_sentence_while_there_is_no_calendar(self):
         day, none = {"best": {"start": EVENING}}, {"best": None}
         for people, days, words in (
-            ({}, [none], "Add your work hours to see when everyone’s free."),
-            ({"me": "Sam"}, [none], "Only you have added your hours so far."),
-            ({"b": "Bob"}, [none], "Only Bob has added their hours so far."),
+            ({}, [none], "Nobody has added their free times yet."),
+            ({"me": "Sam"}, [none], "Only you have added your free times so far."),
+            ({"b": "Bob"}, [none], "Only Bob has added free times so far."),
             ({"b": "Bob", "me": "Sam"}, [none], "No time in the next two weeks suits enough people."),
             ({"b": "Bob", "me": "Sam"}, [none, day], ""),
         ):
@@ -142,17 +143,20 @@ class Words(unittest.TestCase):
                 self.assertEqual(note(people, days, "me"), words)
 
     def test_who_everyone_is(self):
+        day, none = {"best": {"start": EVENING}}, {"best": None}
         two, three = {"b": "Bob", "me": "Sam"}, {"me": "Sam", "b": "Bob", "c": "Carol"}
-        for people, me, words in (
-            ({}, "me", ""),
-            ({"b": "Bob"}, "me", ""),
-            (two, "me", "Counting Bob and you"),
-            (two, "", "Counting Bob and Sam"),
-            (three, "me", "Counting Bob, Carol and you"),
-            (CREW, "me", "Counting 6 people"),
+        for people, days, me, words in (
+            ({}, [none], "me", ""),
+            ({"b": "Bob"}, [none], "me", ""),
+            (two, [none, day], "me", "The best time each day for Bob and you"),
+            (two, [day], "", "The best time each day for Bob and Sam"),
+            (three, [day], "me", "The best time each day for Bob, Carol and you"),
+            (CREW, [day], "me", "The best time each day for 6 people"),
+            (two, [none], "me", "Added so far: Bob and you"),
+            (CREW, [none], "me", "Added so far: 6 people"),
         ):
             with self.subTest(words):
-                self.assertEqual(counting(people, me), words)
+                self.assertEqual(counting(people, days, me), words)
 
     def test_the_answer_of_the_contract(self):
         data = read(fixture("free-times"))
@@ -206,6 +210,26 @@ class Words(unittest.TestCase):
         QLocale.setDefault(QLocale("en_US"))
         day = read(fixture("free-times"))["days"][0]
         self.assertEqual(cell(day, {}, "", CHICAGO)["time"].replace("\u202f", " "), "5:30 PM")
+
+    def test_the_names_of_the_days_fit_over_their_columns(self):
+        for locale, first in (("en_GB", "Sun"), ("de_DE", "So"), ("fr_FR", "dim.")):
+            QLocale.setDefault(QLocale(locale))
+            self.assertEqual(short_days()[0], first)
+        # Where a short name is the whole word, its first letters do, or one letter in another script.
+        whole = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"]
+        greek = ["Κυριακή", "Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"]
+        for long, shown in (
+            (whole, ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]),
+            (greek, [name[0] for name in greek]),
+            (["same day " + name[0] for name in whole], [name[0] for name in whole]),
+        ):
+            with patch.object(free_times, "QLocale") as locale:
+                locale().standaloneDayName = lambda day, form, long=long, locale=locale: (
+                    long[day % 7][-1 if long[0].startswith("same") else 0]
+                    if form is locale.NarrowFormat
+                    else long[day % 7]
+                )
+                self.assertEqual(short_days(), shown)
 
     def test_too_few_people_and_odd_answers_say_nothing(self):
         data = read(fixture("free-times"))
@@ -295,9 +319,107 @@ class Asking(unittest.TestCase):
         self.assertTrue(self.times.shown)
         self.assertEqual((self.times.chosen, self.times.note), (0, ""))
         self.assertEqual(len(self.times.days), 14)
-        self.assertEqual("".join(self.times.letters), "MTWTFSS")
+        self.assertEqual(list(self.times.weekdays), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
         self.assertEqual(self.times.line["who"], "Everyone’s free")
-        self.assertEqual(self.times.counting, "Counting Bob, Carol and Dave")
+        self.assertEqual(self.times.counting, "The best time each day for Bob, Carol and Dave")
+
+    def among(self, *people, best=True):
+        """An answer that counts only these."""
+        data = fixture("free-times")
+        data["people"] = [{"userId": uid, "who": who} for uid, who in people]
+        if not best:
+            data["days"] = [day | {"best": None} for day in data["days"]]
+        return data
+
+    def test_a_reader_who_is_not_counted_is_asked(self):
+        bob, carol, me = ("uid-bob", "Bob"), ("uid-carol", "Carol"), ("u-bob", "Sam")
+        self.assertEqual(self.api.my_id, me[0])
+        self.start()
+        self.assertEqual(
+            (self.times.asks, self.times.calendar), ("", False)
+        )  # Not before the first answer.
+        for i, (people, best, asks, instead, calendar) in enumerate(
+            (
+                ([bob, carol], True, "You’re not counted yet.", "", True),
+                (
+                    [bob, carol],
+                    False,
+                    "You’re not counted yet.",
+                    "No time in the next two weeks suits enough people.",
+                    False,
+                ),
+                ([], False, "Nobody has added their free times yet.", "", False),
+                ([bob], False, "Only Bob has added free times so far.", "", False),
+                ([me], False, "", "Only you have added your free times so far.", False),
+                ([bob, me], True, "", "", True),
+            )
+        ):
+            with self.subTest(asks=asks, instead=instead):
+                self.answer(self.among(*people, best=best))
+                self.assertEqual(
+                    (self.times.asks, self.times.note, self.times.calendar), (asks, instead, calendar)
+                )
+                self.assertEqual(self.times.mine, me in people)
+                self.moved(freeTimes={"version": f"v{i}"})
+
+    def test_whoever_was_just_counted_is_told_until_they_leave(self):
+        self.start()
+        self.answer()
+        self.assertEqual(self.times.asks, "You’re not counted yet.")
+        self.times.heard_hours(True, first=True)
+        self.assertEqual((self.times.asks, self.times.thanks), ("", "Saved. You’re counted now."))
+        self.p.selectSection(PLANS)
+        self.assertTrue(self.times.thanks)  # That is this page.
+        self.p.selectSection(CLIPS)
+        self.assertEqual(self.times.thanks, "")
+        self.times.heard_hours(True, first=True)
+        self.p.panelVisible(False)
+        self.assertEqual(self.times.thanks, "")
+        # Nothing is left to say to somebody who takes it all back.
+        self.times.heard_hours(True, first=True)
+        self.times.heard_hours(False)
+        self.assertEqual((self.times.asks, self.times.thanks), ("You’re not counted yet.", ""))
+
+    def test_who_has_added_theirs_waits_for_an_answer_that_counts_the_reader(self):
+        bob, carol, me = ("uid-bob", "Bob"), ("uid-carol", "Carol"), ("u-bob", "Sam")
+        never = "No time in the next two weeks suits enough people."
+        self.start()
+
+        def said():
+            return self.times.note, self.times.counting
+
+        for people, asks, then in (
+            (
+                [],
+                "Nobody has added their free times yet.",
+                ("Only you have added your free times so far.", ""),
+            ),
+            ([bob], "Only Bob has added free times so far.", (never, "Added so far: Bob and you")),
+            ([bob, carol], "You’re not counted yet.", (never, "Added so far: Bob, Carol and you")),
+        ):
+            with self.subTest(asks):
+                self.times.clear()
+                self.times.read()
+                self.answer(self.among(*people, best=False))
+                self.assertEqual(self.times.asks, asks)
+                self.times.heard_hours(True, first=True)
+                self.times.read()
+                self.assertEqual((self.times.thanks, self.times.asks), ("Saved. You’re counted now.", ""))
+                self.assertEqual(said(), ("", ""))
+                self.answer(error="Not now")
+                self.assertEqual(said(), ("", ""))
+                self.times.read()
+                self.answer(self.among(*people, me, best=False))
+                self.assertEqual(said(), then)
+                # And the other way round, once they are taken back.
+                self.times.heard_hours(False)
+                self.assertEqual((self.times.asks, *said()), (asks, "", ""))
+        # A calendar is still right of those it was made for.
+        self.times.clear()
+        self.times.read()
+        self.answer(self.among(bob, carol))
+        self.times.heard_hours(True, first=True)
+        self.assertEqual(said(), ("", "The best time each day for Bob and Carol"))
 
     def test_the_other_pages_do_not(self):
         self.start(section=CLIPS)
