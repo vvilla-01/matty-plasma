@@ -90,6 +90,14 @@ class StrangePosts(unittest.TestCase):
         self.assertEqual(limit.limit("a|b\n-|-\nc|d"), "a|b\n-\\|-\nc|d")
         self.assertEqual(limit.limit("a - b | c"), "a - b | c")
 
+    def test_the_first_character_is_read_as_any_other(self):
+        for first in ("\ufeff", "\ufffe", "\ufffe\u2d00\u2000", "\ud800", "\udc00"):
+            for text in ("- a", "- a \U0001f600"):
+                html = markdown(first + text)
+                self.assertNotIn("<li", html, ascii(first + text))
+                self.assertIn(text, html)
+        self.assertIn("&#649\ufffd78;", markdown("&#649\ud80078;").replace("&amp;", "&"))
+
     def test_only_a_picture_has_the_number_of_one(self):
         link = 'href="http://b.c/d.png"'
         for mark, drawn in (

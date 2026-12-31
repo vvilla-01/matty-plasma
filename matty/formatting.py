@@ -148,7 +148,14 @@ def _unmarked(body, pictures):
     return _NUMBER.sub(name, _IN_BODY.sub(link, _IN_CODE.sub(code, body)))
 
 
+# Qt leaves out one half of a surrogate pair without the other.
+_HALF = re.compile("[\ud800-\udfff]")
+
+
 def _document(text, dialect=QTextDocument.MarkdownFeature.MarkdownDialectGitHub):
+    # Qt has to read the same text as the patterns before it. It takes the first character for a
+    # byte order mark if it can be one, so it gets one that is.
+    text = "\ufeff" + _HALF.sub("\ufffd", text)
     # No raw HTML.
     doc = QTextDocument()
     doc.setMarkdown(text, dialect | QTextDocument.MarkdownFeature.MarkdownNoHTML)
