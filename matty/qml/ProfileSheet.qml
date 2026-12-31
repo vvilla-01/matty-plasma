@@ -318,6 +318,7 @@ ExtraSheet {
                 x: sheet.gutter
                 y: header.band - Math.round(size * .5)
                 size: Math.round((client.bigscreen ? 100 : 88) * ui.scale)
+                ground: ui.bg
                 user: sheet.person
                 status: sheet.about.presence || ""
                 extra: sheet.activity

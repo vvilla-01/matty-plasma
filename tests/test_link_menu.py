@@ -259,6 +259,7 @@ class LinkMenu(unittest.TestCase):
             # The switch of OpenTubeX is there with the app. Off, it stays: an older version of
             # Matty can't read the settings then.
             self.qml("settings()", self.win)
+            self.qml("preferences.turnTo(4)", self.win)
             switch = self.win.findChild(QObject, "option_useOpenTubeX")
             for apps, on, shown in (
                 ("OpenTubeX", True, True),

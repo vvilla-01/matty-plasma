@@ -197,7 +197,7 @@ Item {
             Item {
                 Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
                 visible: !row.compact
-                Avatar { user: row.post.author; size: 39*row.u; visible: !row.grouped }
+                Avatar { user: row.post.author; size: 39*row.u; ground: ui.bg; visible: !row.grouped }
                 TapHandler { onTapped: ui.profile(row.post.author) }
             }
             ColumnLayout {
@@ -487,7 +487,7 @@ Item {
                             K.Icon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 16*row.u; height: width
-                                source: "mail-reply-sender"; isMask: true; color: ui.accent
+                                source: row.tv ? "mail-reply-sender" : "view-conversation-balloon"; isMask: true; color: ui.accent
                             }
                             C.Label {
                                 textFormat: Text.PlainText
@@ -508,7 +508,7 @@ Item {
         Row {
             id: tools
             ActionIcon { glyph: "smiley-add"; tip: qsTr("React"); onClicked: row.reactionRequested() }
-            ActionIcon { glyph: "mail-reply-sender"; tip: qsTr("Reply"); onClicked: client.thread(row.post.root_id || row.post.id) }
+            ActionIcon { glyph: row.tv ? "mail-reply-sender" : "view-conversation-balloon"; tip: row.tv ? qsTr("Reply") : qsTr("Reply in thread"); onClicked: client.thread(row.post.root_id || row.post.id) }
             ActionIcon { id: more; glyph: "application-menu"; tip: qsTr("Message actions"); onClicked: row.menuRequested(more) }
         }
     }

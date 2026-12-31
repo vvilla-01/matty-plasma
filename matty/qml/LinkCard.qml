@@ -37,7 +37,7 @@ C.ItemDelegate {
     }
     background: Rectangle {
         visible: !tile.player
-        color: tile.hovered || tile.down ? ui.tint : ui.subtle
+        color: tile.hovered || tile.down ? ui.tint : client.bigscreen ? ui.subtle : ui.panel
         radius: 8 * ui.scale
         border.color: tile.visualFocus ? ui.accent : ui.line
         border.width: tile.visualFocus ? 2 : 1

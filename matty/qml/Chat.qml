@@ -523,6 +523,7 @@ FocusScope {
             chat.options=[]
         }
     }
+    HeadStrip {}
     ColumnLayout {
         anchors.fill: parent; spacing: 0
         anchors.leftMargin: ui.tvSafe
@@ -530,7 +531,7 @@ FocusScope {
         anchors.topMargin: chat.tv && !ui.hasBars ? Math.round(12*chat.u) : 0
         anchors.bottomMargin: chat.tv ? Math.round(14*chat.u) : 0
         RowLayout {
-            Layout.fillWidth: true; Layout.preferredHeight: (chat.tv ? 72 : 62)*chat.u; Layout.leftMargin: chat.tv ? 0 : 17; Layout.rightMargin: chat.tv ? 0 : 12
+            Layout.fillWidth: true; Layout.preferredHeight: chat.tv ? 72*chat.u : ui.headHeight; Layout.leftMargin: chat.tv ? 0 : 17; Layout.rightMargin: chat.tv ? 0 : 12
             spacing: 7*chat.u
             ChatButton { id: backButton; visible: !!client.rootId || ui.narrow; glyph: chat.tv && !client.rootId ? "go-home" : "go-previous"; tip: chat.tv && !client.rootId ? qsTr("Home") : qsTr("Back"); onClicked: if (chat.tv && !client.rootId) ui.openHome(); else if (chat.tv) client.thread(""); else ui.back() }
             C.Label { text: "#"; color: ui.muted; visible: !client.rootId && ["O","P"].includes(client.channel.type); font.pixelSize: 23*chat.u }
@@ -588,7 +589,7 @@ FocusScope {
                 }
                 C.Label {
                     text: client.channelDescription(client.channel.header || client.channel.purpose || "")
-                    textFormat: Text.RichText; visible: !!text && (!chat.tv || !ui.serverName); Layout.fillWidth: true
+                    textFormat: Text.RichText; visible: !!text && !(ui.narrow && ui.serverName); Layout.fillWidth: true
                     Layout.maximumHeight: 23*chat.u
                     clip: true; font.pixelSize: (chat.tv ? 15 : 12)*chat.u; color: ui.muted
                     onLinkActivated: link=>client.openLink(link)
@@ -617,7 +618,7 @@ FocusScope {
             } }
             ChannelTool { id: infoButton; label: qsTr("Channel info"); objectName: "chat-details"; glyph: "documentinfo"; tip: qsTr("Channel details"); onClicked: details.inspect() }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
+        Rectangle { visible: chat.tv; Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
         Item {
             id: history
             Layout.fillHeight: true; Layout.fillWidth: true
@@ -1235,7 +1236,7 @@ FocusScope {
             enabled: visible
             onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
-        WorkspaceAction { text: qsTr("Reply in thread"); icon.name: "mail-reply-sender"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
+        WorkspaceAction { text: qsTr("Reply in thread"); icon.name: chat.tv ? "mail-reply-sender" : "view-conversation-balloon"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
         WorkspaceAction { text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
         WorkspaceAction {
             objectName: "showMessageLinks"

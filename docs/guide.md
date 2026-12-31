@@ -40,7 +40,7 @@ After a reported network loss or a switch between Ethernet and Wi-Fi, Matty chec
 
 ### Find unread chats
 
-Open **Unread** in the sidebar or press **Ctrl+U**. On Bigscreen, choose **Home → Activity → Unread**. Activity opens directly on Unread when messages are waiting. On an HP MCE remote, press **Guide** for channels and **Guide** again for Unread. Press **Down** to browse the list and **OK** to open a conversation on its original server.
+Press **Ctrl+U**, or open **Activity** in the sidebar and choose **Unread**. On Bigscreen, choose **Home → Activity → Unread**. Activity opens directly on Unread when messages are waiting. On an HP MCE remote, press **Guide** for channels and **Guide** again for Unread. Press **Down** to browse the list and **OK** to open a conversation on its original server.
 
 The list puts mentions first, then direct and group messages, then other unread channels. The red **@** badge counts mentions. A blue dot marks other unread activity. The number on the Unread tab counts conversations across connected servers. Live replies appear with their channel unless you use grouped threads. Opening the list leaves the messages unread. Return to the latest messages in a chat to mark it read.
 
@@ -125,6 +125,14 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | Red, Green, Yellow, Blue | Home, Write, Emoji and Search. Write and Emoji work in a chat |
 | DVD Menu in the gallery | Hide or show controls. CH +/− changes attachments. Fast Forward and Rewind seek ten seconds |
 
+### Colors on the desktop
+
+With the theme **System**, Matty takes its colors from Plasma's color scheme: the one for lists and text behind the messages, the one for windows behind the sidebar and members, and the one for toolbars across the top. The accent is the one from System Settings. Beside Dolphin or another KDE application they are the same, and they follow at once when you change the scheme. **Light**, **Dim** and **OLED** are Matty's own, and buttons, fields, menus and the title bar go with them.
+
+### Settings and dialogs
+
+**Settings** lists its pages on the left. In a small window only their icons show. A change applies at once. Close Settings with **×**, with **Esc** or with a click beside it. The same goes for the other dialogs that have nothing to save.
+
 ### Activity and TV navigation
 
 Press **Down** from **Earlier messages** to resume reading the oldest loaded post. In **Settings → Appearance**, press **OK** on Theme and move through the choices to preview them. **OK** saves the preview. **Back** restores your previous theme.
@@ -133,7 +141,7 @@ Open **Home → Messages** for direct and group messages. The channel list omits
 
 On desktop, the **Direct messages** button at the top left shows all direct and group messages in place of the channels. The latest come first, below your favorites. Rows show who is around, what they are doing and what is unread. Type in **Find a conversation** to narrow the list. The open conversation stays until you choose another. Choose a team's icon to return to its channels.
 
-On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Unread** in the sidebar. The tabs group unread chats across servers, personal mentions in this team, followed threads and saved posts. Unread updates automatically. Open a result to read it in context.
+On Bigscreen Home, move Up from the current conversation and then Right three times to **Activity**. On desktop choose **Activity** in the sidebar. It opens on what is new, and its number counts what waits for you. The tabs group unread chats across servers, personal mentions in this team, followed threads and saved posts. Unread updates automatically. Open a result to read it in context.
 
 Remote keys clear mouse hover immediately on Bigscreen. A moving mouse or a click brings pointer interaction back. Matty clears idle hover after 2.5 seconds, so a hidden pointer cannot keep a second tile or a clip tooltip lit. On Home or Welcome, **Back** opens the TV quit prompt with **Cancel** focused. Press **Right** and **OK** to quit.
 
@@ -303,7 +311,7 @@ Chat previews hide photo, GIF, video and audio filenames. Captions and document 
 
 ### Organize conversations
 
-On desktop choose **Edit categories** beside the team name. On Bigscreen open **Channels** and press **DVD Menu** on a category heading to edit it, or on a conversation to move it. Choose **New category** in the category list to create one for the current team. **All categories** also shows empty categories.
+On desktop right-click a conversation or a category in the sidebar, or choose **Categories** in the workspace menu beside the team name. On Bigscreen open **Channels** and press **DVD Menu** on a category heading to edit it, or on a conversation to move it. Choose **New category** in the category list to create one for the current team. **All categories** also shows empty categories.
 
 - Rename or delete a custom category, move categories up or down, and choose a sort order. Deleting a category keeps its conversations.
 - Use **Move a conversation here** to add a channel, direct message or group message. Administrator-managed categories are read-only.
@@ -428,7 +436,7 @@ On Bigscreen, use Left and Right within a row and Up and Down to move between ro
 | Back | Escape or remote Back |
 | Quit, including tray mode | Ctrl+Q or Quit Matty from the tray |
 
-The workspace menu contains server plugins, account controls and server switching. **Switch server** opens the server list and keeps signed-in accounts connected. **Sign out** removes the saved session and encrypted history for the active account and requests server logout for password and SSO sessions. Personal access tokens must be revoked on the server.
+The workspace menu beside the team name contains channels, categories, people, server plugins and server switching. Your picture and the Settings button are at the bottom left. **Switch server** opens the server list and keeps signed-in accounts connected. **Sign out** removes the saved session and encrypted history for the active account and requests server logout for password and SSO sessions. Personal access tokens must be revoked on the server.
 
 ## Install on Fedora 45
 

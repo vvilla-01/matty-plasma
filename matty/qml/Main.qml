@@ -180,21 +180,43 @@ C.ApplicationWindow {
     readonly property real tvSafe: tv ? Math.round(32*scale) : 0
     readonly property string theme: preferences.themePreview || client.settings.theme
     readonly property bool night: tv && theme!=="Light"
-    readonly property bool dark: night || theme === "OLED" || theme === "Dim" || (theme === "System" && K.Theme.backgroundColor.hslLightness < .5)
-    readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : night ? "#0c1527" : K.Theme.backgroundColor
-    readonly property color panel: night && theme==="System" ? "#15233a" : dark ? Qt.lighter(bg,1.12) : Qt.darker(bg,1.028)
-    readonly property color subtle: night && theme==="System" ? "#203450" : dark ? (theme === "OLED" ? "#15161b" : Qt.lighter(bg,1.26)) : Qt.darker(bg,1.065)
+    // KDE has a colour for each place: what is read, what stands around it, and the strip that goes
+    // on from the title bar. Taking them as they are makes Matty look like the windows beside it.
+    readonly property bool plasma: !tv && theme==="System"
+    // Kirigami reads no colours for an item that is hidden. This one draws nothing.
+    component KdeColors: Item {
+        K.Theme.inherit: false
+        readonly property color back: K.Theme.backgroundColor
+        readonly property color other: K.Theme.alternateBackgroundColor
+    }
+    KdeColors { id: viewColors; K.Theme.colorSet: K.Theme.View }
+    KdeColors { id: windowColors; K.Theme.colorSet: K.Theme.Window }
+    KdeColors { id: headerColors; K.Theme.colorSet: K.Theme.Header }
+    // Matty writes with one ink. A scheme with light text here and dark text there gets one surface.
+    readonly property bool sameInk: onDark(viewColors.back)===onDark(windowColors.back)
+    readonly property bool dark: night || theme === "OLED" || theme === "Dim" || (theme === "System" && bg.hslLightness < .5)
+    readonly property color bg: theme === "OLED" ? "#000000" : theme === "Dim" ? "#191d24" : theme === "Light" ? "#ffffff" : night ? "#0c1527" : sameInk ? viewColors.back : windowColors.back
+    readonly property color panel: plasma ? windowColors.back : night && theme==="System" ? "#15233a" : dark ? Qt.lighter(bg,1.12) : Qt.darker(bg,1.028)
+    readonly property color subtle: plasma ? windowColors.other : night && theme==="System" ? "#203450" : dark ? (theme === "OLED" ? "#15161b" : Qt.lighter(bg,1.26)) : Qt.darker(bg,1.065)
+    readonly property color head: plasma && onDark(headerColors.back)===onDark(windowColors.back) ? headerColors.back : panel
     // An OLED panel wears where a picture stays bright. Lower everything that never moves.
     readonly property bool sparePanel: theme==="OLED" && !!client.settings.burnInProtection
     readonly property bool resting: guard.resting
     readonly property color fg: sparePanel ? "#ccd2db" : night ? "#f4f8ff" : theme === "System" ? K.Theme.textColor : dark ? "#f1f3f8" : "#1d2735"
-    readonly property color muted: night ? "#adbed4" : dark ? "#a4afbd" : "#5c6978"
+    readonly property color muted: plasma ? K.ColorUtils.linearInterpolation(panel,fg,.66) : night ? "#adbed4" : dark ? "#a4afbd" : "#5c6978"
     readonly property color accent: client.settings.accent === "Red" ? (dark ? "#ff8588" : "#bf3541") :
-                                client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : night ? "#72def5" : tv ? "#00647e" : K.Theme.highlightColor
-    readonly property color tint: Qt.alpha(accent,dark ? .22 : .15)
-    readonly property color line: Qt.alpha(fg,.12)
-    readonly property color rail: dark ? Qt.darker(bg,1.28) : "#e5eaf0"
+                                client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : night ? "#72def5" : tv ? "#00647e" : theme==="System" ? K.Theme.highlightColor : colorScheme.accent
+    readonly property color tint: Qt.alpha(accent,plasma ? .25 : dark ? .22 : .15)
+    readonly property color line: Qt.alpha(fg,plasma ? .2 : .12)
+    readonly property color rail: !tv ? panel : dark ? Qt.darker(bg,1.28) : "#e5eaf0"
+    readonly property int headHeight: Math.round(62*scale)
+    // Behind a dialog. In a window as KDE does it.
+    readonly property color dim: tv ? "#99040b16" : "#4d000000"
     color: bg
+    // Buttons, fields, menus and the title bar are KDE's. A theme of Matty's own lends them its colours.
+    readonly property var lentColors: tv || theme==="System" ? null : ({bg:bg,panel:panel,subtle:subtle,fg:fg,muted:muted,accent:accent})
+    onLentColorsChanged: Qt.callLater(lendColors)
+    function lendColors() { colorScheme.lend(lentColors) }
     Palette {
         id: tvPalette
         window: ui.panel; windowText: ui.fg; text: ui.fg
@@ -487,6 +509,13 @@ C.ApplicationWindow {
         waiting: ui.launching
         onSkip: ui.finishLaunch()
     }
+    // Behind the call and the connection bar, which have no colour of their own.
+    Rectangle {
+        visible: !ui.tv && !ui.launching && barsEnd.visible
+        y: callBar.visible ? callBar.y-callBar.Layout.topMargin : connectionBar.y
+        width: ui.width; height: barsEnd.y-y
+        color: ui.head
+    }
     ColumnLayout {
         visible: !ui.launching
         anchors.fill: parent
@@ -610,7 +639,7 @@ C.ApplicationWindow {
                 onClicked: client.isDemo ? client.disconnectServer() : client.refresh()
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line; visible: connectionBar.visible || ui.inCall }
+        Rectangle { id: barsEnd; Layout.fillWidth: true; implicitHeight: 1; color: ui.line; visible: connectionBar.visible || ui.inCall }
         PluginPlayer {
             id: playback
             objectName: "pluginPlayback"
@@ -670,7 +699,10 @@ C.ApplicationWindow {
                 Layout.preferredWidth: ui.narrow ? ui.width : Math.round(300 * ui.scale)
                 visible: !ui.narrow || ui.showNav
             }
-            Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: !ui.narrow }
+            Rectangle {
+                Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: !ui.narrow
+                HeadStrip { visible: !ui.tv && !streamTop.visible }
+            }
             ColumnLayout {
                 id: page
                 Layout.fillWidth: true
@@ -702,6 +734,7 @@ C.ApplicationWindow {
                 color: streamEdge.containsMouse || streamEdge.pressed ? ui.accent : ui.line
                 visible: beside.visible
                 z: 1
+                HeadStrip { visible: !ui.tv && !ui.streamBeside }
                 MouseArea {
                     id: streamEdge
                     objectName: "streamEdge"
@@ -777,7 +810,7 @@ C.ApplicationWindow {
         width: Math.min(ui.width-48,(ui.tv ? 540 : 460)*ui.scale)
         padding: (ui.tv ? 24 : 16)*ui.scale
         font.pixelSize: (ui.tv ? 18 : 14)*ui.scale
-        background: Rectangle { radius: 16*ui.scale; color: ui.tv ? ui.panel : restore.palette.window; border.color: ui.line }
+        background: Rectangle { radius: (ui.tv ? 16 : 12)*ui.scale; color: ui.tv ? ui.panel : ui.bg; border.color: ui.line }
         header: C.Label {
             textFormat: Text.PlainText
             color: ui.tv ? ui.fg : restore.palette.windowText

@@ -99,6 +99,7 @@ Item {
 
     ExtraSheet {
         id: dashboard
+        casual: true
         title: qsTr("Server admin")
         preferred: 560
         Heading { text: qsTr("Matty Plugin") }

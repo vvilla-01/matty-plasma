@@ -17,6 +17,10 @@ Dialog {
     // the scroll bar is in the margin beside them.
     property bool flush: false
     readonly property real edge: 18 * ui.scale
+    // Nothing to send and nothing to cancel. In a window its way out is beside the title.
+    readonly property bool crossed: !bare && !primary && !client.bigscreen
+    // Nothing is written or shown only once here, so a click beside it may close it.
+    property bool casual: bare
     readonly property Flickable flick: view.contentItem as Flickable
     property bool squareTop: false
     property string primary: ""
@@ -36,7 +40,7 @@ Dialog {
     // that navigation. Other forms keep their default close/cancel button.
     property Item initialFocus: null
     // From the Tab key or a remote it has a ring. Without one, nothing looks chosen to somebody with a mouse.
-    property int arrival: bare && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason
+    property int arrival: (bare || crossed) && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason
     property Component tvClose: null
     readonly property Item tvCloseButton: customClose.item
     signal submitted()
@@ -54,7 +58,7 @@ Dialog {
     modal: true
     focus: true
     // A press beside it while the desktop's file dialog is open only brings Matty forward.
-    closePolicy: busy ? Popup.NoAutoClose : bare && !client.bigscreen && !client.choosing
+    closePolicy: busy ? Popup.NoAutoClose : casual && !client.bigscreen && !client.choosing
                                             ? Popup.CloseOnEscape | Popup.CloseOnPressOutside : Popup.CloseOnEscape
     // It would remember this button from the last time. A second quick OK would press it again,
     // before anybody could read what is asked now.
@@ -66,6 +70,7 @@ Dialog {
             // It can have had the focus again before this, and then nothing would bring it into view.
             reveal(initialFocus)
         } else if (customClose.item) customClose.item.forceActiveFocus(Qt.TabFocusReason)
+        else if (crossed) cross.forceActiveFocus(arrival)
         else if (dismiss.visible && !submit.item?.activeFocus) dismiss.takeFocus()
     }
     function reveal(item) {
@@ -88,17 +93,23 @@ Dialog {
         topLeftRadius: sheet.squareTop ? 0 : radius
         topRightRadius: topLeftRadius
     }
-    header: Label {
+    header: RowLayout {
         visible: !sheet.bare
-        color: ui.fg
-        text: sheet.title
-        textFormat: Text.PlainText
-        font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
-        font.weight: Font.DemiBold
-        elide: Text.ElideRight
-        topPadding: sheet.edge
-        leftPadding: sheet.edge
-        rightPadding: sheet.edge
+        spacing: 0
+        Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            color: ui.fg
+            text: sheet.title
+            textFormat: Text.PlainText
+            font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            topPadding: sheet.edge
+            leftPadding: sheet.edge
+            rightPadding: sheet.edge
+        }
+        SheetCross { id: cross; objectName: "sheetCross"; visible: sheet.crossed; enabled: !sheet.busy; onClicked: sheet.reject() }
     }
     contentItem: ScrollView {
         id: view
@@ -169,12 +180,12 @@ Dialog {
             Layout.rightMargin: sheet.edge
             Layout.topMargin: sheet.bare ? 8 : 0
             Layout.bottomMargin: buttons.visible ? 0 : sheet.edge
-            text: sheet.error || (sheet.roomy ? "" : sheet.hint)
+            text: sheet.error || (sheet.roomy && !sheet.crossed ? "" : sheet.hint)
             color: sheet.error ? Kirigami.Theme.negativeTextColor : ui.muted
         }
         RowLayout {
             id: buttons
-            visible: !sheet.bare || customClose.active
+            visible: !sheet.bare && !sheet.crossed || customClose.active || sheet.busy
             Layout.fillWidth: true
             Layout.leftMargin: sheet.edge
             Layout.rightMargin: sheet.edge
@@ -197,7 +208,7 @@ Dialog {
             ExtraText {
                 objectName: "sheetHint"
                 visible: !customClose.active
-                text: sheet.roomy ? sheet.hint : ""
+                text: sheet.roomy && !sheet.crossed ? sheet.hint : ""
                 color: ui.muted
             }
             Loader {
@@ -210,7 +221,7 @@ Dialog {
             AdaptiveButton {
                 id: dismiss
                 objectName: sheet.filled ? "sheetDismiss" : ""
-                visible: !customClose.active
+                visible: !customClose.active && !sheet.crossed
                 Layout.fillWidth: !sheet.roomy
                 title: sheet.primary ? qsTr("Cancel") : qsTr("Close")
                 tvUp: sheet.above?.visible ? sheet.above : null

@@ -310,7 +310,8 @@ class Activity(unittest.TestCase):
                 QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point.toPoint())
                 QTest.qWait(260)
 
-            click("sidebarMentions")
+            click("sidebarActivity")
+            click("activity-mentions")
             self.check_rows(win, client)
             click("activity-saved")
             self.assertEqual([p["id"] for p in client.results], ["lounge1"])

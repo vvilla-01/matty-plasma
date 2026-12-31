@@ -191,13 +191,12 @@ class Scrolling(unittest.TestCase):
         # The layer against burn-in lies over every dialog. Qt gives the wheel
         # to nobody if that layer counts as the item under the pointer.
         def probe():
+            self.win.resize(1100, 420)  # Its longest page fits into a usual window.
             self.qml("ui.settings()")
+            self.qml("preferences.turnTo(4)")
             QTest.qWait(300)
             behind = self.find("timeline").property("contentY")
-            page = self.qml("ui.activeFocusItem")
-            while page and not page.inherits("QQuickFlickable"):
-                page = page.parentItem()
-            self.assertIsNotNone(page)
+            page = self.find("prefsView").property("contentItem")
             self.assertGreater(page.property("contentHeight"), page.height() + 200)
             start = page.property("contentY")
             self.wheel(self.middle(page), 2)

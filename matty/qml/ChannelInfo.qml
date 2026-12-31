@@ -11,7 +11,7 @@ C.Dialog {
     readonly property bool canLeave: ["O","P","G"].includes(channel.type) && channel.name!=="town-square"
     readonly property bool profile: channel.type==="D" && !!channel.person?.id
     readonly property color ink: tv ? ui.fg : palette.windowText
-    readonly property color secondary: tv ? ui.muted : palette.windowText
+    readonly property color secondary: ui.muted
     readonly property bool hasLinks: !!sections.links?.length
     property var sections: ({})
     property string purpose
@@ -26,11 +26,12 @@ C.Dialog {
     anchors.centerIn: parent
     width: Math.min(ui.width-32,580*u)
     padding: 18*u
+    closePolicy: tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
     exit: Transition {}
     component Surface: Rectangle {
-        color: details.tv ? ui.bg : details.palette.window
-        radius: (details.tv ? 16 : 8)*details.u
-        border.color: details.tv ? ui.line : details.palette.mid
+        color: ui.bg
+        radius: (details.tv ? 16 : 12)*details.u
+        border.color: ui.line
     }
     component Control: PanelButton {
         id: action
@@ -93,7 +94,7 @@ C.Dialog {
                     textFormat: Text.PlainText
                     text: details.channel.display_name || details.title
                     elide: Text.ElideRight; color: details.ink
-                    font.weight: Font.DemiBold; font.pixelSize: 24*details.u
+                    font.weight: Font.DemiBold; font.pixelSize: (details.tv ? 24 : 19)*details.u
                 }
                 C.Label {
                     objectName: "channelSummary"
@@ -119,7 +120,7 @@ C.Dialog {
                 text: qsTr("Manage"); icon.name: "configure"
                 KeyNavigation.up: leave.visible ? leave : links.visible ? links : members
                 KeyNavigation.down: description.canScroll ? description : mute
-                KeyNavigation.right: dismiss
+                KeyNavigation.right: details.tv ? dismiss : cross
                 onClicked: {
                     if (client.channelBusy || details.channelId!==client.channelId) return
                     management.active=true
@@ -129,6 +130,7 @@ C.Dialog {
             Control {
                 id: dismiss
                 objectName: "channelClose"
+                visible: details.tv
                 Layout.fillWidth: false
                 text: qsTr("Close"); icon.name: "window-close"
                 KeyNavigation.left: manage.visible ? manage : null
@@ -136,13 +138,14 @@ C.Dialog {
                 KeyNavigation.down: description.canScroll ? description : mute
                 onClicked: details.close()
             }
+            SheetCross { id: cross; objectName: "channelCross"; edge: 0; onClicked: details.close() }
         }
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(copy.implicitHeight+24*details.u,220*details.u,ui.height-320*details.u)
             visible: !!details.sections.purpose || !!details.sections.header
-            color: details.tv ? ui.panel : details.palette.base
-            border.color: description.activeFocus ? ui.accent : details.tv ? ui.line : details.palette.mid
+            color: ui.panel
+            border.color: description.activeFocus ? ui.accent : ui.line
             border.width: description.activeFocus ? Math.ceil(2*details.u) : 1
             radius: 10*details.u
             Flickable {

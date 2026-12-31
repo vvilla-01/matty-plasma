@@ -70,7 +70,7 @@ Rectangle {
                     if (index>=0) nav.moveFocus(index)
                     else nav.focusActive()
                 } else if (nav.inbox) messages.focusActive()
-                else nav.focusItem(categoriesButton)
+                else nav.focusItem(workspace)
             }
         }
     }
@@ -89,7 +89,7 @@ Rectangle {
         if (item && item.visible && item.enabled) item.forceActiveFocus(Qt.TabFocusReason)
     }
     function shortcuts() {
-        return [workspace,search,mentions,threads,saved,voiceButton,panel,unreads].filter(item=>item.visible)
+        return [workspace,search,activity,threads,saved,voiceButton,panel,unreads].filter(item=>item.visible)
     }
     // Keep the highlighted row rather than the open chat when crossing
     // columns. Channel delegates can be replaced while the rail has focus.
@@ -241,9 +241,14 @@ Rectangle {
         property int count: 0
         property bool bold: false
         property var person
+        // The name of a group, and a conversation with nothing new. Both step back on the desktop.
+        property bool caption: false
+        property bool quiet: false
+        // What a count is of, where a bare number does not say it. Such a count is no alarm.
+        property string counted: ""
         text: ui.plain(label)
         width: parent ? parent.width : 0
-        implicitHeight: Math.round((nav.tv ? nav.height<465*nav.u ? 38 : 48 : person ? 46 : 36)*nav.u)
+        implicitHeight: Math.round((nav.tv ? nav.height<465*nav.u ? 38 : 48 : caption ? 30 : person ? 40 : 34)*nav.u)
         leftPadding: 10*nav.u
         rightPadding: 9*nav.u
         background: Rectangle {
@@ -255,22 +260,24 @@ Rectangle {
         contentItem: RowLayout {
             spacing: 10*nav.u
             Avatar { visible: !!link.person; user: link.person || ({}); size: 28*nav.u }
-            K.Icon { source: link.glyph || "user"; visible: !!link.glyph; implicitWidth: 17*nav.u; implicitHeight: implicitWidth; isMask: true; color: link.symbol }
+            K.Icon { source: link.glyph || "user"; visible: !!link.glyph; implicitWidth: (link.caption ? 12 : 17)*nav.u; implicitHeight: implicitWidth; isMask: true; color: link.symbol }
             C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: 19*nav.u; color: link.symbol; Layout.preferredWidth: 17*nav.u; horizontalAlignment: Text.AlignHCenter }
             C.Label {
                 text: link.label; textFormat: Text.PlainText
-                font.pixelSize: (nav.tv ? 18 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold ? Font.DemiBold : Font.Normal
-                color: link.focused ? nav.onAccent : nav.tv || link.chosen || link.bold || !!link.glyph ? ui.fg : ui.muted
+                font.pixelSize: (nav.tv ? 18 : link.caption ? 12 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold || link.caption ? Font.DemiBold : Font.Normal
+                font.capitalization: link.caption ? Font.AllUppercase : Font.MixedCase
+                color: link.focused ? nav.onAccent : nav.tv || link.chosen || link.bold || !link.quiet && !link.caption ? ui.fg : ui.muted
                 Layout.fillWidth: true; elide: Text.ElideRight
             }
             Rectangle {
                 visible: link.count>0; implicitWidth: Math.max(19*nav.u,badge.implicitWidth+10); implicitHeight: 19*nav.u
-                radius: height/2; color: link===unreads && !client.unreadMentions ? "#146690" : "#c02749"
-                C.Label { textFormat: Text.PlainText; id: badge; text: (link===unreads && client.unreadMentions ? "@ " : "")+(link.count>99 ? "99+" : link.count); anchors.centerIn: parent; color: "white"; font.pixelSize: 12*nav.u; font.bold: true }
+                radius: height/2; color: link.counted ? ui.tint : link===unreads && !client.unreadMentions ? "#146690" : "#c02749"
+                C.Label { textFormat: Text.PlainText; id: badge; text: link.counted || (link===unreads && client.unreadMentions ? "@ " : "")+(link.count>99 ? "99+" : link.count); anchors.centerIn: parent; color: link.counted ? ui.fg : "white"; font.pixelSize: 12*nav.u; font.bold: true }
             }
             Rectangle { visible: !link.count && link.bold; implicitHeight: 8*nav.u; implicitWidth: implicitHeight; radius: height/2; color: link.focused ? nav.onAccent : ui.accent }
         }
     }
+    HeadStrip {}
     RowLayout {
         anchors.fill: parent; spacing: 0
         anchors.leftMargin: nav.tv ? ui.tvSafe/2 : 0
@@ -278,20 +285,23 @@ Rectangle {
         anchors.topMargin: nav.tv ? 14*nav.u : 0
         anchors.bottomMargin: nav.tv ? 14*nav.u : 0
         Rectangle {
-            Layout.fillHeight: true; implicitWidth: 63*nav.u; color: ui.rail
+            Layout.fillHeight: true; implicitWidth: 63*nav.u; color: nav.tv ? ui.rail : "transparent"
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 7*nav.u; spacing: 8*nav.u
+                // The logo belongs to the strip on the desktop, and the rest begins below its line.
+                anchors.topMargin: nav.tv ? 7*nav.u : Math.floor((ui.headHeight-servers.height)/2)
                 RailButton {
                     id: servers
                     objectName: "servers"
                     Layout.alignment: Qt.AlignHCenter
+                    Layout.bottomMargin: nav.tv ? 0 : ui.headHeight-parent.anchors.topMargin-height
                     implicitWidth: 45*nav.u; implicitHeight: implicitWidth
                     Accessible.name: client.alertCount ? qsTr("Servers · %1 alerts").arg(client.alertCount) : qsTr("Servers")
                     contentItem: Image { source: "../matty.svg"; sourceSize.width: 96; fillMode: Image.PreserveAspectFit }
                     Counter { objectName: "serverAlerts"; count: client.alertCount }
                     onClicked: nav.switchServer()
                 }
-                Rectangle { Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+                Rectangle { visible: nav.tv; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
                 SideAction {
                     id: directMessages
                     objectName: "directMessages"
@@ -388,7 +398,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillHeight: true; Layout.fillWidth: true; spacing: 0
             RowLayout {
-                Layout.fillWidth: true; Layout.preferredHeight: (nav.tv ? 72 : 62)*nav.u; Layout.leftMargin: 16; Layout.rightMargin: 7
+                Layout.fillWidth: true; Layout.preferredHeight: nav.tv ? 72*nav.u : ui.headHeight; Layout.leftMargin: 16; Layout.rightMargin: 7
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
                     C.Label {
@@ -406,17 +416,9 @@ Rectangle {
                     action: qsTr("Categories")
                     Layout.rightMargin: 16*nav.u
                 }
-                SideAction {
-                    id: categoriesButton
-                    objectName: "sidebarCategories"
-                    visible: !nav.tv && !nav.inbox
-                    glyph: "folder-new"
-                    tip: qsTr("Edit categories")
-                    onClicked: nav.organize(null)
-                }
                 SideAction { id: workspace; objectName: "workspaceMenu"; glyph: "application-menu"; tip: qsTr("Workspace menu"); onClicked: account.open() }
             }
-            Rectangle { implicitHeight: 1; Layout.fillWidth: true; color: ui.line }
+            Rectangle { visible: nav.tv; implicitHeight: 1; Layout.fillWidth: true; color: ui.line }
             DirectMessages {
                 id: messages
                 visible: nav.inbox
@@ -437,13 +439,27 @@ Rectangle {
                     width: browser.guide ? Math.round(220*nav.u) : Math.max(0,browser.width-2*x)
                     spacing: browser.guide ? 5*nav.u : 0
                     NavItem { id: search; objectName: "sidebarSearch"; label: qsTr("Search"); glyph: "search"; onClicked: ui.search("search") }
-                    NavItem { id: mentions; objectName: "sidebarMentions"; visible: !nav.tv; label: qsTr("Mentions"); glyph: "notifications"; onClicked: ui.search("mentions") }
-                    NavItem { id: threads; objectName: "sidebarThreads"; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; label: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
-                    NavItem { id: saved; objectName: "sidebarSaved"; label: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
+                    // One way to everything that is waiting, on the page that has something new.
+                    NavItem {
+                        id: activity
+                        objectName: "sidebarActivity"
+                        visible: !nav.tv
+                        label: qsTr("Activity")
+                        glyph: "notifications"
+                        readonly property int threadMentions: nav.team.threadMentions||0
+                        count: client.unreadMentions || threadMentions
+                        bold: !!client.unreadRows.length || !!nav.team.threadCount
+                        Accessible.name: [label, client.unreadRows.length ? qsTr("%1 unread chats, %2 mentions").arg(client.unreadRows.length).arg(client.unreadMentions) : "",
+                            nav.team.threadCount ? qsTr("unread threads") : ""].filter(Boolean).join(", ")
+                        onClicked: ui.search(client.unreadRows.length ? "unread" : nav.team.threadCount ? "threads" : "mentions")
+                    }
+                    NavItem { id: threads; visible: nav.tv; objectName: "sidebarThreads"; bold: !!nav.team.threadCount; count: nav.team.threadMentions||0; label: qsTr("Threads"); glyph: "view-conversation-balloon"; onClicked: ui.search("threads") }
+                    NavItem { id: saved; visible: nav.tv; objectName: "sidebarSaved"; label: qsTr("Saved"); glyph: "bookmarks"; onClicked: ui.search("saved") }
                     NavItem { id: voiceButton; objectName: "sidebarMumble"; label: qsTr("Mumble"); glyph: "audio-headphones"; chosen: ui.inCall && !routing.mismatch; onClicked: ui.directVoice() }
-                    NavItem { id: panel; objectName: "sidebarMatty"; label: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; onClicked: ui.showPlugin() }
+                    NavItem { id: panel; objectName: "sidebarMatty"; label: plugin.name; visible: plugin.available; glyph: "video-display"; chosen: ui.showingPlugin; count: plugin.liveCount; counted: nav.tv ? "" : qsTr("%1 live").arg(count); onClicked: ui.showPlugin() }
                     NavItem {
                         id: unreads
+                        visible: nav.tv
                         objectName: "sidebarUnreads"
                         label: qsTr("Unread")
                         glyph: "mail-unread"
@@ -457,7 +473,8 @@ Rectangle {
                     id: channelList
                     x: browser.guide ? links.width+4*browser.gap : browser.gap
                     y: browser.guide ? browser.gap : links.height+3*browser.gap+1
-                    width: Math.max(0,browser.width-x-browser.gap)
+                    // On the desktop the scroll bar has the gap beside the rows.
+                    width: Math.max(0,browser.width-x-(nav.tv ? browser.gap : 0))
                     height: Math.max(0,(browser.guide ? browser.height : newMessage.y)-y-browser.gap)
                     clip: true
                     model: nav.conversations
@@ -501,7 +518,7 @@ Rectangle {
                         readonly property var room: modelData.room || ({})
                         readonly property var call: routing.direct ? mumble : voice
                         readonly property bool here: audio && !routing.mismatch && call.connected && call.channel===room.number
-                        width: channelList.width-(channelList.contentHeight>channelList.height ? nav.tv ? 13 : 8 : 0)
+                        width: channelList.width-(!nav.tv ? browser.gap : channelList.contentHeight>channelList.height ? 13 : 0)
                         function focusEntry() { row.forceActiveFocus(Qt.TabFocusReason) }
                         // Qt can focus a container after a popup or model reset.
                         // Wait for the list to settle before restoring the last
@@ -517,8 +534,9 @@ Rectangle {
                             visible: (entry.index===0 && !entry.heading) || (entry.audio && nav.conversations[entry.index-1]?.type!=="V")
                             C.Label {
                                 textFormat: Text.PlainText
-                                Layout.fillWidth: true; Layout.leftMargin: 9
-                                font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: 13*nav.u
+                                Layout.fillWidth: true; Layout.leftMargin: (nav.tv ? 9 : 10)*nav.u
+                                font.weight: Font.DemiBold; color: ui.muted; font.pixelSize: (nav.tv ? 13 : 12)*nav.u
+                                font.capitalization: nav.tv ? Font.MixedCase : Font.AllUppercase
                                 text: entry.audio ? qsTr("Voice channels") : qsTr("Channels")
                             }
                             ActionIcon {
@@ -534,6 +552,8 @@ Rectangle {
                             leftPadding: (10 + (entry.audio ? Math.min(entry.room.depth,3)*10 : 0))*nav.u
                             glyph: entry.heading ? (entry.modelData.folded ? "arrow-right" : "arrow-down")
                                 : entry.modelData.muted ? "notifications-disabled" : entry.audio ? "audio-volume-high" : entry.modelData.type==="P" ? "lock" : entry.modelData.type==="G" ? "group" : ""
+                            caption: entry.heading && !nav.tv
+                            quiet: !entry.heading
                             person: entry.modelData.person
                             chosen: entry.heading ? false : entry.audio ? entry.here || (ui.showingPlugin && plugin.section===3 && ui.voiceSelection===entry.room.number) : client.channelId===entry.modelData.id && !ui.showingPlugin
                             bold: !!entry.modelData.unread && !entry.modelData.muted
@@ -542,6 +562,11 @@ Rectangle {
                                 if (entry.heading) nav.fold(entry.modelData.category)
                                 else if (entry.audio) ui.panelVoice(entry.room.number)
                                 else client.selectChannel(entry.modelData.id)
+                            }
+                            TapHandler {
+                                enabled: !nav.tv && !entry.audio
+                                acceptedButtons: Qt.RightButton
+                                onTapped: nav.organize(entry.modelData)
                             }
                             Keys.onReturnPressed: click()
                             Keys.onEnterPressed: click()
@@ -601,12 +626,28 @@ Rectangle {
         // Release popup focus before the next server or Setup claims it.
         exit: Transition {}
         title: qsTr("Servers")
+        Binding { target: chooser; property: "header"; value: chooserHead; when: !nav.tv }
+        Binding { target: chooser; property: "padding"; value: 18*nav.u; when: !nav.tv }
+        Binding { target: chooser; property: "background"; value: chooserFace; when: !nav.tv }
+        RowLayout {
+            id: chooserHead
+            visible: !nav.tv
+            C.Label {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                Layout.topMargin: chooser.padding; Layout.leftMargin: chooser.padding
+                text: chooser.title; textFormat: Text.PlainText; elide: Text.ElideRight; color: ui.fg
+                font.pixelSize: 19*nav.u; font.weight: Font.DemiBold
+            }
+            SheetCross { objectName: "chooserCross"; edge: chooser.padding; onClicked: chooser.close() }
+        }
+        Rectangle { id: chooserFace; visible: !nav.tv; color: ui.bg; radius: 12*nav.u; border.color: ui.line }
         modal: true; focus: true
         parent: C.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(ui.width-48,470*nav.u)
         font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
-        standardButtons: C.Dialog.Close
+        standardButtons: nav.tv ? C.Dialog.Close : C.Dialog.NoButton
+        closePolicy: nav.tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         // Keep the focused row intact while sockets reconnect or alerts arrive.
         property var urls: []
         function sync() {
@@ -751,17 +792,20 @@ Rectangle {
         id: account
         exit: Transition {}
         onOpened: if (nav.tv) itemAt(0).forceActiveFocus(Qt.TabFocusReason)
-        x: nav.tv ? (parent.width-width)/2 : 45*nav.u
-        y: nav.tv ? (parent.height-height)/2 : 48*nav.u
-        WorkspaceAction { text: qsTr("My profile"); icon.name: "user-identity"; onTriggered: ui.profile(client.me) }
-        WorkspaceAction { text: qsTr("Browse channels"); onTriggered: ui.search("channels") }
-        WorkspaceAction { text: qsTr("Categories"); icon.name: "folder-new"; onTriggered: nav.organize(null) }
-        WorkspaceAction { text: qsTr("People"); onTriggered: ui.search("people") }
-        WorkspaceAction { text: qsTr("Server plugins"); onTriggered: extraUI.plugins() }
-        WorkspaceAction { text: qsTr("Server admin"); visible: (client.me.roles||"").split(" ").includes("system_admin"); height: visible ? implicitHeight : 0; onTriggered: extraUI.admin() }
-        WorkspaceAction { text: qsTr("Settings"); icon.name: "configure"; onTriggered: ui.settings() }
+        // Below its button, with both right edges in line.
+        parent: nav.tv ? nav : workspace
+        x: nav.tv ? (parent.width-width)/2 : parent.width-width
+        y: nav.tv ? (parent.height-height)/2 : parent.height+4
+        // The rail has both of these on the desktop.
+        WorkspaceAction { visible: nav.tv; height: visible ? implicitHeight : 0; text: qsTr("My profile"); icon.name: "user-identity"; onTriggered: ui.profile(client.me) }
+        WorkspaceAction { text: qsTr("Browse channels"); icon.name: "irc-channel-active"; onTriggered: ui.search("channels") }
+        WorkspaceAction { objectName: "openCategories"; text: qsTr("Categories"); icon.name: "folder-new"; onTriggered: nav.organize(null) }
+        WorkspaceAction { text: qsTr("People"); icon.name: "system-users"; onTriggered: ui.search("people") }
+        WorkspaceAction { text: qsTr("Server plugins"); icon.name: "plugins"; onTriggered: extraUI.plugins() }
+        WorkspaceAction { text: qsTr("Server admin"); icon.name: "security-high"; visible: (client.me.roles||"").split(" ").includes("system_admin"); height: visible ? implicitHeight : 0; onTriggered: extraUI.admin() }
+        WorkspaceAction { visible: nav.tv; height: visible ? implicitHeight : 0; text: qsTr("Settings"); icon.name: "configure"; onTriggered: ui.settings() }
         C.MenuSeparator {}
-        WorkspaceAction { objectName: "switchServer"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.isDemo ? client.disconnectServer() : nav.choose("") }
+        WorkspaceAction { objectName: "switchServer"; icon.name: client.isDemo ? "application-exit" : "network-server"; text: client.isDemo ? qsTr("Exit demo") : qsTr("Switch server"); onTriggered: client.isDemo ? client.disconnectServer() : nav.choose("") }
         WorkspaceAction { visible: !client.isDemo; height: visible ? implicitHeight : 0; text: qsTr("Sign out"); icon.name: "system-log-out"; onTriggered: client.logout() }
         WorkspaceAction { visible: client.bigscreen; height: visible ? implicitHeight : 0; text: qsTr("Quit Matty"); icon.name: "application-exit"; onTriggered: Qt.callLater(ui.leaveHome) }
     }
