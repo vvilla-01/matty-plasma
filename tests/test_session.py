@@ -1148,6 +1148,7 @@ class SessionTests(unittest.TestCase):
 
         def arrives(pid, expected, **changes):
             notes.clear()
+            c._passing.clear()  # More than a second after the one before.
             c._alert(dict(post, id=pid, **changes), data)
             self.assertEqual([(n[1], n[2], n[5]) for n in notes], expected, pid)
 
@@ -1193,6 +1194,66 @@ class SessionTests(unittest.TestCase):
         account.seen("town", "")
         self.assertEqual(set(account.alerts), {"dm"})
 
+    def test_a_busy_channel_has_one_notification_a_second(self):
+        self.login()
+        c, notes, gone = self.client, [], []
+        c._settings.update(notifyAll=True, notifyAllDms=False)
+        c.serverNotification.connect(lambda *args: notes.append(args[5]))
+        c.dismissAlert.connect(lambda session, post: gone.append(post))
+        account = c._active
+        post = dict(HELLO, create_at=1797000100450)
+        timer = self.enterContext(patch("matty.client.QTimer.singleShot"))
+
+        def arrives(*pids, **changes):
+            for pid in pids:
+                c._alert(dict(post, id=pid, **changes), {"team_id": "dev"})
+
+        def later():
+            wait, _, done = timer.call_args.args
+            timer.reset_mock()
+            self.assertEqual(wait, 1000)
+            notes.clear()
+            done()
+            return notes
+
+        # The first shows at once, and of the others the newest.
+        arrives("one", "two", "three")
+        self.assertEqual((notes, gone), (["one"], []))
+        self.assertEqual((later(), gone), (["three"], ["one"]))
+        arrives("four")
+        self.assertEqual(later(), ["four"])
+        self.assertEqual((later(), set(account.alerts)), ([], {"four"}))
+        # Another channel and a mention do not wait for it.
+        arrives("five")
+        notes.clear()
+        arrives("chat", channel_id="direct")
+        c._alert(dict(post, id="ping"), {"team_id": "dev", "mentions": '["iris"]'})
+        self.assertEqual(notes, ["chat", "ping"])
+        c._passing.clear()
+
+        # What was read or deleted in that second stays away, and so does all of it in front.
+        front = []
+        c.window = type("Window", (), {"isActive": lambda _: bool(front)})()
+        self.addCleanup(setattr, c, "window", None)
+        for name, change in (
+            ("read", lambda: account.seen("town", "")),
+            ("deleted", lambda: account._remove_unread("last")),
+            ("in front", lambda: front.append(True)),
+            ("off", lambda: (front.clear(), c._settings.update(notifyAll=False))),
+        ):
+            with self.subTest(name):
+                c._settings["notifyAll"] = True
+                front.clear()
+                arrives("first", "last")
+                change()
+                self.assertEqual(later(), [])
+                self.assertEqual(c._passing, {})
+        c._settings["notifyAll"] = True
+        front.clear()
+        arrives("first", "last")
+        account.close()
+        self.assertEqual(later(), [])
+
     def test_only_the_newest_message_shows_once_its_channel_is_known(self):
         self.login()
         c, notes, asked = self.client, [], []
@@ -1227,6 +1288,7 @@ class SessionTests(unittest.TestCase):
             with self.subTest(event):
                 notes.clear()
                 account._mutes.clear()
+                c._passing.clear()
                 arrives("three")
                 account._event(event, data)
                 asked.pop()(loud, "")

@@ -432,6 +432,8 @@ class Client(QObject):
         self._startup_grace = QTimer(self, singleShot=True, interval=2000)
         self._startup_grace.timeout.connect(self._startup_ready)
         self._closing = set()
+        # The channels with a notification in the last second, each with the message that waits for the next.
+        self._passing = {}
         self._quitting = False
         self._ahead = LoadAhead(self)
         self._upload_previews = UploadPreviews(self)
@@ -3275,7 +3277,7 @@ class Client(QObject):
             if self._tells_all():
                 name = data.get("channel_display_name") or channel.get("display_name") or "Channel"
                 room = "" if direct else "# " + str(name)[:100]
-                self._tell(account, post, data, team, room, passing=True)
+                self._pass(account, post, data, team, room)
 
         # Every direct message mentions its reader, also in a muted conversation.
         account.hear(cid, bool(mention or direct), channel.get("muted", False if listed else None), unmuted)
@@ -3322,6 +3324,30 @@ class Client(QObject):
             and self._settings["notifyAll"]
             and not (banner and self.window and self.window.isActive())
         )
+
+    def _pass(self, account, post, *rest):
+        """Show a message for nobody in particular. A channel gets one a second, with its newest message."""
+        key = account.serial, post["channel_id"]
+        if key in self._passing:
+            self._passing[key] = account, post, *rest
+            return
+        self._passing[key] = None
+        QTimer.singleShot(1000, self, lambda: self._passed(key))
+        self._tell(account, post, *rest, passing=True)
+
+    def _passed(self, key):
+        waiting = self._passing.pop(key, None)
+        if not waiting:
+            return
+        account, post = waiting[:2]
+        # The message can be gone or read by now, and Matty can be in front.
+        if (
+            post["id"] in account.unreads
+            and not account.closed
+            and account not in self._closing
+            and self._tells_all()
+        ):
+            self._pass(*waiting)
 
     def _tell(self, account, post, data, team, room="", passing=False):
         """Hand a message to the desktop's notifications."""
