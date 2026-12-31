@@ -127,7 +127,7 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 
 ### Colors on the desktop
 
-With the theme **System**, Matty takes its colors from Plasma's color scheme: the one for lists and text behind the messages, the one for windows behind the sidebar and members, and the one for toolbars across the top. The accent is the one from System Settings. Beside Dolphin or another KDE application they are the same, and they follow at once when you change the scheme. **Light**, **Dim** and **OLED** are Matty's own, and buttons, fields, menus and the title bar go with them.
+With the theme **System**, Matty takes its colors from Plasma's color scheme: the one for lists and text behind the messages, the one for windows behind the sidebar and members, and the one for toolbars across the top. The accent is the one from System Settings. Beside Dolphin or another KDE application they are the same, and they follow at once when you change the scheme. **Light**, **Dim** and **OLED** are Matty's own, and buttons, fields, menus and the title bar go with them. With the accent **System** they too take a new accent from System Settings at once.
 
 ### Settings and dialogs
 
