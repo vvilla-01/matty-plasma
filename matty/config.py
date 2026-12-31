@@ -25,6 +25,7 @@ DEFAULTS = {
     "burnInProtection": True,
     "notifications": True,
     "notifyAllDms": True,
+    "notifyAll": False,
     "activityBanners": True,
     "messageSounds": "All",
     "previews": not QUBES,
@@ -68,7 +69,8 @@ DEFAULTS = {
 PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "streamShare": 0}
 # Newer than Matty 0.41.0, which refuses a whole file, with its list of servers, for one
 # setting it does not know. Written only where they say something, for a step back to it.
-NEWER = ("messageSounds", "useOpenTubeX")
+# 0.45.0 knows all of them but notifyAll.
+NEWER = ("messageSounds", "useOpenTubeX", "notifyAll")
 CHOICES = {
     "controller": ("Auto", "HP MCE", "TV remote", "Keyboard"),
     "tvKeypad": ("Predictive", "Multi-tap", "Digits", "Off"),

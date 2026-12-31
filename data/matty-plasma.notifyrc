@@ -6,5 +6,5 @@ Comment=Mattermost messages
 
 [Event/message]
 Name=Message received
-Comment=A mention or direct message arrived
+Comment=A new message arrived
 Action=Popup

@@ -221,6 +221,18 @@ class MultiServer(unittest.TestCase):
         self.assertEqual(self.notes[-1][3:6], ("direct", "", "dm"))
         c.window = None
 
+    def test_every_message_reaches_the_desktop_while_a_server_is_chosen(self):
+        self.connect_both()
+        c = self.client
+        c.setting("notifyAll", True)
+        c.window = type("Active", (), {"isActive": lambda _: True})()
+        self.addCleanup(setattr, c, "window", None)
+        plain = json.dumps(dict(fixture.HELLO, id="plain"))
+        c.chooseServers()  # There is no banner without a workspace.
+        self.server.broadcast("posted", post=plain, channel_type="O")
+        self.until(lambda: self.notes)
+        self.assertEqual([n[5] for n in self.notes], ["plain"])
+
     def test_every_signed_in_panel_shows_its_own_pictures(self):
         c = self.client
         media = Media(c)
