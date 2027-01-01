@@ -341,10 +341,7 @@ Popup {
             TextField {
                 id: query
                 objectName: "expressionQuery"
-                readonly property bool remoteEntry: picker.tv && ui.remoteDigits
-                Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
-                onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
-                onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
+                RemoteEntry { field: query }
                 readonly property Item tvUp: toneButton.visible ? toneButton : rail
                 readonly property Item tvDown: grid.count ? grid : rail
                 Layout.fillWidth: true

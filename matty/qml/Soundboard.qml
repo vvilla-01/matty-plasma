@@ -37,13 +37,18 @@ C.Dialog {
     parent: C.Overlay.overlay
     anchors.centerIn: parent
     popupType: C.Popup.Item
-    width: Math.min((tv ? 900 : 640)*u, ui.width-36)
-    height: Math.min((tv ? 620 : 540)*u, ui.height-36)
+    width: Math.min(640*u, ui.width-36)
+    height: Math.min(540*u, ui.height-36)
     padding: 18*u
     modal: true
     focus: true
     closePolicy: C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
-    background: Rectangle { radius: 15*board.u; color: ui.bg; border.color: ui.line }
+    background: Rectangle { radius: board.tv ? 0 : 15*board.u; color: ui.bg; border.color: ui.line; border.width: board.tv ? 0 : 1 }
+    PageFrame { id: frame; popup: board; above: 12*board.u; below: 16*board.u }
+    footer: ColumnLayout {
+        visible: board.tv
+        PageFoot { Layout.fillWidth: true; Layout.margins: frame.edge; Layout.topMargin: 0; select: qsTr("Play") }
+    }
     onAboutToShow: sounds.show(true)
     onOpened: grid.forceActiveFocus(Qt.TabFocusReason)
     onClosed: {
@@ -74,7 +79,22 @@ C.Dialog {
 
     header: ColumnLayout {
         spacing: 3*board.u
+        PageTop {
+            id: pageTop
+            visible: board.tv
+            Layout.fillWidth: true
+            Layout.margins: frame.edge
+            Layout.bottomMargin: 10*board.u
+            glyph: "music-note-16th"
+            title: board.title
+            busy: board.visible && board.sounds.loading && !board.sounds.loaded
+            onDismissed: board.close()
+            closeButton.enabled: true
+            closeButton.tvDown: query.visible ? query : grid
+            closeButton.tvLeft: closeButton.tvDown
+        }
         RowLayout {
+            visible: !board.tv
             Layout.fillWidth: true
             Layout.margins: board.padding
             Layout.bottomMargin: 0
@@ -82,7 +102,7 @@ C.Dialog {
             Words {
                 Layout.fillWidth: true
                 text: board.title
-                font.pixelSize: Math.round((board.tv ? 24 : 19)*board.u)
+                font.pixelSize: Math.round(19*board.u)
                 font.weight: Font.DemiBold
             }
             C.BusyIndicator {
@@ -91,8 +111,6 @@ C.Dialog {
                 implicitWidth: 24*board.u
                 implicitHeight: implicitWidth
             }
-            TvHint { visible: board.tv; button: qsTr("OK"); action: qsTr("Play") }
-            TvHint { visible: board.tv; button: qsTr("Back"); action: qsTr("Close") }
         }
         Words {
             objectName: "soundboardNote"
@@ -112,17 +130,16 @@ C.Dialog {
 
     contentItem: ColumnLayout {
         spacing: 10*board.u
-        C.TextField {
+        EntryField {
             id: query
             objectName: "soundboardSearch"
             visible: board.searching
-            Layout.fillWidth: true
-            Layout.minimumHeight: board.tv ? 42*board.u : implicitHeight
-            font.pixelSize: Math.round((board.tv ? 17 : 14)*board.u)
+            prose: true
+            font.pixelSize: Math.round(14*board.u)
             placeholderText: qsTr("Search sounds")
             maximumLength: 64
             readonly property Item tvDown: grid
-            readonly property Item tvUp: query
+            readonly property Item tvUp: board.tv ? pageTop.closeButton.item : query
             onTextChanged: grid.go(0)
             onAccepted: if (grid.count) grid.forceActiveFocus(Qt.TabFocusReason)
             Keys.onDownPressed: grid.forceActiveFocus(Qt.TabFocusReason)
@@ -165,6 +182,7 @@ C.Dialog {
                 else if (event.key === Qt.Key_Up) {
                     if (index >= columns) go(index-columns)
                     else if (query.visible) query.forceActiveFocus(Qt.TabFocusReason)
+                    else if (board.tv) pageTop.closeButton.takeFocus()
                 } else if (event.key === Qt.Key_Down) {
                     if (Math.floor(index/columns) < Math.floor((count-1)/columns)) go(Math.min(count-1, index+columns))
                     else if (dismiss.visible) dismiss.forceActiveFocus(Qt.TabFocusReason)

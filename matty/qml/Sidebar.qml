@@ -673,13 +673,24 @@ Rectangle {
         // Release popup focus before the next server or Setup claims it.
         exit: Transition {}
         title: qsTr("Servers")
-        Binding { target: chooser; property: "header"; value: chooserHead; when: !nav.tv }
-        Binding { target: chooser; property: "padding"; value: 18*nav.u; when: !nav.tv }
-        Binding { target: chooser; property: "background"; value: chooserFace; when: !nav.tv }
-        RowLayout {
-            id: chooserHead
-            visible: !nav.tv
+        padding: 18*nav.u
+        PageFrame { id: chooserFrame; popup: chooser; above: 20*nav.u; below: 16*nav.u }
+        header: RowLayout {
+            PageTop {
+                id: chooserTop
+                visible: nav.tv
+                Layout.fillWidth: true
+                Layout.margins: chooserFrame.edge
+                Layout.bottomMargin: 0
+                glyph: "network-server"
+                over: ""
+                title: chooser.title
+                onDismissed: chooser.close()
+                closeButton.tvDown: connected.count ? connected : manage.item
+                closeButton.tvLeft: closeButton.tvDown
+            }
             C.Label {
+                visible: !nav.tv
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 Layout.topMargin: chooser.padding; Layout.leftMargin: chooser.padding
                 text: chooser.title; textFormat: Text.PlainText; elide: Text.ElideRight; color: ui.fg
@@ -687,13 +698,21 @@ Rectangle {
             }
             SheetCross { objectName: "chooserCross"; edge: chooser.padding; onClicked: chooser.close() }
         }
-        Rectangle { id: chooserFace; visible: !nav.tv; color: ui.bg; radius: 12*nav.u; border.color: ui.line }
+        footer: ColumnLayout {
+            visible: nav.tv
+            PageFoot { Layout.fillWidth: true; Layout.margins: chooserFrame.edge; Layout.topMargin: 0; select: qsTr("Open") }
+        }
+        background: Rectangle {
+            color: ui.bg
+            border.color: ui.line
+            border.width: nav.tv ? 0 : 1
+            radius: nav.tv ? 0 : 12*nav.u
+        }
         modal: true; focus: true
         parent: C.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(ui.width-48,470*nav.u)
         font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
-        standardButtons: nav.tv ? C.Dialog.Close : C.Dialog.NoButton
         closePolicy: nav.tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         // Keep the focused row intact while sockets reconnect or alerts arrive.
         property var urls: []
@@ -724,8 +743,10 @@ Rectangle {
                 id: connected
                 objectName: "connectedServers"
                 Layout.fillWidth: true
-                readonly property real rowHeight: Math.round((nav.tv ? 76 : 84)*nav.u)
-                Layout.preferredHeight: Math.min(5*rowHeight,ui.height*(ui.hasBars ? .42 : .53),count*rowHeight)
+                readonly property real rowHeight: Math.round((nav.tv ? 92 : 84)*nav.u)
+                spacing: nav.tv ? 8*nav.u : 0
+                Layout.preferredHeight: nav.tv ? Math.min(contentHeight,ui.height-(ui.hasBars ? 330 : 270)*nav.u) :
+                    Math.min(5*rowHeight,ui.height*(ui.hasBars ? .42 : .53),count*rowHeight)
                 clip: true
                 model: chooser.urls
                 readonly property bool nativeKeys: true
@@ -735,6 +756,7 @@ Rectangle {
                         if (currentItem) currentItem.click()
                     } else if (event.key===Qt.Key_Up) {
                         if (currentIndex>0) decrementCurrentIndex()
+                        else if (nav.tv) chooserTop.closeButton.takeFocus()
                         else manage.takeFocus()
                     } else if (event.key===Qt.Key_Down) {
                         if (currentIndex<count-1) incrementCurrentIndex()
@@ -755,13 +777,17 @@ Rectangle {
                         (client.playback.active && client.playbackSite===modelData)
                     width: connected.width-(connected.contentHeight>connected.height ? 14 : 0)
                     height: connected.rowHeight
+                    Binding { target: connection; property: "leftInset"; value: 0; when: nav.tv }
+                    Binding { target: connection; property: "rightInset"; value: 0; when: nav.tv }
+                    Binding { target: connection; property: "leftPadding"; value: 12*nav.u; when: nav.tv }
+                    Binding { target: connection; property: "rightPadding"; value: 20*nav.u; when: nav.tv }
                     activeFocusOnTab: false
                     Accessible.name: [info.name,modelData,ui.accountStatus(info),
                         calling ? qsTr("In call") : "",playing ? qsTr("Playing") : "",
                         info.active ? qsTr("Current server") : "",info.alerts ? qsTr("%1 alerts").arg(info.alerts) : ""].filter(Boolean).join(" · ")
                     background: Rectangle {
-                        radius: 8*nav.u
-                        color: connection.selected || connection.down ? ui.tint : connection.hovered ? Qt.alpha(ui.fg,.065) : "transparent"
+                        radius: (nav.tv ? 11 : 8)*nav.u
+                        color: connection.selected || connection.down ? ui.tint : connection.hovered ? Qt.alpha(ui.fg,.065) : nav.tv ? ui.panel : "transparent"
                         border.width: connection.selected ? Math.ceil(2*nav.u) : 0
                         border.color: ui.accent
                     }
@@ -777,7 +803,7 @@ Rectangle {
                             C.Label {
                                 Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                                 text: connection.info.name || connection.modelData
-                                font.pixelSize: (nav.tv ? 17 : 15)*nav.u; font.bold: true; color: ui.fg
+                                font.pixelSize: (nav.tv ? 18 : 15)*nav.u; font.bold: true; color: ui.fg
                             }
                             C.Label {
                                 Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
@@ -818,7 +844,7 @@ Rectangle {
                 Layout.fillWidth: true
                 title: qsTr("Add or manage servers"); glyph: "list-add"
                 tvUp: connected.count ? connected : null
-                tvDown: controls.visible ? controls.item : chooser.standardButton(C.Dialog.Close)
+                tvDown: controls.visible ? controls.item : item
                 onTriggered: nav.choose("")
             }
             AdaptiveButton {
@@ -830,9 +856,10 @@ Rectangle {
                 title: !ui.hasActivity ? qsTr("System-wide notification") : !ui.inCall ? qsTr("Playback controls") :
                     ui.hasPlayback ? qsTr("Call and playback controls") : qsTr("Call controls")
                 tvUp: manage.item
-                tvDown: chooser.standardButton(C.Dialog.Close)
+                tvDown: item
                 onTriggered: { chooser.close(); Qt.callLater(ui.hasActivity ? ui.focusActivity : ui.readSystemWide) }
             }
+            Item { visible: nav.tv; Layout.fillHeight: true }
         }
     }
     WorkspaceMenu {

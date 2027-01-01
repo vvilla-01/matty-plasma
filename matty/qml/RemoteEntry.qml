@@ -14,5 +14,7 @@ Item {
         target: field
         ignoreUnknownSignals: true
         function onReadOnlyChanged() { tell() }
+        // It can still be up from somewhere else.
+        function onActiveFocusChanged() { if (remote && field.activeFocus) Qt.inputMethod.hide() }
     }
 }

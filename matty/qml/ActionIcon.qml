@@ -10,9 +10,11 @@ C.ToolButton {
     property bool selected: false
     // A round button that reads on any picture, a banner's above all.
     property bool overPicture: false
+    // How big it is on a television, for one that stands alone in a tall row.
+    property int tvSize: 38
     property color ink: selected ? ui.accent : ui.fg
     readonly property bool tvFocus: client.bigscreen && activeFocus
-    implicitWidth: Math.round((mediaFace ? 52 : client.bigscreen ? 38 : 34) * ui.scale)
+    implicitWidth: Math.round((mediaFace ? 52 : client.bigscreen ? tvSize : 34) * ui.scale)
     implicitHeight: implicitWidth
     C.ToolTip.visible: !!tip && (tvFocus || (hovered && !client.bigscreen))
     C.ToolTip.text: tip
@@ -24,7 +26,7 @@ C.ToolButton {
         ink: control.tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : control.overPicture ? "white" : control.ink
     }
     // In a window the icon has the size of those in KDE's toolbars.
-    padding: client.bigscreen ? (mediaFace ? 10 : 7)*ui.scale : Math.max(0,Math.floor((Math.min(width,height)-ui.barIcon)/2))
+    padding: client.bigscreen ? (mediaFace ? 10 : Math.round(tvSize*.19))*ui.scale : Math.max(0,Math.floor((Math.min(width,height)-ui.barIcon)/2))
     background: Rectangle {
         radius: control.overPicture ? width/2 : control.mediaFace ? 11*ui.scale : 6
         color: control.tvFocus ? ui.accent : control.overPicture ? Qt.rgba(0,0,0,control.down ? .78 : control.hovered ? .66 : .46) : control.selected || control.down ? ui.tint :

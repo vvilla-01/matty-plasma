@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 // One of several. In a window it is the list of Plasma's style. A remote opens it with OK, goes
 // through it with Up and Down, and chooses with OK again. Back leaves it as it was.
@@ -15,7 +16,7 @@ C.ComboBox {
     readonly property bool nativeKeys: tv && open
     readonly property real u: ui.scale
     readonly property color ink: activeFocus ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
-    readonly property Component row: C.ItemDelegate {
+    readonly property Component row: T.ItemDelegate {
         id: option
         required property int index
         width: ListView.view?.width ?? choice.width

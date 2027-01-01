@@ -29,16 +29,17 @@ C.Popup {
     property int position: 0
     parent: C.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(ui.width-32,(tv ? 650 : 560)*u)
-    height: Math.min(ui.height-32,(tv ? 445 : 380)*u)
-    padding: (tv ? 22 : 17)*u
+    width: Math.min(ui.width-32,560*u)
+    height: Math.min(ui.height-32,380*u)
+    padding: 17*u
     modal: true
     focus: true
     closePolicy: C.Popup.NoAutoClose
     enter: Transition {}
     exit: Transition {}
     C.Overlay.modal: Rectangle { color: ui.dim }
-    background: Surface {}
+    background: Surface { radius: sheet.tv ? 0 : 12*sheet.u; border.width: sheet.tv ? 0 : 1 }
+    PageFrame { popup: sheet }
     component Surface: Rectangle {
         radius: (sheet.tv ? 18 : 12)*sheet.u; color: ui.bg; border.color: ui.line
     }
@@ -50,6 +51,7 @@ C.Popup {
     }
     component Control: PanelButton {
         id: action
+        mediaAction: true
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Keys.onPressed: event=>{
@@ -62,6 +64,7 @@ C.Popup {
         id: tile
         required property string targetPage
         objectName: "manage-"+targetPage
+        row: true
         text: sheet.titles[targetPage]
         visible: sheet.rights.edit===true
         Layout.preferredHeight: (sheet.tv ? 54 : 42)*sheet.u
@@ -184,18 +187,28 @@ C.Popup {
     }
     Timer { id: searchDelay; interval: 300; onTriggered: sheet.findPeople() }
     contentItem: ColumnLayout {
-        spacing: 12*sheet.u
+        spacing: (sheet.tv ? 16 : 12)*sheet.u
         Keys.onShortcutOverride: event=>{ if (event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onEscapePressed: event=>{ if (!event.isAutoRepeat) sheet.goBack(); event.accepted=true }
         RowLayout {
             Layout.fillWidth: true
+            PageTop {
+                visible: sheet.tv
+                Layout.fillWidth: true
+                glyph: sheet.page==="menu" ? "configure" : ({add:"list-add",members:"group",member:"user",
+                    name:"insert-link"})[sheet.page] || "document-edit"
+                over: (sheet.isPrivate ? qsTr("Private") : qsTr("Public"))+"  ·  "+sheet.channel
+                title: sheet.titles[sheet.page] || ""
+                leave: ""
+            }
             ColumnLayout {
+                visible: !sheet.tv
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 spacing: 3*sheet.u
                 Label {
                     textFormat: Text.PlainText
                     text: sheet.titles[sheet.page] || ""
-                    font.weight: Font.DemiBold; font.pixelSize: (sheet.tv ? 25 : 19)*sheet.u
+                    font.weight: Font.DemiBold; font.pixelSize: 19*sheet.u
                 }
                 Label {
                     textFormat: Text.PlainText
@@ -224,7 +237,7 @@ C.Popup {
         }
         GridLayout {
             visible: sheet.page==="menu"
-            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.fillWidth: true; Layout.fillHeight: !sheet.tv
             columns: 2; columnSpacing: 12*sheet.u; rowSpacing: 10*sheet.u
             uniformCellWidths: true
             Choice { id: nameButton; targetPage: "display_name"; icon.name: "edit-rename" }
@@ -268,8 +281,11 @@ C.Popup {
             }
             C.ScrollView {
                 id: editorFrame
-                Layout.fillWidth: true; Layout.fillHeight: true
+                // What can't be long is no taller than any other field.
+                readonly property bool short: sheet.tv && sheet.limit===64
+                Layout.fillWidth: true; Layout.fillHeight: !short
                 Layout.minimumHeight: 55*sheet.u
+                Layout.maximumHeight: short ? 55*sheet.u : sheet.tv ? 190*sheet.u : Infinity
                 clip: true
                 C.TextArea {
                     K.SpellCheck.enabled: false
@@ -277,11 +293,14 @@ C.Popup {
                     objectName: "channelAdminEdit"
                     readonly property Item tvUp: back
                     readonly property Item tvDown: save
-                    readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
-                    Component.onCompleted: remotePad.remoteEditor(editor,remoteEntry)
-                    onRemoteEntryChanged: remotePad.remoteEditor(editor,remoteEntry)
+                    readonly property bool prose: sheet.page!=="name"
+                    EntryFace { id: editorFace; field: editor; tall: true }
+                    Keys.onRightPressed: event=>{
+                        event.accepted=sheet.tv && cursorPosition===length && !selectedText
+                        if (event.accepted) editorFace.keyboardButton.forceActiveFocus(Qt.TabFocusReason)
+                    }
                     textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                    font.pixelSize: (sheet.tv ? 18 : 15)*sheet.u
+                    font.pixelSize: 15*sheet.u
                     color: ui.fg; padding: 12*sheet.u
                     background: Rectangle {
                         color: ui.panel; border.color: editor.activeFocus ? ui.accent : ui.line
@@ -313,16 +332,13 @@ C.Popup {
             visible: sheet.people
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 10*sheet.u
-            C.TextField {
+            EntryField {
                 id: query
                 objectName: "channelAdminQuery"
                 readonly property Item tvUp: back
                 readonly property Item tvDown: list.count ? list : back
-                readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
-                Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
-                onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                font.pixelSize: (sheet.tv ? 17 : 14)*sheet.u
+                font.pixelSize: 14*sheet.u
                 color: ui.fg; padding: 11*sheet.u
                 placeholderText: qsTr("Search by name or username")
                 placeholderTextColor: ui.muted
@@ -351,7 +367,8 @@ C.Popup {
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
                 model: sheet.service.rows
-                C.ScrollBar.vertical: C.ScrollBar {}
+                C.ScrollBar.vertical: C.ScrollBar { policy: sheet.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+                SlimBar { parent: list; flick: list; visible: sheet.tv && list.contentHeight > list.height + 1; anchors { top: parent.top; bottom: parent.bottom; right: parent.right } }
                 WheelScroll { view: list }
                 onCountChanged: {
                     if (count && currentIndex<0) currentIndex=0
@@ -377,8 +394,10 @@ C.Popup {
                     objectName: "managePerson"+index
                     readonly property bool nativeKeys: true
                     readonly property bool chosen: list.activeFocus && ListView.isCurrentItem
-                    width: list.width-12*sheet.u; height: (sheet.tv ? 49 : 40)*sheet.u
+                    width: list.width-12*sheet.u; height: (sheet.tv ? 54 : 40)*sheet.u
                     text: ui.plain(modelData.handle)
+                    Binding { target: personRow; property: "leftInset"; value: 0; when: sheet.tv }
+                    Binding { target: personRow; property: "rightInset"; value: 0; when: sheet.tv }
                     focusPolicy: Qt.NoFocus
                     Keys.onPressed: event=>{
                         if (![Qt.Key_Select,Qt.Key_Enter,Qt.Key_Return].includes(event.key)) return
@@ -393,15 +412,15 @@ C.Popup {
                     contentItem: C.Label {
                         text: personRow.modelData.handle
                         leftPadding: 10*sheet.u
-                        color: ui.fg; textFormat: Text.PlainText; elide: Text.ElideRight
+                        color: sheet.tv && personRow.chosen ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg; textFormat: Text.PlainText; elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                         font.pixelSize: (sheet.tv ? 18 : 15)*sheet.u
                     }
                     background: Rectangle {
                         radius: 9*sheet.u
-                        color: personRow.chosen ? ui.subtle : ui.panel
+                        color: !personRow.chosen ? ui.panel : sheet.tv ? ui.accent : ui.subtle
                         border.width: personRow.chosen ? Math.ceil(2*sheet.u) : 1
-                        border.color: personRow.chosen ? ui.accent : ui.line
+                        border.color: !personRow.chosen ? ui.line : sheet.tv ? ui.fg : ui.accent
                     }
                 }
             }
@@ -435,6 +454,7 @@ C.Popup {
             Control {
                 id: role
                 objectName: "manageRole"
+                row: true
                 visible: sheet.person.change===true
                 icon.name: "user-identity"
                 text: sheet.person.admin ? qsTr("Remove admin role") : qsTr("Make channel admin")
@@ -445,6 +465,7 @@ C.Popup {
             Control {
                 id: remove
                 objectName: "manageRemove"
+                row: true
                 visible: sheet.person.remove===true
                 icon.name: "list-remove"; text: qsTr("Remove from channel")
                 KeyNavigation.up: role.visible ? role : back
@@ -460,6 +481,12 @@ C.Popup {
                    qsTr("No changes are available for this member.") : "")
             color: ui.muted
             maximumLineCount: 2; wrapMode: Text.Wrap
+        }
+        Item { visible: sheet.tv && !sheet.people; Layout.fillHeight: true }
+        PageFoot {
+            visible: sheet.tv
+            Layout.fillWidth: true
+            leave: sheet.page==="menu" ? qsTr("Close") : qsTr("Back")
         }
     }
     C.Popup {
@@ -492,7 +519,7 @@ C.Popup {
         }
         parent: C.Overlay.overlay
         anchors.centerIn: parent
-        width: sheet.width-20*sheet.u
+        width: Math.min(ui.width-52*sheet.u,(sheet.tv ? 630 : 540)*sheet.u)
         padding: 22*sheet.u
         focus: true; modal: true
         enter: Transition {}

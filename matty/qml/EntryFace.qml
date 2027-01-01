@@ -37,6 +37,8 @@ Item {
         // The arrows go on from the field, and not from a button inside it.
         readonly property Item host: face.field
         readonly property Item tvLeft: face.field
+        readonly property Item tvUp: face.field.tvUp ?? null
+        readonly property Item tvDown: face.field.tvDown ?? null
         parent: face.field
         visible: face.tv && face.field.enabled && !face.field.readOnly
         anchors { right: parent.right; rightMargin: 7*face.u }

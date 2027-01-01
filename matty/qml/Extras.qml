@@ -120,7 +120,13 @@ Item {
         modal: true
         focus: true
         onOpened: Qt.callLater(memberList.focusFirst)
-        background: Rectangle { color: ui.panel; border.color: ui.line; radius: 12*ui.scale }
+        background: Rectangle {
+            color: client.bigscreen ? ui.bg : ui.panel
+            border.color: ui.line
+            border.width: client.bigscreen ? 0 : 1
+            radius: client.bigscreen ? 0 : 12*ui.scale
+        }
+        PageFrame { popup: memberPane }
         contentItem: People { id: memberList; compact: true; onDismiss: memberPane.close() }
     }
     ExtraSheet {
@@ -337,8 +343,10 @@ Item {
                 }
             }
         }
-        ExtraText { text: qsTr("Emoji name") }
+        // On a television the picture is enough, and its button stands before the words.
+        ExtraText { visible: !statusSheet.tvPage; text: qsTr("Emoji name") }
         RowLayout {
+            visible: !statusSheet.tvPage
             Layout.fillWidth: true
             EntryField {
                 id: emoji
@@ -347,6 +355,7 @@ Item {
             }
             ProfileButton {
                 objectName: "chooseStatusEmoji"
+                visible: !statusSheet.tvPage
                 text: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || qsTr("Choose")
                 Accessible.name: qsTr("Choose an emoji")
                 icon.name: "face-smile"
@@ -354,7 +363,23 @@ Item {
             }
         }
         ExtraText { text: qsTr("Status") }
-        EntryField { id: activityText; objectName: "statusText"; prose: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: (statusSheet.tvPage ? 10 : 0)*ui.scale
+            ProfileButton {
+                objectName: "statusEmojiButton"
+                readonly property string symbol: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || ""
+                visible: statusSheet.tvPage
+                Layout.preferredWidth: 64*ui.scale
+                Layout.preferredHeight: 54*ui.scale
+                text: symbol
+                font.family: symbol ? "Noto Color Emoji" : ui.font.family
+                Accessible.name: qsTr("Choose an emoji")
+                icon.name: symbol ? "" : "smiley-add"
+                onClicked: statusEmoji.pick()
+            }
+            EntryField { id: activityText; objectName: "statusText"; prose: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
+        }
         ExtraText { text: qsTr("Clear after") }
         EntryChoice {
             id: expire

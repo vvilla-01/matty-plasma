@@ -64,7 +64,8 @@ RowLayout {
     RowLayout {
         id: more
         spacing: 10*head.u
-        visible: visibleChildren.length > 0
+        // Not by which of them are visible: inside a hidden row none of them is.
+        visible: children.length > 0
     }
     AdaptiveButton {
         id: dismiss

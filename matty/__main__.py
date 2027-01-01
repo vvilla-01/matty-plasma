@@ -585,9 +585,16 @@ def _window(
                 and win.property("padWrites")
                 and not (item.property("nativeKeys") or item.property("handlesDpad"))
             ):
-                if not event.isAutoRepeat():
+                if event.isAutoRepeat():
+                    return True
+                if item.property("textDocument") is None:
                     done = QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier)
                     QCoreApplication.sendEvent(win, done)
+                # Where several lines fit, that would only be one more of them.
+                elif below := item.property("tvDown"):
+                    below.forceActiveFocus(Qt.TabFocusReason)
+                else:
+                    win.tvStep(int(Qt.Key_Down))
                 return True
             if (
                 item

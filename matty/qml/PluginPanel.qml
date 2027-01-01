@@ -1111,12 +1111,11 @@ FocusScope {
                     wrapMode: Text.Wrap
                     text: qsTr("Use your Broadcast Box bearer token to unlock %1.").arg(plugin.name)
                 }
-                QQC.TextField {
+                EntryField {
                     id: unlock
                     objectName: "bearerToken"
                     visible: !root.linked && plugin.available && !plugin.error
                     readOnly: !!plugin.entering
-                    Layout.fillWidth: true
                     font.pixelSize: 15 * root.u
                     implicitHeight: 40 * root.u
                     placeholderText: qsTr("Bearer token")

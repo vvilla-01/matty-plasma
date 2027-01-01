@@ -16,13 +16,13 @@ C.CheckBox {
         visible: client.bigscreen
         anchors.fill: parent
         color: option.activeFocus ? ui.accent : ui.panel
-        radius: 9 * ui.scale
+        radius: 11 * ui.scale
         border.color: option.activeFocus ? ui.fg : ui.line
         border.width: option.activeFocus ? Math.ceil(2 * ui.scale) : 1
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 14*ui.scale
-            anchors.rightMargin: 14*ui.scale
+            anchors.leftMargin: 16*ui.scale
+            anchors.rightMargin: 16*ui.scale
             opacity: option.enabled ? 1 : .45
             spacing: 10 * ui.scale
             C.Label {
@@ -30,7 +30,7 @@ C.CheckBox {
                 id: optionText
                 text: option.text
                 color: option.activeFocus ? option.onAccent : ui.fg
-                font.pixelSize: Math.round(17 * ui.scale)
+                font.pixelSize: Math.round(18 * ui.scale)
                 font.weight: option.activeFocus ? Font.DemiBold : Font.Normal
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0

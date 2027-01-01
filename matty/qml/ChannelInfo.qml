@@ -35,6 +35,7 @@ C.Dialog {
     }
     component Control: PanelButton {
         id: action
+        mediaAction: true
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Keys.onPressed: event=>{
@@ -43,7 +44,8 @@ C.Dialog {
             event.accepted=true
         }
     }
-    background: Surface {}
+    background: Surface { radius: details.tv ? 0 : 12*details.u; border.width: details.tv ? 0 : 1 }
+    PageFrame { popup: details }
     function render() {
         purpose=channel.purpose || ""
         headerText=channel.header || ""
@@ -82,11 +84,30 @@ C.Dialog {
         }
         function onSessionEnded() { details.close() }
     }
+    readonly property string summary: {
+        const type=({D:qsTr("Direct message"),G:qsTr("Group message"),
+                     P:qsTr("Private channel"),O:qsTr("Public channel")})[channel.type]
+        const info=client.channelInfo
+        return [type, info.member_count===undefined ? "" :
+                info.member_count===1 ? qsTr("1 member") : qsTr("%1 members").arg(info.member_count),
+                !info.guest_count ? "" : info.guest_count===1 ? qsTr("1 guest") : qsTr("%1 guests").arg(info.guest_count)]
+            .filter(Boolean).join("  ·  ")
+    }
     contentItem: ColumnLayout {
-        spacing: 12*details.u
+        spacing: (details.tv ? 16 : 12)*details.u
         RowLayout {
             Layout.fillWidth: true
+            spacing: (details.tv ? 10 : 5)*details.u
+            PageTop {
+                visible: details.tv
+                Layout.fillWidth: true
+                glyph: details.profile ? "user" : details.channel.type==="G" ? "group" : "mail-message"
+                over: details.summary
+                title: details.channel.display_name || details.title
+                leave: ""
+            }
             ColumnLayout {
+                visible: !details.tv
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 C.Label {
@@ -94,22 +115,14 @@ C.Dialog {
                     textFormat: Text.PlainText
                     text: details.channel.display_name || details.title
                     elide: Text.ElideRight; color: details.ink
-                    font.weight: Font.DemiBold; font.pixelSize: (details.tv ? 24 : 19)*details.u
+                    font.weight: Font.DemiBold; font.pixelSize: 19*details.u
                 }
                 C.Label {
                     objectName: "channelSummary"
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     textFormat: Text.PlainText
                     elide: Text.ElideRight; color: details.secondary
-                    text: {
-                        const type=({D:qsTr("Direct message"),G:qsTr("Group message"),
-                                     P:qsTr("Private channel"),O:qsTr("Public channel")})[details.channel.type]
-                        const info=client.channelInfo
-                        return [type, info.member_count===undefined ? "" :
-                                info.member_count===1 ? qsTr("1 member") : qsTr("%1 members").arg(info.member_count),
-                                !info.guest_count ? "" : info.guest_count===1 ? qsTr("1 guest") : qsTr("%1 guests").arg(info.guest_count)]
-                            .filter(Boolean).join("  ·  ")
-                    }
+                    text: details.summary
                 }
             }
             Control {
@@ -142,7 +155,7 @@ C.Dialog {
         }
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(copy.implicitHeight+24*details.u,220*details.u,ui.height-320*details.u)
+            Layout.preferredHeight: Math.min(copy.implicitHeight+24*details.u,220*details.u,ui.height-(details.tv ? 400 : 320)*details.u)
             visible: !!details.sections.purpose || !!details.sections.header
             color: ui.panel
             border.color: description.activeFocus ? ui.accent : ui.line
@@ -218,6 +231,7 @@ C.Dialog {
             Control {
                 id: mute
                 objectName: "channelMute"
+                row: true
                 // Disabling a focused control during a network round trip drops remote focus.
                 icon.name: details.channel.muted ? "notifications" : "notifications-disabled"
                 text: client.channelBusy ? qsTr("Updating…") :
@@ -230,6 +244,7 @@ C.Dialog {
             Control {
                 id: pins
                 objectName: "channelPins"
+                row: true
                 icon.name: "pin"
                 text: client.channelInfo.pinnedpost_count!==undefined ?
                       qsTr("Pinned messages (%1)").arg(client.channelInfo.pinnedpost_count) : qsTr("Pinned messages")
@@ -241,6 +256,7 @@ C.Dialog {
             Control {
                 id: search
                 objectName: "channelSearch"
+                row: true
                 icon.name: "search"
                 text: qsTr("Search here")
                 KeyNavigation.up: mute
@@ -251,6 +267,7 @@ C.Dialog {
             Control {
                 id: members
                 objectName: "channelMembers"
+                row: true
                 text: details.profile ? qsTr("View profile") : qsTr("Members")
                 icon.name: details.profile ? "user-identity" : "group"
                 KeyNavigation.up: pins
@@ -265,6 +282,7 @@ C.Dialog {
             Control {
                 id: links
                 objectName: "channelShowLinks"
+                row: true
                 visible: details.hasLinks
                 Layout.columnSpan: leave.visible ? 1 : 2
                 text: qsTr("Links (%1)").arg(details.sections.links?.length || 0)
@@ -277,6 +295,7 @@ C.Dialog {
             Control {
                 id: leave
                 objectName: "channelLeave"
+                row: true
                 Layout.columnSpan: links.visible ? 1 : 2
                 enabled: !client.channelBusy; visible: details.canLeave
                 icon.name: "list-remove"
@@ -287,6 +306,8 @@ C.Dialog {
                 onClicked: confirm.open()
             }
         }
+        Item { visible: details.tv; Layout.fillHeight: true }
+        PageFoot { visible: details.tv; Layout.fillWidth: true }
     }
     MessageLinks {
         id: destinations
@@ -309,7 +330,7 @@ C.Dialog {
         objectName: "confirmLeave"
         parent: C.Overlay.overlay
         anchors.centerIn: parent
-        width: details.width
+        width: Math.min(ui.width-32,580*details.u)
         modal: true
         focus: true
         exit: Transition {}

@@ -111,25 +111,10 @@ Rectangle {
     onStageChanged: Qt.callLater(initialFocus)
     onTvChanged: if (!tv && list && !client.servers.length) stage = "edit"
     Component.onCompleted: Qt.callLater(initialFocus)
-    component Field: C.TextField {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        id: field
+    component Field: EntryField {
         implicitHeight: setup.tv ? Math.round(46*ui.scale) : Math.max(32,contentHeight+10)
-        Binding { target: field; property: "leftPadding"; value: 14*ui.scale; when: setup.tv }
-        Binding { target: field; property: "color"; value: ui.fg; when: setup.tv }
-        Binding { target: field; property: "placeholderTextColor"; value: ui.muted; when: setup.tv }
-        Binding { target: field.background; property: "visible"; value: false; when: setup.tv }
-        font.pixelSize: Math.round((setup.tv ? 17 : 15) * ui.scale)
-        Rectangle {
-            anchors.fill: parent
-            visible: setup.tv
-            z: -1
-            color: ui.panel
-            radius: 8 * ui.scale
-            border.width: field.activeFocus ? Math.ceil(2.5 * ui.scale) : 1
-            border.color: field.activeFocus ? ui.accent : ui.line
-        }
+        Layout.minimumHeight: setup.tv ? Math.round(48*ui.scale) : 0
+        font.pixelSize: Math.round(15 * ui.scale)
     }
     component Toggle: C.CheckBox {
         id: toggle
@@ -374,6 +359,7 @@ Rectangle {
                                 }
                                 ActionIcon {
                                     id: leave
+                                    tvSize: 48
                                     ink: entry.ink
                                     objectName: "signOutServer"+entry.index
                                     readonly property Item tvLeft: entry
@@ -385,8 +371,8 @@ Rectangle {
                                         signOut.open()
                                     }
                                 }
-                                ActionIcon { id: favorite; ink: entry.lit ? entry.ink : selected ? ui.accent : ui.fg; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
-                                ActionIcon { id: change; ink: entry.ink; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
+                                ActionIcon { id: favorite; tvSize: 48; ink: entry.lit ? entry.ink : selected ? ui.accent : ui.fg; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
+                                ActionIcon { id: change; tvSize: 48; ink: entry.ink; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
                                     setup.old = address.text = entry.modelData.url
                                     nickname.text = entry.modelData.name
                                     voiceAddress.text = entry.modelData.mumble || ""
@@ -394,7 +380,7 @@ Rectangle {
                                     advanced.checked = !!voiceAddress.text
                                     setup.stage = "edit"; address.forceActiveFocus()
                                 } }
-                                ActionIcon { id: trash; ink: entry.ink; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
+                                ActionIcon { id: trash; tvSize: 48; ink: entry.ink; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
                             }
                         }
                     }
@@ -402,7 +388,7 @@ Rectangle {
                     Field {
                         id: address; objectName: "address"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale
                         placeholderText: "https://chat.example.org"
                         onAccepted: nickname.forceActiveFocus()
                     }
@@ -410,7 +396,7 @@ Rectangle {
                     Field {
                         id: nickname; objectName: "serverName"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale
                         placeholderText: qsTr("My community")
                         maximumLength: 80
                         onAccepted: advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)

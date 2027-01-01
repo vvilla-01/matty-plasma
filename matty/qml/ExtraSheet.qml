@@ -229,6 +229,8 @@ Dialog {
                     id: topSubmit
                     objectName: "pageSubmit"
                     visible: sheet.wide && !!sheet.primary
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: implicitContentWidth + leftPadding + rightPadding
                     enabled: !sheet.busy && sheet.canSubmit
                     leading: true
                     glyph: sheet.submitGlyph
@@ -286,7 +288,7 @@ Dialog {
         }
         ColumnLayout {
             id: more
-            visible: visibleChildren.length > 0
+            visible: children.length > 0
             spacing: 8*sheet.u
         }
         ExtraText {
@@ -314,24 +316,14 @@ Dialog {
 
         // Keep the indicator of a television outside the scrolling content and focus chain.
         readonly property bool narrowBar: customClose.active || sheet.tvPage || sheet.flush && client.bigscreen
-        Rectangle {
+        SlimBar {
             parent: view
+            flick: view.contentItem
             visible: view.narrowBar && view.contentHeight > view.availableHeight + 1
             anchors.right: parent.right
             anchors.rightMargin: sheet.bare ? Math.round(6 * ui.scale) : 0
             y: sheet.bare ? Math.round(18 * ui.scale) : 0
             height: parent.height - y
-            width: Math.round(4 * ui.scale)
-            radius: width/2
-            color: ui.line
-            Rectangle {
-                readonly property var area: view.contentItem.visibleArea
-                width: parent.width
-                height: Math.max(12*ui.scale, parent.height * (area?.heightRatio || 0))
-                y: Math.min(parent.height-height, Math.max(0, parent.height * (area?.yPosition || 0)))
-                radius: width/2
-                color: Qt.alpha(ui.accent,.75)
-            }
         }
         // The way out of a bare sheet, over whatever scrolls by under it.
         ActionIcon {

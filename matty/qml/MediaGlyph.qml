@@ -10,7 +10,7 @@ Loader {
     property bool tv: client.bigscreen
     active: !!glyph
     readonly property bool solid: glyph==="media-playback-start" || glyph==="media-playback-pause" ||
-                                  glyph==="like-liked" || glyph==="process-stop"
+                                  glyph==="like-liked" || glyph==="favorite-favorited" || glyph==="process-stop"
     readonly property string drawing: {
         if (!tv) return ""
         switch (glyph) {
@@ -36,6 +36,8 @@ Loader {
         case "call-stop": return "M2 13 Q2 8 12 8 Q22 8 22 13 V16 Q22 17 21 17 L17 16 Q16 16 16 15 V13 Q12 11 8 13 V15 Q8 16 7 16 L3 17 Q2 17 2 16 Z"
         case "audio-input-microphone": return "M9 5 A3 3 0 0 1 15 5 V11 A3 3 0 0 1 9 11 Z M5 10 V11 A7 7 0 0 0 19 11 V10 M12 18 V22 M9 22 H15"
         case "microphone-sensitivity-muted": return "M9 5 A3 3 0 0 1 15 5 V10 M9 9 V11 A3 3 0 0 0 14 13.5 M5 10 V11 A7 7 0 0 0 16.5 16.5 M19 13 V10 M12 18 V22 M9 22 H15 M3 3 L21 21"
+        case "document-import": return "M12 3 V14 M7 9.5 L12 14.5 17 9.5 M4 15 V19 Q4 21 6 21 H18 Q20 21 20 19 V15"
+        case "document-export": return "M12 15 V3.5 M7 8 L12 3 17 8 M4 15 V19 Q4 21 6 21 H18 Q20 21 20 19 V15"
         case "document-save": return "M12 2.5 V15 M6.5 10 L12 15.5 17.5 10 M3 15 V19 Q3 21 5 21 H19 Q21 21 21 19 V15"
         case "document-share": return "M8.32 10.51 L15.68 6.49 M8.32 13.49 L15.68 17.51 M8.7 12 A3.1 3.1 0 1 1 2.5 12 A3.1 3.1 0 1 1 8.7 12 M21.5 5 A3 3 0 1 1 15.5 5 A3 3 0 1 1 21.5 5 M21.5 19 A3 3 0 1 1 15.5 19 A3 3 0 1 1 21.5 19"
         case "view-calendar":
@@ -55,6 +57,7 @@ Loader {
         case "view-restore": return "M3 9 H9 V3 M15 3 V9 H21 M21 15 H15 V21 M9 21 V15 H3"
         case "window-minimize": return "M4 17 H20"
         case "process-stop": return "M7 5 H17 Q19 5 19 7 V17 Q19 19 17 19 H7 Q5 19 5 17 V7 Q5 5 7 5 Z"
+        case "dialog-close":
         case "window-close": return "M5 5 L19 19 M5 19 L19 5"
         case "internet-services":
         case "internet-web-browser": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M2.5 12 H21.5 M12 2.5 C6 6 6 18 12 21.5 C18 18 18 6 12 2.5 Z"
@@ -64,6 +67,10 @@ Loader {
         case "go-next": return "M8.5 4 L16.5 12 8.5 20"
         case "go-down": return "M5 9 L12 16 19 9"
         case "list-add": return "M4 12 H20 M12 4 V20"
+        case "emblem-checked":
+        case "emblem-ok-symbolic":
+        case "dialog-ok":
+        case "dialog-ok-apply":
         case "checkmark": return "M3 12 L9 18 21 5"
         case "zoom-in":
         case "zoom-out": return "M17 10 A7 7 0 1 1 3 10 A7 7 0 1 1 17 10 M15 15 L21 21 M7 10 H13" +
@@ -73,18 +80,33 @@ Loader {
         case "insert-link": return "M9.5 14.5 L14.5 9.5 M10.5 7 L13.8 3.7 A4.6 4.6 0 0 1 20.3 10.2 L17 13.5 M13.5 17 L10.2 20.3 A4.6 4.6 0 0 1 3.7 13.8 L7 10.5"
         case "pin": return "M14 2 L22 10 M15 3 L8 8 L5 8 L4 9 L15 20 L16 19 V16 L21 9 M9.5 14.5 L3 21"
         case "documentinfo": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M12 7 V7.5 M12 11 V17"
+        case "system-users":
         case "group": return "M12 8 A3.5 3.5 0 1 1 5 8 A3.5 3.5 0 1 1 12 8 M2 20 V19 C2 12.5 15 12.5 15 19 V20 M16 5 A3.5 3.5 0 0 1 16 11.5 M17.5 15 Q22 16 22 20"
         case "preferences-desktop-theme": return "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M12 2 V22 M16 7 V17 M19.5 10 V14"
+        case "notifications":
         case "preferences-desktop-notification": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20"
+        case "notifications-disabled": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20 M3 3 L21 21"
+        case "favorite":
+        case "favorite-favorited": return "M12 2.8 L14.8 8.7 21.2 9.5 16.5 14 17.7 20.4 12 17.3 6.3 20.4 7.5 14 2.8 9.5 9.2 8.7 Z"
         case "wallet-open": return "M3 8 V6 Q3 4 5 4 H17 V8 M21 12 V8 H3 V18 Q3 20 5 20 H21 V16 M21 12 H16 A2 2 0 1 0 16 16 H21 Z"
         case "security-medium": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M14 10 A2 2 0 1 1 10 10 A2 2 0 1 1 14 10 M12 12 V15"
         case "security-high": return "M12 2 L20 5 V11 Q20 18 12 22 Q4 18 4 11 V5 Z M8.5 11 L11 13.5 15.5 9"
+        case "user-identity":
         case "user": return "M16 8 A4 4 0 1 1 8 8 A4 4 0 1 1 16 8 M4 21 C4 13.5 20 13.5 20 21"
         case "smartphone": return "M8 2.5 H16 Q18 2.5 18 4.5 V19.5 Q18 21.5 16 21.5 H8 Q6 21.5 6 19.5 V4.5 Q6 2.5 8 2.5 Z M11 18 H13"
         case "dialog-password": return "M11 12 A4.5 4.5 0 1 1 2 12 A4.5 4.5 0 1 1 11 12 M11 12 H22 V16 M17.5 12 V15"
         case "system-log-out": return "M14 4 H5 Q3 4 3 6 V18 Q3 20 5 20 H14 M9 12 H21 M17 8 L21 12 17 16"
         case "action-unavailable": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M5.5 5.5 L18.5 18.5"
+        case "network-server": return "M5 3.5 H19 Q21 3.5 21 5.5 V9 Q21 11 19 11 H5 Q3 11 3 9 V5.5 Q3 3.5 5 3.5 Z M5 13 H19 Q21 13 21 15 V18.5 Q21 20.5 19 20.5 H5 Q3 20.5 3 18.5 V15 Q3 13 5 13 Z M7 7.25 h.1 M7 16.75 h.1 M11 7.25 H17 M11 16.75 H17"
+        case "edit-delete": return "M4 6.5 H20 M9 6.5 V4.5 Q9 3 10.5 3 H13.5 Q15 3 15 4.5 V6.5 M6 6.5 L7 19 Q7.2 21 9 21 H15 Q16.8 21 17 19 L18 6.5 M10 11 V16.5 M14 11 V16.5"
+        case "bookmarks": return "M6 5 Q6 3 8 3 H16 Q18 3 18 5 V21 L12 16 6 21 Z"
+        case "format-text-blockquote": return "M4 7 H9.5 V12 Q9.5 16.5 5 17.5 M14 7 H19.5 V12 Q19.5 16.5 15 17.5"
+        case "mail-reply-sender": return "M9 5 L3 11 9 17 M3.5 11 H14 Q21 11 21 19"
+        case "edit-undo": return "M8 4.5 L3.5 9 8 13.5 M4 9 H14.5 Q20.5 9 20.5 14.25 Q20.5 19.5 14.5 19.5 H9"
+        case "mail-unread":
+        case "mail-mark-unread":
         case "internet-mail": return "M5 5 H19 Q21 5 21 7 V17 Q21 19 19 19 H5 Q3 19 3 17 V7 Q3 5 5 5 Z M3.5 6.5 L12 13 20.5 6.5"
+        case "view-conversation-balloon": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H10 L4 21 V17 Q3 17 3 15 Z"
         case "mail-message": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V15 Q21 17 19 17 H10 L4 21 V17 Q3 17 3 15 Z M8 9 H16 M8 13 H13"
         default: return ""
         }
