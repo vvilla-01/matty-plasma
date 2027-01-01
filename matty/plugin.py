@@ -22,6 +22,7 @@ from PySide6.QtNetwork import QNetworkRequest
 from shiboken6 import isValid
 
 from . import __version__, attest, looks, policy, verification
+from .audience import audience
 from .banner import ROW, BannerEditor, crop_rect
 from .clip_cards import SHARE_ID, ClipCards
 from .computer_key import Key, fingerprint
@@ -249,6 +250,7 @@ class Plugin(QObject):
         self._voice = None
         self._player = Player(self)
         self.imagesChanged.connect(self._player.find_poster)
+        self.cardsChanged.connect(self._player.watched)
         self._share_owner = secrets.token_hex(16)
         self._shared = ClipCards(self)
         self._banner_editor = BannerEditor(self)
@@ -454,6 +456,13 @@ class Plugin(QObject):
                     handle="a",
                     userId="mara",
                     viewers=7,
+                    watchers=[
+                        {"userId": "finn", "who": "Finn Ross"},
+                        {"userId": "sofia", "who": "Sofia Vale"},
+                        {"userId": "zara", "who": "Zara Khan"},
+                        {"userId": "noah", "who": "Noah Reed"},
+                    ],
+                    others=3,
                     nowPlaying={"title": "Hades II"},
                     motd="A first trip to the surface",
                 ),
@@ -462,6 +471,8 @@ class Plugin(QObject):
                     handle="b",
                     userId="sofia",
                     viewers=3,
+                    watchers=[{"userId": "noah", "who": "Noah Reed"}],
+                    others=2,
                     nowPlaying={"title": "Stardew Valley"},
                     motd="Spring on the farm",
                 ),
@@ -1689,6 +1700,12 @@ class Plugin(QObject):
             self.notice.emit("Sign in to play clips.")
         elif row and self.enabled:
             self._player.clip(str(row.get("title") or "Clip"), _query("/clips/video", id=ident), row)
+
+    @Slot(str, result="QVariantMap")
+    def audience(self, handle):
+        """Who is watching the stream with this handle, for what stands beside it."""
+        row = next((s for s in self.streams if handle and s.get("handle") == handle), {})
+        return audience(row, self.api.my_id)
 
     @property
     def downloading(self):

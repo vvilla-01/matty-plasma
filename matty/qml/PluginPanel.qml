@@ -498,6 +498,8 @@ FocusScope {
                 return []
             }
             property string selectedKey: ""
+            // The remote was on who is watching when the rows were made anew.
+            property bool among: false
             readonly property bool timed: root.section === 2 && plugin.canJoin && plugin.freeTimes.shown
             // On TV what is planned comes first, and when everybody is free after it. A reader who is not
             // counted is asked above both, where they see it.
@@ -512,6 +514,7 @@ FocusScope {
             onModelChanged: if (activeFocus && selectedKey && !beside) Qt.callLater(restoreSelection)
             // New rows take the focus and go back to the first of them, also from what is beside them.
             onRowsChanged: {
+                among = root.section === 0 && activeFocus && (ui.activeFocusItem?.objectName || "").startsWith("streamWatchers")
                 const held = beside ? ui.activeFocusItem : null
                 const reason = held?.focusReason ?? Qt.TabFocusReason
                 model = rows
@@ -539,6 +542,17 @@ FocusScope {
                 const index = indexForKey(selectedKey)
                 if (index >= 0) currentIndex = index
                 focusCard()
+                if (among && index >= 0) currentItem?.extraFocus()
+            }
+            // The card may be another one by the time that the list is closed.
+            function listWatchers(key) {
+                selectedKey = key
+                ui.watchers(key, 0, () => returnTo(key))
+            }
+            function returnTo(key) {
+                if (!root.visible || root.section !== 0) return
+                root.restoreActivityFocus(key)
+                if (indexForKey(key) >= 0) currentItem?.extraFocus()
             }
             function focusCard() {
                 if (!count) return
@@ -717,6 +731,7 @@ FocusScope {
                     client.twitch.login === modelData.twitchLogin
                 readonly property bool embedded: watching && plugin.twitchEmbed && client.settings.embedTwitch &&
                     !client.settings.disposableLinks && /^[a-z0-9_]{1,25}$/.test(modelData.twitchLogin || "")
+                readonly property var audience: stream ? plugin.audience(modelData.handle || "") : ({})
                 readonly property bool highlighted: !!plugin.selectedId && modelData.id === plugin.selectedId
                 readonly property bool focused: ListView.isCurrentItem && cards.activeFocus && !cards.beside
                 readonly property string imageData: {
@@ -734,7 +749,7 @@ FocusScope {
                     else if (plan && join.enabled && join.visible) join.click()
                 }
                 function extraFocus() {
-                    for (const item of [outside, vote, save, change, send, join]) {
+                    for (const item of [outside, watchers, vote, save, change, send, join]) {
                         if (item.visible && item.enabled) {
                             item.forceActiveFocus(Qt.TabFocusReason)
                             return
@@ -890,6 +905,7 @@ FocusScope {
                         }
                     }
                     ColumnLayout {
+                        id: details
                         spacing: (root.tv && !root.compact ? 6 : 3) * root.u
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -909,7 +925,7 @@ FocusScope {
                                 const m = tile.modelData
                                 if (tile.downloadStatus) return tile.downloadStatus
                                 if (tile.stream) return [m.nowPlaying?.title, tile.here ? (client.twitch.waiting ? qsTr("Starting Twitch…") : qsTr("Playing on Twitch")) : tile.watching ? "Twitch" : "",
-                                    qsTr("%n watching", "", m.viewers || 0)].filter(Boolean).join("  ·  ")
+                                    qsTr("%n watching", "", tile.audience.count)].filter(Boolean).join("  ·  ")
                                 if (tile.clipItem) return [m.streamer?.name, m.top ? qsTr("Top %1").arg(m.top) : ""].filter(Boolean).join("  ·  ")
                                 if (tile.plan) return [Qt.formatTime(new Date(m.startsAt || 0), Qt.DefaultLocaleShortDate), m.who].filter(Boolean).join("  ·  ")
                                 return ""
@@ -926,10 +942,10 @@ FocusScope {
                             text: (modelData.awards || []).map(x => x.label).join("  ·  ")
                         }
                         RowLayout {
-                            visible: tile.clipItem || tile.plan || tile.embedded
+                            visible: tile.clipItem || tile.plan || tile.embedded || watchers.shown
                             spacing: (root.tv ? 10 : 5) * root.u
                             Keys.onPressed: event => {
-                                const items = [outside, vote, save, change, send, join].filter(x => x.visible && x.enabled)
+                                const items = [outside, watchers, vote, save, change, send, join].filter(x => x.visible && x.enabled)
                                 const index = items.indexOf(ui.activeFocusItem)
                                 if (index < 0) return
                                 if (event.key === Qt.Key_Select) items[index].click()
@@ -956,6 +972,15 @@ FocusScope {
                                     if (tile.here) client.twitch.stop()
                                     client.openLink(page)
                                 }
+                            }
+                            Watchers {
+                                id: watchers
+                                objectName: "streamWatchers" + tile.index
+                                readonly property bool shown: root.tv && people.length > 0
+                                visible: shown
+                                audience: tile.audience
+                                room: Math.max(0, details.width)
+                                onClicked: cards.listWatchers(tile.modelData.handle)
                             }
                             Tool {
                                 id: vote

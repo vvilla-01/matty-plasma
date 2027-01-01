@@ -55,7 +55,15 @@ Item {
     }
     function members() { memberPane.open() }
     function connections() { accounts.show() }
-    function returnToChat() { profileSheet.close(); memberPane.close() }
+    readonly property bool watchersOpen: watcherList.visible
+    function watchers(handle, under, then) { watcherList.show(handle, under, then) }
+    function returnToChat() {
+        // A stream that fills a television is in front of every page. It goes on in its bar.
+        watcherList.leave()
+        ui.dockStream()
+        profileSheet.close()
+        memberPane.close()
+    }
     function admin() { extras.openAdmin("") }
     function plugins() {
         extras.loadPlugins()
@@ -93,7 +101,8 @@ Item {
             for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
             plugin.rowEditor.cancel()
-            for (const popup of [integration, commandLink, extensions, ...profileSheet.menus, profileSheet, editSheet, statusSheet, removeBanner,
+            watcherList.after = null
+            for (const popup of [watcherList, integration, commandLink, extensions, ...profileSheet.menus, profileSheet, editSheet, statusSheet, removeBanner,
                                   memberPane, statusEmoji, lookEditor, removeLook, accounts])
                 ui.dismissForSwitch(popup)
         }
@@ -109,6 +118,7 @@ Item {
 
     ExtraAdmin { id: manager }
     ExtraForm { id: integration }
+    WatcherList { id: watcherList }
     Dialog {
         id: memberPane
         objectName: "memberPane"

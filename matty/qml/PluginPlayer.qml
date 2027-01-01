@@ -22,6 +22,9 @@ Item {
     signal shareRequested(var info)
     // A live stream started in the window instead of full screen.
     signal stayed()
+    // Who is watching, in a list that stays clear of what is this high at the bottom.
+    signal watchersRequested(real under)
+    property bool listing: false
     property bool canShare: false
     // Where the picture of a live stream goes on the desktop. Without it there is only the bar here.
     property Item dock: null
@@ -62,7 +65,7 @@ Item {
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
     property real overlayOpacity: 1
-    readonly property bool canHide: filled && chrome && player.active && player.ready &&
+    readonly property bool canHide: filled && chrome && !listing && player.active && player.ready &&
         !player.error && !player.paused && !player.ended &&
         (player.live ? !mute.pressed && !resizeButton.pressed && !done.pressed
                      : surface.activeFocus && !seek.pressed)
@@ -380,7 +383,7 @@ Item {
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                const items=[cardSeek, pause, seek, mute, vote, like, save, share, owner, shrinkButton, resizeButton, done]
+                const items=[cardSeek, pause, seek, watchers, mute, vote, like, save, share, owner, shrinkButton, resizeButton, done]
                             .filter(item=>item.visible && item.enabled)
                 const at=items.indexOf(ui.activeFocusItem)
                 const target=items[at+(fwd ? 1 : -1)]
@@ -572,9 +575,11 @@ Item {
                     objectName: "playbackState"
                     readonly property string stateText: root.player.error ? (picture.wide ? qsTr("Playback failed") : root.player.error) :
                           !root.player.ready ? qsTr("Loading…") :
-                          root.player.live ? qsTr("Live") : root.card ? "" :
+                          root.player.live ? (watching ? qsTr("Live")+"  ·  "+watching : qsTr("Live")) : root.card ? "" :
                           root.elapsed(root.player.position) + " / " + root.elapsed(root.player.duration)
                     readonly property string streamer: root.info.streamer?.name || ""
+                    readonly property int viewers: client.bigscreen && root.player.audience.count || 0
+                    readonly property string watching: viewers ? qsTr("%n watching","",viewers) : ""
                     // A card has the time beside its bar, and the server's own name is behind it.
                     text: (root.card ? [root.awayFromOwner ? root.ownerName : "",stateText,streamer,title.clipped]
                                      : [root.ownerName,stateText,streamer]).filter(Boolean).join("  ·  ")
@@ -611,6 +616,23 @@ Item {
                 objectName: "playbackSeek"
                 visible: root.clipReady && root.filled
                 Layout.preferredWidth: Math.min(stage.width * 0.28, 520 * root.u)
+            }
+            Watchers {
+                id: watchers
+                objectName: "playbackWatchers"
+                // Their pictures and profiles are on the server of the stream.
+                visible: client.bigscreen && root.player.live && people.length>0 && !root.awayFromOwner
+                audience: root.player.audience
+                room: stage.width*.36
+                onActiveFocusChanged: if (activeFocus && root.expanded) root.reveal()
+                // Also while the list is open, which gives the focus back to here.
+                onVisibleChanged: {
+                    if (visible || !focus) return
+                    if (activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
+                    else mute.focus=true
+                }
+                onClicked: root.watchersRequested(root.expanded ? root.barHeight : 0)
+                Keys.onPressed: event => root.key(event)
             }
             Control {
                 id: mute
