@@ -58,11 +58,10 @@ QQC.Button {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             x: control.lined ? 16*ui.scale : Math.round((parent.width - width)/2)
-            width: control.lined ? parent.width - 2*x : Math.min(implicitWidth, parent.width - 12*ui.scale)
+            width: control.lined ? parent.width - 32*ui.scale : Math.min(implicitWidth, parent.width - 12*ui.scale)
             spacing: (control.lined ? 15 : 8)*ui.scale
             MediaGlyph {
                 objectName: "panelGlyph"
-                tv: control.mediaFace
                 glyph: control.icon.name
                 visible: !!control.icon.name
                 Layout.preferredHeight: Math.round((control.mediaFace ? control.text ? 26 : 30 : 20)*ui.scale)
