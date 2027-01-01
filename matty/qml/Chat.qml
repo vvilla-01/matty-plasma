@@ -579,6 +579,7 @@ FocusScope {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 columnSpacing: 10; rowSpacing: 1
                 RowLayout {
+                    id: whose
                     visible: ui.narrow && !!ui.serverName
                     Layout.row: 0; Layout.column: chat.tv ? 0 : 1
                     Layout.fillWidth: true
@@ -627,7 +628,10 @@ FocusScope {
                 C.Label {
                     objectName: "chatTitle"
                     text: client.rootId ? qsTr("Thread in %1").arg(client.channel.display_name) : client.channel.display_name || qsTr("Conversations")
-                    textFormat: Text.PlainText; color: ui.fg; Layout.fillWidth: chat.tv; elide: Text.ElideRight
+                    textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideRight
+                    // Without a description it has to fill the line. Or the heading is only as wide as its
+                    // parts and the tools move over it.
+                    Layout.fillWidth: chat.tv || !whose.visible && !about.visible
                     Layout.row: chat.tv ? 1 : 0; Layout.column: 0
                     Layout.preferredWidth: chat.tv ? -1 : Math.min(Math.ceil(implicitWidth),heading.width-(serverAlerts.visible ? serverAlerts.width+heading.columnSpacing : 0))
                     font.pixelSize: (chat.tv ? 23 : 16)*chat.u; font.weight: Font.DemiBold
