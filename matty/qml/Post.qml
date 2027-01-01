@@ -6,6 +6,10 @@ Item {
     id: row
     readonly property bool nativeKeys: true
     required property var post
+    // Where it stands: the conversation, or the chat of a stream, which is narrow and has no threads.
+    property var room: client
+    readonly property bool aside: room!==client
+    readonly property real rim: (aside ? 12 : 17)*u
     property bool first
     property bool selected
     readonly property real u: ui.scale
@@ -90,7 +94,7 @@ Item {
             readyGifs = ready
     }
     signal viewRequested(var files, int position)
-    readonly property real edges: (compact ? (grouped ? 3 : 7) : grouped ? (tv ? 12 : 5) : (tv ? 22 : 18))*u
+    readonly property real edges: (compact ? (grouped ? 3 : 7) : grouped ? (tv ? 12 : 5) : (tv ? 22 : aside ? 12 : 18))*u
     implicitHeight: items.implicitHeight+edges
 
     // A picture that makes its post slightly taller than the timeline on a TV
@@ -149,7 +153,7 @@ Item {
         onTapped: point=>row.contextRequested(point.position,row.linkBelow(point.position))
     }
     TapHandler {
-        onDoubleTapped: if (!row.post.localOnly) client.quickReact(row.post.id)
+        onDoubleTapped: if (!row.post.localOnly) row.room.quickReact(row.post.id)
         onLongPressed: if (!linkPreview.item?.pressed) row.contextRequested(point.position,row.linkBelow(point.position))
     }
     Rectangle {
@@ -169,7 +173,7 @@ Item {
     }
     ColumnLayout {
         id: items
-        anchors { left: parent.left; right: parent.right; leftMargin: 17*row.u; rightMargin: 17*row.u; verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; right: parent.right; leftMargin: row.rim; rightMargin: row.rim; verticalCenter: parent.verticalCenter }
         spacing: (row.compact ? 2 : 5)*row.u
         RowLayout {
             id: dateLine
@@ -193,11 +197,12 @@ Item {
         }
         RowLayout {
             id: main
-            spacing: 12*row.u; Layout.fillWidth: true
+            spacing: (row.aside ? 9 : 12)*row.u; Layout.fillWidth: true
             Item {
-                Layout.preferredWidth: 39*row.u; Layout.preferredHeight: row.grouped ? 1 : 39*row.u; Layout.alignment: Qt.AlignTop
+                readonly property real face: (row.aside ? 30 : 39)*row.u
+                Layout.preferredWidth: face; Layout.preferredHeight: row.grouped ? 1 : face; Layout.alignment: Qt.AlignTop
                 visible: !row.compact
-                Avatar { user: row.post.author; size: 39*row.u; ground: ui.bg; visible: !row.grouped }
+                Avatar { user: row.post.author; size: parent.face; ground: ui.bg; visible: !row.grouped }
                 TapHandler { onTapped: ui.profile(row.post.author) }
             }
             ColumnLayout {
@@ -448,7 +453,7 @@ Item {
                             implicitWidth: reactionLabel.implicitWidth+20*row.u; implicitHeight: 27*row.u
                             property bool mine: modelData.ids.includes(client.myId)
                             C.ToolTip.visible: hovered; C.ToolTip.text: modelData.users.join(", ")
-                            onClicked: client.react(row.post.id,modelData.name)
+                            onClicked: row.room.react(row.post.id,modelData.name)
                             onPressAndHold: row.reactionRequested()
                             background: Rectangle { radius: height/2; color: react.mine ? ui.tint : ui.subtle; border.width: react.mine || react.hovered || react.visualFocus ? 1 : 0; border.color: ui.accent }
                             contentItem: RowLayout {
@@ -513,7 +518,7 @@ Item {
         Row {
             id: tools
             ActionIcon { glyph: "smiley-add"; tip: qsTr("React"); onClicked: row.reactionRequested() }
-            ActionIcon { glyph: row.tv ? "mail-reply-sender" : "view-conversation-balloon"; tip: row.tv ? qsTr("Reply") : qsTr("Reply in thread"); onClicked: client.thread(row.post.root_id || row.post.id) }
+            ActionIcon { visible: !row.aside; glyph: row.tv ? "mail-reply-sender" : "view-conversation-balloon"; tip: row.tv ? qsTr("Reply") : qsTr("Reply in thread"); onClicked: client.thread(row.post.root_id || row.post.id) }
             ActionIcon { id: more; glyph: "application-menu"; tip: qsTr("Message actions"); onClicked: row.menuRequested(more) }
         }
     }

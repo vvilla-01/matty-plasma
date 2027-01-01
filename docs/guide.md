@@ -221,7 +221,22 @@ On desktop, right-click a message for its menu. Over a link, a link card or a pi
 
 Click a hashtag to search for it. To inspect destinations with a remote, select a message, hold **OK** and choose **Links and hashtags**. Use **Up/Down** to select a link, **OK** to open it, **Right** to copy it, or **Back** to cancel. A link to a post on the current server opens the thread and highlights the linked message. Links to other servers keep the existing external-link and Qubes settings.
 
-On the desktop a live Matty Plugin stream plays beside the chat, and you can read, write, switch chats or servers and open settings while you watch. The member list moves below the picture. In a window too low for both, the members button opens the list on its own. Drag the edge between the chat and the stream to change the width, which Matty remembers, or double-click the edge for the usual width. In a window narrower than 1080 pixels the picture goes above the chat, and a window that is also lower than 560 pixels has only the bar. So does a window with one column while it shows the channels. The buttons below the picture mute the stream, shrink it to a bar, show it full screen or stop it. Double-click the picture or press **F** in the player for full screen, and Escape to come back.
+On the desktop a live Matty Plugin stream plays beside the chat, and you can read, write, switch chats or servers and open settings while you watch. The member list moves below the picture, or the [chat of the stream](#chat-with-a-stream) does. In a window too low for both, the members button opens the list on its own. Drag the edge between the chat and the stream to change the width, which Matty remembers, or double-click the edge for the usual width. In a window narrower than 1080 pixels the picture goes above the chat, and a window that is also lower than 560 pixels has only the bar. So does a window with one column while it shows the channels. The buttons below the picture mute the stream, shrink it to a bar, show it full screen or stop it. Double-click the picture or press **F** in the player for full screen, and Escape to come back.
+
+### Chat with a stream
+
+A live stream has a chat of its own, in a box below the picture. Everybody who watches the stream can read and write there. It works like the chats you know: emoji, GIFs, mentions and reactions, and a right-click on a message to change, copy or delete it. The channel beside it stays in use, and each has its own text field.
+
+- The chat begins with the first message and is in no channel list, search or notification, in Matty or in Mattermost. You find it only with the stream.
+- **When the stream ends, the whole chat is deleted**, on the server and in its database as well, and there is no way to get it back. A stream that drops out for a moment keeps its chat. Matty saves nothing of it on this computer.
+- The × at the top of the box hides it, and the member list is there again. The chat button below the picture brings it back. Matty remembers the choice.
+- In a window narrower than 1080 pixels, the same button shows the chat of the stream in place of the channel. **Back**, Escape or another channel in the list leads back.
+
+**On your own stream** the box has a switch that turns the chat off and on, and **Your stream** in the Matty panel has the same one. It is on at first. Turning it off hides the chat from everybody at once, for this stream and later ones. What was written shows again if you turn it on before the stream ends. You can also delete messages of others there, and so can system admins.
+
+This needs a Matty Plugin newer than 4.16.0, and an administrator can switch it off for the whole server. Twitch streams don't have it. Neither do full screen and Bigscreen.
+
+### Player controls
 
 On Bigscreen a live stream opens full screen. Full-screen Matty Plugin streams fade the controls after 3.5 seconds of inactivity. Press **OK** or move the mouse to reveal them. **Back** docks the stream and keeps it playing.
 
@@ -329,7 +344,7 @@ Choose **Manage** in a public or private channel. Matty checks your current role
 
 In **Browse channels**, search by name or purpose. **Joined** opens an existing conversation. Choose **Join** to become a member. **Create** lets you add an optional purpose and choose a public or private channel. In **People → Group**, pick recipients across searches and remove anyone by choosing their name at the top. One recipient opens a direct message.
 
-**Your stream.** With a linked stream account, **Your stream** at the top of the Matty panel edits the title of your stream and says what is on: a game, or a movie or show, with suggestions as you type where the server can look titles up. It also has the switches for clips of your stream and for downloading them. The switches need Matty Plugin 4.11 or newer. In voice, **Soundboard** plays the sounds of the server. See [Soundboard](voice.md#soundboard), also for keyboard shortcuts that work in every program.
+**Your stream.** With a linked stream account, **Your stream** at the top of the Matty panel edits the title of your stream and says what is on: a game, or a movie or show, with suggestions as you type where the server can look titles up. It also has the switches for clips of your stream and for downloading them. The switches need Matty Plugin 4.11 or newer. With a chat for streams on the server, a switch for [the one of yours](#chat-with-a-stream) is there too. In voice, **Soundboard** plays the sounds of the server. See [Soundboard](voice.md#soundboard), also for keyboard shortcuts that work in every program.
 
 ### Connect Twitch, Steam and Hytale
 

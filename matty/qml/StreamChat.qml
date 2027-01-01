@@ -1,0 +1,394 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import org.kde.kirigami as K
+
+// The chat of the live stream that plays, below its picture. Everybody who watches writes here,
+// and the server deletes all of it when the stream is over. matty/stream_chat.py reads and sends.
+FocusScope {
+    id: box
+    objectName: "streamChat"
+    readonly property var room: client.streamChat
+    readonly property real u: ui.scale
+    property string editing: ""
+    property var target: ({})
+    property string targetLink: ""
+    property var options: []
+    // The latest message stays in view until the reader scrolls up, and again once they are back.
+    property bool following: true
+    property int unread: 0
+    readonly property bool menuOpen: menu.visible || remove.visible || expressions.visible || reactions.visible
+    signal dismissed()
+
+    readonly property bool inView: visible && ui.visible && ui.visibility!==Window.Minimized
+    Binding { target: box.room; property: "looking"; value: box.inView }
+
+    function write() { compose.forceActiveFocus(Qt.TabFocusReason) }
+    function append(text, keepPicker=false) {
+        compose.insert(compose.cursorPosition,text)
+        if (!keepPicker) compose.forceActiveFocus()
+    }
+    function endEdit() {
+        editing=""
+        compose.clear()
+    }
+    function submit() {
+        // Keep intentional whitespace, as the other composer does.
+        if (!room.send(streamEmoji.message(),editing)) return
+        endEdit()
+    }
+    function suggest() {
+        const value=compose.text.slice(0,compose.cursorPosition)
+        const m=compose.activeFocus ? value.match(/(?:^|\s)([@:])([\w.\-]*)$/) : null
+        options=!m ? [] : room.completions(m[1],m[2]).map(row=>{
+            const token=m[1]+row.name+(m[1]===":" ? ":" : "")
+            return {label:(row.symbol||"")+" "+token, from:value.length-m[2].length-1, insert:token+" "}
+        })
+    }
+    function take(row) {
+        compose.remove(row.from,compose.cursorPosition)
+        compose.insert(row.from,row.insert)
+        compose.cursorPosition=row.from+row.insert.length
+        compose.forceActiveFocus()
+        options=[]
+    }
+    function toEnd() {
+        if (!following || !list.count || list.height<=0) return
+        unread=0
+        list.positionViewAtEnd()
+        list.forceLayout()
+        const last=list.itemAtIndex(list.count-1)
+        if (last) list.contentY=wheel.bounded(last.y+last.height+list.bottomMargin-list.height)
+    }
+    // Where the last message ends in the window.
+    function lastPlace() {
+        const last=list.itemAtIndex(list.count-1)
+        return last ? last.mapToItem(null,0,last.height) : Qt.point(-1,-1)
+    }
+    function follow() { if (following) Qt.callLater(box.toEnd) }
+    function latest() {
+        wheel.stop()
+        following=true
+        toEnd()
+    }
+    function open(post,item,at=null,link="") {
+        target=post
+        targetLink=link
+        if (post.localOnly && !post.sendError) return
+        const overlay=C.Overlay.overlay
+        const place=item.mapToItem(overlay,at || Qt.point(0,item.height))
+        menu.popup(overlay,place.x,place.y)
+    }
+    onVisibleChanged: if (visible) latest()
+    Connections {
+        target: box.room
+        function onArrived(mine) {
+            if (mine) box.latest()
+            else if (!box.following) ++box.unread
+        }
+        function onRestored(text) {
+            if (compose.length) return
+            compose.text=text
+            compose.cursorPosition=compose.length
+        }
+        function onClosed() {
+            menu.close()
+            remove.close()
+            expressions.close()
+            reactions.close()
+            box.target={}
+            box.options=[]
+            box.endEdit()
+            box.latest()
+        }
+        function onTimeline() {
+            // Somebody else can delete it while it is being changed.
+            if (box.editing && box.room.model.locate(box.editing)<0) box.endEdit()
+        }
+    }
+    Rectangle { anchors.fill: parent; color: ui.bg }
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 42*box.u
+            Layout.leftMargin: 12*box.u
+            Layout.rightMargin: 8*box.u
+            spacing: 6*box.u
+            C.Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: qsTr("Stream chat")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: ui.fg
+                font.pixelSize: 15*box.u
+                font.weight: Font.DemiBold
+            }
+            C.Switch {
+                id: power
+                objectName: "streamChatSwitch"
+                visible: box.room.own
+                enabled: !box.room.switching
+                checked: box.room.wanted
+                text: checked ? qsTr("On") : qsTr("Off")
+                font.pixelSize: 13*box.u
+                Accessible.name: qsTr("Chat with your streams")
+                C.ToolTip.visible: hovered
+                C.ToolTip.delay: 450
+                C.ToolTip.text: checked ? qsTr("Turn the chat off for your streams") : qsTr("Turn the chat on for your streams")
+                onToggled: {
+                    box.room.turn(checked)
+                    // It shows what the server has, also after a refusal.
+                    checked=Qt.binding(()=>box.room.wanted)
+                }
+            }
+            ActionIcon {
+                objectName: "streamChatHide"
+                glyph: "window-close"
+                tip: qsTr("Hide the chat")
+                onClicked: box.dismissed()
+            }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: ui.line }
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            ListView {
+                id: list
+                objectName: "streamChatTimeline"
+                anchors.fill: parent
+                clip: true
+                model: box.room.model
+                topMargin: 6*box.u
+                bottomMargin: 4*box.u
+                cacheBuffer: visible ? Math.round(height*.5) : 0
+                onHeightChanged: box.follow()
+                onWidthChanged: box.follow()
+                onContentHeightChanged: box.follow()
+                onCountChanged: box.follow()
+                // Only the reader's own movement decides, never that of a picture that arrives.
+                readonly property bool moved: moving || wheel.coasting || wheel.gesture || !!wheel.bar?.pressed
+                onContentYChanged: {
+                    if (!moved) return
+                    box.following=contentY>=wheel.bounded(1e9)-20*box.u
+                    if (box.following) box.unread=0
+                }
+                Keys.onPressed: event=>{
+                    const page=[Qt.Key_PageUp,Qt.Key_PageDown].includes(event.key)
+                    if (!page && ![Qt.Key_Up,Qt.Key_Down,Qt.Key_End].includes(event.key)) return
+                    event.accepted=true
+                    if (event.key===Qt.Key_End) return box.latest()
+                    const down=[Qt.Key_Down,Qt.Key_PageDown].includes(event.key)
+                    contentY=wheel.bounded(contentY+(down ? 1 : -1)*(page ? height*.85 : 60*box.u))
+                    box.following=contentY>=wheel.bounded(1e9)-20*box.u
+                    if (box.following) box.unread=0
+                }
+                activeFocusOnTab: true
+                WheelScroll { id: wheel; view: list }
+                delegate: Post {
+                    required property var entry
+                    readonly property var modelData: entry
+                    width: list.width
+                    room: box.room
+                    post: entry
+                    onHeightChanged: box.follow()
+                    onMenuRequested: button=>box.open(entry,button)
+                    onContextRequested: (at,link)=>box.open(entry,this,at,link)
+                    onReactionRequested: reactions.show(entry.id)
+                    onViewRequested: (files,position)=>chat.viewer.present(files,position,entry.id,false)
+                }
+            }
+            K.PlaceholderMessage {
+                objectName: "streamChatEmpty"
+                anchors.centerIn: parent
+                width: parent.width-40*box.u
+                visible: !list.count && !box.room.loading
+                icon.name: box.room.on ? "view-conversation-balloon" : ""
+                text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? box.room.problem : qsTr("Say hello")
+                explanation: !box.room.on ? qsTr("Nobody sees it or can write until you turn it on.") :
+                             box.room.problem ? "" : qsTr("Everybody who watches can read and write here. It’s deleted when the stream ends.")
+            }
+            C.BusyIndicator { anchors.centerIn: parent; running: visible; visible: box.room.loading }
+            PanelButton {
+                objectName: "streamChatLatest"
+                anchors { bottom: parent.bottom; bottomMargin: 7*box.u; horizontalCenter: parent.horizontalCenter }
+                visible: !box.following && !!list.count
+                drawn: true
+                text: box.unread===0 ? qsTr("Jump to present") : box.unread===1 ? qsTr("1 new message") :
+                      qsTr("%1 new messages").arg(box.unread>99 ? "99+" : box.unread)
+                icon.name: "go-down"
+                onClicked: box.latest()
+            }
+        }
+        ColumnLayout {
+            visible: box.room.on
+            Layout.fillWidth: true
+            Layout.margins: 8*box.u
+            Layout.topMargin: 4*box.u
+            spacing: 4
+            RowLayout {
+                visible: !!box.editing
+                C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
+                C.ToolButton { text: qsTr("Cancel"); onClicked: box.endEdit() }
+            }
+            Repeater {
+                model: box.options
+                C.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: ui.plain(modelData.label)
+                    contentItem: ExtraText { text: modelData.label }
+                    onClicked: box.take(modelData)
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: inputRow.implicitHeight+10
+                radius: 11*box.u
+                color: ui.panel
+                border.color: compose.activeFocus ? ui.accent : ui.line
+                RowLayout {
+                    id: inputRow
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 6 }
+                    spacing: 2
+                    C.ScrollView {
+                        id: frame
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.preferredHeight: Math.min(120*box.u,Math.max(36*box.u,compose.implicitHeight))
+                        contentWidth: availableWidth
+                        clip: true
+                        C.TextArea {
+                            id: compose
+                            objectName: "streamComposer"
+                            implicitWidth: 1
+                            K.SpellCheck.enabled: false
+                            wrapMode: TextEdit.Wrap
+                            textFormat: TextEdit.PlainText
+                            verticalAlignment: TextEdit.AlignVCenter
+                            color: ui.fg
+                            font.pixelSize: 15*box.u
+                            background: Item {}
+                            placeholderText: qsTr("Chat with the stream")
+                            placeholderTextColor: ui.muted
+                            Component.onCompleted: streamEmoji.attach(textDocument,Math.round(20*box.u))
+                            onTextChanged: {
+                                streamEmoji.schedule()
+                                box.room.draft(text)
+                                Qt.callLater(box.suggest)
+                            }
+                            onActiveFocusChanged: if (!activeFocus) Qt.callLater(box.suggest)
+                            Keys.onShortcutOverride: event=>{
+                                if (event.key===Qt.Key_Escape && (box.editing || box.options.length)) event.accepted=true
+                            }
+                            Keys.onPressed: event=>{
+                                if (event.key===Qt.Key_Escape && box.options.length) box.options=[]
+                                else if (event.key===Qt.Key_Escape && box.editing) box.endEdit()
+                                else if ((event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)) && selectedText.length) {
+                                    streamEmoji.copy(selectionStart,selectionEnd)
+                                    if (event.matches(StandardKey.Cut)) remove(selectionStart,selectionEnd)
+                                } else if (event.key===Qt.Key_Tab && box.options.length) box.take(box.options[0])
+                                else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && !(event.modifiers & Qt.ShiftModifier) &&
+                                         (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) box.submit()
+                                else return
+                                event.accepted=true
+                            }
+                        }
+                        WheelScroll { area: frame }
+                    }
+                    ActionIcon {
+                        id: emotes
+                        objectName: "streamEmotes"
+                        glyph: "smiley-add"
+                        tip: qsTr("Emoji and GIFs")
+                        onClicked: expressions.forMessage(emotes)
+                    }
+                    ActionIcon {
+                        objectName: "streamSend"
+                        glyph: "mail-send"
+                        tip: qsTr("Send")
+                        selected: true
+                        enabled: !!compose.text.trim()
+                        opacity: enabled ? 1 : .55
+                        onClicked: box.submit()
+                    }
+                }
+            }
+        }
+    }
+    component Action: WorkspaceAction {
+        property bool offered: true
+        visible: offered
+        height: visible ? implicitHeight : 0
+        enabled: offered
+    }
+    WorkspaceMenu {
+        id: menu
+        objectName: "streamChatActions"
+        readonly property bool failed: !!box.target.localOnly
+        readonly property bool mine: box.target.user_id===client.myId
+        Action { text: qsTr("Open link"); icon.name: "document-open"; offered: !!box.targetLink; onTriggered: client.openPostLink(box.targetLink) }
+        Action { text: qsTr("Copy link"); icon.name: "edit-copy"; offered: !!box.targetLink; onTriggered: client.copyLink(box.targetLink) }
+        C.MenuSeparator { visible: !!box.targetLink; height: visible ? implicitHeight : 0 }
+        Action { text: qsTr("Retry"); icon.name: "view-refresh"; offered: menu.failed; onTriggered: box.room.resolvePost(box.target.id,true) }
+        Action { text: qsTr("Discard"); icon.name: "edit-delete"; offered: menu.failed; onTriggered: box.room.resolvePost(box.target.id,false) }
+        Action {
+            text: box.target.reacts?.length ? qsTr("Reactions") : qsTr("React")
+            icon.name: "smiley-add"
+            offered: !menu.failed
+            onTriggered: reactions.show(box.target.id)
+        }
+        Action { text: qsTr("Copy text"); icon.name: "edit-copy"; offered: !menu.failed; onTriggered: box.room.copy(box.target.id) }
+        Action {
+            objectName: "streamChatEdit"
+            text: qsTr("Edit")
+            icon.name: "document-edit"
+            offered: menu.mine && !menu.failed
+            onTriggered: {
+                box.editing=box.target.id
+                compose.text=box.room.source(box.target.id)
+                compose.cursorPosition=compose.length
+                box.write()
+            }
+        }
+        Action {
+            objectName: "streamChatDelete"
+            text: qsTr("Delete")
+            icon.name: "edit-delete"
+            offered: !menu.failed && (menu.mine || box.room.moderate)
+            onTriggered: remove.ask(box.target.id)
+        }
+    }
+    C.Dialog {
+        id: remove
+        objectName: "streamChatDeleteQuestion"
+        property string postId
+        function ask(id) {
+            postId=id
+            open()
+        }
+        parent: C.Overlay.overlay
+        anchors.centerIn: parent
+        title: qsTr("Delete this message?")
+        modal: true
+        standardButtons: C.Dialog.Yes|C.Dialog.Cancel
+        onAccepted: box.room.remove(postId)
+        onClosed: postId=""
+    }
+    Reactions {
+        id: reactions
+        objectName: "streamChatReactions"
+        room: box.room
+        onMore: postId=>expressions.pick(postId)
+    }
+    ExpressionPicker {
+        id: expressions
+        objectName: "streamChatExpressions"
+        room: box.room
+        sendImmediately: !box.editing && client.settings.sendGifsImmediately
+        onInsert: value=>box.append(value,quick)
+        onQuickClosed: if (box.visible) box.write()
+    }
+}

@@ -6,11 +6,13 @@ C.Popup {
     id: sheet
     objectName: "postReactions"
     signal more(string postId)
+    // Whose message it is: the conversation's, or that of the chat of a stream.
+    property var room: client
     property string postId
     property var choices: []
     property int current: 0
     property bool editing: false
-    readonly property var post: visible && postId ? client.posts.find(p=>p.id===postId) : null
+    readonly property var post: visible && postId ? room.posts.find(p=>p.id===postId) : null
     readonly property var groups: post?.reacts || []
     readonly property real u: ui.scale
     function show(id) {
@@ -21,7 +23,7 @@ C.Popup {
     function react(name) {
         const id=postId
         close()
-        if (name) client.react(id,name)
+        if (name) room.react(id,name)
         else more(id)
     }
     Connections {
