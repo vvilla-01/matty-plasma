@@ -578,7 +578,8 @@ class StreamChat(QObject):
 
     def _know(self):
         """Ask whether the reader has a switch for the chat of their own streams, and where it stands."""
-        if self.plugin.demoMode or not reaches(self.plugin.version, SINCE):
+        # A stream that has a chat says it too, whatever number a plugin that isn't released yet has.
+        if self.plugin.demoMode or not (self._on or reaches(self.plugin.version, SINCE)):
             return
         serial = self._serial
 

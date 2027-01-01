@@ -343,6 +343,13 @@ class Messages(unittest.TestCase):
         self.chat.looking = True
         self.assertEqual((self.asked(), self.chat.offered), ([], False))
 
+    def test_a_plugin_with_chats_counts_whatever_its_number_is(self):
+        self.start(DAVE)
+        self.p._access["version"] = "4.16.0"
+        self.play()
+        self.api.resolve("/me?key=no", fixture("me-stream-chat"))
+        self.assertTrue(self.chat.on and self.chat.own)
+
     def test_a_busy_chat_is_cut_and_reading_further_up_goes_on(self):
         page = [post(f"p{i:03}", str(i), at=100 + i) for i in range(PAGE)]
         self.reading({"handle": HANDLE, "room": ROOM, "moderate": False, "posts": page[:-1] + [page[-1]]})
