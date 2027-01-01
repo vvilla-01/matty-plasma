@@ -4,7 +4,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 ## Changes after 0.46.0
 
-- The viewer for pictures and videos no longer names the file on the desktop either.
+- The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
 
 ## Changes in 0.46.0
 
