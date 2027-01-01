@@ -28,7 +28,7 @@ FIXTURES = Path(__file__).parent / "fixtures/plugin"
 WATTS = "It is one of the 24/7 stream keys, so its token stays as it is."
 SAID = """
 (function all(item) {
-    let words = ["sheetNote", "sheetHint"].includes(item.objectName) && item.visible ? [item.text] : []
+    let words = ["sheetNote", "sheetHint", "pageNote", "pageHint", "pageReason"].includes(item.objectName) && item.visible ? [item.text] : []
     for (const child of item.children) words = words.concat(all(child))
     return words
 })((function top(item) { return item.parent ? top(item.parent) : item })(ui.contentItem)).join("|")
@@ -425,6 +425,8 @@ class Page(OnScreen, unittest.TestCase):
 
         def probe():
             forward = Qt.Key_Tab if desk else Qt.Key_Down
+            self.settle(lambda: self.find("streamPeopleOpenButton"))
+            QTest.qWait(100)
             self.until(forward, "streamPeopleOpenButton")
             self.press(Qt.Key_Space if desk else OK)
             self.settle(lambda: self.find("takeAll"))

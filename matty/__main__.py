@@ -233,6 +233,7 @@ def _window(
     from time import monotonic
 
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThreadPool, QTimer, QUrl
+    from PySide6.QtGui import QKeyEvent
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -577,10 +578,33 @@ def _window(
             if item and item.objectName() == "composer":
                 if key == Qt.Key_Select or (enter and not item.property("length")):
                     return True
+            # The number keys write here. OK goes on from the field then, and the
+            # keyboard stays behind its own button and Menu, as in chat. As Enter
+            # it would only be one more line where several fit.
+            lines = item and item.property("textDocument") is not None and item.objectName() != "composer"
+            if (
+                (key == Qt.Key_Select or (enter and lines))
+                and item
+                and win.property("padWrites")
+                and not (item.property("nativeKeys") or item.property("handlesDpad"))
+            ):
+                if event.isAutoRepeat():
+                    return True
+                if not lines:
+                    done = QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier)
+                    QCoreApplication.sendEvent(win, done)
+                elif below := item.property("tvDown"):
+                    below.forceActiveFocus(Qt.TabFocusReason)
+                else:
+                    win.tvStep(int(Qt.Key_Down))
+                return True
             if (
                 item
                 and item.property("cursorPosition") is not None
-                and (key in (Qt.Key_Select, Qt.Key_Menu) or (enter and not item.property("length")))
+                and (
+                    key in (Qt.Key_Select, Qt.Key_Menu)
+                    or (enter and not item.property("length") and not win.property("padWrites"))
+                )
                 and not (
                     item.property("nativeKeys") or item.property("handlesDpad") or item.property("readOnly")
                 )
@@ -611,7 +635,9 @@ def _window(
                 if text or "Bigscreen" in name:
                     return False
                 if hasattr(item, "click"):
-                    item.click()
+                    # Held, it would also press what has the focus on the page that it opened.
+                    if not event.isAutoRepeat():
+                        item.click()
                     return True
                 return False
             if text and key in (Qt.Key_Left, Qt.Key_Right):
@@ -625,6 +651,8 @@ def _window(
                 Qt.Key_Right: "tvRight",
             }[key]
             dest = item.property(prop)
+            if not dest and win.tvStep(int(key)):
+                return True
             if not dest:
                 dest = item.nextItemInFocusChain(key in (Qt.Key_Down, Qt.Key_Right))
             if dest:

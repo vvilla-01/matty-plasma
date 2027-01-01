@@ -2,26 +2,26 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as K
 
 C.Popup {
     id: sheet
     objectName: "categorySheet"
     parent: C.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min((tv ? 644 : 492)*u,ui.width-32)
-    readonly property real rowHeight: tv ? 49 : 42
+    width: Math.min(492*u,ui.width-32)
+    readonly property real rowHeight: tv ? 54 : 42
     height: Math.min((naming ? manager.error ? 269 : 238 :
-                      (tv ? 133 : 112) + Math.max(1,Math.min(7,entries.length))*(rowHeight+5) +
+                      112 + Math.max(1,Math.min(7,entries.length))*(rowHeight+5) +
                       (page==="delete" || manager.error ? 26 : 0))*u,ui.height-32)
-    padding: Math.round((tv ? 22 : 16)*u)
+    padding: Math.round(16*u)
     modal: true
     focus: true
     // Handle the first D-pad input even on Plasma styles with a slow fade.
     enter: Transition {}
     exit: Transition {}
     closePolicy: C.Popup.NoAutoClose
-    background: Rectangle { radius: (sheet.tv ? 18 : 12)*sheet.u; color: ui.bg; border.color: ui.line }
+    background: Rectangle { radius: sheet.tv ? 0 : 12*sheet.u; color: ui.bg; border.color: ui.line; border.width: sheet.tv ? 0 : 1 }
+    PageFrame { popup: sheet }
     C.Overlay.modal: Rectangle { color: ui.dim }
     readonly property real u: ui.scale
     readonly property bool tv: client.bigscreen
@@ -172,8 +172,9 @@ C.Popup {
                 (sheet.channelId && !client.channels.some(c=>c.id===sheet.channelId)))) sheet.close()
         }
     }
+    readonly property string said: manager.busy ? qsTr("Saving…") : manager.error || caption
     contentItem: ColumnLayout {
-        spacing: 10*sheet.u
+        spacing: (sheet.tv ? 16 : 10)*sheet.u
         Keys.onShortcutOverride: event=>{
             if ([Qt.Key_Close,Qt.Key_Escape,Qt.Key_Back].includes(event.key)) event.accepted=true
         }
@@ -185,11 +186,20 @@ C.Popup {
         }
         RowLayout {
             Layout.fillWidth: true
+            spacing: (sheet.tv ? 16 : 5)*sheet.u
+            PageTop {
+                visible: sheet.tv
+                Layout.fillWidth: true
+                glyph: "folder"
+                title: sheet.heading
+                leave: ""
+            }
             C.Label {
+                visible: !sheet.tv
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: sheet.heading; textFormat: Text.PlainText
                 elide: Text.ElideRight; color: ui.fg
-                font.pixelSize: (sheet.tv ? 24 : 19)*sheet.u; font.weight: Font.DemiBold
+                font.pixelSize: 19*sheet.u; font.weight: Font.DemiBold
             }
             C.Label {
                 textFormat: Text.PlainText
@@ -201,9 +211,10 @@ C.Popup {
             PanelButton {
                 id: back
                 objectName: "categoryBack"
+                mediaAction: true
                 readonly property bool cross: sheet.first && !sheet.tv
                 flat: cross
-                text: cross ? "" : qsTr("Back"); icon.name: cross ? "window-close" : "go-previous"
+                text: cross ? "" : sheet.first ? qsTr("Close") : qsTr("Back"); icon.name: sheet.first ? "window-close" : "go-previous"
                 Accessible.name: cross ? qsTr("Close") : text
                 onClicked: sheet.previous()
                 Keys.onPressed: event=>{
@@ -216,30 +227,29 @@ C.Popup {
         }
         C.Label {
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: sheet.manager.busy ? qsTr("Saving…") : sheet.manager.error || sheet.caption
+            text: sheet.said
             visible: !!text
             textFormat: Text.PlainText; color: ui.muted
             font.pixelSize: (sheet.tv ? 17 : 14)*sheet.u
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
         }
-        C.TextField {
+        EntryField {
             id: name
             objectName: "categoryName"
-            readonly property bool remoteEntry: sheet.tv && ui.remoteDigits
-            Component.onCompleted: remotePad.remoteEditor(name,remoteEntry)
-            onRemoteEntryChanged: remotePad.remoteEditor(name,remoteEntry)
             visible: sheet.naming
-            Layout.fillWidth: true; Layout.minimumHeight: (sheet.tv ? 47 : 36)*sheet.u
-            font.pixelSize: (sheet.tv ? 19 : 15)*sheet.u
+            Layout.minimumHeight: (sheet.tv ? 54 : 36)*sheet.u
+            letters: 15*sheet.u
             maximumLength: 64
             placeholderText: qsTr("Category name")
             property Item tvUp: back
-            property Item tvDown: submit
+            property Item tvDown: submit.enabled ? submit : back
             onAccepted: if (submit.enabled) submit.click()
         }
         PanelButton {
             id: submit
             objectName: "saveCategory"
+            mediaAction: true
+            row: true
             visible: sheet.naming
             Layout.fillWidth: true
             text: sheet.page==="create" ? qsTr("Create category") : qsTr("Save name")
@@ -265,11 +275,13 @@ C.Popup {
             spacing: Math.round(5*sheet.u)
             highlightMoveDuration: 85
             WheelScroll { view: choices }
+            SlimBar { parent: choices; flick: choices; visible: sheet.tv && choices.contentHeight > choices.height + 1; anchors { top: parent.top; bottom: parent.bottom; right: parent.right } }
             Keys.onPressed: event=>{
                 if ([Qt.Key_Select,Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space].includes(event.key)) {
                     if (!event.isAutoRepeat) sheet.choose(sheet.entries[currentIndex])
                 } else if (event.key===Qt.Key_Up && currentIndex===0) back.forceActiveFocus(Qt.TabFocusReason)
-                else if (event.key===Qt.Key_Left) sheet.previous()
+                // At the first part of a page that fills the television there is nothing to go back to.
+                else if (event.key===Qt.Key_Left) { if (!sheet.tv || !sheet.first) sheet.previous() }
                 else return
                 event.accepted=true
             }
@@ -287,8 +299,12 @@ C.Popup {
                 objectName: "categoryAction-"+modelData.id+"-"+modelData.key
                 readonly property bool lit: choices.activeFocus && ListView.isCurrentItem
                 readonly property color ink: lit ? ui.dark ? "#07182a" : "white" : ui.fg
-                width: choices.width-(sheet.tv ? 0 : 16)
+                width: choices.width-(sheet.tv ? 14*sheet.u : 16)
                 height: sheet.rowHeight*sheet.u
+                Binding { target: option; property: "leftInset"; value: 0; when: sheet.tv }
+                Binding { target: option; property: "rightInset"; value: 0; when: sheet.tv }
+                Binding { target: option; property: "leftPadding"; value: 16*sheet.u; when: sheet.tv }
+                Binding { target: option; property: "rightPadding"; value: 16*sheet.u; when: sheet.tv }
                 activeFocusOnTab: false
                 Accessible.name: modelData.title
                 onClicked: sheet.choose(modelData)
@@ -299,11 +315,10 @@ C.Popup {
                 }
                 contentItem: RowLayout {
                     spacing: 12*sheet.u
-                    K.Icon {
-                        source: option.modelData.icon
-                        color: option.lit ? option.ink : ui.accent
-                        isMask: true
-                        implicitHeight: client.bigscreen ? 20*sheet.u : ui.smallIcon; implicitWidth: implicitHeight
+                    MediaGlyph {
+                        glyph: option.modelData.icon
+                        ink: option.lit ? option.ink : ui.accent
+                        Layout.preferredHeight: client.bigscreen ? 26*sheet.u : ui.smallIcon; Layout.preferredWidth: Layout.preferredHeight
                     }
                     C.Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -318,6 +333,12 @@ C.Popup {
                     }
                 }
             }
+        }
+        Item { visible: sheet.tv && sheet.naming; Layout.fillHeight: true }
+        PageFoot {
+            visible: sheet.tv
+            Layout.fillWidth: true
+            leave: sheet.first ? qsTr("Close") : qsTr("Back")
         }
     }
 }

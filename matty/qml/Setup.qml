@@ -111,30 +111,15 @@ Rectangle {
     onStageChanged: Qt.callLater(initialFocus)
     onTvChanged: if (!tv && list && !client.servers.length) stage = "edit"
     Component.onCompleted: Qt.callLater(initialFocus)
-    component Field: C.TextField {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        id: field
+    component Field: EntryField {
         implicitHeight: setup.tv ? Math.round(46*ui.scale) : Math.max(32,contentHeight+10)
-        Binding { target: field; property: "leftPadding"; value: 14*ui.scale; when: setup.tv }
-        Binding { target: field; property: "color"; value: ui.fg; when: setup.tv }
-        Binding { target: field; property: "placeholderTextColor"; value: ui.muted; when: setup.tv }
-        Binding { target: field.background; property: "visible"; value: false; when: setup.tv }
-        font.pixelSize: Math.round((setup.tv ? 17 : 15) * ui.scale)
-        Rectangle {
-            anchors.fill: parent
-            visible: setup.tv
-            z: -1
-            color: ui.panel
-            radius: 8 * ui.scale
-            border.width: field.activeFocus ? Math.ceil(2.5 * ui.scale) : 1
-            border.color: field.activeFocus ? ui.accent : ui.line
-        }
+        Layout.minimumHeight: setup.tv ? Math.round(48*ui.scale) : 0
+        letters: Math.round(15 * ui.scale)
     }
     component Toggle: C.CheckBox {
         id: toggle
-        Binding { target: toggle.contentItem; property: "visible"; value: false; when: client.bigscreen }
-        Binding { target: toggle.indicator; property: "visible"; value: false; when: client.bigscreen }
+        Binding { target: toggle.contentItem; property: "opacity"; value: 0; when: client.bigscreen }
+        Binding { target: toggle.indicator; property: "opacity"; value: 0; when: client.bigscreen }
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.minimumHeight: setup.tv ? Math.max(44 * ui.scale, toggleLabel.implicitHeight + 20*ui.scale) : 0
@@ -328,7 +313,7 @@ Rectangle {
                             Accessible.name: [modelData.name,modelData.url,ui.accountStatus(session)].filter(Boolean).join(" · ")
                             Layout.fillWidth: true
                             onClicked: client.template ? setup.markDefault(modelData.url) : setup.login(modelData.url)
-                            Binding { target: entry.background; property: "visible"; value: false; when: setup.tv }
+                            Binding { target: entry.background; property: "visible"; value: !setup.tv }
                             Binding { target: entry; property: "padding"; value: 10*ui.scale; when: setup.tv }
                             readonly property bool lit: setup.tv && entry.activeFocus
                             readonly property color ink: lit ? (ui.accent.hslLightness > .56 ? "#09172a" : "white") : ui.fg
@@ -374,6 +359,7 @@ Rectangle {
                                 }
                                 ActionIcon {
                                     id: leave
+                                    tvSize: 48
                                     ink: entry.ink
                                     objectName: "signOutServer"+entry.index
                                     readonly property Item tvLeft: entry
@@ -385,8 +371,8 @@ Rectangle {
                                         signOut.open()
                                     }
                                 }
-                                ActionIcon { id: favorite; ink: entry.lit ? entry.ink : selected ? ui.accent : ui.fg; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
-                                ActionIcon { id: change; ink: entry.ink; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
+                                ActionIcon { id: favorite; tvSize: 48; ink: entry.lit ? entry.ink : selected ? ui.accent : ui.fg; readonly property Item tvLeft: leave.visible ? leave : entry; readonly property Item tvRight: change; glyph: entry.chosen ? "favorite-favorited" : "favorite"; selected: entry.chosen; tip: entry.chosen ? qsTr("Default server") : qsTr("Make default"); onClicked: setup.markDefault(entry.modelData.url) }
+                                ActionIcon { id: change; tvSize: 48; ink: entry.ink; readonly property Item tvLeft: favorite; readonly property Item tvRight: trash; glyph: "document-edit"; tip: qsTr("Edit"); onClicked: {
                                     setup.old = address.text = entry.modelData.url
                                     nickname.text = entry.modelData.name
                                     voiceAddress.text = entry.modelData.mumble || ""
@@ -394,7 +380,7 @@ Rectangle {
                                     advanced.checked = !!voiceAddress.text
                                     setup.stage = "edit"; address.forceActiveFocus()
                                 } }
-                                ActionIcon { id: trash; ink: entry.ink; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
+                                ActionIcon { id: trash; tvSize: 48; ink: entry.ink; readonly property Item tvLeft: change; glyph: "edit-delete"; tip: qsTr("Remove"); onClicked: { setup.selected = entry.modelData.url; remove.open() } }
                             }
                         }
                     }
@@ -402,7 +388,7 @@ Rectangle {
                     Field {
                         id: address; objectName: "address"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale
                         placeholderText: "https://chat.example.org"
                         onAccepted: nickname.forceActiveFocus()
                     }
@@ -410,20 +396,24 @@ Rectangle {
                     Field {
                         id: nickname; objectName: "serverName"
                         Layout.fillWidth: true; visible: setup.edit
-                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale; font.pixelSize: (setup.tv ? 17 : 15)*ui.scale
+                        implicitHeight: (setup.tv ? 46 : 40)*ui.scale
                         placeholderText: qsTr("My community")
                         maximumLength: 80
-                        onAccepted: advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)
+                        onAccepted: {
+                            // OK on a remote only goes on. What saves is its own button.
+                            if (setup.tv) advanced.forceActiveFocus(Qt.TabFocusReason)
+                            else advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)
+                        }
                     }
                     Toggle { id: advanced; objectName: "useDirectVoice"; visible: setup.edit; text: qsTr("Use direct Mumble for plugin voice channels") }
-                    Field { id: voiceAddress; objectName: "voiceAddress"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Mumble address, e.g. voice.example.org:64738") }
+                    Field { id: voiceAddress; objectName: "voiceAddress"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Mumble address, e.g. voice.example.org:64738"); onAccepted: if (setup.tv) voicePin.forceActiveFocus(Qt.TabFocusReason) }
                     Field { id: voicePin; objectName: "voicePin"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Server certificate SHA-256 (optional)") }
                     C.ComboBox {
                         wheelEnabled: false
                         id: kind; objectName: "loginMethod"; Layout.fillWidth: true; visible: setup.auth
-                        Binding { target: kind.background; property: "visible"; value: false; when: setup.tv }
-                        Binding { target: kind.indicator; property: "visible"; value: false; when: setup.tv }
-                        Binding { target: kind.contentItem; property: "visible"; value: false; when: setup.tv }
+                        Binding { target: kind.background; property: "visible"; value: !setup.tv }
+                        Binding { target: kind.indicator; property: "opacity"; value: 0; when: setup.tv }
+                        Binding { target: kind.contentItem; property: "opacity"; value: 0; when: setup.tv }
                         Layout.minimumHeight: setup.tv ? 43 * ui.scale : 0
                         font.pixelSize: Math.round((setup.tv ? 17 : 14) * ui.scale)
                         readonly property bool handlesDpad: setup.tv
@@ -543,10 +533,11 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: setup.safe*.80
         spacing: 20*ui.scale
+        readonly property bool writing: ui.activeFocusItem?.cursorPosition !== undefined
         Repeater {
             model: [
                 ["↑ ↓",qsTr("Move")],
-                [qsTr("OK"),ui.activeFocusItem?.cursorPosition !== undefined ? qsTr("Type") : qsTr("Select")],
+                ...!hints.writing ? [[qsTr("OK"),qsTr("Select")]] : ui.padWrites ? [["2–9",qsTr("Type")],[ui.menuKey,qsTr("Keyboard")]] : [[qsTr("OK"),qsTr("Keyboard")]],
                 [qsTr("Back"),setup.list && !setup.canReturn ? qsTr("Exit") : qsTr("Return")]
             ]
             delegate: TvHint {

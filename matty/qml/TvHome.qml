@@ -299,12 +299,11 @@ FocusScope {
         }
         contentItem: Item {
             implicitWidth: caption.implicitWidth + (tile.symbol ? 31*screen.u : 0) + (dot.visible ? dot.width+9*screen.u : 0)
-            K.Icon {
+            MediaGlyph {
                 id: icon
                 visible: !!tile.symbol
-                source: tile.symbol
-                isMask: true
-                color: tile.lit ? tile.ink : tile.tone
+                glyph: tile.symbol || ""
+                ink: tile.lit ? tile.ink : tile.tone
                 width: (tile.large ? 30 : 21)*screen.u; height: width
                 y: tile.large ? (parent.height-height-caption.height-8*screen.u)/2 : (parent.height-height)/2
             }
@@ -457,11 +456,11 @@ FocusScope {
                                 anchors.centerIn: parent
                                 text: "@"; font.bold: true; color: "white"
                             }
-                            K.Icon {
+                            MediaGlyph {
                                 visible: !screen.mentions
                                 anchors.centerIn: parent
-                                source: screen.priority.direct ? "mail-message" : "mail-unread"
-                                width: 18*screen.u; height: width; color: "white"; isMask: true
+                                glyph: screen.priority.direct ? "mail-message" : "mail-unread"
+                                width: 18*screen.u; height: width; ink: "white"
                             }
                         }
                         Label {
@@ -484,11 +483,11 @@ FocusScope {
             Layout.fillWidth: true; spacing: 14*screen.u
             Layout.preferredHeight: (screen.compact ? 80 : 99)*screen.u
             Layout.maximumHeight: Layout.preferredHeight
-            Tile { id: channels; objectName: "homeChannels"; large: true; symbol: "view-list-details"; text: qsTr("Channels"); badge: client.channelMentions; unread: client.unreadChannels; onClicked: ui.openChannels() }
+            Tile { id: channels; objectName: "homeChannels"; large: true; symbol: "irc-channel-active"; text: qsTr("Channels"); badge: client.channelMentions; unread: client.unreadChannels; onClicked: ui.openChannels() }
             Tile { id: direct; objectName: "homeDirect"; large: true; symbol: "mail-message"; text: qsTr("Messages"); badge: client.directCount; tone: ui.dark ? "#b3a5ff" : "#6b4bb6"; onClicked: ui.search("direct") }
-            Tile { id: live; objectName: "homeLive"; large: true; visible: plugin.available; symbol: "video-display-symbolic"; text: qsTr("Live"); tone: ui.dark ? "#ff9aaa" : "#a72d4b"; badge: plugin.liveCount; onClicked: screen.section(0) }
+            Tile { id: live; objectName: "homeLive"; large: true; visible: plugin.available; symbol: "video-display"; text: qsTr("Live"); tone: ui.dark ? "#ff9aaa" : "#a72d4b"; badge: plugin.liveCount; onClicked: screen.section(0) }
             Tile { id: clips; objectName: "homeClips"; large: true; visible: plugin.available; symbol: "media-playback-start"; text: qsTr("Clips"); tone: ui.dark ? "#ffd184" : "#a16010"; onClicked: screen.section(1) }
-            Tile { id: voiceRooms; objectName: "homeVoice"; large: true; symbol: "audio-headphones-symbolic"; text: qsTr("Voice"); tone: ui.dark ? "#65e6be" : "#12795c"; onClicked: plugin.available ? ui.panelVoice() : ui.directVoice() }
+            Tile { id: voiceRooms; objectName: "homeVoice"; large: true; symbol: "audio-headphones"; text: qsTr("Voice"); tone: ui.dark ? "#65e6be" : "#12795c"; onClicked: plugin.available ? ui.panelVoice() : ui.directVoice() }
         }
         ColumnLayout {
             visible: screen.others.length>0 && !screen.shortView

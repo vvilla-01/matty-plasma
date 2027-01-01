@@ -276,6 +276,7 @@ FocusScope {
                             objectName: "streamComposer"
                             implicitWidth: 1
                             K.SpellCheck.enabled: false
+                            RemoteEntry { field: compose }
                             wrapMode: TextEdit.Wrap
                             textFormat: TextEdit.PlainText
                             verticalAlignment: TextEdit.AlignVCenter

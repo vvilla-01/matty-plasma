@@ -264,7 +264,7 @@ class Sheets(unittest.TestCase):
             self.press(Qt.Key_Down)
             self.go(self.day("everyone"))
             day = self.focus()
-            self.press(OK, at="planMovie")
+            self.press(OK, at="planTitle")
             self.find("planTitle").setProperty("text", "Heat")
             self.qml("submitted()", self.win.findChild(QObject, "planEditor"))
             self.opened("planEditor", False)
@@ -415,9 +415,10 @@ class Sheets(unittest.TestCase):
             self.calendar()
             index = self.day("everyone")
             self.go(index)
-            self.press(OK, at="planMovie")  # Below the title, which would open the keyboard.
+            self.press(OK, at="planTitle")
             self.assertEqual(planning.start, times.line["start"])
-            self.press(Qt.Key_Up, at="planTitle")
+            self.press(Qt.Key_Up, at="pageCloseButton")
+            self.press(Qt.Key_Down, at="planTitle")
             self.find("planTitle").setProperty("text", "Friday game night")
             self.press(Qt.Key_Down, at="planMovie")
             self.press(Qt.Key_Right, at="planGame")
@@ -444,7 +445,8 @@ class Sheets(unittest.TestCase):
             self.press(Qt.Key_Down)
             if self.focus() == "planBetter":
                 self.press(Qt.Key_Down)
-            self.press(Qt.Key_Right, OK)
+            self.on("pageSubmit")
+            self.press(OK)
             self.opened("planEditor", False)
             self.on(f"freeDay{index}")
             mine = next(i for i, plan in enumerate(self.plugin.plans) if plan["userId"] == self.client.myId)
@@ -453,8 +455,9 @@ class Sheets(unittest.TestCase):
 
             # OK on one's own plan changes it, and the remote comes back to it.
             self.until(Qt.Key_Up, f"pluginCard{mine}")
-            self.press(OK, at="planMovie")
+            self.press(OK, at="planTitle")
             self.assertEqual(planning.time, f"{hour - 6}:15")
+            self.press(Qt.Key_Down, at="planMovie")
             self.press(OK)
             self.assertEqual(self.qml("category", self.win.findChild(QObject, "planEditor")), "movie")
             self.settle(lambda: not times.asking)
@@ -469,7 +472,7 @@ class Sheets(unittest.TestCase):
         def probe():
             times, planning = self.plugin.freeTimes, self.plugin.planning
             self.until(Qt.Key_Down, "planNew")
-            self.press(OK, at="planMovie")
+            self.press(OK, at="planTitle")
             day = datetime.now().replace(hour=14, minute=0, second=0, microsecond=0) + timedelta(days=2)
             while day.weekday() > 4:
                 day += timedelta(days=1)
@@ -480,13 +483,12 @@ class Sheets(unittest.TestCase):
             )
             better = times.better["start"]
             QTest.qWait(100)
-            sheet = self.win.findChild(QObject, "planEditor")
-            height = sheet.property("height")
-            self.press(Qt.Key_Down, Qt.Key_Down, at="planBetter")
+            self.press(*[Qt.Key_Down] * 3, at="planBetter")
             self.press(OK, at="planTime")
             self.assertEqual(planning.start, better)
             self.settle(lambda: not times.asking and not self.find("planBetter"))
-            self.assertAlmostEqual(sheet.property("height"), height, delta=1)
+            # Without a title there is nothing to save.
+            self.press(Qt.Key_Down, at="planTime")
 
         self.run_window(probe)
 
@@ -619,14 +621,15 @@ class Sheets(unittest.TestCase):
             hours, times = self.plugin.workHours, self.plugin.freeTimes
             self.press(Qt.Key_Down, OK, at="week1part0")
             self.assertEqual(self.states(), "... ... ... ... ... ... ...")
-            self.assertEqual(self.words("sheetHint"), "Pick at least one time you’re free.")
+            self.assertEqual(self.words("pageNote"), "Pick at least one time you’re free.")
             for name in (
                 "weekPart0",
                 "week0part2",
                 "hoursExact",
                 "holidayAdd",
                 "hoursZone",
-                "sheetDismissButton",
+                "pageSubmit",
+                "pageCloseButton",
             ):
                 self.shows(name)  # All of it is on screen, with nothing to scroll.
             self.press(Qt.Key_Right, Qt.Key_Right, at="week1part2")
@@ -634,10 +637,11 @@ class Sheets(unittest.TestCase):
                 self.press(OK, Qt.Key_Down, Qt.Key_Down)
             self.press(OK, at="week5part2")
             self.assertEqual(self.states(), "..x ... ..x ... ..x ... ...")
-            self.assertFalse(self.words("sheetHint"))
+            self.assertFalse(self.words("pageNote"))
             # The names of the parts are over them, and those of the days before them.
             self.press(*[Qt.Key_Up] * 5, at="weekPart2")
-            self.press(Qt.Key_Up, at="weekPart2")
+            self.press(Qt.Key_Up, at="pageSubmit")
+            self.press(Qt.Key_Down, at="weekPart2")
             self.press(Qt.Key_Left, Qt.Key_Left, at="weekPart0")
             self.press(OK)
             self.assertEqual(self.states(), "x.x x.. x.x x.. x.x x.. x..")
@@ -649,17 +653,18 @@ class Sheets(unittest.TestCase):
             self.assertEqual(self.states(), "..x ... ..x ... ..x xxx ...")
             self.press(Qt.Key_Right, OK, at="week6part0")
             self.assertEqual(self.states(), "..x ... ..x ... ..x .xx ...")
-            # Beside the week is what most have no use for, and down from it the button that saves.
+            # Beside the week is what most have no use for, and beyond both ends of it the button that saves.
             self.press(Qt.Key_Right, Qt.Key_Right, Qt.Key_Right)
             self.assertIn(self.focus(), ("hoursExact", "holidayAdd", "hoursZone"))
             self.press(Qt.Key_Left)
             self.assertRegex(self.focus(), r"week\dpart2")
             self.until(Qt.Key_Down, "week0part2")
-            self.press(Qt.Key_Down, at="sheetSubmitButton")
-            self.press(Qt.Key_Down, Qt.Key_Right, at="sheetSubmitButton")
-            self.press(Qt.Key_Up, at="week0part2")
-            self.press(Qt.Key_Down, Qt.Key_Left, at="sheetDismissButton")
-            self.press(Qt.Key_Right, OK)
+            self.press(Qt.Key_Down, at="pageSubmit")
+            self.press(Qt.Key_Left, Qt.Key_Up, at="pageSubmit")
+            self.press(Qt.Key_Right, Qt.Key_Right, at="pageCloseButton")
+            self.press(Qt.Key_Down, at="week0part2")
+            self.press(Qt.Key_Down, at="pageSubmit")
+            self.press(OK)
             self.opened("hoursEditor", False)
             self.assertFalse(hours.shown)
             # They are counted, and it says so beside the calendar.
@@ -684,12 +689,15 @@ class Sheets(unittest.TestCase):
     def test_a_remote_reaches_the_way_out_before_anything_is_chosen(self):
         def probe():
             self.press(Qt.Key_Down, OK, at="week1part0")
-            self.press(*[Qt.Key_Down] * 7, at="sheetDismissButton")
-            self.press(Qt.Key_Right, Qt.Key_Down, at="sheetDismissButton")
-            self.press(Qt.Key_Up, at="week0part0")
-            self.press(OK, Qt.Key_Down, at="sheetSubmitButton")
-            # Taking it back while Save has the remote cannot happen, but from the week it goes to Cancel again.
-            self.press(Qt.Key_Up, OK, Qt.Key_Down, at="sheetDismissButton")
+            # There is nothing to save, so the last row is the end.
+            self.press(*[Qt.Key_Down] * 7, at="week0part0")
+            self.press(*[Qt.Key_Up] * 8, at="pageCloseButton")
+            self.press(Qt.Key_Left, at="pageCloseButton")
+            self.press(Qt.Key_Down, at="weekPart0")
+            self.press(OK, Qt.Key_Up, at="pageSubmit")
+            self.press(Qt.Key_Right, at="pageCloseButton")
+            # Taken back, there is only the way out again.
+            self.press(Qt.Key_Down, OK, Qt.Key_Up, at="pageCloseButton")
             self.press(OK)
             self.opened("hoursEditor", False)
             self.on("freeTimesHours")
@@ -705,7 +713,7 @@ class Sheets(unittest.TestCase):
             self.press(OK, at="hoursExact")
             self.assertEqual(self.words("hoursExact"), "Back to the week")
             self.assertFalse(self.find("week1part0"))
-            self.assertEqual(self.words("sheetHint"), "Choose at least one day for each of your times.")
+            self.assertEqual(self.words("pageNote"), "Choose at least one day for each of your times.")
             self.assertFalse(self.find("times0remove"))  # Not the only one there is.
             self.press(Qt.Key_Left)
             self.press(*[Qt.Key_Left] * 7, at="times0day1")
@@ -734,8 +742,8 @@ class Sheets(unittest.TestCase):
             self.assertEqual(len(hours.times), 1)
             self.assertRegex(self.focus(), "times0")
             self.shows(self.focus())
-            self.until(Qt.Key_Down, "sheetSubmitButton")
-            self.press(Qt.Key_Up)
+            self.until(Qt.Key_Down, "pageSubmit")
+            self.press(Qt.Key_Down)
             self.assertRegex(self.focus(), "timesAdd|times0")
             # The week has as much of it filled.
             self.beside()
@@ -789,9 +797,9 @@ class Sheets(unittest.TestCase):
             self.press(OK, at="holiday0remove")
             self.press(OK, at="holidayAdd")
             self.assertEqual(hours.off, [])
-            # Down past the form are the buttons of the sheet.
+            # Down past the form is the button that saves.
             self.press(OK, at="holiday0dates")
-            self.until(Qt.Key_Down, "sheetSubmitButton")
+            self.until(Qt.Key_Down, "pageSubmit")
             self.press(OK)
             self.opened("hoursEditor", False)
             self.on("freeTimesHours")
@@ -992,7 +1000,7 @@ class Sheets(unittest.TestCase):
             self.opened("hoursLeave")
             self.press(Qt.Key_Back)
             self.opened("hoursEditor")
-            self.assertEqual(self.words("sheetNote"), "No.")
+            self.assertEqual(self.words("pageReason"), "No.")
             self.on("week0part0")
 
         self.run_window(probe)

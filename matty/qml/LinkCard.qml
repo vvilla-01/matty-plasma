@@ -74,7 +74,7 @@ C.ItemDelegate {
                     textFormat: Text.PlainText
                     text: tile.card.domain
                     color: ui.muted
-                    font.pixelSize: Math.round(12 * ui.scale)
+                    font.pixelSize: Math.round((client.bigscreen ? 14 : 12) * ui.scale)
                     elide: Text.ElideRight
                 }
                 C.Label {
@@ -84,7 +84,7 @@ C.ItemDelegate {
                     text: tile.card.title
                     color: ui.fg
                     font.weight: Font.DemiBold
-                    font.pixelSize: Math.round(15 * ui.scale)
+                    font.pixelSize: Math.round((client.bigscreen ? 17 : 15) * ui.scale)
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
                     elide: Text.ElideRight
@@ -96,7 +96,7 @@ C.ItemDelegate {
                     textFormat: Text.PlainText
                     text: tile.card.description
                     color: ui.muted
-                    font.pixelSize: Math.round(13 * ui.scale)
+                    font.pixelSize: Math.round((client.bigscreen ? 15 : 13) * ui.scale)
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
                     elide: Text.ElideRight

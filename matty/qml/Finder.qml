@@ -154,7 +154,7 @@ C.Dialog {
             activity ? qsTr("Activity") : ({direct:qsTr("Direct messages"),people:qsTr("People"),channels:qsTr("Browse channels"),teams:qsTr("Browse teams"),search:qsTr("Search messages"),pinned:qsTr("Pinned messages")})[mode]
     anchors.centerIn: parent; modal: true; focus: true
     margins: tv ? 0 : 12
-    padding: tv ? Math.min(ui.tvSafe,24*ui.scale) : 18
+    padding: tv ? Math.min(ui.tvSafe,ui.height*.056) : 18
     width: tv ? ui.width : Math.min(ui.width-48,620)
     height: tv ? ui.height : Math.min(ui.height-48,630)
     readonly property bool backToMessages: tv && (fromInbox || (inbox && filtering))
@@ -173,18 +173,32 @@ C.Dialog {
     header: RowLayout {
         Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onEscapePressed: event=>{ event.accepted=finder.backToMessages; if (event.accepted) finder.goBack() }
+        spacing: finder.tv ? 10*ui.scale : 5
+        PageTop {
+            visible: finder.tv
+            Layout.leftMargin: finder.padding; Layout.topMargin: finder.padding
+            Layout.fillWidth: true
+            glyph: finder.inbox ? "mail-message" : finder.activity ? "preferences-desktop-notification" :
+                ({people:"group",channels:"irc-channel-active",teams:"group",pinned:"pin"})[finder.mode] || "search"
+            over: finder.unread ? qsTr("All servers") :
+                finder.inbox || finder.mode==="people" || finder.mode==="saved" || finder.mode==="teams" ? ui.serverName :
+                sidebar.team.display_name || ui.serverName
+            title: finder.inbox ? qsTr("Messages") : finder.title
+            leave: ""
+        }
         C.Label {
+            visible: !finder.tv
             Layout.leftMargin: finder.padding; Layout.topMargin: finder.padding
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: finder.inbox ? qsTr("Messages") : finder.title; color: finder.foreground
+            text: finder.title; color: finder.foreground
             textFormat: Text.PlainText; elide: Text.ElideRight
-            font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 29 : 19)*ui.scale)
+            font.weight: Font.DemiBold; font.pixelSize: Math.round(19*ui.scale)
         }
         C.Label {
             Layout.topMargin: finder.padding
             Layout.rightMargin: 8*ui.scale
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            visible: finder.activity && !!text
+            visible: !finder.tv && finder.activity && !!text
             horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText
             elide: Text.ElideRight; color: ui.muted
             text: finder.unread ? qsTr("All servers") : finder.mode==="saved" ? ui.serverName : sidebar.team.display_name || ""
@@ -200,7 +214,8 @@ C.Dialog {
             id: filterMessages
             objectName: "filterMessages"
             visible: finder.inbox
-            Layout.topMargin: finder.padding; Layout.rightMargin: 10*ui.scale
+            mediaAction: true
+            Layout.topMargin: finder.padding
             text: qsTr("Search"); icon.name: "search"
             onClicked: finder.showFilter()
             Keys.onLeftPressed: dismiss.takeFocus()
@@ -212,7 +227,8 @@ C.Dialog {
             id: newMessage
             objectName: "newDirect"
             visible: finder.inbox
-            Layout.topMargin: finder.padding; Layout.rightMargin: 10*ui.scale
+            mediaAction: true
+            Layout.topMargin: finder.padding
             text: qsTr("New message"); icon.name: "list-add"
             onClicked: {
                 finder.find("people")
@@ -242,6 +258,7 @@ C.Dialog {
     component FeedTab: PanelButton {
         id: tab
         required property string feed
+        mediaAction: true
         objectName: "activity-"+feed
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -281,7 +298,7 @@ C.Dialog {
         transform: ViewMotion { page: finderBody; scene: finder.mode }
         Keys.onShortcutOverride: event=>{ if (finder.backToMessages && event.key===Qt.Key_Escape) event.accepted=true }
         Keys.onEscapePressed: event=>{ event.accepted=finder.backToMessages; if (event.accepted) finder.goBack() }
-        spacing: 9*ui.scale
+        spacing: (finder.tv ? 10 : 9)*ui.scale
         RowLayout {
             Layout.fillWidth: true
             visible: finder.activity
@@ -298,22 +315,17 @@ C.Dialog {
             }
         }
         RowLayout {
+            spacing: (finder.tv ? 10 : 5)*ui.scale
             visible: finder.inbox ? finder.filtering : finder.scoped || ["channels","teams","search","people","direct"].includes(finder.mode)
             enabled: !finder.pending
-            C.TextField {
+            EntryField {
                 id: query
                 objectName: "finderQuery"
-                readonly property bool remoteEntry: finder.tv && ui.remoteDigits
-                Component.onCompleted: remotePad.remoteEditor(query,remoteEntry)
-                onRemoteEntryChanged: remotePad.remoteEditor(query,remoteEntry)
-                onActiveFocusChanged: if (activeFocus && remoteEntry) Qt.inputMethod.hide()
                 readonly property Item tvDown: createButton.visible ? createButton.item : groupButton.visible ? groupButton.item :
                     results.count ? results : finder.closeButton
                 readonly property Item tvUp: finder.inbox ? filterMessages : finder.closeButton
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                font.pixelSize: Math.round(16*ui.scale)
-                Layout.minimumHeight: finder.tv ? 46*ui.scale : implicitHeight
+                letters: Math.round(16*ui.scale)
+                Layout.minimumHeight: finder.tv ? 54*ui.scale : implicitHeight
                 placeholderText: finder.scoped ? qsTr("Keywords, from:user…") :
                     finder.mode==="search" ? qsTr("Keywords, from:user, in:channel…") :
                     finder.mode==="channels" ? qsTr("Find by name or purpose") : qsTr("Find by name")
@@ -418,6 +430,9 @@ C.Dialog {
         }
         ListView {
             id: results
+            // The pinned messages come a moment after the page, and Close had the focus until then.
+            onCountChanged: if (finder.tv && finder.opened && finder.mode==="pinned" && finder.closeButton?.activeFocus)
+                                Qt.callLater(finder.focusResults)
             objectName: "finderResults"
             enabled: !finder.pending
             readonly property bool nativeKeys: finder.tv
@@ -516,7 +531,7 @@ C.Dialog {
                 readonly property bool nativeKeys: finder.tv
                 readonly property color ink: finder.tv ? highlighted ? finder.onAccent : ui.fg :
                     highlighted ? palette.highlightedText : palette.text
-                Binding { target: row.background; property: "visible"; value: false; when: finder.tv }
+                Binding { target: row.background; property: "visible"; value: !finder.tv }
                 Rectangle {
                     visible: finder.tv; z: -1
                     anchors.fill: parent
@@ -649,85 +664,54 @@ C.Dialog {
             TvHint { button: qsTr("Back"); action: finder.fromInbox || finder.filtering ? qsTr("Messages") : qsTr("Close") }
         }
     }
-    C.Dialog {
+    ExtraSheet {
         id: create
-        parent: C.Overlay.overlay
-        anchors.centerIn: parent; modal: true; focus: true
-        padding: 18*ui.scale
-        width: Math.min(ui.width-48,480*ui.scale)
+        objectName: "createChannel"
+        title: qsTr("Create channel")
+        over: sidebar.team.display_name || ui.serverName
+        page: true
+        glyph: "list-add"
+        primary: qsTr("Create")
+        // Gone before the finder below it, which gives the focus back to the page.
         exit: Transition {}
-        onOpened: name.forceActiveFocus(Qt.TabFocusReason)
+        // Not busy meanwhile: an answer that never comes must not keep them here.
+        readonly property bool pending: finder.pending
+        canSubmit: !!name.text.trim() && !pending
+        error: finder.issue
+        initialFocus: name
         onClosed: finder.resetAction()
-        background: Rectangle {
-            color: ui.bg
-            radius: (finder.tv ? 16 : 12)*ui.scale
-            border.color: ui.line
+        onSubmitted: {
+            finder.submit()
+            client.createChannel(name.text,secret.checked,purpose.text)
         }
-        contentItem: ColumnLayout {
-            spacing: 12*ui.scale
-            enabled: !finder.pending
-            C.Label {
-                text: qsTr("Create channel"); color: finder.foreground
-                font.weight: Font.DemiBold; font.pixelSize: Math.round((finder.tv ? 24 : 19)*ui.scale)
-            }
-            C.TextField {
-                id: name
-                objectName: "channelDisplayName"
-                Layout.fillWidth: true
-                readonly property Item tvUp: cancel.item
-                readonly property Item tvDown: purpose
-                placeholderText: qsTr("Channel name")
-                maximumLength: 64
-                font.pixelSize: Math.round(16*ui.scale)
-                onAccepted: purpose.forceActiveFocus(Qt.TabFocusReason)
-            }
-            C.TextField {
-                id: purpose
-                objectName: "channelPurpose"
-                Layout.fillWidth: true
-                readonly property Item tvUp: name
-                readonly property Item tvDown: secret
-                placeholderText: qsTr("Purpose (optional)")
-                maximumLength: 250
-                font.pixelSize: Math.round(16*ui.scale)
-                onAccepted: secret.forceActiveFocus(Qt.TabFocusReason)
-            }
-            AdaptiveCheckBox {
-                id: secret
-                objectName: "channelPrivate"
-                text: qsTr("Private channel")
-                readonly property Item tvUp: purpose
-                readonly property Item tvDown: save.enabled ? save.item : cancel.item
-            }
-            C.Label {
-                Layout.fillWidth: true
-                maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
-                color: ui.muted; textFormat: Text.PlainText
-                text: finder.issue || (finder.pending ? qsTr("Creating channel…") : secret.checked ?
-                      qsTr("Only invited people can join.") : qsTr("Anyone on the team can join."))
-            }
-            RowLayout {
-                AdaptiveButton {
-                    id: cancel
-                    Layout.fillWidth: true
-                    title: qsTr("Cancel")
-                    tvUp: secret; tvDown: name; tvRight: save.enabled ? save.item : name
-                    onTriggered: create.close()
-                }
-                AdaptiveButton {
-                    id: save
-                    objectName: "saveChannel"
-                    Layout.fillWidth: true
-                    title: qsTr("Create")
-                    primary: true
-                    enabled: !!name.text.trim()
-                    tvUp: secret; tvDown: name; tvLeft: cancel.item
-                    onTriggered: {
-                        finder.submit()
-                        client.createChannel(name.text,secret.checked,purpose.text)
-                    }
-                }
-            }
+        EntryField {
+            id: name
+            objectName: "channelDisplayName"
+            prose: true
+            readOnly: create.pending
+            placeholderText: qsTr("Channel name")
+            maximumLength: 64
+            onAccepted: if (!create.tvPage) purpose.forceActiveFocus(Qt.TabFocusReason)
+        }
+        EntryField {
+            id: purpose
+            objectName: "channelPurpose"
+            prose: true
+            readOnly: create.pending
+            placeholderText: qsTr("Purpose (optional)")
+            maximumLength: 250
+            onAccepted: if (!create.tvPage) secret.forceActiveFocus(Qt.TabFocusReason)
+        }
+        AdaptiveCheckBox {
+            id: secret
+            objectName: "channelPrivate"
+            enabled: !create.pending
+            text: qsTr("Private channel")
+        }
+        ExtraText {
+            color: ui.muted
+            text: finder.pending ? qsTr("Creating channel…") : secret.checked ?
+                  qsTr("Only invited people can join.") : qsTr("Anyone on the team can join.")
         }
     }
 }

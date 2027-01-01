@@ -17,6 +17,9 @@ ExtraSheet {
     readonly property bool elsewhere: hours.zone !== hours.here
     property real now: 0
     title: qsTr("Your free times")
+    page: true
+    wide: true
+    glyph: "view-calendar-day"
     primary: qsTr("Save")
     preferred: tv ? 940 : 480
     flush: true
@@ -247,7 +250,7 @@ ExtraSheet {
                 id: mainKeys
                 area: main
                 topmost: true
-                below: sheet.tv ? sheet.ahead : null
+                enclosed: sheet.tv
                 rightward: sheet.tv ? restKeys : null
             }
             Elsewhere { visible: sheet.elsewhere && !sheet.tv }
@@ -387,7 +390,8 @@ ExtraSheet {
                 id: restKeys
                 area: rest
                 topmost: sheet.tv
-                below: sheet.ahead
+                enclosed: sheet.tv
+                below: sheet.tv ? null : sheet.ahead
                 leftward: sheet.tv ? mainKeys : null
             }
             Elsewhere { visible: sheet.elsewhere && sheet.tv }

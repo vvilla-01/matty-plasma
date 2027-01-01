@@ -420,9 +420,9 @@ FocusScope {
                         background: Rectangle { color: option.highlighted ? ui.accent : ui.panel }
                     }
                 }
-                Binding { target: order.background; property: "visible"; value: false; when: root.tv }
-                Binding { target: order.indicator; property: "visible"; value: false; when: root.tv }
-                Binding { target: order.contentItem; property: "visible"; value: false; when: root.tv }
+                Binding { target: order.background; property: "visible"; value: !root.tv }
+                Binding { target: order.indicator; property: "opacity"; value: 0; when: root.tv }
+                Binding { target: order.contentItem; property: "opacity"; value: 0; when: root.tv }
                 Rectangle {
                     visible: root.tv
                     anchors.fill: parent
@@ -1111,13 +1111,12 @@ FocusScope {
                     wrapMode: Text.Wrap
                     text: qsTr("Use your Broadcast Box bearer token to unlock %1.").arg(plugin.name)
                 }
-                QQC.TextField {
+                EntryField {
                     id: unlock
                     objectName: "bearerToken"
                     visible: !root.linked && plugin.available && !plugin.error
                     readOnly: !!plugin.entering
-                    Layout.fillWidth: true
-                    font.pixelSize: 15 * root.u
+                    letters: 15 * root.u
                     implicitHeight: 40 * root.u
                     placeholderText: qsTr("Bearer token")
                     echoMode: TextInput.Password

@@ -305,7 +305,7 @@ def run(*_):
         title, playing = find("streamTitle"), find("streamPlaying")
         assert title.property("text") == "A first trip to the surface"
         assert playing.property("text") == "Hades II"
-        assert title.hasActiveFocus() != tv, "The title is where a keyboard starts, not a remote"
+        assert title.hasActiveFocus(), "The title is where a keyboard starts, and a remote with number keys"
         shot("stream")
         title.setProperty("text", "Second try")
         playing.forceActiveFocus(Qt.TabFocusReason)
@@ -327,10 +327,12 @@ def run(*_):
         server.calls.clear()
         sheet = window.findChild(QObject, "streamEditor")
         if tv:
-            step = find("streamKindNextButton")
-            step.forceActiveFocus(Qt.TabFocusReason)
-            for kind in ("", "movie", "game"):
-                press(Qt.Key_Return)
+            find("streamKind").forceActiveFocus(Qt.TabFocusReason)
+            for steps, kind in enumerate(("", "movie", "game")):
+                # OK opens the list on what is set. From the top of it down to this one.
+                for way in (Qt.Key_Return, Qt.Key_Up, Qt.Key_Up, *[Qt.Key_Down] * steps):
+                    press(way)
+                press(Qt.Key_Return, "streamKind")
                 assert sheet.property("category") == kind, sheet.property("category")
                 assert bool(kind) == playing.isVisible()
             # Another kind and back leaves only the words of a picked title.
@@ -338,10 +340,12 @@ def run(*_):
             sheet.setProperty("ref", "igdb:113111")
         sheet.submitted.emit()
         until(lambda: not sheet.property("visible"), "The form did not close")
-        assert server.calls[:2] == [
+        # Each kind looks for its own titles on the way.
+        sent = [call for call in server.calls if call[1] != "/media/search"]
+        assert sent[:2] == [
             ("POST", "/me/profile", {"motd": "Second try", "isPublic": True}),
             ("POST", "/nowplaying", {"category": "game", "title": "Hades", "media": "igdb:113111"}),
-        ], server.calls
+        ], sent
         print("PASS — read, look up and save the stream's details")
         if tv:
             opener.forceActiveFocus(Qt.TabFocusReason)

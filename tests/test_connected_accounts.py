@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -206,11 +206,12 @@ class ConnectedAccounts(OnScreen, unittest.TestCase):
             QTest.qWait(300)
             self.assertIsNone(self.find("accountConnect-steam"))
             self.assertIn("computer or a phone", self.words("accountsNote"))
-            self.press(UP, at="accountDisconnect-hytale")
-            self.press(UP, at="accountDisconnect-hytale")
-            self.press(DOWN)
-            self.assertNotEqual(self.focus(), "accountDisconnect-hytale")
-            self.press(UP, at="accountDisconnect-hytale")
+            self.on("accountDisconnect-hytale")
+            # It fills the screen, and its way out is at the top.
+            self.assertEqual(self.win.findChild(QObject, "connectedAccounts").property("width"), 1920)
+            self.press(DOWN, at="accountDisconnect-hytale")
+            self.press(UP, UP, at="pageCloseButton")
+            self.press(DOWN, at="accountDisconnect-hytale")
             self.press(OK)
             self.settle(lambda: self.find("accountWarning"))
             QTest.qWait(300)

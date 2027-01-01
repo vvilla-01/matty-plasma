@@ -1,9 +1,7 @@
 import QtQuick
-import QtQuick.Controls
 
-ComboBox {
+EntryChoice {
     id: choice
-    wheelEnabled: false
     required property var field
     readonly property string source: field.data_source || ""
     readonly property string hint: ui.plain(field.placeholder || field.name || qsTr("Choose an option"))
@@ -13,12 +11,14 @@ ComboBox {
     textRole: "text"
     valueRole: "value"
     displayText: currentIndex < 0 ? hint : currentText
-    currentIndex: initial ? indexOfValue(initial) : -1
+    currentIndex: preset()
     Accessible.name: field.display_name || field.name || hint
+    // By its rows. What ComboBox knows of a new list can still be that of the last one.
+    function preset() { return initial ? model.findIndex(o => String(o.value) === initial) : -1 }
     function load() {
         if (source && !field.options?.length) extras.loadOptions(source)
     }
     onPressedChanged: if (pressed) load()
     Component.onCompleted: load()
-    onModelChanged: currentIndex = initial ? indexOfValue(initial) : -1
+    onModelChanged: currentIndex = preset()
 }

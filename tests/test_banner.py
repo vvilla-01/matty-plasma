@@ -268,10 +268,18 @@ class Banners(unittest.TestCase):
             import org.kde.kirigami as Kirigami
             C.ApplicationWindow {
                 id: ui
-                width: 650
-                height: 500
+                width: 900
+                height: 600
                 visible: true
                 property real scale: 1
+                property real tvSafe: 24
+                property bool tv: true
+                property bool remoteDigits: false
+                property string controller: "TV remote"
+                property string menuKey: "Menu"
+                property string serverName: "Villa"
+                property color panel: "black"
+                property color tint: "gray"
                 property color bg: "black"
                 property color subtle: "gray"
                 property color fg: "white"

@@ -289,7 +289,7 @@ class PluginSettingsTests(unittest.TestCase):
         walk = (
             "(function() { function find(i) { if (i.objectName === %s && i.visible) return i;"
             " for (const c of i.children) { const f = find(c); if (f) return f } return null }"
-            " const item = find(this.contentItem); if (!item) throw Error('No ' + %s); return %s }).call(this)"
+            " const item = find(this.contentItem.parent); if (!item) throw Error('No ' + %s); return %s }).call(this)"
         ) % (json.dumps(name), json.dumps(name), code)
         expression = QQmlExpression(QQmlEngine.contextForObject(self.win), self.sheet, walk)
         value, _ = expression.evaluate()
@@ -321,6 +321,8 @@ class PluginSettingsTests(unittest.TestCase):
                 self.on(name, "item.click()")
                 QTest.qWait(200)
 
+            # On a television the way back is at the left, and Back is the same.
+            back = "pluginSettingsAll" if mode == "Bigscreen" else "pluginSettingsBackButton"
             page.open()
             requests.answer("GET", form())
             QTest.qWait(300)
@@ -336,31 +338,33 @@ class PluginSettingsTests(unittest.TestCase):
             press("pluginForget-BasicAuthPasswordButton")
             self.assertEqual(page._drafts, {"PollIntervalSeconds": "45"})
 
-            press("pluginSettingsBackButton")
+            press(back)
             press("pluginSection-access")
             press("pluginSwitch-LetEverybodyIn")
             self.assertEqual(page._drafts, {"PollIntervalSeconds": "45", "LetEverybodyIn": True})
-            press("pluginSettingsBackButton")
+            press(back)
             press("pluginSection-origin")
             self.assertEqual(self.on("pluginText-PollIntervalSeconds", "item.text"), "45")
 
             if mode == "Bigscreen":
-                # The remote changes a choice with OK and never needs a pointer.
-                press("pluginSettingsBackButton")
+                # The remote opens a list with OK and never needs a pointer.
+                press(back)
                 press("pluginSection-appcheck")
-                name = "pluginChoice-AppCheckButton"
+                name = "pluginChoice-AppCheck"
                 self.focus(name)
-                QTest.keyClick(win, Qt.Key_Select)
-                QTest.qWait(60)
+                for key in (Qt.Key_Select, Qt.Key_Down, Qt.Key_Select):
+                    QTest.keyClick(win, key)
+                    QTest.qWait(60)
                 self.assertEqual(page._drafts["AppCheck"], "off")
-                for _ in range(2):
-                    press(name)
+                for key in (Qt.Key_Select, Qt.Key_Up, Qt.Key_Select):
+                    QTest.keyClick(win, key)
+                    QTest.qWait(60)
                 self.assertNotIn("AppCheck", page._drafts)
                 QTest.keyClick(win, Qt.Key_Down)
                 self.assertFalse(self.focused(name))
 
             # What is entered is tried out with one press, and how that went stands under the button.
-            press("pluginSettingsBackButton")
+            press(back)
             press("pluginSection-ntfy")
             # On a page too low for all of it, the answer is still in view.
             size = win.size()
@@ -399,7 +403,8 @@ class PluginSettingsTests(unittest.TestCase):
             self.assertTrue(requests.answer("PUT", {"form": form(LetEverybodyIn=True)})["confirm"])
             QTest.qWait(100)
             self.assertEqual(page.count, 0)
-            self.assertTrue(self.focused("pluginSettingsBackButton"))
+            # A remote stays where it was.
+            self.assertTrue(self.focused("pluginTest-NtfyTestButton" if mode == "Bigscreen" else back))
 
             # Switching account closes everything, edits and all.
             page.edit("PollIntervalSeconds", "50")

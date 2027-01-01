@@ -25,8 +25,9 @@ class OnScreen:
             QTest.qWait(20)
         self.assertTrue(done())
 
-    def qml(self, code):
-        expr = QQmlExpression(QQmlEngine.contextForObject(self.win), self.win, code)
+    def qml(self, code, item=None):
+        """What this is in the window, or in an item of it."""
+        expr = QQmlExpression(QQmlEngine.contextForObject(self.win), item or self.win, code)
         value = expr.evaluate()[0]
         self.assertFalse(expr.hasError(), expr.error().toString())
         return value

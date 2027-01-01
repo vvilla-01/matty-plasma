@@ -131,7 +131,8 @@ def run(*_):
         press(Qt.Key_Up, f"freeDay{day}")
         press(Qt.Key_Select)
         QTest.qWait(300)
-        check("planMovie")
+        check("planTitle")
+        press(Qt.Key_Down, "planMovie")
         press(Qt.Key_Down, "planDay")
         press(Qt.Key_Right, "planTime")
         press(Qt.Key_Select, "timePickerGrid")
@@ -152,7 +153,7 @@ def run(*_):
         press(Qt.Key_Select, "week1part2")
         for day in (2, 3, 4, 5, 6, 0):
             press(Qt.Key_Down, f"week{day}part2")
-        press(Qt.Key_Down, "sheetSubmitButton")
+        press(Qt.Key_Down, "pageSubmit")
         press(Qt.Key_Select)
         QTest.qWait(400)
         # The reader is counted now, and the calendar is where the way to their free times is.

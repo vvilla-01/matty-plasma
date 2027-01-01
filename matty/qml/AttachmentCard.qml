@@ -193,11 +193,23 @@ Control {
                     readonly property var act: modelData
                     width: Math.min(implicitWidth, actions.width)
                     enabled: !act.disabled && !!act.id && !client.isDemo
-                    sourceComponent: act.type === "select" ? select : button
+                    sourceComponent: act.type === "select" ? select : client.bigscreen ? tall : button
+                    Component {
+                        id: tall
+                        PanelButton {
+                            mediaAction: true
+                            text: ui.plain(actionLoader.act.name || qsTr("Run"))
+                            highlighted: ["good", "primary"].includes(actionLoader.act.style)
+                            onClicked: extras.action(card.postId, actionLoader.act.id, "", false)
+                        }
+                    }
                     Component {
                         id: select
                         ExtraChoice {
                             field: actionLoader.act
+                            // Nothing beside it gives a row of the television its size here.
+                            Binding on implicitWidth { when: client.bigscreen; value: 340*ui.scale }
+                            Binding on implicitHeight { when: client.bigscreen; value: 54*ui.scale }
                             onActivated: extras.action(card.postId, field.id, String(currentValue), true)
                         }
                     }

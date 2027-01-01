@@ -162,6 +162,8 @@ C.ApplicationWindow {
     readonly property string controller: client.settings.controller==="Auto"
         ? (tv ? "HP MCE" : "Keyboard") : client.settings.controller
     readonly property bool remoteDigits: controller==="HP MCE" && client.settings.tvKeypad!=="Off"
+    // They write letters where the focus is, and not only the digits of a password or a code.
+    readonly property bool padWrites: !!remoteTyping.field && !remoteTyping.inKeyboard && !remoteTyping.literal
     readonly property string menuKey: controller==="HP MCE" ? qsTr("DVD") :
                                         controller==="Keyboard" ? "F6" : qsTr("Menu")
     readonly property string toolsKey: controller==="TV remote" ? qsTr("Hold →") : menuKey
@@ -369,7 +371,9 @@ C.ApplicationWindow {
         for (let i=0;i<list.length;++i) rows.push(list[i])
         return rows
     }
-    function toast(s) { if (s) { alertLabel.text = s; alert.open(); hideToast.restart() } }
+    // A page that fills the television has this behind it, and tells it itself.
+    signal toasted(string message)
+    function toast(s) { if (s) { alertLabel.text = s; alert.open(); hideToast.restart(); toasted(s) } }
     property int voiceSelection: -1
     signal focusRoom(int number)
     function panelVoice(number=-1) {
@@ -463,6 +467,11 @@ C.ApplicationWindow {
     }
     function tvEditing(field) { return keyboard.visible && keyboard.field===field }
     function tvKey(action: string, repeat: bool): bool { return remoteTyping.handle(action,repeat) }
+    // Where an arrow key leads on a page that knows its own order. False where the order of focus does.
+    function tvStep(key: int): bool {
+        for (let item = activeFocusItem; item; item = item.parent) if (item.tvStep) return item.tvStep(key)
+        return false
+    }
     function dictationKey(action: string): bool { return chat.dictationKey(action) }
     onActiveChanged: if (active && !quitting) {
         if (startMinimized) startMinimized=false

@@ -66,14 +66,12 @@ C.Dialog {
     }
     contentItem: ColumnLayout {
         spacing: 10*picker.u
-        C.TextField {
+        EntryField {
             id: query
             objectName: "zoneSearch"
             readonly property Item tvDown: list
             readonly property Item tvUp: query
-            Layout.fillWidth: true
-            Layout.minimumHeight: picker.tv ? 42*picker.u : implicitHeight
-            font.pixelSize: Math.round((picker.tv ? 17 : 14)*picker.u)
+            letters: Math.round(14*picker.u)
             placeholderText: qsTr("Search for a city")
             Accessible.name: qsTr("Search time zones")
             maximumLength: 64

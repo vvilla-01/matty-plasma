@@ -14,6 +14,8 @@ ExtraSheet {
     readonly property bool valid: [nameField, backgroundField, accentField].every(field => !field.text || field.acceptableInput)
     signal pictureRequested()
     title: qsTr("Your look")
+    page: true
+    glyph: "preferences-desktop-theme"
     primary: qsTr("Save colors")
     busy: plugin.lookBusy
     canSubmit: valid
@@ -49,48 +51,76 @@ ExtraSheet {
         Layout.fillWidth: true
         spacing: Math.round(5 * ui.scale)
         ExtraText { text: choice.label; font.weight: Font.DemiBold }
+        // A remote has the colors to choose from first, and the code of one beside them.
         RowLayout {
             Layout.fillWidth: true
-            spacing: Math.round(7 * ui.scale)
+            spacing: Math.round((sheet.tvPage ? 10 : 7) * ui.scale)
+            Flow {
+                visible: sheet.tvPage
+                Layout.preferredWidth: Math.round(6 * 52 * ui.scale)
+                spacing: Math.round(8 * ui.scale)
+                Repeater { model: sheet.tvPage ? choice.swatches : []; delegate: swatchButton }
+            }
             Rectangle {
-                implicitWidth: input.height; implicitHeight: input.height
-                radius: 7 * ui.scale
+                implicitWidth: sheet.tvPage ? Math.round(32 * ui.scale) : input.height
+                implicitHeight: implicitWidth
+                radius: sheet.tvPage ? width / 2 : 7 * ui.scale
+                opacity: sheet.tvPage && !input.text ? 0 : 1
                 color: input.text && input.acceptableInput ? input.text : "transparent"
                 border.color: ui.line
             }
-            TextField {
+            EntryField {
                 id: input
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
                 Accessible.name: choice.label
                 placeholderText: "#rrggbb"
                 maximumLength: 7
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 validator: RegularExpressionValidator { regularExpression: /#[0-9a-fA-F]{6}/ }
             }
-            Button {
+            PanelButton {
+                mediaAction: true; slim: true
                 text: qsTr("Clear")
                 enabled: !!input.text
                 onClicked: input.clear()
             }
         }
         Flow {
+            visible: !sheet.tvPage
             Layout.fillWidth: true
             spacing: Math.round(6 * ui.scale)
-            Repeater {
-                model: choice.swatches
-                delegate: AbstractButton {
-                    id: swatch
-                    required property string modelData
-                    implicitWidth: Math.round((client.bigscreen ? 40 : 28) * ui.scale)
-                    implicitHeight: implicitWidth
-                    Accessible.name: qsTr("Color %1").arg(modelData)
-                    onClicked: input.text = modelData
-                    background: Rectangle {
+            Repeater { model: sheet.tvPage ? [] : choice.swatches; delegate: swatchButton }
+        }
+        Component {
+            id: swatchButton
+            AbstractButton {
+                id: swatch
+                required property string modelData
+                readonly property bool chosen: input.text.toLowerCase() === modelData
+                implicitWidth: Math.round((client.bigscreen ? 44 : 28) * ui.scale)
+                implicitHeight: implicitWidth
+                Accessible.name: qsTr("Color %1").arg(modelData)
+                onClicked: input.text = modelData
+                background: Rectangle {
+                    radius: width / 2
+                    color: swatch.modelData
+                    border.width: swatch.activeFocus ? Math.round(3 * ui.scale) : 1
+                    border.color: swatch.activeFocus ? client.bigscreen ? ui.fg : ui.accent : ui.line
+                    Rectangle {
+                        visible: client.bigscreen && swatch.activeFocus
+                        anchors { fill: parent; margins: parent.border.width }
                         radius: width / 2
-                        color: swatch.modelData
-                        border.width: swatch.activeFocus ? 3 : 1
-                        border.color: swatch.activeFocus ? ui.accent : ui.line
+                        color: "transparent"
+                        border { width: parent.border.width; color: ui.accent }
+                    }
+                }
+                contentItem: Item {
+                    MediaGlyph {
+                        anchors.centerIn: parent
+                        visible: client.bigscreen && swatch.chosen
+                        width: Math.round(20 * ui.scale)
+                        height: width
+                        glyph: "checkmark"
+                        ink: ui.onDark(swatch.modelData) ? "white" : "#111723"
                     }
                 }
             }
@@ -123,19 +153,22 @@ ExtraSheet {
         Layout.fillWidth: true
         visible: plugin.lookPictures
         spacing: Math.round(8 * ui.scale)
-        Button {
+        PanelButton {
+            mediaAction: true; slim: true
             objectName: "lookChoosePicture"
             text: sheet.look.picture ? qsTr("Change picture") : qsTr("Add picture behind name")
             enabled: !sheet.busy
             onClicked: sheet.pictureRequested()
         }
-        Button {
+        PanelButton {
+            mediaAction: true; slim: true
             visible: !!sheet.look.picture && !!sheet.look.animated
             text: qsTr("Adjust picture")
             enabled: !sheet.busy
             onClicked: plugin.rowEditor.adjust()
         }
-        Button {
+        PanelButton {
+            mediaAction: true; slim: true
             objectName: "lookRemovePicture"
             visible: !!sheet.look.picture
             text: qsTr("Remove picture")
