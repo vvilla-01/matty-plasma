@@ -21,7 +21,6 @@ C.ToolButton {
     C.ToolTip.delay: client.bigscreen ? 200 : 450
     Accessible.name: tip
     contentItem: MediaGlyph {
-        tv: client.bigscreen && (control.mediaFace || control.overPicture)
         glyph: control.glyph
         ink: control.tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : control.overPicture ? "white" : control.ink
     }

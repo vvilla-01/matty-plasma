@@ -263,8 +263,8 @@ Rectangle {
         contentItem: RowLayout {
             spacing: 10*nav.u
             Avatar { visible: !!link.person; user: link.person || ({}); size: 28*nav.u }
-            SystemIcon { glyph: link.glyph || "user"; visible: !!link.glyph; implicitWidth: nav.tv ? 17*nav.u : ui.smallIcon; implicitHeight: implicitWidth; color: link.symbol }
-            C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: (nav.tv ? 19 : 18)*nav.u; color: link.symbol; Layout.preferredWidth: nav.tv ? 17*nav.u : ui.smallIcon; horizontalAlignment: Text.AlignHCenter }
+            MediaGlyph { glyph: link.glyph || "user"; visible: !!link.glyph; Layout.preferredWidth: nav.tv ? 19*nav.u : ui.smallIcon; Layout.preferredHeight: Layout.preferredWidth; ink: link.symbol }
+            C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: (nav.tv ? 19 : 18)*nav.u; color: link.symbol; Layout.preferredWidth: nav.tv ? 19*nav.u : ui.smallIcon; horizontalAlignment: Text.AlignHCenter }
             C.Label {
                 text: link.label; textFormat: Text.PlainText
                 font.pixelSize: (nav.tv ? 18 : link.caption ? 12 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold || link.caption ? Font.DemiBold : Font.Normal
@@ -814,20 +814,20 @@ Rectangle {
                                 text: ui.accountStatus(connection.info); color: ui.muted; font.pixelSize: (nav.tv ? 14 : 13)*nav.u
                             }
                         }
-                        K.Icon {
+                        MediaGlyph {
                             visible: connection.calling
-                            source: "audio-headphones"; isMask: true; color: ui.accent
-                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
+                            glyph: "audio-headphones"; ink: ui.accent
+                            Layout.preferredWidth: nav.tv ? 22*nav.u : ui.smallIcon; Layout.preferredHeight: Layout.preferredWidth
                         }
-                        K.Icon {
+                        MediaGlyph {
                             visible: connection.playing
-                            source: "video-display"; isMask: true; color: ui.accent
-                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
+                            glyph: "video-display"; ink: ui.accent
+                            Layout.preferredWidth: nav.tv ? 22*nav.u : ui.smallIcon; Layout.preferredHeight: Layout.preferredWidth
                         }
-                        K.Icon {
+                        MediaGlyph {
                             visible: !!connection.info.active
-                            source: "emblem-ok-symbolic"; isMask: true; color: ui.accent
-                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
+                            glyph: "emblem-ok-symbolic"; ink: ui.accent
+                            Layout.preferredWidth: nav.tv ? 22*nav.u : ui.smallIcon; Layout.preferredHeight: Layout.preferredWidth
                         }
                         Item {
                             visible: !!connection.info.alerts

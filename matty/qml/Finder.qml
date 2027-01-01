@@ -179,7 +179,7 @@ C.Dialog {
             Layout.leftMargin: finder.padding; Layout.topMargin: finder.padding
             Layout.fillWidth: true
             glyph: finder.inbox ? "mail-message" : finder.activity ? "preferences-desktop-notification" :
-                ({people:"group",channels:"view-list-details",teams:"group",pinned:"pin"})[finder.mode] || "search"
+                ({people:"group",channels:"irc-channel-active",teams:"group",pinned:"pin"})[finder.mode] || "search"
             over: finder.unread ? qsTr("All servers") :
                 finder.inbox || finder.mode==="people" || finder.mode==="saved" || finder.mode==="teams" ? ui.serverName :
                 sidebar.team.display_name || ui.serverName
@@ -430,6 +430,9 @@ C.Dialog {
         }
         ListView {
             id: results
+            // The pinned messages come a moment after the page, and Close had the focus until then.
+            onCountChanged: if (finder.tv && finder.opened && finder.mode==="pinned" && finder.closeButton?.activeFocus)
+                                Qt.callLater(finder.focusResults)
             objectName: "finderResults"
             enabled: !finder.pending
             readonly property bool nativeKeys: finder.tv

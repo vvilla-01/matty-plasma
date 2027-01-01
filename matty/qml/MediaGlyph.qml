@@ -16,6 +16,7 @@ Loader {
         switch (glyph) {
         case "document-open-recent": return "M2.5 12 A9.5 9.5 0 1 1 21.5 12 A9.5 9.5 0 1 1 2.5 12 M12 6.5 V12 L16 14.5"
         case "folder": return "M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22"
+        case "image-gif":
         case "image-x-generic": return "M3 6 Q3 4 5 4 H19 Q21 4 21 6 V18 Q21 20 19 20 H5 Q3 20 3 18 Z M3 16 L9 10 14 15 17 12 21 16 M17 8 A1 1 0 1 1 15 8 A1 1 0 1 1 17 8"
         case "video-x-generic": return "M2 7 Q2 5 4 5 H14 Q16 5 16 7 V17 Q16 19 14 19 H4 Q2 19 2 17 Z M16 10 L22 6 V18 L16 14"
         case "go-home": return "M2 11 L12 2.5 22 11 M5 9 V21 H10 V14 H14 V21 H19 V9"
@@ -29,8 +30,19 @@ Loader {
         case "plugins": return "M3 5 H8 A3 3 0 1 1 14 5 H19 V10 A3 3 0 1 1 19 16 V21 H14 A3 3 0 1 0 8 21 H3 V16 A3 3 0 1 0 3 10 Z"
         case "mail-attachment": return "M21.5 10.75 L12.5 19.75 A5.834 5.834 0 0 1 4.25 11.5 L12.5 3.25 A3.89 3.89 0 0 1 18 8.75 L9.75 17 A1.945 1.945 0 0 1 7 14.25 L14.5 6.75"
         case "input-gaming": return "M7 7 H17 C21 7 22 11 22 14 C22 17 21 18.5 19 18.5 C17.5 18.5 16.5 17 15.5 15.5 H8.5 C7.5 17 6.5 18.5 5 18.5 C3 18.5 2 17 2 14 C2 11 3 7 7 7 Z M7.5 9.5 V13 M5.75 11.25 H9.25 M15.5 10 h.1 M18 12.5 h.1"
+        case "application-menu": return "M4 6.5 H20 M4 12 H20 M4 17.5 H20"
+        case "application-exit": return "M12 3 V11.5 M7 6 A8 8 0 1 0 17 6"
+        case "irc-channel-active": return "M9.5 3.5 L7 20.5 M17 3.5 L14.5 20.5 M4 8.5 H20.5 M3.5 15.5 H20"
+        case "folder-new": return "M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M12 10.5 V16.5 M9 13.5 H15"
+        case "view-grid": return "M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H20 V20 H14 Z"
+        case "folder-nature": return "M6 18.5 C1 10 8 4 20 4 C20 16 14 23 6 18.5 M3.5 21.5 C6 16 9.5 12.5 14 10"
+        case "food": return "M5 3 V8 Q5 11 8 11 Q11 11 11 8 V3 M8 3 V21 M18 21 V3 C15 4.5 14 9 14.5 13.5 H18"
+        case "games-config-options": return "M5 3 H19 Q21 3 21 5 V19 Q21 21 19 21 H5 Q3 21 3 19 V5 Q3 3 5 3 Z M8 8 h.1 M16 8 h.1 M12 12 h.1 M8 16 h.1 M16 16 h.1"
+        case "applications-other": return "M9 18 C9 14.5 5.5 13.5 5.5 9 A6.5 6.5 0 0 1 18.5 9 C18.5 13.5 15 14.5 15 18 Z M10 21.5 H14"
+        case "flag": return "M5 21 V3.5 C9 1.5 13 6 19 3.5 V13.5 C13 16 9 11.5 5 13.5"
         case "overflow-menu": return "M5 12 h.1 M12 12 h.1 M19 12 h.1"
         case "input-keyboard": return "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.1 M10 9 h.1 M14 9 h.1 M18 9 h.1 M6 12 h.1 M10 12 h.1 M14 12 h.1 M18 12 h.1 M8 15.5 H16"
+        case "face-smile":
         case "smiley-add": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M8.7 9 v1 M15.3 9 v1 M8 14 Q12 19 16 14"
         case "mail-send": return "M2 10 L21.5 2.5 14 22 10 14 Z M10 14 L21 3"
         case "call-stop": return "M2 13 Q2 8 12 8 Q22 8 22 13 V16 Q22 17 21 17 L17 16 Q16 16 16 15 V13 Q12 11 8 13 V15 Q8 16 7 16 L3 17 Q2 17 2 16 Z"
@@ -59,12 +71,17 @@ Loader {
         case "process-stop": return "M7 5 H17 Q19 5 19 7 V17 Q19 19 17 19 H7 Q5 19 5 17 V7 Q5 5 7 5 Z"
         case "dialog-close":
         case "window-close": return "M5 5 L19 19 M5 19 L19 5"
+        case "globe":
         case "internet-services":
         case "internet-web-browser": return "M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 M2.5 12 H21.5 M12 2.5 C6 6 6 18 12 21.5 C18 18 18 6 12 2.5 Z"
+        case "object-locked":
+        case "lock": return "M7 10 V7 A5 5 0 0 1 17 7 V10 M6 10 H18 Q20 10 20 12 V19 Q20 21 18 21 H6 Q4 21 4 19 V12 Q4 10 6 10 Z M12 14 V17"
         case "unlock": return "M7 10 V7 A5 5 0 0 1 17 7 M6 10 H18 Q20 10 20 12 V19 Q20 21 18 21 H6 Q4 21 4 19 V12 Q4 10 6 10 Z M12 14 V17"
         case "configure": return "M3 7 H6 M12 7 H21 M3 17 H12 M18 17 H21 M12 7 A3 3 0 1 1 6 7 A3 3 0 1 1 12 7 M18 17 A3 3 0 1 1 12 17 A3 3 0 1 1 18 17"
         case "go-previous": return "M15.5 4 L7.5 12 15.5 20"
+        case "arrow-right":
         case "go-next": return "M8.5 4 L16.5 12 8.5 20"
+        case "arrow-down":
         case "go-down": return "M5 9 L12 16 19 9"
         case "list-add": return "M4 12 H20 M12 4 V20"
         case "emblem-checked":
@@ -86,6 +103,7 @@ Loader {
         case "notifications":
         case "preferences-desktop-notification": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20"
         case "notifications-disabled": return "M4 17 Q6 14 6 10 V9 A6 6 0 0 1 18 9 V10 Q18 14 20 17 Z M10 20 Q12 23 14 20 M3 3 L21 21"
+        case "draw-star":
         case "favorite":
         case "favorite-favorited": return "M12 2.8 L14.8 8.7 21.2 9.5 16.5 14 17.7 20.4 12 17.3 6.3 20.4 7.5 14 2.8 9.5 9.2 8.7 Z"
         case "wallet-open": return "M3 8 V6 Q3 4 5 4 H17 V8 M21 12 V8 H3 V18 Q3 20 5 20 H21 V16 M21 12 H16 A2 2 0 1 0 16 16 H21 Z"

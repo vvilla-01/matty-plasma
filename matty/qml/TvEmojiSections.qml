@@ -62,15 +62,14 @@ ListView {
             border.width: tab.lit ? Math.ceil(2*rail.u) : 0
             border.color: ui.fg
         }
-        K.Icon {
+        MediaGlyph {
             id: badge
             anchors.left: parent.left
             anchors.leftMargin: 13*rail.u
             anchors.verticalCenter: parent.verticalCenter
             width: 21*rail.u; height: width
-            source: tab.modelData.icon
-            isMask: true
-            color: tab.ink
+            glyph: tab.modelData.icon
+            ink: tab.ink
         }
         C.Label {
             textFormat: Text.PlainText
