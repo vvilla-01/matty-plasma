@@ -22,6 +22,9 @@ Item {
     signal shareRequested(var info)
     // A live stream started in the window instead of full screen.
     signal stayed()
+    // Who is watching, in a list that stays clear of what is this high at the bottom.
+    signal watchersRequested(real under)
+    property bool listing: false
     // The stream has a chat that could be below its picture and is not.
     property bool chatHidden: false
     signal chatRequested()
@@ -65,7 +68,7 @@ Item {
     readonly property bool downloading: canAct && typeof plugin.clipDownloads[info.id]==="number"
     property bool chrome: true
     property real overlayOpacity: 1
-    readonly property bool canHide: filled && chrome && player.active && player.ready &&
+    readonly property bool canHide: filled && chrome && !listing && player.active && player.ready &&
         !player.error && !player.paused && !player.ended &&
         (player.live ? !mute.pressed && !resizeButton.pressed && !done.pressed
                      : surface.activeFocus && !seek.pressed)
@@ -123,6 +126,12 @@ Item {
     function elapsed(ms) {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
+    }
+    // From the list of who is watching to its button again, or to what there is instead.
+    function leaveWatchers() {
+        if (watchers.visible) watchers.forceActiveFocus(Qt.TabFocusReason)
+        else if (visible) mute.forceActiveFocus(Qt.TabFocusReason)
+        else backRequested()
     }
     function focusControls() {
         if (expanded) reveal()
@@ -308,7 +317,9 @@ Item {
             if (ui.quitting) return
             root.ungrow()
             // The original live tile may have been destroyed by a refresh.
-            if (restoreFocus) root.backRequested()
+            // Who is watching, or a profile from there, can still be open in front of it. That list
+            // gives the remote back later.
+            if (restoreFocus && !(root.listing && ui.popupFocused)) root.backRequested()
             root.chrome=true
             // A press beside the card closed it.
             if (root.player.active && !root.player.live) root.dismiss()
@@ -383,7 +394,7 @@ Item {
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                const items=[cardSeek, pause, seek, mute, vote, like, save, share, talk, owner, shrinkButton, resizeButton, done]
+                const items=[cardSeek, pause, seek, watchers, mute, vote, like, save, share, talk, owner, shrinkButton, resizeButton, done]
                             .filter(item=>item.visible && item.enabled)
                 const at=items.indexOf(ui.activeFocusItem)
                 const target=items[at+(fwd ? 1 : -1)]
@@ -575,9 +586,11 @@ Item {
                     objectName: "playbackState"
                     readonly property string stateText: root.player.error ? (picture.wide ? qsTr("Playback failed") : root.player.error) :
                           !root.player.ready ? qsTr("Loading…") :
-                          root.player.live ? qsTr("Live") : root.card ? "" :
+                          root.player.live ? (watching ? qsTr("Live")+"  ·  "+watching : qsTr("Live")) : root.card ? "" :
                           root.elapsed(root.player.position) + " / " + root.elapsed(root.player.duration)
                     readonly property string streamer: root.info.streamer?.name || ""
+                    readonly property int viewers: client.bigscreen && root.player.audience.count || 0
+                    readonly property string watching: viewers ? qsTr("%n watching","",viewers) : ""
                     // A card has the time beside its bar, and the server's own name is behind it.
                     text: (root.card ? [root.awayFromOwner ? root.ownerName : "",stateText,streamer,title.clipped]
                                      : [root.ownerName,stateText,streamer]).filter(Boolean).join("  ·  ")
@@ -614,6 +627,24 @@ Item {
                 objectName: "playbackSeek"
                 visible: root.clipReady && root.filled
                 Layout.preferredWidth: Math.min(stage.width * 0.28, 520 * root.u)
+            }
+            Watchers {
+                id: watchers
+                objectName: "playbackWatchers"
+                // Their pictures and profiles are on the server of the stream.
+                readonly property bool near: client.bigscreen && root.player.live && !root.awayFromOwner
+                visible: near && people.length>0
+                audience: near ? root.player.audience : ({})
+                room: stage.width*.4
+                onActiveFocusChanged: if (activeFocus && root.expanded) root.reveal()
+                onVisibleChanged: {
+                    if (visible || !focus) return
+                    if (activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
+                    // Another window has the keyboard, or the list does.
+                    else mute.focus=true
+                }
+                onClicked: root.watchersRequested(root.expanded ? root.barHeight : 0)
+                Keys.onPressed: event => root.key(event)
             }
             Control {
                 id: mute

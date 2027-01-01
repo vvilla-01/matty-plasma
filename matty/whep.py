@@ -148,6 +148,7 @@ class Player(QObject):
     opening = Signal()
     progress = Signal()
     pictured = Signal()
+    watched = Signal()  # Who is watching the live stream, or another one plays.
     _heard = Signal(int, str, object)
     _problem = Signal(int, str)
     _picture_ready = Signal(int)
@@ -186,6 +187,7 @@ class Player(QObject):
             self._timing.timeout.connect(self._report_timing)
         self._heard.connect(self._hear, Qt.QueuedConnection)
         self._problem.connect(self._failure)
+        self.changed.connect(self.watched)
 
     active = Property(bool, lambda self: self._active, notify=changed)
     ready = Property(bool, lambda self: self._ready, notify=changed)
@@ -199,6 +201,8 @@ class Player(QObject):
     poster = Property(str, lambda self: self._poster, notify=pictured)
     replayId = Property(str, lambda self: self._replay_id, notify=changed)
     clipInfo = Property("QVariantMap", lambda self: self._clip_info, notify=changed)
+    streamHandle = Property(str, lambda self: self.handle, notify=changed)
+    audience = Property("QVariantMap", lambda self: self.plugin.audience(self.handle), notify=watched)
 
     @Property(bool, notify=changed)
     def held(self):

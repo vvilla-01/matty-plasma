@@ -55,7 +55,19 @@ Item {
     }
     function members() { memberPane.open() }
     function connections() { accounts.show() }
-    function returnToChat() { profileSheet.close(); memberPane.close() }
+    readonly property bool watchersOpen: watcherList.visible
+    function watchers(handle, under, then) { watcherList.show(handle, under, then) }
+    function returnToChat() {
+        watcherList.gone = false
+        // Each gives the remote back to what was below it. On a television that happens at once: after
+        // they have faded it would be taken from the chat or the player that has it by then.
+        for (const popup of [profileSheet, watcherList, memberPane]) {
+            if (client.bigscreen) ui.dismissForSwitch(popup)
+            else popup.close()
+        }
+        // A stream that fills the screen is in front of every page. It goes on in its bar.
+        ui.dockStream()
+    }
     function admin() { extras.openAdmin("") }
     function plugins() {
         extras.loadPlugins()
@@ -93,7 +105,8 @@ Item {
             for (const field of [nick, first, last, bio, activityText, emoji]) field.clear()
             plugin.bannerEditor.cancel()
             plugin.rowEditor.cancel()
-            for (const popup of [integration, commandLink, extensions, ...profileSheet.menus, profileSheet, editSheet, statusSheet, removeBanner,
+            watcherList.after = null
+            for (const popup of [watcherList, integration, commandLink, extensions, ...profileSheet.menus, profileSheet, editSheet, statusSheet, removeBanner,
                                   memberPane, statusEmoji, lookEditor, removeLook, accounts])
                 ui.dismissForSwitch(popup)
         }
@@ -109,6 +122,7 @@ Item {
 
     ExtraAdmin { id: manager }
     ExtraForm { id: integration }
+    WatcherList { id: watcherList }
     Dialog {
         id: memberPane
         objectName: "memberPane"

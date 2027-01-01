@@ -21,7 +21,8 @@ Item {
 
     Binding { target: burnIn; property: "on"; value: ui.sparePanel && ui.visible && ui.visibility!==Window.Minimized }
     Binding { target: burnIn; property: "rests"; value: ui.tv }
-    Binding { target: burnIn; property: "busy"; value: ui.watching }
+    // The list of who is watching stands still in front of the stream, and so does a profile opened from it.
+    Binding { target: burnIn; property: "busy"; value: ui.watching && !extraUI.watchersOpen }
     // An on-screen keyboard or input method edits the text without sending any key to the window.
     readonly property string typed: [ui.activeFocusItem?.length, ui.activeFocusItem?.preeditText].join()
     onTypedChanged: burnIn.wake()

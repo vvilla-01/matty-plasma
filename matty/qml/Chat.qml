@@ -538,7 +538,7 @@ FocusScope {
         function onNewPost(mine) {
             if (mine && !messages.interacting) chat.jump()
         }
-        function onFocusComposer(text) { ui.showingPlugin=false; chat.append(text) }
+        function onFocusComposer(text) { ui.showChat(); chat.append(text) }
         function onSessionEnded() {
             messages.cancelOk()
             motion.stop()

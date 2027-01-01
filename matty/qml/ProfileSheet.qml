@@ -459,7 +459,7 @@ ExtraSheet {
                     Fact {
                         objectName: "profileHandle"
                         rightPadding: links.visible ? Math.round(4 * ui.scale) : Math.round(10 * ui.scale)
-                        text: "@" + (sheet.person.username || "")
+                        text: sheet.person.username ? "@" + sheet.person.username : ""
                     }
                     // The services they connected, right after it.
                     Row {
@@ -557,6 +557,8 @@ ExtraSheet {
                 id: mentionButton
                 objectName: "profileMention"
                 width: guestActions.each
+                // Somebody whom only the plugin has named so far.
+                enabled: !!sheet.person.username
                 text: qsTr("Mention")
                 icon.name: "mail-flag"
                 drawn: true
@@ -692,6 +694,7 @@ ExtraSheet {
             objectName: "profileLive"
             readonly property bool twitch: sheet.owner.twitch
             readonly property var stream: sheet.owner.stream
+            readonly property int viewers: stream ? plugin.audience(stream.handle).count : 0
             readonly property bool pictured: picture.visible
             readonly property bool paused: !!stream?.paused
             visible: !!sheet.activity.live
@@ -784,7 +787,7 @@ ExtraSheet {
                         maximumLineCount: 2
                         elide: Text.ElideRight
                         text: [sheet.activity.kind === "streaming" ? sheet.activity.activity : liveCard.stream?.nowPlaying?.title || "",
-                               liveCard.stream?.viewers > 0 ? qsTr("%n watching", "", liveCard.stream.viewers) : ""].filter(Boolean).join(" · ")
+                               liveCard.viewers > 0 ? qsTr("%n watching", "", liveCard.viewers) : ""].filter(Boolean).join(" · ")
                     }
                 }
                 Pill {

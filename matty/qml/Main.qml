@@ -271,6 +271,13 @@ C.ApplicationWindow {
         // after the next key and steal it from the composer.
         chat.focusMessages()
     }
+    // For what somebody is about to write, whatever they were looking at.
+    function showChat() {
+        showingPlugin=false
+        if (!client.channelId) return
+        tvLanding=false
+        showNav=!narrow
+    }
     function openChannels() {
         channelsFromHome=tvLanding
         showNav=true
@@ -406,6 +413,8 @@ C.ApplicationWindow {
         else if (chat.visible) chat.focusMessages()
     }
     function profile(user) { extraUI.profile(user) }
+    function watchers(handle, under=0, then=null) { extraUI.watchers(handle, under, then) }
+    function dockStream() { playback.minimize() }
     function connectedAccounts() { extraUI.connections() }
     function search(mode,query="") { finder.find(mode,query) }
     function showPlugin(kind="", key="") {
@@ -722,6 +731,8 @@ C.ApplicationWindow {
             callStatus: callState.text
             awayFromOwner: !!client.playbackSite && (!client.signedIn || client.site!==client.playbackSite)
             attachmentActive: chat.viewer.movie
+            listing: extraUI.watchersOpen
+            onWatchersRequested: under=>ui.watchers(client.playback.streamHandle,under,playback.leaveWatchers)
             canShare: !!client.channelId && client.signedIn
             // The list of channels needs its whole height. In a window with one column the
             // stream is a bar while that list is open.
@@ -810,6 +821,7 @@ C.ApplicationWindow {
                     id: pluginPanel
                     transform: ViewMotion { page: pluginPanel }
                     Layout.fillWidth: true; Layout.fillHeight: true; visible: ui.showingPlugin
+                    covered: playback.expanded
                     onCloseRequested: ui.back()
                 }
             }
