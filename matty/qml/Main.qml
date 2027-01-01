@@ -378,6 +378,19 @@ C.ApplicationWindow {
         showNav = !narrow
         if (kind) plugin.showPost(kind,key)
     }
+    // On a television a plan has a page of its own, over the chat that it was posted in.
+    function planDetails(post) { return chat.showPlan(post) }
+    function canWatch(stream) {
+        return stream.source!=="twitch" || /^[a-z0-9_]{1,25}$/.test(stream.twitchLogin || "")
+    }
+    function watchStream(stream) {
+        if (stream.source==="twitch") client.twitch.watch(stream.twitchLogin || "")
+        else {
+            plugin.watch(stream.handle)
+            // On the desktop it plays beside whatever is open.
+            if (client.bigscreen) { showPlugin(); plugin.selectSection(0) }
+        }
+    }
     function back() {
         if (ui.launching) { finishLaunch(); return }
         if (tv && tvLanding) { leaveHome(); return }

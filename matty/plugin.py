@@ -29,7 +29,7 @@ from .emblem import Emblem
 from .files import desktop_files
 from .free_times import FreeTimes
 from .linked_accounts import SERVICES, LinkedAccounts
-from .my_stream import MyStream
+from .my_stream import IDENT, MyStream
 from .network import BOOTSTRAP, FETCHED_ADDRESS
 from .own_token import PATH as OWN_TOKEN
 from .own_token import OwnToken, offer
@@ -71,6 +71,7 @@ def _map(value):
 
 
 PANEL_BOX = (720, 720)
+TITLE_BOXES = {"backdrop": (1920, 1920), "cover": PANEL_BOX}  # The wide one can fill a television.
 
 
 def _rows(value):
@@ -1852,11 +1853,18 @@ class Plugin(QObject):
         if failed:
             self.imagesChanged.emit()
 
-    def _shown(self, path, still=False, **kind):
+    def _shown(self, path, still=False, box=PANEL_BOX, **kind):
         src = self._picture(path, **kind)
         if not src or not self._gallery:
             return ""
-        return self._gallery.register(self._picture_key(path), src, PANEL_BOX, "panel", still)
+        return self._gallery.register(self._picture_key(path), src, box, "panel", still)
+
+    @Slot(str, str, result=str)
+    def titlePicture(self, ref, size):
+        """A picture of a movie, show or game that somebody looked up for a plan: its backdrop or its cover."""
+        if not IDENT.fullmatch(ref) or size not in TITLE_BOXES:
+            return ""
+        return self._shown(_query("/media/image", ref=ref, size=size), still=True, box=TITLE_BOXES[size])
 
     @Slot(str, str, result=str)
     def preview(self, kind, key):

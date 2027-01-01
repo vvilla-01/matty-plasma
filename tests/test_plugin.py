@@ -192,6 +192,38 @@ class ContractTests(unittest.TestCase):
         for invalid in ("", "ab", [ident], ident + ",", ident.upper()):
             post["props"]["villanet_clip_id"] = invalid
             self.assertFalse(decorate(post, {}, set())["clip"])
+        plan = dict(id="b", user_id="bob", message="fallback", type="custom_villanet_plan")
+        for start, known in (
+            (1790946000000, 1790946000000),
+            ("5", 5),
+            (None, 0),
+            (-1, 0),
+            (1e30, 0),
+            ("x", 0),
+        ):
+            props = {"villanet_plan_id": "00000000000000d4", "villanet_plan_starts_at": start}
+            self.assertEqual(decorate(dict(plan, props=props), {}, set())["planStart"], known)
+
+    def test_the_picture_of_a_title_is_asked_by_its_own_name_only(self):
+        self.linked()
+        gallery = PreviewProvider()
+        self.addCleanup(gallery.clear)
+        self.p.show_pictures(gallery)
+        picture = (Path(__file__).parents[1] / "data/icons/512.png").read_bytes()
+        for ref, size in (
+            ("../users/x", "cover"),
+            ("tmdb:movie:1&size=x", "cover"),
+            ("tmdb:movie:1", "huge"),
+        ):
+            self.assertEqual(self.p.titlePicture(ref, size), "")
+        self.assertFalse([path for _, path, *_ in self.api.calls if "/media/image" in path])
+        for size in ("cover", "backdrop"):
+            self.assertEqual(self.p.titlePicture("steam:620", size), "")
+            self.api.resolve("/media/image?ref=steam%3A620&size=" + size, picture)
+            until = time.monotonic() + 10
+            while not self.p.titlePicture("steam:620", size):
+                self.assertLess(time.monotonic(), until)
+                QTest.qWait(10)
 
     def test_visible_clip_requests_coalesce_and_deletions_are_final(self):
         self.linked()

@@ -114,6 +114,10 @@ FocusScope {
         if (earlier?.focus) earlier.focus=false
         messages.forceActiveFocus(Qt.TabFocusReason)
     }
+    // False where there is nothing to show of it: a clip, a plan that is over, a desktop.
+    function showPlan(post) {
+        return !!planPage.item?.inspect(post)
+    }
     function handleBack() {
         if (!chat.activeFocus || onTimeline || !visible) return false
         if (compose.activeFocus) chat.options=[]
@@ -724,6 +728,7 @@ FocusScope {
                         const pictures=item.viewerFiles()
                         const first=pictures.findIndex(file=>!file.video)
                         if (item.modelData.localOnly) chat.menu(item.modelData,item)
+                        else if (chat.showPlan(item.modelData)) return
                         else if (chat.routeFiles && item.modelData.files?.length) chat.chooseAttachment(item.modelData)
                         else if (pictures.length)
                             galleryView.present(pictures,Math.max(first,0),messages.okTarget,true)
@@ -1081,8 +1086,10 @@ FocusScope {
                 readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
                                                    messages.currentItem?.readyGifs.length)
                 readonly property bool movie: !picture && !!messages.currentItem?.galleryFiles.length
-                readonly property bool shortcut: picture || movie || messages.destinations.length>0
-                readonly property string tapAction: picture ? qsTr("View") : movie ? qsTr("Play")
+                readonly property bool plan: pointed.told
+                SharedPostState { id: pointed; post: tvHints.visible ? messages.currentItem?.modelData : null }
+                readonly property bool shortcut: plan || picture || movie || messages.destinations.length>0
+                readonly property string tapAction: plan ? qsTr("Details") : picture ? qsTr("View") : movie ? qsTr("Play")
                     : messages.destinations.length>1 ? qsTr("Links") : shortcut ? qsTr("Open link") : qsTr("Actions")
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
                 TvHint { button: parent.typing ? "Clear" : ui.controller==="Keyboard" ? qsTr("Enter") : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
@@ -1188,7 +1195,7 @@ FocusScope {
         }
         onClosed: {
             if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible && !planPage.item?.visible) chat.focusMessages()
             openChosen()
         }
         WorkspaceAction {
@@ -1218,8 +1225,9 @@ FocusScope {
             visible: !!chat.targetLink
             height: visible ? implicitHeight : 0
         }
-        SharedPostAction { id: sharedOpen; post: chat.target }
-        SharedPostAction { post: chat.target; secondary: true }
+        SharedPostAction { post: chat.target; does: "watch" }
+        SharedPostAction { post: chat.target }
+        SharedPostAction { post: chat.target; does: "change" }
         WorkspaceAction {
             text: qsTr("Open in another qube")
             icon.name: "document-open"
@@ -1389,6 +1397,13 @@ FocusScope {
         target: client
         function onAttachmentsChosen() {
             if (chat.tv && chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
+    Loader {
+        id: planPage
+        active: chat.tv
+        sourceComponent: TvPlan {
+            onClosed: if (chat.visible && client.signedIn) chat.focusMessages()
         }
     }
     Gallery {

@@ -2,6 +2,12 @@
 
 Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.46.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
+## Changes after 0.46.0
+
+- A plan that somebody shared in a chat has the card that it has on Android, on the desktop and on Bigscreen: the wide picture of the movie or game, how far off it is, the faces and names of those who are in, and **Join**. Once somebody in it is live, **Watch** opens their stream. Before, it was a small box with the date.
+- On Bigscreen **OK** on such a post opens the plan full screen, with the cover, what the movie or game is about and **Join** already selected. **Back** returns to the post. Hold **OK** for the message actions. See [the guide](guide.md#chat-and-media).
+- A plan that is over and one that was cancelled say which of the two it is.
+
 ## Changes in 0.46.0
 
 - **Your profile → Connected accounts** connects your Twitch, Steam and Hytale accounts, where this was only possible in a browser or on Android before. You sign in with your own browser, and it brings you back to Matty. It is also at the top of the Matty panel. Connecting needs Matty Plugin 4.16.0. On Bigscreen it shows what is connected and can disconnect it. See [the guide](guide.md#connect-twitch-steam-and-hytale).
