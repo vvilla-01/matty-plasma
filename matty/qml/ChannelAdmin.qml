@@ -338,7 +338,7 @@ C.Popup {
                 readonly property Item tvUp: back
                 readonly property Item tvDown: list.count ? list : back
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                font.pixelSize: 14*sheet.u
+                letters: 14*sheet.u
                 color: ui.fg; padding: 11*sheet.u
                 placeholderText: qsTr("Search by name or username")
                 placeholderTextColor: ui.muted

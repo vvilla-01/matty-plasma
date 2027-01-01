@@ -83,13 +83,14 @@ ExtraSheet {
                         text: option.modelData.text
                         leftPadding: option.indicator.width + option.spacing
                         verticalAlignment: Text.AlignVCenter
+                        // The row on a television has words of its own.
+                        opacity: client.bigscreen ? 0 : 1
                     }
                     checked: field.initial === modelData.value
                     ButtonGroup.group: choice
                     Layout.fillWidth: true
                     Layout.minimumHeight: client.bigscreen ? Math.round(50 * ui.scale) : 0
-                    Binding { target: option.contentItem; property: "visible"; value: false; when: client.bigscreen }
-                    Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
+                    Binding { target: option.indicator; property: "opacity"; value: 0; when: client.bigscreen }
                     Rectangle {
                         readonly property color ink: option.activeFocus ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
                         visible: client.bigscreen

@@ -47,27 +47,24 @@ C.ComboBox {
         }
         background: Rectangle { color: option.highlighted ? ui.accent : "transparent"; radius: 9*choice.u }
     }
+    // As a click on that row would. It keeps the binding of whoever owns this, and says so once.
     function pick(index) {
-        popup.close()
-        if (index < 0 || index >= count) return
-        // One step at a time keeps the binding of whoever owns this. While the list is still on
-        // screen the same steps go through the list instead, so it must be gone by now.
-        for (let steps = Math.abs(index - currentIndex); steps > 0; steps--)
-            currentIndex < index ? incrementCurrentIndex() : decrementCurrentIndex()
-        if (currentIndex !== index) currentIndex = index
-        activated(index)
+        const shown = popup.contentItem.itemAtIndex?.(index)
+        if (shown) shown.click()
+        else popup.close()
     }
     wheelEnabled: false
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     Layout.minimumHeight: tv ? Math.round(54*u) : 0
     Accessible.name: caption
-    Binding { target: choice.background; property: "visible"; value: false; when: choice.tv }
-    Binding { target: choice.indicator; property: "visible"; value: false; when: choice.tv }
-    Binding { target: choice.contentItem; property: "visible"; value: false; when: choice.tv }
+    // None of these may be one that Qt cannot give back when the layout changes, as the width is.
+    Binding { target: choice.background; property: "visible"; value: !choice.tv }
+    Binding { target: choice.indicator; property: "opacity"; value: 0; when: choice.tv }
+    Binding { target: choice.contentItem; property: "opacity"; value: 0; when: choice.tv }
     Binding { target: choice; property: "delegate"; value: choice.row; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "exit"; value: choice.still; when: choice.tv }
-    Binding { target: choice.tv ? choice.popup : null; property: "width"; value: choice.width; when: choice.tv }
+    Binding { target: choice.tv ? choice.popup : null; property: "implicitWidth"; value: choice.width; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "padding"; value: 7*choice.u; when: choice.tv }
     Binding {
         target: choice.tv ? choice.popup : null

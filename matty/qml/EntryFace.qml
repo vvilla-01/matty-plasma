@@ -15,12 +15,12 @@ Item {
     z: -1
 
     RemoteEntry { field: face.field }
-    Binding { target: face.field.background; property: "visible"; value: false; when: face.tv }
+    // Without "when". It would give back what it is in a closed dialog after the layout changes, hidden.
+    Binding { target: face.field.background; property: "visible"; value: !face.tv }
     Binding { target: face.field; property: "leftPadding"; value: Math.round(16*face.u); when: face.tv }
     Binding { target: face.field; property: "rightPadding"; value: Math.round(60*face.u); when: face.tv }
     Binding { target: face.field; property: "color"; value: ui.fg; when: face.tv }
     Binding { target: face.field; property: "placeholderTextColor"; value: ui.muted; when: face.tv }
-    Binding { target: face.field; property: "font.pixelSize"; value: Math.round(18*face.u); when: face.tv }
     Binding { target: face.field; property: "opacity"; value: face.field.enabled ? 1 : .55; when: face.tv }
 
     Rectangle {
@@ -52,9 +52,13 @@ Item {
         // A number key writes, also from here.
         Keys.onPressed: event => {
             if (event.key < Qt.Key_0 || event.key > Qt.Key_9 || !ui.remoteDigits) return
+            const digit = String(event.key - Qt.Key_0)
             face.field.forceActiveFocus(Qt.TabFocusReason)
-            ui.tvKey(String(event.key - Qt.Key_0), event.isAutoRepeat)
             event.accepted = true
+            if (ui.tvKey(digit, event.isAutoRepeat)) return
+            // In a password the key itself writes, and that one went to this button.
+            face.field.insert(face.field.cursorPosition, digit)
+            face.field.textEdited?.()
         }
         background: Rectangle {
             radius: 9*face.u

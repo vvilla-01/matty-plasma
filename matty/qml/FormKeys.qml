@@ -50,9 +50,10 @@ Item {
         return (row.find(x => !x.item.aside) ?? row[0])?.item ?? (sign > 0 ? below : null) ??
                (enclosed || sign < 0 && topmost ? null : past(from, sign > 0))
     }
-    // What is at the height of a control in another column.
+    // What is at the height of a control in another column, or nearest to one that is gone.
     function level(from) {
-        const here = box(from), away = a => Math.abs(a.y - here.y)
+        // In one row not everything has its middle at the same pixel.
+        const here = box(from), away = a => Math.abs(a.y - here.y) < 4 ? 0 : Math.abs(a.y - here.y)
         return controls(area).map(box)
             .sort((a, b) => away(a) - away(b) || Math.abs(a.x - here.x) - Math.abs(b.x - here.x))[0]?.item ?? null
     }

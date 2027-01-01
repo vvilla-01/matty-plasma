@@ -178,8 +178,8 @@ ExtraSheet {
             // A row like the others of a page, with the bar between its name and how much it is.
             Binding { target: level; property: "leftPadding"; value: 32*ui.scale + name.width; when: level.tv }
             Binding { target: level; property: "rightPadding"; value: 96*ui.scale; when: level.tv }
-            Binding { target: level.background; property: "visible"; value: false; when: level.tv }
-            Binding { target: level.handle; property: "visible"; value: false; when: level.tv }
+            Binding { target: level.background; property: "visible"; value: !level.tv }
+            Binding { target: level.handle; property: "visible"; value: !level.tv }
             Rectangle {
                 anchors.fill: parent
                 visible: level.tv
@@ -230,7 +230,7 @@ ExtraSheet {
         }
         Label { visible: !client.bigscreen; textFormat: Text.PlainText; text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
         PanelButton {
-            mediaAction: true
+            mediaAction: true; slim: true
             text: qsTr("Reset")
             icon.name: "edit-undo"
             onClicked: sheet.setView(1, 0.5, 0.5)

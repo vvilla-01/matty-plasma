@@ -62,9 +62,10 @@ ExtraSheet {
                 Repeater { model: sheet.tvPage ? choice.swatches : []; delegate: swatchButton }
             }
             Rectangle {
-                visible: !sheet.tvPage
-                implicitWidth: input.height; implicitHeight: input.height
-                radius: 7 * ui.scale
+                implicitWidth: sheet.tvPage ? Math.round(32 * ui.scale) : input.height
+                implicitHeight: implicitWidth
+                radius: sheet.tvPage ? width / 2 : 7 * ui.scale
+                opacity: sheet.tvPage && !input.text ? 0 : 1
                 color: input.text && input.acceptableInput ? input.text : "transparent"
                 border.color: ui.line
             }
@@ -77,7 +78,7 @@ ExtraSheet {
                 validator: RegularExpressionValidator { regularExpression: /#[0-9a-fA-F]{6}/ }
             }
             PanelButton {
-                mediaAction: true
+                mediaAction: true; slim: true
                 text: qsTr("Clear")
                 enabled: !!input.text
                 onClicked: input.clear()
@@ -153,21 +154,21 @@ ExtraSheet {
         visible: plugin.lookPictures
         spacing: Math.round(8 * ui.scale)
         PanelButton {
-            mediaAction: true
+            mediaAction: true; slim: true
             objectName: "lookChoosePicture"
             text: sheet.look.picture ? qsTr("Change picture") : qsTr("Add picture behind name")
             enabled: !sheet.busy
             onClicked: sheet.pictureRequested()
         }
         PanelButton {
-            mediaAction: true
+            mediaAction: true; slim: true
             visible: !!sheet.look.picture && !!sheet.look.animated
             text: qsTr("Adjust picture")
             enabled: !sheet.busy
             onClicked: plugin.rowEditor.adjust()
         }
         PanelButton {
-            mediaAction: true
+            mediaAction: true; slim: true
             objectName: "lookRemovePicture"
             visible: !!sheet.look.picture
             text: qsTr("Remove picture")

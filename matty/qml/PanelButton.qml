@@ -7,6 +7,8 @@ import QtQuick.Controls as QQC
 QQC.Button {
     id: control
     property bool mediaAction: false
+    // In a window as high as every other button of Plasma's.
+    property bool slim: false
     readonly property bool mediaFace: mediaAction && client.bigscreen
     // One of several below each other. On TV its words are at its start, as in the lists there.
     property bool row: false
@@ -26,14 +28,15 @@ QQC.Button {
                                  full ? ui.accent.hslLightness > .56 ? "#09172a" : "white" :
                                  highlighted ? ui.accent : quiet ? words : ui.fg
     font.pixelSize: (mediaFace ? 18 : client.bigscreen ? 16 : 14) * ui.scale
-    implicitHeight: Math.max((mediaFace ? 50 : client.bigscreen ? 43 : 34) * ui.scale, implicitContentHeight + 10)
+    implicitHeight: slim && !face ? Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding) :
+                    Math.max((mediaFace ? 50 : client.bigscreen ? 43 : 34) * ui.scale, implicitContentHeight + 10)
     focusPolicy: Qt.StrongFocus
     // OK held on something else can bring the remote here. Do not press this one as well.
     Keys.onReturnPressed: event=>{ if (!event.isAutoRepeat) click() }
     Keys.onEnterPressed: event=>{ if (!event.isAutoRepeat) click() }
     Keys.onSelectPressed: event=>{ event.accepted=event.isAutoRepeat }
-    Binding { target: control.background; property: "visible"; value: false; when: control.face }
-    Binding { target: control.contentItem; property: "visible"; value: false; when: control.face }
+    Binding { target: control.background; property: "visible"; value: !control.face }
+    Binding { target: control.contentItem; property: "opacity"; value: 0; when: control.face }
     Binding {
         target: control
         property: "implicitWidth"
@@ -54,7 +57,7 @@ QQC.Button {
         RowLayout {
             id: label
             anchors.verticalCenter: parent.verticalCenter
-            x: control.lined ? 16*ui.scale : (parent.width - width)/2
+            x: control.lined ? 16*ui.scale : Math.round((parent.width - width)/2)
             width: control.lined ? parent.width - 2*x : Math.min(implicitWidth, parent.width - 12*ui.scale)
             spacing: (control.lined ? 15 : 8)*ui.scale
             MediaGlyph {

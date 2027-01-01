@@ -324,7 +324,7 @@ C.Dialog {
                 readonly property Item tvDown: createButton.visible ? createButton.item : groupButton.visible ? groupButton.item :
                     results.count ? results : finder.closeButton
                 readonly property Item tvUp: finder.inbox ? filterMessages : finder.closeButton
-                font.pixelSize: Math.round(16*ui.scale)
+                letters: Math.round(16*ui.scale)
                 Layout.minimumHeight: finder.tv ? 54*ui.scale : implicitHeight
                 placeholderText: finder.scoped ? qsTr("Keywords, from:user…") :
                     finder.mode==="search" ? qsTr("Keywords, from:user, in:channel…") :
@@ -531,7 +531,7 @@ C.Dialog {
                 readonly property bool nativeKeys: finder.tv
                 readonly property color ink: finder.tv ? highlighted ? finder.onAccent : ui.fg :
                     highlighted ? palette.highlightedText : palette.text
-                Binding { target: row.background; property: "visible"; value: false; when: finder.tv }
+                Binding { target: row.background; property: "visible"; value: !finder.tv }
                 Rectangle {
                     visible: finder.tv; z: -1
                     anchors.fill: parent
@@ -672,8 +672,9 @@ C.Dialog {
         page: true
         glyph: "list-add"
         primary: qsTr("Create")
-        canSubmit: !!name.text.trim()
-        busy: finder.pending
+        // Not busy meanwhile: an answer that never comes must not keep them here.
+        readonly property bool pending: finder.pending
+        canSubmit: !!name.text.trim() && !pending
         error: finder.issue
         initialFocus: name
         onClosed: finder.resetAction()
@@ -685,6 +686,7 @@ C.Dialog {
             id: name
             objectName: "channelDisplayName"
             prose: true
+            readOnly: create.pending
             placeholderText: qsTr("Channel name")
             maximumLength: 64
             onAccepted: if (!create.tvPage) purpose.forceActiveFocus(Qt.TabFocusReason)
@@ -693,6 +695,7 @@ C.Dialog {
             id: purpose
             objectName: "channelPurpose"
             prose: true
+            readOnly: create.pending
             placeholderText: qsTr("Purpose (optional)")
             maximumLength: 250
             onAccepted: if (!create.tvPage) secret.forceActiveFocus(Qt.TabFocusReason)
@@ -700,6 +703,7 @@ C.Dialog {
         AdaptiveCheckBox {
             id: secret
             objectName: "channelPrivate"
+            enabled: !create.pending
             text: qsTr("Private channel")
         }
         ExtraText {

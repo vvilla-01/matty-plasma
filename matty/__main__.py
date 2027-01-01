@@ -578,19 +578,20 @@ def _window(
                 if key == Qt.Key_Select or (enter and not item.property("length")):
                     return True
             # The number keys write here. OK goes on from the field then, and the
-            # keyboard stays behind its own button and Menu, as in chat.
+            # keyboard stays behind its own button and Menu, as in chat. As Enter
+            # it would only be one more line where several fit.
+            lines = item and item.property("textDocument") is not None and item.objectName() != "composer"
             if (
-                key == Qt.Key_Select
+                (key == Qt.Key_Select or (enter and lines))
                 and item
                 and win.property("padWrites")
                 and not (item.property("nativeKeys") or item.property("handlesDpad"))
             ):
                 if event.isAutoRepeat():
                     return True
-                if item.property("textDocument") is None:
+                if not lines:
                     done = QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier)
                     QCoreApplication.sendEvent(win, done)
-                # Where several lines fit, that would only be one more of them.
                 elif below := item.property("tvDown"):
                     below.forceActiveFocus(Qt.TabFocusReason)
                 else:
@@ -633,7 +634,9 @@ def _window(
                 if text or "Bigscreen" in name:
                     return False
                 if hasattr(item, "click"):
-                    item.click()
+                    # Held, it would also press what has the focus on the page that it opened.
+                    if not event.isAutoRepeat():
+                        item.click()
                     return True
                 return False
             if text and key in (Qt.Key_Left, Qt.Key_Right):

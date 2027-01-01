@@ -122,7 +122,7 @@ C.Dialog {
         font.pixelSize: (pane.tv ? 17 : 14)*pane.u
     }
     component Field: EntryField {
-        font.pixelSize: 14*pane.u
+        letters: 14*pane.u
         background: Rectangle {
             radius: 6*pane.u
             color: ui.panel
@@ -142,10 +142,13 @@ C.Dialog {
             if (!pane.tv || !pane.opened) return false
             const at = ui.activeFocusItem?.host ?? ui.activeFocusItem
             const left = item => item.mapToItem(grid, 0, 0).x < pane.sideWidth
-            const all = arrows.controls(grid), mine = all.filter(x => left(x) === left(at))
+            // From top to bottom, which is not the order they are written in below.
+            const height = item => item.mapToItem(grid, 0, 0).y
+            const all = arrows.controls(grid).sort((a, b) => height(a) - height(b))
+            const mine = all.filter(x => left(x) === left(at))
             const go = item => { item?.forceActiveFocus(Qt.TabFocusReason); return true }
             if (key === Qt.Key_Up) return go(mine[mine.indexOf(at) - 1] ?? dismiss.item)
-            if (key === Qt.Key_Down) return go(mine[mine.indexOf(at) + 1])
+            if (key === Qt.Key_Down) return go(mine[mine.indexOf(at) + 1] ?? (left(at) ? null : all.find(left)))
             if (left(at) !== (key === Qt.Key_Right)) return true
             // The rooms have no stop of their own for Tab. Starts at the one you are in.
             if (rooms.visible && rooms.count) {
@@ -155,9 +158,9 @@ C.Dialog {
             return go(all.find(x => left(x) !== left(at)))
         }
         Keys.onPressed: event => {
+            if (!pane.tv || ui.activeFocusItem?.cursorPosition === undefined) return
             // OK in a field goes on to what is below, or to the button that joins.
-            if (!pane.tv || ui.activeFocusItem?.cursorPosition === undefined ||
-                ![Qt.Key_Return, Qt.Key_Enter].includes(event.key)) return
+            if (![Qt.Key_Return, Qt.Key_Enter].includes(event.key)) return
             if (!event.isAutoRepeat && ui.activeFocusItem === pin) save.forceActiveFocus(Qt.TabFocusReason)
             else if (!event.isAutoRepeat) tvStep(Qt.Key_Down)
             event.accepted = true
@@ -182,6 +185,8 @@ C.Dialog {
             Layout.fillWidth: true; Layout.fillHeight: true; visible: !mumble.active
             Layout.preferredHeight: fields.implicitHeight
             id: form
+            // Left at the start of a field goes on to the buttons. It would scroll otherwise.
+            Keys.onLeftPressed: event => event.accepted = grid.tvStep(event.key)
             Layout.row: pane.tv ? 0 : 1
             Layout.column: pane.tv ? 1 : 0
             Layout.rowSpan: pane.tv ? 6 : 1

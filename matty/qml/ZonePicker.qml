@@ -71,7 +71,7 @@ C.Dialog {
             objectName: "zoneSearch"
             readonly property Item tvDown: list
             readonly property Item tvUp: query
-            font.pixelSize: Math.round(14*picker.u)
+            letters: Math.round(14*picker.u)
             placeholderText: qsTr("Search for a city")
             Accessible.name: qsTr("Search time zones")
             maximumLength: 64

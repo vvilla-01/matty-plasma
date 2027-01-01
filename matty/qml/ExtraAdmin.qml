@@ -150,10 +150,10 @@ Item {
             visible: !!manager.update.enabled
             enabled: !manager.info.looking && !manager.info.installing
             spacing: 6
-            PanelButton { mediaAction: true; text: qsTr("Check now"); icon.name: "view-refresh"; onClicked: extras.loadUpdate(true) }
-            PanelButton { mediaAction: true; text: qsTr("Release notes"); visible: !!manager.update.link; onClicked: client.openLink(manager.update.link) }
+            PanelButton { mediaAction: true; slim: true; text: qsTr("Check now"); icon.name: "view-refresh"; onClicked: extras.loadUpdate(true) }
+            PanelButton { mediaAction: true; slim: true; text: qsTr("Release notes"); visible: !!manager.update.link; onClicked: client.openLink(manager.update.link) }
             PanelButton {
-                mediaAction: true
+                mediaAction: true; slim: true
                 visible: !!manager.update.ready
                 text: qsTr("Install")
                 icon.name: "system-software-update"

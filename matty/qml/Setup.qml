@@ -114,12 +114,12 @@ Rectangle {
     component Field: EntryField {
         implicitHeight: setup.tv ? Math.round(46*ui.scale) : Math.max(32,contentHeight+10)
         Layout.minimumHeight: setup.tv ? Math.round(48*ui.scale) : 0
-        font.pixelSize: Math.round(15 * ui.scale)
+        letters: Math.round(15 * ui.scale)
     }
     component Toggle: C.CheckBox {
         id: toggle
-        Binding { target: toggle.contentItem; property: "visible"; value: false; when: client.bigscreen }
-        Binding { target: toggle.indicator; property: "visible"; value: false; when: client.bigscreen }
+        Binding { target: toggle.contentItem; property: "opacity"; value: 0; when: client.bigscreen }
+        Binding { target: toggle.indicator; property: "opacity"; value: 0; when: client.bigscreen }
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.minimumHeight: setup.tv ? Math.max(44 * ui.scale, toggleLabel.implicitHeight + 20*ui.scale) : 0
@@ -313,7 +313,7 @@ Rectangle {
                             Accessible.name: [modelData.name,modelData.url,ui.accountStatus(session)].filter(Boolean).join(" · ")
                             Layout.fillWidth: true
                             onClicked: client.template ? setup.markDefault(modelData.url) : setup.login(modelData.url)
-                            Binding { target: entry.background; property: "visible"; value: false; when: setup.tv }
+                            Binding { target: entry.background; property: "visible"; value: !setup.tv }
                             Binding { target: entry; property: "padding"; value: 10*ui.scale; when: setup.tv }
                             readonly property bool lit: setup.tv && entry.activeFocus
                             readonly property color ink: lit ? (ui.accent.hslLightness > .56 ? "#09172a" : "white") : ui.fg
@@ -399,17 +399,21 @@ Rectangle {
                         implicitHeight: (setup.tv ? 46 : 40)*ui.scale
                         placeholderText: qsTr("My community")
                         maximumLength: 80
-                        onAccepted: advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)
+                        onAccepted: {
+                            // OK on a remote only goes on. What saves is its own button.
+                            if (setup.tv) advanced.forceActiveFocus(Qt.TabFocusReason)
+                            else advanced.checked ? voiceAddress.forceActiveFocus() : setup.submit(false)
+                        }
                     }
                     Toggle { id: advanced; objectName: "useDirectVoice"; visible: setup.edit; text: qsTr("Use direct Mumble for plugin voice channels") }
-                    Field { id: voiceAddress; objectName: "voiceAddress"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Mumble address, e.g. voice.example.org:64738") }
+                    Field { id: voiceAddress; objectName: "voiceAddress"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Mumble address, e.g. voice.example.org:64738"); onAccepted: if (setup.tv) voicePin.forceActiveFocus(Qt.TabFocusReason) }
                     Field { id: voicePin; objectName: "voicePin"; visible: setup.edit && advanced.checked; Layout.fillWidth: true; placeholderText: qsTr("Server certificate SHA-256 (optional)") }
                     C.ComboBox {
                         wheelEnabled: false
                         id: kind; objectName: "loginMethod"; Layout.fillWidth: true; visible: setup.auth
-                        Binding { target: kind.background; property: "visible"; value: false; when: setup.tv }
-                        Binding { target: kind.indicator; property: "visible"; value: false; when: setup.tv }
-                        Binding { target: kind.contentItem; property: "visible"; value: false; when: setup.tv }
+                        Binding { target: kind.background; property: "visible"; value: !setup.tv }
+                        Binding { target: kind.indicator; property: "opacity"; value: 0; when: setup.tv }
+                        Binding { target: kind.contentItem; property: "opacity"; value: 0; when: setup.tv }
                         Layout.minimumHeight: setup.tv ? 43 * ui.scale : 0
                         font.pixelSize: Math.round((setup.tv ? 17 : 14) * ui.scale)
                         readonly property bool handlesDpad: setup.tv
@@ -529,10 +533,11 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: setup.safe*.80
         spacing: 20*ui.scale
+        readonly property bool writing: ui.activeFocusItem?.cursorPosition !== undefined
         Repeater {
             model: [
                 ["↑ ↓",qsTr("Move")],
-                [qsTr("OK"),ui.activeFocusItem?.cursorPosition !== undefined ? qsTr("Type") : qsTr("Select")],
+                ...!hints.writing ? [[qsTr("OK"),qsTr("Select")]] : ui.padWrites ? [["2–9",qsTr("Type")],[ui.menuKey,qsTr("Keyboard")]] : [[qsTr("OK"),qsTr("Keyboard")]],
                 [qsTr("Back"),setup.list && !setup.canReturn ? qsTr("Exit") : qsTr("Return")]
             ]
             delegate: TvHint {

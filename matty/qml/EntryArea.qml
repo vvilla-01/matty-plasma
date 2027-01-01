@@ -7,7 +7,9 @@ import org.kde.kirigami as Kirigami
 C.TextArea {
     id: area
     property bool prose: false
+    property real letters: Math.round(14*ui.scale)
     readonly property alias keyboardButton: face.keyboardButton
+    font.pixelSize: client.bigscreen ? Math.round(18*ui.scale) : letters
     Kirigami.SpellCheck.enabled: false
     Layout.fillWidth: true
     Layout.minimumWidth: 0

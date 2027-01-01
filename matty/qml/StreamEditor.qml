@@ -82,7 +82,7 @@ ExtraSheet {
         objectName: "streamTitle"
         prose: true
         visible: sheet.stream.titleKnown && !sheet.stream.loading
-        font.pixelSize: Math.round(14*ui.scale)
+        letters: Math.round(14*ui.scale)
         Accessible.name: qsTr("Stream title")
         placeholderText: qsTr("What are you streaming?")
         // Counted in UTF-16 here, and in characters where it matters.
@@ -115,7 +115,7 @@ ExtraSheet {
         objectName: "streamPlaying"
         prose: true
         visible: sheet.stream.onKnown && !sheet.stream.loading && !!sheet.category
-        font.pixelSize: Math.round(14*ui.scale)
+        letters: Math.round(14*ui.scale)
         Accessible.name: qsTr("Its title")
         placeholderText: qsTr("What’s on your stream?")
         maximumLength: 160

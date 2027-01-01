@@ -95,8 +95,11 @@ Dialog {
     }
     onOpened: {
         view.contentItem.contentY = 0
-        if (tvPage) toPage()
-        else if (initialFocus?.visible && initialFocus.enabled) {
+        if (tvPage) {
+            // It has just given the focus to what had it last, maybe a while ago.
+            lastRow = null
+            toPage()
+        } else if (initialFocus?.visible && initialFocus.enabled) {
             initialFocus.forceActiveFocus(arrival)
             // It can have had the focus again before this, and then nothing would bring it into view.
             reveal(initialFocus)
@@ -113,7 +116,7 @@ Dialog {
             const bottom = y + item.height + (tvPage ? 14*u : 6)
             // On a television with the words over it, and the first one with all that is above it.
             const over = tvPage ? 44*u : 6
-            if (tvPage && item === arrows.controls(body)[0]) view.contentItem.contentY = 0
+            if (tvPage && bottom <= view.height && item === arrows.controls(body)[0]) view.contentItem.contentY = 0
             else if (y < top + (tvPage ? over : 0)) view.contentItem.contentY = Math.max(0, y - over)
             else if (bottom > top + view.height)
                 view.contentItem.contentY = Math.min(Math.max(0, view.contentHeight - view.height), bottom - view.height)
@@ -144,9 +147,13 @@ Dialog {
     function toPage() {
         if (!tvPage || !opened || !activeFocus) return
         const all = arrows.controls(body)
-        // A field would bring Plasma's keyboard along, unless the number keys write in it.
-        const first = item => item?.visible && item.enabled && holds(body, item) &&
-                              (item.cursorPosition === undefined || ui.remoteDigits) ? item : null
+        // What was there can be hidden or disabled by now. Then to what is nearest.
+        if (lastRow && !all.includes(lastRow)) lastRow = holds(body, lastRow) ? arrows.level(lastRow) : null
+        // A field would bring Plasma's keyboard along, unless the number keys write in it. Without
+        // them the remote starts on the button that opens Matty's.
+        const first = item => !item?.visible || !item.enabled || !holds(body, item) ? null :
+                              item.cursorPosition === undefined || ui.remoteDigits ? item :
+                              item.keyboardButton?.visible ? item.keyboardButton : null
         const to = (lastRow && all.includes(lastRow) ? lastRow : null) ?? first(initialFocus) ?? first(all[0]) ??
                    (pageSubmit?.enabled ? pageSubmit : null) ?? pageTop.item?.closeButton.item
         to?.forceActiveFocus(Qt.TabFocusReason)
@@ -163,8 +170,16 @@ Dialog {
         const close = pageTop.item?.closeButton.item ?? null, save = pageSubmit?.enabled ? pageSubmit : null
         const first = wide ? null : arrows.controls(side)[0] ?? null
         const go = item => { item?.forceActiveFocus(Qt.TabFocusReason); return true }
-        const all = arrows.controls(body)
+        const all = arrows.controls(body), last = Math.max(0, flick.contentHeight - flick.height)
         const inside = lastRow && all.includes(lastRow) ? lastRow : all[0]
+        // Words without anything to select go by a part of the screen at a time.
+        const down = key === Qt.Key_Down, leap = flick.height*.7
+        const turn = () => {
+            flick.contentY = Math.max(0, Math.min(last, flick.contentY + (down ? leap : -leap)))
+            return true
+        }
+        if (!all.length && (down ? flick.contentY < last - 1 : key === Qt.Key_Up && flick.contentY > 1) &&
+            !(holds(side, at) && arrows.controls(side)[arrows.controls(side).indexOf(at) + (down ? 1 : -1)])) return turn()
         if (holds(pageTop.item, at)) {
             const row = [save && wide ? save : null, close].filter(Boolean), i = row.indexOf(at)
             if (key === Qt.Key_Down) return go(inside ?? first)
@@ -178,28 +193,36 @@ Dialog {
             return go(key === Qt.Key_Down ? column[i + 1] : key === Qt.Key_Right ? inside : null)
         }
         if (!holds(body, at)) { toPage(); return true }
-        const next = arrows.neighbour(at, key), last = Math.max(0, flick.contentHeight - flick.height)
+        const next = arrows.neighbour(at, key)
         if (key === Qt.Key_Left || key === Qt.Key_Right) return go(next ?? (key === Qt.Key_Left ? first : null))
-        // Words without anything to select go by a part of the screen at a time.
-        const down = key === Qt.Key_Down, leap = flick.height*.7
         const y = next ? next.mapToItem(body, 0, 0).y - flick.contentY : 0
-        if (down ? next ? y > flick.height + leap : flick.contentY < last - 1 : next ? y + next.height < -leap : flick.contentY > 1) {
-            flick.contentY = Math.max(0, Math.min(last, flick.contentY + (down ? leap : -leap)))
-            return true
-        }
+        if (down ? next ? y > flick.height + leap : flick.contentY < last - 1 : next ? y + next.height < -leap : flick.contentY > 1) return turn()
         // A page of full width saves at the top, and both ends of it lead there.
         return go(next ?? (wide ? save ?? (down ? null : close) : down ? first : close))
     }
     FormKeys { id: arrows; area: body; enclosed: true }
+    // What the server answers takes its place from the page, and not from the row that has the focus.
+    Connections {
+        target: sheet.tvPage && sheet.opened ? view : null
+        function onHeightChanged() { Qt.callLater(() => sheet.reveal(ui.activeFocusItem)) }
+    }
     // What has the focus can go while something is saved or read.
     onBusyChanged: if (tvPage && opened && !busy) Qt.callLater(focusAgain)
     function focusAgain() {
         const at = ui.activeFocusItem
-        if (opened && activeFocus && !(at?.activeFocusOnTab || at?.host)) toPage()
+        if (opened && activeFocus && !busy &&
+            (!(at?.activeFocusOnTab || at?.host) || !at.visible || !at.enabled || holds(at, body))) toPage()
+    }
+    // Something can take itself away with the press that it is there for. Hidden, it keeps the focus.
+    Connections {
+        target: sheet.tvPage && sheet.opened ? ui.activeFocusItem : null
+        function onVisibleChanged() { Qt.callLater(sheet.focusAgain) }
+        function onEnabledChanged() { Qt.callLater(sheet.focusAgain) }
     }
     Binding { target: sheet; property: "margins"; value: 0; when: sheet.tvPage }
     Binding { target: sheet; property: "enter"; value: null; when: sheet.tvPage }
-    Binding { target: sheet; property: "exit"; value: null; when: sheet.tvPage }
+    // A question as well: the page below can close while it fades, and then nothing has the focus.
+    Binding { target: sheet; property: "exit"; value: null; when: client.bigscreen }
     background: Rectangle {
         color: ui.bg
         border.color: ui.line
@@ -229,6 +252,17 @@ Dialog {
                 busy: sheet.busy
                 leave: sheet.primary ? qsTr("Cancel") : qsTr("Close")
                 onDismissed: sheet.reject()
+                // Why there is nothing to save yet. Its place is not taken from the page.
+                ExtraText {
+                    objectName: "pageNote"
+                    visible: sheet.wide && !!text
+                    Layout.fillWidth: false
+                    Layout.maximumWidth: Math.round(sheet.width*.36)
+                    Layout.rightMargin: 6*sheet.u
+                    text: sheet.hint
+                    color: ui.muted
+                    horizontalAlignment: Text.AlignRight
+                }
                 TvRow {
                     id: topSubmit
                     objectName: "pageSubmit"
@@ -356,7 +390,10 @@ Dialog {
                 if (!target) return
                 const at = target.activeFocusItem
                 sheet.reveal(at)
-                if (sheet.tvPage && at && (at.activeFocusOnTab || at.arrows) && sheet.holds(body, at)) sheet.lastRow = at
+                if (!sheet.tvPage || !at) return
+                if ((at.activeFocusOnTab || at.arrows) && sheet.holds(body, at)) sheet.lastRow = at
+                // What had it is disabled, and the focus is on the page as a whole now.
+                else if (sheet.opened && sheet.holds(at, body)) Qt.callLater(sheet.focusAgain)
             }
         }
     }
@@ -387,7 +424,7 @@ Dialog {
         }
         ExtraText {
             objectName: "pageNote"
-            visible: sheet.tvPage && !sheet.sided && !!text
+            visible: sheet.tvPage && !sheet.sided && !sheet.wide && !!text
             Layout.leftMargin: sheet.leftPadding
             Layout.rightMargin: sheet.rightPadding
             Layout.bottomMargin: 8*sheet.u

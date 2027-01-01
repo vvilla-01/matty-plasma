@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QMetaObject, QObject, Qt
+from PySide6.QtCore import SIGNAL, QCoreApplication, QMetaObject, QObject, Qt
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -99,6 +100,10 @@ class Television(OnScreen, unittest.TestCase):
         self.assertEqual(size, [0, 0, self.win.width(), self.win.height()], name)
         return sheet
 
+    def find_child(self, name):
+        """Also one that is not on screen."""
+        return self.win.findChild(QObject, name)
+
     def leaves(self, sheet):
         self.press(BACK)
         self.settle(lambda: not sheet.property("visible"))
@@ -148,6 +153,211 @@ class Television(OnScreen, unittest.TestCase):
 
         self.run_window(probe)
 
+    def test_the_sign_in_page_goes_on_with_ok(self):
+        def probe():
+            self.client._demo = self.client._signedIn = False
+            self.addCleanup(setattr, self.client, "_signedIn", True)
+            self.client.changed.emit()
+            self.settle(lambda: self.find("mainActionButton"))
+            self.until(DOWN, "mainActionButton")
+            self.press(OK, at="address")
+            self.find("address").setProperty("text", "https://chat.local.invalid")
+            self.press(OK, at="serverName")
+            # Nothing is saved before the button for that.
+            self.press(OK, at="useDirectVoice")
+            self.assertTrue(self.find("address"))
+            self.press(OK, DOWN, at="voiceAddress")
+            self.press(OK, at="voicePin")
+            self.assertEqual(self.client.servers, [])
+
+        self.run_window(probe)
+
+    def test_a_password_keeps_every_digit(self):
+        def probe():
+            self.qml("voiceLogin.open()")
+            self.page("voiceLogin")
+            self.on("voiceUser")
+            self.press(DOWN, at="voicePassword")
+            self.press(Qt.Key_1, Qt.Key_2)
+            self.press(RIGHT, at="entryKeyboard")
+            self.press(Qt.Key_7, Qt.Key_8, at="voicePassword")
+            self.assertEqual(self.words("voicePassword"), "1278")
+            # There are no letters on the number keys here, so OK has to bring them.
+            self.press(OK)
+            self.settle(self.keyboard)
+
+        self.run_window(probe)
+
+    def test_without_the_number_pad_a_page_starts_beside_its_field(self):
+        def probe():
+            self.client.setting("tvKeypad", "Off")
+            self.find_child("voiceUser").setProperty("text", "iris")
+            self.qml("voiceLogin.open()")
+            self.page("voiceLogin")
+            # Not on the button that joins, where a second OK would send no password at all.
+            self.on("entryKeyboard")
+            self.assertFalse(self.asks())
+            self.press(OK)
+            self.settle(self.keyboard)
+
+        self.run_window(probe)
+
+    def form(self, *elements, text=""):
+        """What an integration asks, as its dialog gets it."""
+        self.client.extras.formOpened.emit({"title": "Hand over", "introduction_text": text, "elements": list(elements)})
+        return self.page("integrationForm")
+
+    def test_ok_that_arrives_as_enter_writes_no_empty_lines(self):
+        def probe():
+            self.form({"name": "why", "type": "textarea"}, {"name": "sure", "type": "bool"})
+            area = self.win.activeFocusItem()
+            self.press(Qt.Key_Return)
+            self.assertEqual(area.property("text"), "")
+            self.assertIsNot(self.win.activeFocusItem(), area)
+            # On a keyboard a new line is still to be had.
+            self.press(UP)
+            QTest.keyClick(self.win, Qt.Key_Return, Qt.ShiftModifier)
+            self.assertEqual(area.property("text"), "\n")
+
+        self.run_window(probe)
+
+    def test_a_choice_is_said_once(self):
+        def probe():
+            options = [{"text": name, "value": name.lower()} for name in ("Mara", "Finn", "Otto", "Iris")]
+            self.form({"name": "who", "type": "select", "options": options})
+            choice, said = self.win.activeFocusItem(), []
+            QObject.connect(choice, SIGNAL("activated(int)"), said.append)
+            self.press(OK, DOWN, DOWN, DOWN, OK)
+            self.assertEqual(said, [choice.property("currentIndex")])
+            self.assertIn(choice.property("currentValue"), ("otto", "iris"))
+            self.assertFalse(self.qml("popup.visible", choice))
+
+        self.run_window(probe)
+
+    def test_what_a_radio_offers_is_there_once(self):
+        def probe():
+            options = [{"text": "Hand over to Mara", "value": "m"}, {"text": "Keep it", "value": "k"}]
+            self.form({"name": "who", "type": "radio", "options": options})
+            row = self.win.activeFocusItem()
+            self.assertEqual(row.property("text"), "Hand over to Mara")
+            self.assertEqual(row.property("contentItem").opacity(), 0)
+            self.assertEqual(row.property("indicator").opacity(), 0)
+
+        self.run_window(probe)
+
+    def test_a_field_below_a_long_text_is_in_view(self):
+        def probe():
+            sheet = self.form({"name": "why"}, {"name": "when"}, text="Read this first.\n\n" * 24)
+            field = self.win.activeFocusItem()
+            for key in (None, DOWN, UP):
+                if key:
+                    self.press(key)
+                with self.subTest(key=key):
+                    item = self.win.activeFocusItem()
+                    box = item.mapRectToScene(item.boundingRect())
+                    self.assertGreater(box.top(), 0)
+                    self.assertLess(box.bottom(), self.win.height())
+            self.assertIs(self.win.activeFocusItem(), field)
+            sheet.close()
+
+        self.run_window(probe)
+
+    def test_a_page_of_words_moves_with_the_arrows(self):
+        def probe():
+            plugins = [
+                {"id": f"p{n}", "name": f"Plugin {n}", "version": "1.0", "description": "Does one thing. " * 9}
+                for n in range(14)
+            ]
+            self.qml("extraUI.plugins()")
+            self.client.extras._set(installed=plugins)
+            sheet = self.page("serverPlugins")
+            self.on("pageCloseButton")
+            self.press(*[DOWN] * 12)
+            self.assertAlmostEqual(self.qml("flick.contentHeight - flick.height - flick.contentY", sheet), 0, delta=1)
+            self.assertGreater(self.qml("flick.contentY", sheet), 300)
+            self.press(*[UP] * 12, at="pageCloseButton")
+            self.assertEqual(self.qml("flick.contentY", sheet), 0)
+
+        self.run_window(probe)
+
+    def test_what_goes_with_its_own_press_leaves_the_remote_nearby(self):
+        def probe():
+            self.qml("extraUI.editStatus()")
+            self.page("statusSheet")
+            self.on("statusText")
+            self.find_child("statusEmojiName").setProperty("text", "partyparrot")
+            self.press(LEFT, at="statusNoEmoji")
+            # One of the server's own has no letter, and is there by its name.
+            self.assertEqual(self.words("statusEmojiButton"), "partyparrot")
+            self.press(OK, at="statusEmojiButton")
+            self.assertEqual(self.words("statusEmojiButton"), "")
+
+        self.run_window(probe)
+
+    def test_a_held_ok_presses_nothing_on_the_page_it_opens(self):
+        def probe():
+            self.qml("ui.openHome()")
+            pressed = []
+            opener = self.find("homeSettings")
+            QObject.connect(opener, SIGNAL("clicked()"), lambda: pressed.append(1))
+            opener.forceActiveFocus(Qt.TabFocusReason)
+            for repeat in (False, True, True):
+                event = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key_Select, Qt.NoModifier, "", repeat)
+                QCoreApplication.sendEvent(self.win, event)
+                QTest.qWait(40)
+            self.assertEqual(pressed, [1])
+
+        self.run_window(probe)
+
+    def test_a_channel_that_is_never_made_keeps_nobody(self):
+        def probe():
+            self.qml("ui.search('channels')")
+            self.on("finderQuery")
+            self.press(DOWN, UP, RIGHT)
+            self.until(RIGHT, "newChannelButton")
+            self.press(OK)
+            sheet = self.page("createChannel")
+            self.find("channelDisplayName").setProperty("text", "Raids")
+            with patch.object(type(self.client), "createChannel", lambda *_: None):
+                sheet.submitted.emit()
+            QTest.qWait(60)
+            self.leaves(sheet)
+            self.on("newChannelButton")
+
+        self.run_window(probe)
+
+    def test_a_layout_chosen_while_it_runs_leaves_every_control_whole(self):
+        def faces():
+            self.qml("extraUI.editStatus()")
+            sheet = self.win.findChild(QObject, "statusSheet")
+            self.settle(lambda: sheet.property("opened"))
+            choice, field = self.find("statusExpiry"), self.find("statusText")
+            self.qml("popup.open()", choice)
+            QTest.qWait(60)
+            said = {
+                "list": round(self.qml("popup.width", choice)),
+                "drop-down": choice.property("background").isVisible(),
+                "frame": field.property("background").isVisible(),
+                "letters": field.property("font").pixelSize(),
+                "start": field.property("leftPadding"),
+                "button": self.find("chooseStatusEmoji").property("background").isVisible(),
+            }
+            self.qml("popup.close()", choice)
+            sheet.close()
+            self.settle(lambda: not sheet.property("visible"))
+            return said
+
+        def probe():
+            before = faces()
+            for mode in ("Bigscreen", "Desktop"):
+                self.client.setting("mode", mode)
+                self.settle(lambda: self.client.bigscreen == (mode == "Bigscreen"))
+                QTest.qWait(200)
+            self.assertEqual(faces(), before)
+            self.assertTrue(before["drop-down"] and before["frame"] and before["button"])
+
+        self.run_window(probe, "Desktop", (1250, 830))
+
     def test_forms_and_lists_fill_the_screen(self):
         pages = {
             "editSheet": "extraUI.editProfile()",
@@ -181,6 +391,27 @@ class Television(OnScreen, unittest.TestCase):
                     self.leaves(sheet)
                     self.qml("ui.openHome()")
                     QTest.qWait(60)
+
+        self.run_window(probe)
+
+    def test_the_buttons_of_the_mumble_page_are_in_the_order_they_are_seen(self):
+        def probe():
+            self.client._demo = False
+            self.addCleanup(setattr, self.client, "_demo", True)
+            self.client.changed.emit()
+            self.qml("ui.directVoice()")
+            self.page("directPane")
+            # Left at the start of a field leads to them, and Down past the last row as well.
+            self.win.activeFocusItem().setProperty("text", "voice.local.invalid")
+            self.win.activeFocusItem().setProperty("cursorPosition", 0)
+            self.press(LEFT)
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Join muted")
+            self.press(DOWN)
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Save address")
+            self.press(UP)
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Join muted")
+            self.press(UP, at="voiceCloseButton")
+            self.client._demo = True
 
         self.run_window(probe)
 

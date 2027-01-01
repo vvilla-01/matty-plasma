@@ -238,11 +238,11 @@ C.Popup {
             objectName: "categoryName"
             visible: sheet.naming
             Layout.minimumHeight: (sheet.tv ? 54 : 36)*sheet.u
-            font.pixelSize: 15*sheet.u
+            letters: 15*sheet.u
             maximumLength: 64
             placeholderText: qsTr("Category name")
             property Item tvUp: back
-            property Item tvDown: submit
+            property Item tvDown: submit.enabled ? submit : back
             onAccepted: if (submit.enabled) submit.click()
         }
         PanelButton {

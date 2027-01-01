@@ -135,7 +135,7 @@ C.Dialog {
             objectName: "soundboardSearch"
             visible: board.searching
             prose: true
-            font.pixelSize: Math.round(14*board.u)
+            letters: Math.round(14*board.u)
             placeholderText: qsTr("Search sounds")
             maximumLength: 64
             readonly property Item tvDown: grid

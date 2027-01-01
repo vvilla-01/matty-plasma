@@ -6,8 +6,8 @@ C.CheckBox {
     id: option
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     Layout.fillWidth: true
-    Binding { target: option.contentItem; property: "visible"; value: false; when: client.bigscreen }
-    Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
+    Binding { target: option.contentItem; property: "opacity"; value: 0; when: client.bigscreen }
+    Binding { target: option.indicator; property: "opacity"; value: 0; when: client.bigscreen }
     Layout.minimumHeight: client.bigscreen ? Math.max(50*ui.scale,optionText.implicitHeight+18*ui.scale) : 0
     Layout.minimumWidth: 0
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)

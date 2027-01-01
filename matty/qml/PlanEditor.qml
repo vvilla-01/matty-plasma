@@ -81,7 +81,7 @@ ExtraSheet {
             objectName: "planTitle"
             prose: true
             Layout.minimumHeight: (sheet.tv ? 54 : 36)*sheet.u
-            font.pixelSize: Math.round(15*sheet.u)
+            letters: Math.round(15*sheet.u)
             placeholderText: qsTr("What are you streaming?")
             Accessible.name: placeholderText
             // Counted in UTF-16 here, and in characters where it matters.
@@ -107,7 +107,9 @@ ExtraSheet {
                 ink: ui.muted
                 onClicked: {
                     sheet.planning.unlink()
-                    sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
+                    if (!sheet.tvPage) return titleField.forceActiveFocus(Qt.TabFocusReason)
+                    sheet.lastRow = null
+                    sheet.toPage()
                 }
             }
         }

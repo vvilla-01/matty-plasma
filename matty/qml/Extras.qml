@@ -151,7 +151,7 @@ Item {
             color: ui.muted
         }
         PanelButton {
-            mediaAction: true
+            mediaAction: true; slim: true
             visible: hub.isAdmin && !client.isDemo
             text: qsTr("Manage Matty Plugin")
             icon.name: "configure"
@@ -247,7 +247,7 @@ Item {
         }
     }
 
-    component ProfileButton: PanelButton { mediaAction: true }
+    component ProfileButton: PanelButton { mediaAction: true; slim: true }
     ProfileSheet {
         id: profileSheet
         owner: hub
@@ -370,13 +370,23 @@ Item {
                 objectName: "statusEmojiButton"
                 readonly property string symbol: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || ""
                 visible: statusSheet.tvPage
-                Layout.preferredWidth: 64*ui.scale
+                Layout.preferredWidth: symbol || !emoji.text ? 64*ui.scale : Math.min(implicitWidth, 190*ui.scale)
                 Layout.preferredHeight: 54*ui.scale
-                text: symbol
+                // One of the server's own goes by its name.
+                text: symbol || emoji.text
                 font.family: symbol ? "Noto Color Emoji" : ui.font.family
                 Accessible.name: qsTr("Choose an emoji")
-                icon.name: symbol ? "" : "smiley-add"
+                icon.name: emoji.text ? "" : "smiley-add"
                 onClicked: statusEmoji.pick()
+            }
+            ProfileButton {
+                objectName: "statusNoEmoji"
+                visible: statusSheet.tvPage && !!emoji.text
+                Layout.preferredWidth: 54*ui.scale
+                Layout.preferredHeight: 54*ui.scale
+                Accessible.name: qsTr("No emoji")
+                icon.name: "window-close"
+                onClicked: emoji.clear()
             }
             EntryField { id: activityText; objectName: "statusText"; prose: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
         }
