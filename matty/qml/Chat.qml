@@ -114,6 +114,27 @@ FocusScope {
         if (earlier?.focus) earlier.focus=false
         messages.forceActiveFocus(Qt.TabFocusReason)
     }
+    // False where there is nothing to show of it: a clip, a plan that is over, a desktop.
+    function showPlan(post) {
+        if (!planPage.item?.inspect(post)) return false
+        // Posts that come in meanwhile must not take the selection with them, nor must a mouse leave it elsewhere.
+        const row=client.timelineModel.locate(post.id)
+        if (row>=0) messages.currentIndex=row
+        rememberAnchor(true)
+        followingEnd=false
+        return true
+    }
+    function leavePlan(post) {
+        if (!visible || !client.signedIn) return
+        const there=client.timelineModel.locate(post.id)>=0
+        // The list leaves its selection below the end where the latest post was deleted.
+        if (messages.currentIndex>=messages.count) messages.currentIndex=messages.count-1
+        // Another conversation has found its own place already.
+        if (there || !followingEnd) keepPlace(true)
+        focusMessages()
+        // The list gives it back to the row that had it before, which may be another one.
+        if (there) messages.currentItem?.forceActiveFocus(Qt.TabFocusReason)
+    }
     function handleBack() {
         if (!chat.activeFocus || onTimeline || !visible) return false
         if (compose.activeFocus) chat.options=[]
@@ -756,6 +777,7 @@ FocusScope {
                         const pictures=item.viewerFiles()
                         const first=pictures.findIndex(file=>!file.video)
                         if (item.modelData.localOnly) chat.menu(item.modelData,item)
+                        else if (chat.showPlan(item.modelData)) return
                         else if (chat.routeFiles && item.modelData.files?.length) chat.chooseAttachment(item.modelData)
                         else if (pictures.length)
                             galleryView.present(pictures,Math.max(first,0),messages.okTarget,true)
@@ -1113,8 +1135,10 @@ FocusScope {
                 readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
                                                    messages.currentItem?.readyGifs.length)
                 readonly property bool movie: !picture && !!messages.currentItem?.galleryFiles.length
-                readonly property bool shortcut: picture || movie || messages.destinations.length>0
-                readonly property string tapAction: picture ? qsTr("View") : movie ? qsTr("Play")
+                readonly property bool plan: pointed.told
+                SharedPostState { id: pointed; post: tvHints.visible ? messages.currentItem?.modelData : null }
+                readonly property bool shortcut: plan || picture || movie || messages.destinations.length>0
+                readonly property string tapAction: plan ? qsTr("Details") : picture ? qsTr("View") : movie ? qsTr("Play")
                     : messages.destinations.length>1 ? qsTr("Links") : shortcut ? qsTr("Open link") : qsTr("Actions")
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
                 TvHint { button: parent.typing ? "Clear" : ui.controller==="Keyboard" ? qsTr("Enter") : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
@@ -1234,15 +1258,20 @@ FocusScope {
         objectName: "messageActions"
         // Open it once the menu is gone. A closing menu hands focus back to the
         // messages, which would take it from the question about the link.
+        // The same goes for a stream, which may ask as well.
         property string chosenApp: ""
+        property var chosenStream: null
         function openChosen() {
-            if (!chosenApp || visible) return
-            const app=chosenApp
+            if (visible) return
+            const app=chosenApp, stream=chosenStream
             chosenApp=""
-            client.openLinkIn(chat.appLink,app)
+            chosenStream=null
+            if (app) client.openLinkIn(chat.appLink,app)
+            else if (stream) ui.watchStream(stream)
         }
         onOpened: {
             chosenApp=""
+            chosenStream=null
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
                 y=Math.max(8,Math.round((parent.height-height)/2))
@@ -1257,7 +1286,7 @@ FocusScope {
         }
         onClosed: {
             if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !answers.visible && !qubeConfirm.visible) chat.focusMessages()
+                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !answers.visible && !qubeConfirm.visible && !planPage.item?.visible) chat.focusMessages()
             openChosen()
         }
         WorkspaceAction {
@@ -1299,8 +1328,16 @@ FocusScope {
                                                        : extras.action(chat.target.id,modelData.id,"",false)
             }
         }
-        SharedPostAction { id: sharedOpen; post: chat.target }
-        SharedPostAction { post: chat.target; secondary: true }
+        SharedPostAction {
+            post: chat.target
+            does: "watch"
+            onStreamChosen: stream=>{
+                actions.chosenStream=stream
+                actions.openChosen()
+            }
+        }
+        SharedPostAction { post: chat.target }
+        SharedPostAction { post: chat.target; does: "change" }
         WorkspaceAction {
             text: qsTr("Open in another qube")
             icon.name: "document-open"
@@ -1471,6 +1508,13 @@ FocusScope {
         target: client
         function onAttachmentsChosen() {
             if (chat.tv && chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
+    Loader {
+        id: planPage
+        active: chat.tv
+        sourceComponent: TvPlan {
+            onClosed: chat.leavePlan(post)
         }
     }
     Gallery {

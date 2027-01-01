@@ -333,12 +333,23 @@ Item {
                     }
                 }
                 Loader {
-                    active: !!row.post.clip || !!row.post.plan
+                    active: !!row.post.clip
                     visible: active
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: (row.tv ? 600 : 445)*row.u
                     sourceComponent: SharedPostCard {
+                        post: row.post
+                        inView: row.inView
+                    }
+                }
+                Loader {
+                    active: !!row.post.plan
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: item?.most ?? -1
+                    sourceComponent: PlanCard {
                         post: row.post
                         inView: row.inView
                     }

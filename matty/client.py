@@ -3958,6 +3958,12 @@ class Client(QObject):
     def resultAuthor(self, uid):
         return display(self.users[uid]) if uid in self.users else ""
 
+    @Slot(str, str, result="QVariantMap")
+    def face(self, uid, name):
+        """Somebody whom only the plugin names, as an avatar needs them. roster says when more is known."""
+        known = self.users.get(uid, {})
+        return {"id": uid, "nickname": name, "last_picture_update": known.get("last_picture_update", 0)}
+
     @Slot(str, result=str)
     def resultPresence(self, uid):
         return self.users.get(uid, {}).get("status") or ""
