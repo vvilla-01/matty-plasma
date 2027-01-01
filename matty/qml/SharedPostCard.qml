@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
 
+// A clip that somebody posted. PlanCard.qml draws a plan.
 Rectangle {
     id: card
     objectName: "sharedPostCard"
@@ -16,9 +17,6 @@ Rectangle {
     property string registered: ""
     property var owner: null
     property int imageRev: 0
-    property double now: Date.now()
-    readonly property bool live: !!share.plan && share.ready && info.startsAt <= now &&
-        !!plugin.person(info.userId || "").live
     SharedPostState { id: share; post: card.post }
 
     // The timeline recycles delegates. Release a previous subscription before
@@ -34,11 +32,6 @@ Rectangle {
     Connections {
         target: card.owner
         function onImagesChanged() { card.imageRev++ }
-    }
-    Timer {
-        interval: 15000; repeat: true; triggeredOnStart: true
-        running: !!share.plan && card.inView && share.ready
-        onTriggered: card.now=Date.now()
     }
     function duration(ms) {
         const n = Math.round(ms/1000)
@@ -75,10 +68,10 @@ Rectangle {
         Rectangle {
             id: cover
             visible: !card.narrow
-            Layout.preferredWidth: Math.round(card.width*(share.clip ? .38 : .24))
+            Layout.preferredWidth: Math.round(card.width*.38)
             Layout.preferredHeight: Math.round(Math.max(80*card.u,width*9/16))
             radius: 8*card.u
-            color: share.clip ? "#101b31" : ui.tint
+            color: "#101b31"
             Image {
                 id: poster
                 anchors.fill: parent
@@ -96,7 +89,6 @@ Rectangle {
                 room: cover.height
             }
             Rectangle {
-                visible: !!share.clip || !share.ready
                 anchors.centerIn: parent
                 width: (card.tv ? 54 : 43)*card.u; height: width; radius: width/2
                 color: "#b0071424"
@@ -106,15 +98,6 @@ Rectangle {
                     glyph: share.gone ? "edit-delete" : !share.canOpen ? "view-refresh" : share.symbol
                     ink: "white"
                 }
-            }
-            C.Label {
-                textFormat: Text.PlainText
-                anchors.centerIn: parent
-                visible: !!share.plan && share.ready
-                color: ui.accent
-                font.pixelSize: (card.tv ? 19 : 17)*card.u; font.weight: Font.Bold
-                horizontalAlignment: Text.AlignHCenter
-                text: visible ? Qt.formatDate(new Date(card.info.startsAt || 0),"MMM\nd") : ""
             }
         }
         ColumnLayout {
@@ -126,7 +109,6 @@ Rectangle {
                 font.weight: Font.DemiBold
                 color: ui.accent
                 text: {
-                    if (share.plan) return qsTr("%1 plan").arg(plugin.name) + (card.live ? "  ·  LIVE" : "")
                     const ms = card.info.durationMs || card.post.clipDuration
                     const rank = card.info.top
                     return [qsTr("%1 clip").arg(plugin.name), ms ? card.duration(ms) : "",
@@ -142,10 +124,8 @@ Rectangle {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 text: {
-                    if (share.gone) return share.clip ? qsTr("This clip is gone") : qsTr("Plan ended or cancelled")
-                    if (share.clip) return card.info.title || card.post.clipTitle || qsTr("Untitled clip")
-                    if (share.locked) return qsTr("Open %1 to view this plan").arg(plugin.name)
-                    return card.info.title || qsTr("Loading plan…")
+                    if (share.gone) return qsTr("This clip is gone")
+                    return card.info.title || card.post.clipTitle || qsTr("Untitled clip")
                 }
             }
             Label {
@@ -154,14 +134,7 @@ Rectangle {
                 text: {
                     if (share.gone || !share.current) return ""
                     if (share.retry) return qsTr("Couldn’t load the clip")
-                    if (share.clip) return card.info.streamer || card.post.clipStreamer || ""
-                    if (share.ready) {
-                        const start = new Date(card.info.startsAt)
-                        const day = start.toDateString() === new Date(card.now).toDateString() ? qsTr("Today") :
-                            Qt.formatDate(start, card.narrow ? "ddd, d MMM" : "dddd")
-                        return [day, Qt.formatTime(start, Qt.DefaultLocaleShortDate), card.info.who].filter(Boolean).join("  ·  ")
-                    }
-                    return ""
+                    return card.info.streamer || card.post.clipStreamer || ""
                 }
             }
             RowLayout {
@@ -170,20 +143,18 @@ Rectangle {
                 spacing: 6*card.u
                 Label {
                     textFormat: Text.PlainText
-                    text: share.plan && share.ready ? qsTr("%n going", "", card.info.joined?.length || 0) :
-                          share.clip && share.ready ? (share.replay ? qsTr("Replay") : "") : share.primary
+                    text: !share.ready ? share.primary : share.replay ? qsTr("Replay") : ""
                     color: ui.accent
                 }
                 PanelButton {
                     objectName: "sharedCardSecondary"
                     mediaAction: true
-                    visible: share.ready && (!!share.clip || card.info.userId !== client.myId)
+                    visible: share.ready
                     enabled: share.canChange
-                    highlighted: share.clip ? !!card.info.voted : !!card.info.attending
-                    text: share.clip ? String(card.info.upvotes || 0) :
-                        card.info.attending ? qsTr("Leave") : card.info.full ? qsTr("Full") : qsTr("Join")
+                    highlighted: !!card.info.voted
+                    text: String(card.info.upvotes || 0)
                     icon.name: share.actionIcon
-                    Accessible.name: share.secondary + (share.clip ? " · " + text : "")
+                    Accessible.name: share.secondary + " · " + text
                     focusPolicy: card.tv ? Qt.NoFocus : Qt.StrongFocus
                     onClicked: share.change()
                 }

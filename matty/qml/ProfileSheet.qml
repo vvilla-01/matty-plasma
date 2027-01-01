@@ -693,22 +693,7 @@ ExtraSheet {
             readonly property bool twitch: sheet.owner.twitch
             readonly property var stream: sheet.owner.stream
             readonly property bool pictured: picture.visible
-            component Mark: Rectangle {
-                readonly property bool paused: !!liveCard.stream?.paused
-                width: markWord.implicitWidth + Math.round(14 * ui.scale)
-                height: markWord.implicitHeight + Math.round(4 * ui.scale)
-                radius: height / 2
-                color: paused ? "#b3000000" : "#c8102e"
-                Label {
-                    id: markWord
-                    anchors.centerIn: parent
-                    text: parent.paused ? qsTr("PAUSED") : qsTr("LIVE")
-                    textFormat: Text.PlainText
-                    color: "white"
-                    font.pixelSize: Math.round((client.bigscreen ? 12 : 10) * ui.scale)
-                    font.weight: Font.Bold
-                }
-            }
+            readonly property bool paused: !!stream?.paused
             visible: !!sheet.activity.live
             color: Qt.tint(sheet.cardFace, Qt.alpha("#ff3b47", ui.dark ? .16 : .13))
             height: (pictured ? picture.height : 0) + liveLine.height
@@ -747,8 +732,9 @@ ExtraSheet {
                     cache: false
                     retainWhileLoading: true
                 }
-                Mark {
+                LiveMark {
                     objectName: "profilePictureMark"
+                    paused: liveCard.paused
                     x: Math.round(10 * ui.scale)
                     y: x
                 }
@@ -776,8 +762,9 @@ ExtraSheet {
                     Row {
                         width: parent.width
                         spacing: Math.round(8 * ui.scale)
-                        Mark {
+                        LiveMark {
                             id: liveMark
+                            paused: liveCard.paused
                             visible: !liveCard.pictured
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -805,8 +792,7 @@ ExtraSheet {
                     objectName: "watchProfile"
                     readonly property bool playing: liveCard.twitch && client.twitch.site === client.site
                                                     && client.twitch.login === liveCard.stream.twitchLogin
-                    visible: liveCard.visible && !!liveCard.stream && sheet.signedIn &&
-                             (!liveCard.twitch || /^[a-z0-9_]{1,25}$/.test(liveCard.stream.twitchLogin || ""))
+                    visible: liveCard.visible && !!liveCard.stream && sheet.signedIn && ui.canWatch(liveCard.stream)
                     anchors.right: parent.right
                     anchors.rightMargin: Math.round(14 * ui.scale)
                     anchors.verticalCenter: parent.verticalCenter
@@ -820,12 +806,7 @@ ExtraSheet {
                         const stream = liveCard.stream
                         if (!stream) return
                         sheet.owner.returnToChat()
-                        if (stream.source === "twitch") client.twitch.watch(stream.twitchLogin || "")
-                        else {
-                            plugin.watch(stream.handle)
-                            // On the desktop it plays beside whatever is open.
-                            if (client.bigscreen) { ui.showPlugin(); plugin.selectSection(0) }
-                        }
+                        ui.watchStream(stream)
                     }
                 }
             }

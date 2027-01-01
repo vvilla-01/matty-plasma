@@ -47,6 +47,9 @@ def run(*_):
             data = (root / "data/icons/512.png").read_bytes()
         elif route == "/clips/vote?id=" + ident:
             data = dict(voted=body["up"], upvotes=1)
+        elif route.startswith("/media/image?ref=tmdb%3Amovie%3A949&size="):
+            assert options["media"] and options["raw"]
+            data = (root / "data/icons/512.png").read_bytes()
         elif route == "/schedule/join":
             data = {"ok": True}
         elif route == "/streams":
@@ -76,7 +79,7 @@ def run(*_):
         assert ok and not undefined, (code, window.activeFocusItem())
 
     def cards(item):
-        if item.objectName() == "sharedPostCard" and item.isVisible():
+        if item.objectName() in ("planCard", "sharedPostCard") and item.isVisible():
             yield item
         for child in item.childItems():
             yield from cards(child)
@@ -90,7 +93,8 @@ def run(*_):
             QTest.qWait(250)
             plugin.api.request = mock
             plugin._preview = False
-            plugin._snapshot["schedule"][0].update(id=plan)
+            media = dict(ref="tmdb:movie:949", kind="movie", title="Heat", overview="A last robbery.")
+            plugin._snapshot["schedule"][0].update(id=plan, media=media)
             plugin.cardsChanged.emit()
             client.raw = {}
             for i, (kind, key) in enumerate((("plan", plan), ("clip", ident))):
@@ -119,7 +123,7 @@ def run(*_):
                     break
                 QTest.qWait(50)
             assert plugin.sharedPoster(ident)
-            assert len(calls) == 2, calls
+            assert len(calls) == 3, calls
             if tv:
                 press(select)
                 check("ui.activeFocusItem.objectName==='sharedPostOpen'")
@@ -127,13 +131,16 @@ def run(*_):
                 check("ui.activeFocusItem.objectName==='sharedPostChange'")
                 press(select)
                 assert not plugin.sharedClip(ident)["voted"]
-                press(up, select, down, select)
+                press(up, select)
+                check("ui.activeFocusItem.objectName==='tvPlanJoinButton'")
+                press(select)
                 QTest.qWait(200)
                 assert plugin.plans[0]["attending"], calls
+                press(Qt.Key_Back)
                 press(down, select, select)
                 assert plugin.sharedClip(ident)["state"] == "gone", calls
                 plugin.player.stop()
-                print("PASS remote vote, plan attendance, direct clip playback and deletion")
+                print("PASS remote vote, plan page and attendance, direct clip playback and deletion")
             client.raw = {}
             client._render()
             QTest.qWait(250)

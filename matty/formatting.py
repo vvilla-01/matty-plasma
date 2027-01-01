@@ -1225,6 +1225,8 @@ def decorate(post, users, saved, body=None, custom=None, *, link_previews=True, 
                 p["clipStreamer"] = str(props.get("villanet_clip_streamer") or "")[:128]
                 ms = str(props.get("villanet_clip_duration_ms") or "")
                 p["clipDuration"] = int(ms) if re.fullmatch("[0-9]{1,10}", ms) else 0
+                start = str(props.get("villanet_plan_starts_at") or "")
+                p["planStart"] = int(start) if re.fullmatch("[0-9]{1,13}", start) else 0
             break
     # The links and mentions of a quote count wherever it is shown.
     p["links"], p["mentionNames"] = message_links(
