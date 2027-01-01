@@ -419,13 +419,26 @@ FocusScope {
         // Keep intentional whitespace (including Markdown line breaks).
         client.send(compose.t9Space && message.endsWith(" ") ? message.slice(0,-1) : message,chat.editing)
     }
+    // Where the list above the chat bar was closed with Escape. It stays away from that word.
+    property int declined: -1
     function suggest() {
-        if (!compose.activeFocus || !compose.text) { chat.options=[]; return }
+        if (!compose.activeFocus || !compose.text) { chat.options=[]; declined=-1; return }
         const value = compose.text.slice(0,compose.cursorPosition)
-        if (value.startsWith("/")) { chat.options=extras.suggestions.slice(0,6); return }
+        if (value.startsWith("/")) {
+            if (chat.tv) chat.options=extras.suggestions.slice(0,6)
+            else chat.options=declined===0 ? [] : extras.suggestions.map(row=>Object.assign({from:0},row))
+            return
+        }
         const m = value.match(/(?:^|\s)([@~:])([\w.\-]*)$/)
         let out=[]
-        if (m) {
+        const from=m ? value.length-m[2].length-1 : -1
+        if (from!==declined) declined=-1
+        if (m && !chat.tv) {
+            if (declined<0) out=client.matches(m[1],m[2]).map(row=>{
+                const token=m[1]+row.name+(m[1]===":" ? ":" : "")
+                return Object.assign({from:from,insert:token+" ",hint:m[1]===":" ? "" : token},row)
+            })
+        } else if (m) {
             const list=client.completions(m[1],m[2])
             for (const row of list) {
                 const name=row.name
@@ -434,6 +447,10 @@ FocusScope {
             }
         }
         chat.options=out
+    }
+    function decline() {
+        declined=chat.options[0].from
+        chat.options=[]
     }
     function take(row) {
         const start=row.from || 0
@@ -960,7 +977,7 @@ FocusScope {
                 onTimelineRequested: chat.focusMessages()
             }
             Repeater {
-                model: chat.options
+                model: chat.tv ? chat.options : []
                 C.ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
@@ -1003,6 +1020,22 @@ FocusScope {
                 implicitHeight: inputRow.implicitHeight + 12
                 radius: 11*chat.u; color: ui.panel
                 readonly property bool composing: compose.activeFocus || ui.tvEditing(compose)
+                CompletionList {
+                    id: completions
+                    objectName: "completionList"
+                    visible: !chat.tv && compose.activeFocus && rows.length>0
+                    anchors { bottom: parent.top; bottomMargin: 6 }
+                    // Above the word that it completes.
+                    x: {
+                        if (!visible) return 0
+                        const at=compose.positionToRectangle(rows[0].from)
+                        return Math.max(0,Math.min(parent.width-width,compose.mapToItem(parent,at.x,0).x-9))
+                    }
+                    rows: chat.tv ? [] : chat.options
+                    room: history.height
+                    widest: Math.min(parent.width,560)
+                    onChosen: row=>chat.take(row)
+                }
                 border.color: composing ? ui.accent : ui.line
                 border.width: chat.tv && composing ? Math.ceil(2*chat.u) : 1
                 RowLayout {
@@ -1061,7 +1094,21 @@ FocusScope {
                                 return chat.vimEnabled && activeFocus && !inputMethodComposing &&
                                     !event.modifiers && event.key===Qt.Key_Escape
                             }
-                            Keys.onShortcutOverride: event=>{ if (vimEscape(event)) event.accepted=true }
+                            Keys.onShortcutOverride: event=>{
+                                if (vimEscape(event) || completions.visible && event.key===Qt.Key_Escape) event.accepted=true
+                            }
+                            // The list stays with the word at the cursor.
+                            onCursorPositionChanged: if (completions.visible) Qt.callLater(chat.suggest)
+                            function steer(event) {
+                                if (!completions.visible || event.modifiers & ~Qt.KeypadModifier) return false
+                                if (event.key===Qt.Key_Escape) chat.decline()
+                                else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) completions.move(event.key===Qt.Key_Up ? -1 : 1)
+                                else if (event.key===Qt.Key_Tab) chat.take(chat.options[Math.max(0,completions.current)])
+                                else if ((event.key===Qt.Key_Return || event.key===Qt.Key_Enter) && completions.current>=0)
+                                    chat.take(chat.options[completions.current])
+                                else return false
+                                return true
+                            }
                             Keys.onReleased: event=>{
                                 if (!pendingVimExit || event.key!==Qt.Key_Escape || event.isAutoRepeat) return
                                 pendingVimExit=false
@@ -1072,7 +1119,8 @@ FocusScope {
                             }
                             Keys.onPressed: event=>{
                                 if (!event.isAutoRepeat) pendingVimExit=false
-                                if (vimEscape(event)) {
+                                if (steer(event)) event.accepted=true
+                                else if (vimEscape(event)) {
                                     event.accepted=true
                                     if (!event.isAutoRepeat) pendingVimExit=true
                                 } else if (chat.tv && !event.modifiers && event.key===Qt.Key_Left && cursorPosition===0 && attachButton.enabled) {
