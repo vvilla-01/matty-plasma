@@ -48,7 +48,7 @@ If you're in Settings or another part of Matty, an in-app banner shows a mention
 
 To see every new message, turn on **Settings → Notifications → Also notify for every message in unmuted channels**. It is off at first. The banner then comes for each of them, also while you read another chat, write or watch a full-window video. One for a mention or direct message only makes way for another of those, so what arrives in other chats meanwhile is only in Unread. While another app is in front, the desktop gets the notification. There each mention and direct message has its own, and other messages share one for each channel, with the newest message. In a busy channel it changes at most once a second.
 
-Behind the clock of **OLED burn-in protection** a banner waits until you are back.
+Behind the clock of **OLED burn-in protection** a banner waits until you are back or the dark break is over.
 
 Plasma Bigscreen does not show notifications by itself yet ([KDE bug 522754](https://bugs.kde.org/show_bug.cgi?id=522754)). Over other apps, those from Matty need [Plasma Bigscreen Notifications](https://github.com/vvilla-01/plasma-bigscreen-notifications) or another program that shows them. Matty's own banner needs nothing.
 
@@ -154,6 +154,7 @@ Choose **OLED** under **Settings → Appearance → Theme**. **OLED burn-in prot
 - Every minute the picture moves by about one pixel, never more than four from its usual place. On a TV the distance grows with the size of the layout.
 - After five minutes without input Matty dims to half brightness. Messages stay readable, and the next key works as usual.
 - On Bigscreen, a small clock on a black screen follows five minutes later and moves every 20 seconds. It shows whether your microphone is on during a call and how many chats are unread, without any names. The first key, click or touch only brings Matty back. Media keys and push to talk work right away. Messages that arrive behind the clock stay unread.
+- On Bigscreen, the screen also takes a dark break of one minute about once an hour, with the same small clock. It waits until nobody has touched the remote for a minute. It never comes while a video or stream plays, also a small one at the bottom, or while another window is in use. Any button ends it at once, and the next one is due an hour later. Time behind the clock counts as a break too, so the next one is due an hour after you are back.
 
 A clip or video that plays keeps its brightness, and so does a live stream in full screen. A live stream beside the chat stays bright while the page around it dims. Dimming starts to count again when it ends or when you or the streamer pause it. Protection covers Matty's own window, so also let Plasma turn the screen off when idle, and leave your TV's or monitor's own panel care on.
 
