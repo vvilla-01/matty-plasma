@@ -7,7 +7,10 @@ import org.kde.kirigami as Kirigami
 ExtraSheet {
     id: modal
     property var form: ({})
+    objectName: "integrationForm"
     title: form.title || qsTr("Integration")
+    page: true
+    glyph: "plugins"
     primary: form.submit_label || qsTr("Submit")
     error: extras.state.formError || ""
     busy: !!extras.state.submitting
@@ -52,7 +55,7 @@ ExtraSheet {
                 text: field.name + (field.modelData.optional ? qsTr(" (optional)") : "")
                 font.weight: Font.DemiBold
             }
-            CheckBox {
+            AdaptiveCheckBox {
                 id: toggle
                 visible: field.type === "bool"
                 checked: field.initial === "true"
@@ -68,8 +71,6 @@ ExtraSheet {
                 id: select
                 visible: field.type === "select"
                 field: parent.modelData
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
             }
             ButtonGroup { id: choice }
             Repeater {
@@ -86,11 +87,36 @@ ExtraSheet {
                     checked: field.initial === modelData.value
                     ButtonGroup.group: choice
                     Layout.fillWidth: true
+                    Layout.minimumHeight: client.bigscreen ? Math.round(50 * ui.scale) : 0
+                    Binding { target: option.contentItem; property: "visible"; value: false; when: client.bigscreen }
+                    Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
+                    Rectangle {
+                        readonly property color ink: option.activeFocus ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
+                        visible: client.bigscreen
+                        anchors.fill: parent
+                        radius: 9 * ui.scale
+                        color: option.activeFocus ? ui.accent : option.checked ? Qt.tint(ui.panel, ui.tint) : ui.panel
+                        border.color: option.activeFocus ? ui.fg : ui.line
+                        border.width: option.activeFocus ? Math.ceil(2 * ui.scale) : 1
+                        RowLayout {
+                            id: choiceRow
+                            anchors { fill: parent; leftMargin: 14 * ui.scale; rightMargin: 14 * ui.scale }
+                            spacing: 12 * ui.scale
+                            ExtraText { text: option.modelData.text; color: choiceRow.parent.ink; maximumLineCount: 2; elide: Text.ElideRight }
+                            MediaGlyph {
+                                visible: option.checked
+                                glyph: "checkmark"
+                                ink: choiceRow.parent.ink
+                                Layout.preferredWidth: 22 * ui.scale
+                                Layout.preferredHeight: Layout.preferredWidth
+                            }
+                        }
+                    }
                 }
             }
-            TextField {
+            EntryField {
                 id: line
-                Layout.fillWidth: true
+                prose: field.type === "text" && ["", "text"].includes(field.modelData.subtype || "")
                 visible: !["textarea", "radio", "bool", "select"].includes(field.type)
                 Accessible.name: field.name
                 echoMode: field.modelData.subtype === "password" ? TextInput.Password : TextInput.Normal
@@ -98,17 +124,13 @@ ExtraSheet {
                 maximumLength: field.modelData.max_length > 0 ? field.modelData.max_length : 32767
                 text: field.initial
             }
-            TextArea {
-                Kirigami.SpellCheck.enabled: false
+            EntryArea {
                 id: area
-                Layout.fillWidth: true
-                Layout.minimumHeight: 80
+                prose: true
                 visible: field.type === "textarea"
                 Accessible.name: field.name
                 placeholderText: ui.plain(field.modelData.placeholder || "")
                 text: field.initial
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.PlainText
             }
             ExtraText {
                 visible: !!text

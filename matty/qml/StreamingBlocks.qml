@@ -15,7 +15,7 @@ ColumnLayout {
 
     ExtraText {
         Layout.topMargin: 4
-        font.pixelSize: Math.round(16 * ui.scale)
+        font.pixelSize: Math.round((client.bigscreen ? 20 : 16) * ui.scale)
         font.weight: Font.DemiBold
         text: qsTr("Can’t set up streaming")
     }

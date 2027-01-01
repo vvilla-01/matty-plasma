@@ -16,6 +16,8 @@ ExtraSheet {
     readonly property bool away: !!client.settings.disposableLinks
     readonly property bool connects: own.canConnect && !tv && !away
     title: qsTr("Connected accounts")
+    page: true
+    glyph: "document-share"
     preferred: 500
     flush: true
     error: own.problem
@@ -56,7 +58,7 @@ ExtraSheet {
         Layout.fillWidth: true
         spacing: Math.round(12 * ui.scale)
         Keys.onPressed: event => keys.take(event)
-        FormKeys { id: keys; area: form; topmost: true }
+        FormKeys { id: keys; area: form; topmost: true; enclosed: sheet.tvPage }
         ExtraText {
             objectName: "accountsIntro"
             visible: sheet.connects

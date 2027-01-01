@@ -26,6 +26,8 @@ ExtraSheet {
     readonly property bool centered: zoom === 1 && centerX === 0.5 && centerY === 0.5
 
     title: draft.adjusting ? qsTr("Adjust %1").arg(subject) : aspect === 3 ? qsTr("Profile banner") : qsTr("Picture behind your name")
+    page: true
+    glyph: "image-x-generic"
     preferred: 640
     primary: draft.source ? qsTr("Save %1").arg(subject) : ""
     busy: editor.busy
@@ -168,7 +170,8 @@ ExtraSheet {
             onMoved: sheet.zoomAt(value)
         }
         Label { textFormat: Text.PlainText; text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
-        Button {
+        PanelButton {
+            mediaAction: true
             text: qsTr("Reset")
             icon.name: "edit-undo"
             onClicked: sheet.setView(1, 0.5, 0.5)

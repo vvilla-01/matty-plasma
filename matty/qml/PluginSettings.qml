@@ -16,9 +16,19 @@ Item {
         query.clear()
     }
     function show(key) {
+        const from = info.section.key
         service.show(key)
-        sheet.contentItem.contentItem.contentY = 0
-        Qt.callLater(() => page.inside ? back.takeFocus() : query.forceActiveFocus(Qt.TabFocusReason))
+        sheet.flick.contentY = 0
+        sheet.lastRow = null
+        Qt.callLater(land, key ? "" : from)
+    }
+    // Where the focus goes on the page that is shown now. From a section it goes back to its row.
+    function land(from="") {
+        const row = sections.model.findIndex(s => s.key === from)
+        if (row >= 0 && client.bigscreen) sections.itemAt(row).forceActiveFocus(Qt.TabFocusReason)
+        else if (sheet.tvPage) sheet.toPage()
+        else if (inside) back.takeFocus()
+        else query.forceActiveFocus(Qt.TabFocusReason)
     }
 
     // How a test went stands under its button, which may be the last thing in view.
@@ -34,9 +44,8 @@ Item {
         })
     }
 
-    // A drop-down on the desktop. A remote has no key that opens one, so there
-    // each press shows the next option. Nothing counts until it is saved.
-    component Choice: ColumnLayout {
+    // Nothing counts until it is saved.
+    component Choice: EntryChoice {
         id: choice
         property string name
         property var options: []
@@ -44,34 +53,21 @@ Item {
         readonly property int index: options.findIndex(o => o.value === value)
         readonly property string shown: index < 0 ? qsTr("Choose an option") : options[index].text
         signal picked(string value)
-        function pick(next) { value = options[next].value; picked(value) }
-        Layout.fillWidth: true
-        ComboBox {
-            wheelEnabled: false
-            visible: !client.bigscreen
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            model: choice.options.map(o => ({text: ui.plain(o.text), value: o.value}))
-            textRole: "text"
-            displayText: choice.shown
-            currentIndex: choice.index
-            Accessible.name: choice.name
-            onActivated: index => choice.pick(index)
-        }
-        AdaptiveButton {
-            objectName: choice.objectName
-            visible: client.bigscreen
-            Layout.fillWidth: true
-            title: choice.shown
-            glyph: "view-refresh"
-            onTriggered: choice.pick((choice.index + 1) % choice.options.length)
+        model: options.map(o => ({text: ui.plain(o.text), value: o.value}))
+        textRole: "text"
+        displayText: shown
+        currentIndex: index
+        Accessible.name: name
+        onActivated: row => {
+            value = options[row].value
+            picked(value)
         }
     }
 
     Connections {
         target: page.service
         function onOpened() { query.clear(); sheet.open() }
-        function onSaved() { if (page.inside) back.takeFocus() }
+        function onSaved() { if (page.inside) page.land() }
         function onChanged() {
             if (!page.info.warnings.length) warning.close()
             else if (!warning.visible) warning.open()
@@ -82,6 +78,19 @@ Item {
         id: sheet
         objectName: "pluginSettings"
         title: page.inside ? page.info.section.title : qsTr("Matty Plugin settings")
+        page: true
+        glyph: "configure"
+        keepsSide: true
+        over: [ui.serverName, page.inside ? qsTr("Matty Plugin settings") : ""].filter(Boolean).join("  ·  ")
+        backTo: page.inside ? qsTr("All settings") : ""
+        onBacked: page.show("")
+        asides: TvRow {
+            objectName: "pluginSettingsAll"
+            visible: page.inside
+            glyph: "go-previous"
+            text: qsTr("All settings")
+            onClicked: page.show("")
+        }
         preferred: 620
         busy: !!page.info.saving || !!page.info.loading
         error: page.info.error
@@ -99,38 +108,40 @@ Item {
             text: qsTr("Loading settings…")
             color: ui.muted
         }
-        TextField {
+        EntryField {
             id: query
             objectName: "pluginSettingsQuery"
+            prose: true
             visible: !page.inside
-            Layout.fillWidth: true
             placeholderText: qsTr("Find a setting")
             onTextChanged: page.service.filter(text)
         }
         Repeater {
+            id: sections
             model: page.inside ? [] : page.service.sections
-            delegate: ItemDelegate {
+            delegate: client.bigscreen ? tvSection : deskSection
+        }
+        Component {
+            id: tvSection
+            TvRow {
+                required property var modelData
+                objectName: "pluginSection-" + modelData.key
+                text: modelData.title
+                about: [modelData.edited > 0 ? qsTr("Edited") : "", modelData.note].filter(Boolean).join("  ·  ")
+                verb: qsTr("Open")
+                onYChanged: if (activeFocus) sheet.reveal(this)
+                onClicked: page.show(modelData.key)
+            }
+        }
+        Component {
+            id: deskSection
+            ItemDelegate {
                 id: row
                 required property var modelData
                 objectName: "pluginSection-" + modelData.key
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 text: ui.plain(modelData.title)
-                Binding {
-                    target: row.background
-                    property: "visible"
-                    value: false
-                    when: client.bigscreen
-                }
-                Rectangle {
-                    z: -1
-                    visible: client.bigscreen
-                    anchors.fill: parent
-                    radius: 9 * ui.scale
-                    color: row.activeFocus ? ui.subtle : "transparent"
-                    border.color: row.activeFocus ? ui.fg : "transparent"
-                    border.width: Math.ceil(2 * ui.scale)
-                }
                 contentItem: ColumnLayout {
                     spacing: 2
                     RowLayout {
@@ -162,7 +173,7 @@ Item {
         AdaptiveButton {
             id: back
             objectName: "pluginSettingsBack"
-            visible: page.inside
+            visible: page.inside && !sheet.tvPage
             title: qsTr("All settings")
             glyph: "go-previous"
             onTriggered: page.show("")
@@ -224,12 +235,10 @@ Item {
                         if (value === "version" && !client.bigscreen) line.forceActiveFocus(Qt.TabFocusReason)
                     }
                 }
-                TextField {
+                EntryField {
                     id: line
                     objectName: "pluginText-" + field.key
                     visible: ["text", "number"].includes(field.type) || (field.type === "minimum" && minimum.value === "version")
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
                     Accessible.name: field.modelData.name
                     text: ["bool", "dropdown", "longtext"].includes(field.type) || field.modelData.value === "latest"
                           ? "" : String(field.modelData.value).trim()
@@ -257,18 +266,12 @@ Item {
                         field.removing = remove
                     }
                 }
-                TextArea {
+                EntryArea {
                     objectName: "pluginArea-" + field.key
-                    Kirigami.SpellCheck.enabled: false
                     visible: field.type === "longtext"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.minimumHeight: 80 * ui.scale
                     Accessible.name: field.modelData.name
                     placeholderText: ui.plain(field.modelData.placeholder)
                     text: field.type === "longtext" ? field.modelData.value : ""
-                    wrapMode: TextEdit.Wrap
-                    textFormat: TextEdit.PlainText
                     onTextChanged: if (field.type === "longtext") field.edit(text)
                 }
                 AdaptiveButton {

@@ -1,9 +1,7 @@
 import QtQuick
-import QtQuick.Controls
 
-ComboBox {
+EntryChoice {
     id: choice
-    wheelEnabled: false
     required property var field
     readonly property string source: field.data_source || ""
     readonly property string hint: ui.plain(field.placeholder || field.name || qsTr("Choose an option"))

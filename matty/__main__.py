@@ -233,6 +233,7 @@ def _window(
     from time import monotonic
 
     from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QThreadPool, QTimer, QUrl
+    from PySide6.QtGui import QKeyEvent
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
@@ -574,10 +575,25 @@ def _window(
             if item and item.objectName() == "composer":
                 if key == Qt.Key_Select or (enter and not item.property("length")):
                     return True
+            # The number keys write here. OK goes on from the field then, and the
+            # keyboard stays behind its own button and Menu, as in chat.
+            if (
+                key == Qt.Key_Select
+                and item
+                and win.property("padWrites")
+                and not (item.property("nativeKeys") or item.property("handlesDpad"))
+            ):
+                if not event.isAutoRepeat():
+                    done = QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier)
+                    QCoreApplication.sendEvent(win, done)
+                return True
             if (
                 item
                 and item.property("cursorPosition") is not None
-                and (key in (Qt.Key_Select, Qt.Key_Menu) or (enter and not item.property("length")))
+                and (
+                    key in (Qt.Key_Select, Qt.Key_Menu)
+                    or (enter and not item.property("length") and not win.property("padWrites"))
+                )
                 and not (
                     item.property("nativeKeys") or item.property("handlesDpad") or item.property("readOnly")
                 )
@@ -622,6 +638,8 @@ def _window(
                 Qt.Key_Right: "tvRight",
             }[key]
             dest = item.property(prop)
+            if not dest and win.tvStep(int(key)):
+                return True
             if not dest:
                 dest = item.nextItemInFocusChain(key in (Qt.Key_Down, Qt.Key_Right))
             if dest:

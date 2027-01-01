@@ -9,7 +9,7 @@ Dialog {
     property int preferred: 480
     // Keep wrapping independent of scrollbar visibility. Otherwise a taller
     // form can make its own width oscillate during Qt's layout pass.
-    readonly property real bodyWidth: bare ? availableWidth : Math.max(0, availableWidth - (flush ? 2*edge : Math.ceil(20 * ui.scale)))
+    readonly property real bodyWidth: tvPage ? Math.max(0, availableWidth - Math.round(14*u)) : bare ? availableWidth : Math.max(0, availableWidth - (flush ? 2*edge : Math.ceil(20 * ui.scale)))
     // No title bar, the content from edge to edge, and on the desktop no
     // button at the foot: the sheet brings a way to close of its own there.
     property bool bare: false
@@ -35,7 +35,7 @@ Dialog {
     // Where a remote or the arrow keys come from to the buttons, and go back to. Past the buttons is nothing.
     property Item above: null
     // The button that they come to: the way on, or the way out while there is none.
-    readonly property Item ahead: submit.visible && submit.enabled ? submit.item : crossed ? cross : dismiss.item
+    readonly property Item ahead: tvPage ? pageSubmit ?? pageTop.item?.closeButton.item ?? null : submit.visible && submit.enabled ? submit.item : crossed ? cross : dismiss.item
     // A sheet with its own remote navigation can include the footer in
     // that navigation. Other forms keep their default close/cancel button.
     property Item initialFocus: null
@@ -43,29 +43,60 @@ Dialog {
     property int arrival: (bare || crossed) && !client.bigscreen ? Qt.PopupFocusReason : Qt.TabFocusReason
     property Component tvClose: null
     readonly property Item tvCloseButton: customClose.item
+    // A form or a list. On a television it fills the screen, as Settings does, where a question
+    // stays a card. What it does stands at the left, the rest in wide rows beside that.
+    property bool page: false
+    readonly property bool tvPage: page && client.bigscreen
+    // For one that needs the whole width. Its button is at the top then.
+    property bool wide: false
+    property string glyph: ""
+    // Under the title, and what stands over it in place of the server.
+    property string under: ""
+    property string over: client.signedIn ? ui.serverName : ""
+    property string submitGlyph: "checkmark"
+    readonly property real u: ui.scale
+    readonly property bool sided: tvPage && (!!primary || keepsSide) && !wide
+    // It has nothing to save yet, and its rows must not move once it has.
+    property bool keepsSide: false
+    // More rows below the button that saves.
+    property alias asides: more.data
+    // Back leads from a part of the page to the rest of it, and only from there out of it.
+    property string backTo: ""
+    signal backed()
+    readonly property real sideWidth: Math.min(270*u, width*.3)
+    readonly property real pageEdge: Math.min(ui.tvSafe, ui.height*.056)
+    // Where the remote was last among the rows. Right leads back there from the side.
+    property Item lastRow: null
+    readonly property alias rows: body
     signal submitted()
     parent: Overlay.overlay
     // Plasma's dialog centers itself on half a pixel, which takes the edge off the buttons in it.
     anchors.centerIn: null
     x: Math.round(((parent?.width || 0) - width) / 2)
     y: Math.round(((parent?.height || 0) - height) / 2)
-    width: Math.min((client.bigscreen ? Math.max(600,preferred) : preferred) * ui.scale, (parent?.width || 1000) - 30)
-    height: Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
+    width: tvPage ? parent?.width || 1000 : Math.min((client.bigscreen ? Math.max(600,preferred) : preferred) * ui.scale, (parent?.width || 1000) - 30)
+    height: tvPage ? parent?.height || 800 : Math.min(implicitHeight, (parent?.height || 800) - 40 * ui.scale)
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
     padding: bare ? 0 : edge
-    leftPadding: flush ? 0 : padding
-    rightPadding: leftPadding
+    leftPadding: tvPage ? pageEdge + (sided ? sideWidth + 30*u : 0) : flush ? 0 : padding
+    rightPadding: tvPage ? pageEdge : leftPadding
+    topPadding: tvPage ? 18*u : padding
+    bottomPadding: tvPage ? 16*u : padding
     modal: true
     focus: true
     // A press beside it while the desktop's file dialog is open only brings Matty forward.
-    closePolicy: busy ? Popup.NoAutoClose : casual && !client.bigscreen && !client.choosing
+    closePolicy: busy || tvPage && backTo ? Popup.NoAutoClose : casual && !client.bigscreen && !client.choosing
                                             ? Popup.CloseOnEscape | Popup.CloseOnPressOutside : Popup.CloseOnEscape
     // It would remember this button from the last time. A second quick OK would press it again,
     // before anybody could read what is asked now.
-    onAboutToShow: submit.focus = false
+    onAboutToShow: {
+        submit.focus = false
+        lastRow = null
+    }
     onOpened: {
         view.contentItem.contentY = 0
-        if (initialFocus?.visible && initialFocus.enabled) {
+        if (tvPage) toPage()
+        else if (initialFocus?.visible && initialFocus.enabled) {
             initialFocus.forceActiveFocus(arrival)
             // It can have had the focus again before this, and then nothing would bring it into view.
             reveal(initialFocus)
@@ -79,43 +110,202 @@ Dialog {
             if (p !== body) continue
             const y = item.mapToItem(body, 0, 0).y
             const top = view.contentItem.contentY
-            const bottom = y + item.height + 6
-            if (y < top) view.contentItem.contentY = Math.max(0, y - 6)
+            const bottom = y + item.height + (tvPage ? 14*u : 6)
+            // On a television with the words over it, and the first one with all that is above it.
+            const over = tvPage ? 44*u : 6
+            if (tvPage && item === arrows.controls(body)[0]) view.contentItem.contentY = 0
+            else if (y < top + (tvPage ? over : 0)) view.contentItem.contentY = Math.max(0, y - over)
             else if (bottom > top + view.height)
                 view.contentItem.contentY = Math.min(Math.max(0, view.contentHeight - view.height), bottom - view.height)
             return
         }
     }
+    // What the controls leave over: the arrows, OK for what does not take it itself, and OK in a
+    // field, which goes on to what is below.
+    function takeKey(event) {
+        if (!tvPage) return event.accepted = false
+        if (backTo && !busy && [Qt.Key_Escape, Qt.Key_Back].includes(event.key)) {
+            event.accepted = true
+            if (!event.isAutoRepeat) backed()
+            return
+        }
+        const done = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key), at = ui.activeFocusItem
+        if (!done && ![Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) return event.accepted = false
+        event.accepted = true
+        if (!done) tvStep(event.key)
+        else if (event.isAutoRepeat) return
+        else if (at?.cursorPosition !== undefined) tvStep(Qt.Key_Down)
+        else if (at?.click) at.click()
+    }
+    // Where the remote goes when this opens, and when what had the focus is gone.
+    function toPage() {
+        if (!tvPage || !opened || !activeFocus) return
+        const all = arrows.controls(body)
+        // A field would bring Plasma's keyboard along, unless the number keys write in it.
+        const first = item => item?.visible && item.enabled && holds(body, item) &&
+                              (item.cursorPosition === undefined || ui.remoteDigits) ? item : null
+        const to = (lastRow && all.includes(lastRow) ? lastRow : null) ?? first(initialFocus) ?? first(all[0]) ??
+                   (pageSubmit?.enabled ? pageSubmit : null) ?? pageTop.item?.closeButton.item
+        to?.forceActiveFocus(Qt.TabFocusReason)
+        if (to) reveal(to)
+    }
+    function holds(area, item) {
+        while (item && item !== area) item = item.parent
+        return !!item
+    }
+    // The arrow keys of a remote, by where things are on the page. Main.qml asks for it.
+    function tvStep(key) {
+        if (!tvPage || !opened) return false
+        const at = ui.activeFocusItem?.host ?? ui.activeFocusItem, flick = view.contentItem
+        const close = pageTop.item?.closeButton.item ?? null, save = pageSubmit?.enabled ? pageSubmit : null
+        const first = wide ? null : arrows.controls(side)[0] ?? null
+        const go = item => { item?.forceActiveFocus(Qt.TabFocusReason); return true }
+        const all = arrows.controls(body)
+        const inside = lastRow && all.includes(lastRow) ? lastRow : all[0]
+        if (holds(pageTop.item, at)) {
+            const row = [save && wide ? save : null, close].filter(Boolean), i = row.indexOf(at)
+            if (key === Qt.Key_Down) return go(inside ?? first)
+            if (key === Qt.Key_Left) return go(row[i - 1] ?? (wide ? null : first ?? inside))
+            if (key === Qt.Key_Right) return go(row[i + 1])
+            return true
+        }
+        if (holds(side, at)) {
+            const column = arrows.controls(side), i = column.indexOf(at)
+            if (key === Qt.Key_Up) return go(column[i - 1] ?? close)
+            return go(key === Qt.Key_Down ? column[i + 1] : key === Qt.Key_Right ? inside : null)
+        }
+        if (!holds(body, at)) { toPage(); return true }
+        const next = arrows.neighbour(at, key), last = Math.max(0, flick.contentHeight - flick.height)
+        if (key === Qt.Key_Left || key === Qt.Key_Right) return go(next ?? (key === Qt.Key_Left ? first : null))
+        // Words without anything to select go by a part of the screen at a time.
+        const down = key === Qt.Key_Down, leap = flick.height*.7
+        const y = next ? next.mapToItem(body, 0, 0).y - flick.contentY : 0
+        if (down ? next ? y > flick.height + leap : flick.contentY < last - 1 : next ? y + next.height < -leap : flick.contentY > 1) {
+            flick.contentY = Math.max(0, Math.min(last, flick.contentY + (down ? leap : -leap)))
+            return true
+        }
+        return go(next ?? (down ? first : close))
+    }
+    FormKeys { id: arrows; area: body; enclosed: true }
+    // What has the focus can go while something is saved or read.
+    onBusyChanged: if (tvPage && opened && !busy) Qt.callLater(focusAgain)
+    function focusAgain() {
+        const at = ui.activeFocusItem
+        if (opened && activeFocus && !(at?.activeFocusOnTab || at?.host)) toPage()
+    }
+    Binding { target: sheet; property: "margins"; value: 0; when: sheet.tvPage }
+    Binding { target: sheet; property: "enter"; value: null; when: sheet.tvPage }
+    Binding { target: sheet; property: "exit"; value: null; when: sheet.tvPage }
     background: Rectangle {
         color: ui.bg
         border.color: ui.line
-        radius: (sheet.bare ? 16 : 12) * ui.scale
+        border.width: sheet.tvPage ? 0 : 1
+        radius: sheet.tvPage ? 0 : (sheet.bare ? 16 : 12) * ui.scale
         topLeftRadius: sheet.squareTop ? 0 : radius
         topRightRadius: topLeftRadius
     }
-    header: RowLayout {
+    header: ColumnLayout {
         visible: !sheet.bare
         spacing: 0
-        Label {
+        Loader {
+            id: pageTop
+            active: sheet.tvPage
+            visible: active
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            color: ui.fg
-            text: sheet.title
-            textFormat: Text.PlainText
-            font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
-            topPadding: sheet.edge
-            leftPadding: sheet.edge
-            rightPadding: sheet.edge
+            Layout.leftMargin: sheet.pageEdge
+            Layout.rightMargin: sheet.pageEdge
+            Layout.topMargin: sheet.pageEdge
+            sourceComponent: PageTop {
+                function tvStep(key) { return sheet.tvStep(key) }
+                Keys.onPressed: event => sheet.takeKey(event)
+                title: sheet.title
+                over: sheet.over
+                about: sheet.under
+                glyph: sheet.glyph
+                busy: sheet.busy
+                leave: sheet.primary ? qsTr("Cancel") : qsTr("Close")
+                onDismissed: sheet.reject()
+                TvRow {
+                    id: topSubmit
+                    objectName: "pageSubmit"
+                    visible: sheet.wide && !!sheet.primary
+                    enabled: !sheet.busy && sheet.canSubmit
+                    leading: true
+                    glyph: sheet.submitGlyph
+                    text: sheet.primary
+                    onClicked: sheet.submitted()
+                }
+                readonly property Item submitButton: topSubmit
+            }
         }
-        SheetCross { id: cross; objectName: "sheetCross"; visible: sheet.crossed; enabled: !sheet.busy; onClicked: sheet.reject() }
+        RowLayout {
+            visible: !sheet.tvPage
+            spacing: 0
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                color: ui.fg
+                text: sheet.title
+                textFormat: Text.PlainText
+                font.pixelSize: Math.round((client.bigscreen ? 24 : 19) * ui.scale)
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                topPadding: sheet.edge
+                leftPadding: sheet.edge
+                rightPadding: sheet.edge
+            }
+            SheetCross { id: cross; objectName: "sheetCross"; visible: sheet.crossed; enabled: !sheet.busy; onClicked: sheet.reject() }
+        }
     }
+    // What the page does, at its left.
+    ColumnLayout {
+        id: side
+        parent: view.parent
+        visible: sheet.sided
+        x: sheet.pageEdge
+        y: view.y
+        width: sheet.sideWidth
+        height: view.height
+        spacing: 14*sheet.u
+        function tvStep(key) { return sheet.tvStep(key) }
+        Keys.onPressed: event => sheet.takeKey(event)
+        Loader {
+            id: sideSubmit
+            active: sheet.sided && !!sheet.primary
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: TvRow {
+                objectName: "pageSubmit"
+                enabled: !sheet.busy && sheet.canSubmit
+                leading: true
+                glyph: sheet.submitGlyph
+                text: sheet.primary
+                Accessible.description: sheet.hint
+                onClicked: sheet.submitted()
+            }
+        }
+        ColumnLayout {
+            id: more
+            visible: visibleChildren.length > 0
+            spacing: 8*sheet.u
+        }
+        ExtraText {
+            objectName: "pageHint"
+            visible: !!text
+            text: sheet.sided ? sheet.hint : ""
+            color: ui.muted
+            font.pixelSize: Math.round(15*sheet.u)
+        }
+        Item { Layout.fillHeight: true }
+    }
+    readonly property Item pageSubmit: !tvPage || !primary ? null : wide ? pageTop.item?.submitButton ?? null : sideSubmit.item
     contentItem: ScrollView {
         id: view
+        function tvStep(key) { return sheet.tvStep(key) }
+        Keys.onPressed: event => sheet.takeKey(event)
         clip: true
         contentWidth: availableWidth
-        Binding on rightPadding { value: 0; when: sheet.flush }
+        Binding on rightPadding { value: 0; when: sheet.flush || sheet.tvPage }
         contentHeight: body.implicitHeight
         implicitHeight: body.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -123,7 +313,7 @@ Dialog {
                                      ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
         // Keep the indicator of a television outside the scrolling content and focus chain.
-        readonly property bool narrowBar: customClose.active || sheet.flush && client.bigscreen
+        readonly property bool narrowBar: customClose.active || sheet.tvPage || sheet.flush && client.bigscreen
         Rectangle {
             parent: view
             visible: view.narrowBar && view.contentHeight > view.availableHeight + 1
@@ -160,22 +350,65 @@ Dialog {
         ColumnLayout {
             id: body
             spacing: Math.round(10 * ui.scale)
-            x: sheet.flush && !sheet.bare ? sheet.edge : 0
+            x: sheet.flush && !sheet.bare && !sheet.tvPage ? sheet.edge : 0
             width: sheet.bodyWidth
         }
         // Keep the keyboard and remote focus inside the visible part of a long form.
         Connections {
             target: sheet.parent?.Window.window ?? null
             function onActiveFocusItemChanged() {
-                if (target) sheet.reveal(target.activeFocusItem)
+                if (!target) return
+                const at = target.activeFocusItem
+                sheet.reveal(at)
+                if (sheet.tvPage && at && (at.activeFocusOnTab || at.arrows) && sheet.holds(body, at)) sheet.lastRow = at
             }
         }
     }
     footer: ColumnLayout {
         spacing: 8
+        // A refusal is beside what it is about, and not at the other end of the screen.
+        Rectangle {
+            objectName: "pageProblem"
+            readonly property color danger: ui.dark ? "#ff96ac" : "#b82448"
+            visible: sheet.tvPage && !!sheet.error
+            Layout.fillWidth: true
+            Layout.leftMargin: sheet.leftPadding
+            Layout.rightMargin: sheet.rightPadding
+            Layout.bottomMargin: 8*sheet.u
+            implicitHeight: reason.implicitHeight + 20*sheet.u
+            radius: 11*sheet.u
+            color: Qt.alpha(danger, .14)
+            border.color: Qt.alpha(danger, .5)
+            ExtraText {
+                id: reason
+                anchors { left: parent.left; right: parent.right; margins: 16*sheet.u; verticalCenter: parent.verticalCenter }
+                text: sheet.error
+                color: parent.danger
+                maximumLineCount: 3
+                elide: Text.ElideRight
+            }
+        }
+        ExtraText {
+            objectName: "pageNote"
+            visible: sheet.tvPage && !sheet.sided && !!text
+            Layout.leftMargin: sheet.leftPadding
+            Layout.rightMargin: sheet.rightPadding
+            Layout.bottomMargin: 8*sheet.u
+            text: sheet.hint
+            color: ui.muted
+        }
+        Loader {
+            active: sheet.tvPage
+            visible: active
+            Layout.fillWidth: true
+            Layout.leftMargin: sheet.pageEdge
+            Layout.rightMargin: sheet.pageEdge
+            Layout.bottomMargin: sheet.pageEdge
+            sourceComponent: PageFoot { leave: sheet.busy ? "" : sheet.backTo || (sheet.primary ? qsTr("Cancel") : qsTr("Close")) }
+        }
         ExtraText {
             objectName: "sheetNote"
-            visible: !!text
+            visible: !sheet.tvPage && !!text
             Layout.leftMargin: sheet.edge
             Layout.rightMargin: sheet.edge
             Layout.topMargin: sheet.bare ? 8 : 0
@@ -185,7 +418,7 @@ Dialog {
         }
         RowLayout {
             id: buttons
-            visible: !sheet.bare && !sheet.crossed || customClose.active || sheet.busy
+            visible: !sheet.tvPage && (!sheet.bare && !sheet.crossed || customClose.active || sheet.busy)
             Layout.fillWidth: true
             Layout.leftMargin: sheet.edge
             Layout.rightMargin: sheet.edge

@@ -136,13 +136,16 @@ Item {
         id: extensions
         objectName: "serverPlugins"
         title: qsTr("Server plugins")
+        page: true
+        glyph: "plugins"
         casual: true
         preferred: 500
         ExtraText {
             text: qsTr("Use slash commands, message actions and forms in chat. The Matty Plugin also has its own panel.")
             color: ui.muted
         }
-        Button {
+        PanelButton {
+            mediaAction: true
             visible: hub.isAdmin && !client.isDemo
             text: qsTr("Manage Matty Plugin")
             icon.name: "configure"
@@ -238,10 +241,7 @@ Item {
         }
     }
 
-    component ProfileButton: Button {
-        font.pixelSize: Math.round(14 * ui.scale)
-        height: client.bigscreen ? Math.max(implicitHeight, 34 * ui.scale) : implicitHeight
-    }
+    component ProfileButton: PanelButton { mediaAction: true }
     ProfileSheet {
         id: profileSheet
         owner: hub
@@ -288,25 +288,32 @@ Item {
     }
     ExtraSheet {
         id: editSheet
+        objectName: "editSheet"
         title: qsTr("Edit profile")
+        page: true
+        glyph: "document-edit"
         busy: !!hub.state.saving
         error: hub.state.profileError || ""
         primary: qsTr("Save")
         onSubmitted: extras.updateProfile({nickname: nick.text, first_name: first.text, last_name: last.text, position: bio.text})
         ExtraText { text: qsTr("Display name") }
-        TextField { id: nick; Layout.fillWidth: true; placeholderText: qsTr("Nickname"); maximumLength: 64 }
+        EntryField { id: nick; objectName: "profileNickname"; placeholderText: qsTr("Nickname"); maximumLength: 64 }
         RowLayout {
             Layout.fillWidth: true
-            TextField { id: first; Layout.fillWidth: true; Layout.minimumWidth: 0; placeholderText: qsTr("First name"); maximumLength: 64 }
-            TextField { id: last; Layout.fillWidth: true; Layout.minimumWidth: 0; placeholderText: qsTr("Last name"); maximumLength: 64 }
+            spacing: (client.bigscreen ? 10 : 5) * ui.scale
+            EntryField { id: first; objectName: "profileFirstName"; placeholderText: qsTr("First name"); maximumLength: 64 }
+            EntryField { id: last; objectName: "profileLastName"; placeholderText: qsTr("Last name"); maximumLength: 64 }
         }
         ExtraText { text: qsTr("About me") }
-        TextField { id: bio; Layout.fillWidth: true; placeholderText: qsTr("A short introduction"); maximumLength: 128 }
+        EntryField { id: bio; objectName: "profileAbout"; prose: true; placeholderText: qsTr("A short introduction"); maximumLength: 128 }
     }
     ExtraSheet {
         id: statusSheet
         objectName: "statusSheet"
         title: qsTr("Custom status")
+        page: true
+        glyph: "smiley-add"
+        initialFocus: client.bigscreen ? activityText : null
         busy: !!hub.state.saving
         error: hub.state.profileError || ""
         primary: qsTr("Save")
@@ -314,7 +321,7 @@ Item {
         onSubmitted: extras.setStatus(emoji.text, activityText.text, hub.durations[expire.currentIndex])
         Flow {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: (client.bigscreen ? 8 : 6) * ui.scale
             Repeater {
                 model: [["calendar", qsTr("In a meeting"), 1], ["hamburger", qsTr("Out for lunch"), 0],
                         ["video_game", qsTr("Gaming"), 2], ["movie_camera", qsTr("Streaming"), 2],
@@ -333,10 +340,9 @@ Item {
         ExtraText { text: qsTr("Emoji name") }
         RowLayout {
             Layout.fillWidth: true
-            TextField {
+            EntryField {
                 id: emoji
                 objectName: "statusEmojiName"
-                Layout.fillWidth: true; Layout.minimumWidth: 0
                 placeholderText: "speech_balloon"; maximumLength: 64
             }
             ProfileButton {
@@ -348,26 +354,14 @@ Item {
             }
         }
         ExtraText { text: qsTr("Status") }
-        TextField { id: activityText; Layout.fillWidth: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
+        EntryField { id: activityText; objectName: "statusText"; prose: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
         ExtraText { text: qsTr("Clear after") }
-        ComboBox {
+        EntryChoice {
             id: expire
             objectName: "statusExpiry"
-            visible: !client.bigscreen
-            wheelEnabled: false
-            Layout.fillWidth: true
-            model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
-        }
-        AdaptiveButton {
-            // A remote cannot open a list. OK steps through the few choices.
-            objectName: "statusExpiryNext"
-            visible: client.bigscreen
-            Layout.fillWidth: true
-            title: expire.currentText
-            about: qsTr("Clear after")
-            glyph: "view-refresh"
+            Accessible.name: qsTr("Clear after")
             enabled: !statusSheet.busy
-            onTriggered: expire.currentIndex = (expire.currentIndex + 1) % expire.count
+            model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
         }
         ProfileButton {
             visible: !!(hub.state.custom.text || hub.state.custom.emoji)

@@ -10,6 +10,8 @@ Item {
     property Item below: null
     // Nothing is above the first of them. The order would lead round to the last button of the sheet.
     property bool topmost: false
+    // Nothing is beyond either end. Who asks knows where to go from there.
+    property bool enclosed: false
     // The form's columns on either side, for one that has them.
     property FormKeys leftward: null
     property FormKeys rightward: null
@@ -42,7 +44,7 @@ Item {
         const row = beyond.filter(x => beside(x, beyond[0])).sort(near)
         // The button that removes a row is at its side, and not on the way to the next.
         return (row.find(x => !x.item.aside) ?? row[0])?.item ?? (sign > 0 ? below : null) ??
-               (sign < 0 && topmost ? null : past(from, sign > 0))
+               (enclosed || sign < 0 && topmost ? null : past(from, sign > 0))
     }
     // What is at the height of a control in another column.
     function level(from) {
@@ -64,7 +66,10 @@ Item {
         if (event.key === Qt.Key_Select && from.click) {
             if (!event.isAutoRepeat) from.click()
         } else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) {
-            neighbour(from, event.key)?.forceActiveFocus(Qt.TabFocusReason)
+            const to = neighbour(from, event.key)
+            // On a page that fills the television, that page knows what is beyond.
+            if (!to && enclosed) return
+            to?.forceActiveFocus(Qt.TabFocusReason)
         } else return
         event.accepted = true
     }

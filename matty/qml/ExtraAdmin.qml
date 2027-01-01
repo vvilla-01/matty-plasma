@@ -79,7 +79,7 @@ Item {
 
     component Heading: ExtraText {
         Layout.topMargin: 4
-        font.pixelSize: Math.round(16 * ui.scale)
+        font.pixelSize: Math.round((client.bigscreen ? 20 : 16) * ui.scale)
         font.weight: Font.DemiBold
     }
     component RowButton: ItemDelegate {
@@ -100,12 +100,15 @@ Item {
     ExtraSheet {
         id: dashboard
         casual: true
+        page: true
+        glyph: "security-high"
         title: qsTr("Server admin")
         preferred: 560
         Heading { text: qsTr("Matty Plugin") }
         AdaptiveButton {
             id: settingsOpen
             objectName: "pluginSettingsOpen"
+            Layout.fillWidth: client.bigscreen
             title: qsTr("Plugin settings")
             glyph: "configure"
             enabled: !manager.info.installing
@@ -113,6 +116,7 @@ Item {
         }
         AdaptiveButton {
             objectName: "streamPeopleOpen"
+            Layout.fillWidth: client.bigscreen
             title: qsTr("Streams and bearer tokens")
             glyph: "document-share"
             visible: extras.streamPeople.people.length > 0
@@ -146,9 +150,10 @@ Item {
             visible: !!manager.update.enabled
             enabled: !manager.info.looking && !manager.info.installing
             spacing: 6
-            Button { text: qsTr("Check now"); icon.name: "view-refresh"; onClicked: extras.loadUpdate(true) }
-            Button { text: qsTr("Release notes"); visible: !!manager.update.link; onClicked: client.openLink(manager.update.link) }
-            Button {
+            PanelButton { mediaAction: true; text: qsTr("Check now"); icon.name: "view-refresh"; onClicked: extras.loadUpdate(true) }
+            PanelButton { mediaAction: true; text: qsTr("Release notes"); visible: !!manager.update.link; onClicked: client.openLink(manager.update.link) }
+            PanelButton {
+                mediaAction: true
                 visible: !!manager.update.ready
                 text: qsTr("Install")
                 icon.name: "system-software-update"
@@ -162,9 +167,9 @@ Item {
         }
         Kirigami.Separator { Layout.fillWidth: true }
         Heading { text: qsTr("People") }
-        TextField {
+        EntryField {
             id: query
-            Layout.fillWidth: true
+            objectName: "adminQuery"
             placeholderText: qsTr("Name, username or email")
             onTextEdited: searchDelay.restart()
             onAccepted: { searchDelay.stop(); extras.findPeople(text) }
@@ -264,10 +269,8 @@ Item {
                 Heading { text: qsTr("Set password") }
                 RowLayout {
                     Layout.fillWidth: true
-                    TextField {
+                    EntryField {
                         id: password
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
                         echoMode: reveal.checked ? TextInput.Normal : TextInput.Password
                         placeholderText: qsTr("New password")
                         maximumLength: 72
