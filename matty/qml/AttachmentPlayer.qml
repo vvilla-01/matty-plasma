@@ -50,12 +50,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             C.Label {
+                objectName: "attachmentTitle"
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 font.bold: true
                 font.pixelSize: 15*bar.u
                 textFormat: Text.PlainText
-                text: client.accountName(bar.viewer.ownerSite)+" · "+(bar.viewer.current.name || qsTr("Attachment"))
+                text: client.accountName(bar.viewer.ownerSite)+" · "+qsTr("Video")
             }
             C.Label {
                 Layout.fillWidth: true

@@ -437,15 +437,12 @@ C.Popup {
     }
     component PageLabel: C.Label {
         required property int page
-        width: Math.min(implicitWidth, gallery.width*.7)
         anchors.horizontalCenter: parent.horizontalCenter
         padding: 10*gallery.u
         font.pixelSize: 16*gallery.u
         color: "white"
         textFormat: Text.PlainText
-        text: visible ? qsTr("%1 of %2 · %3").arg(page+1).arg(gallery.files.length)
-                        .arg(gallery.files[page]?.name || "") : ""
-        elide: Text.ElideMiddle
+        text: visible ? qsTr("%1 of %2").arg(page+1).arg(gallery.files.length) : ""
         background: Rectangle { radius: 8*gallery.u; color: "#e0080a0e" }
     }
     contentItem: Item {
@@ -633,17 +630,13 @@ C.Popup {
                     font.pixelSize: 14*gallery.u
                     color: "#b9c9de"
                 }
-                C.Label {
+                Item {
                     Layout.fillWidth: true
-                    objectName: "galleryName"
-                    // On a television nobody needs it. A screen reader still says it.
-                    text: client.bigscreen ? "" : gallery.current.name || ""
-                    Accessible.name: gallery.current.name || ""
-                    textFormat: Text.PlainText
-                    font.pixelSize: 16*gallery.u
-                    font.weight: Font.DemiBold
-                    color: "white"
-                    elide: Text.ElideMiddle
+                    Layout.fillHeight: true
+                    objectName: "galleryKind"
+                    // The name of the file is not shown or read out. This is for screen readers.
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: gallery.movie ? qsTr("Video") : qsTr("Picture")
                 }
                 Control { id: save; visible: gallery.ownWorkspace && !!gallery.current.id; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
                 Control {
@@ -740,7 +733,7 @@ C.Popup {
                         height: width
                         Accessible.role: Accessible.PageTab
                         Accessible.selected: current
-                        Accessible.name: gallery.files[page]?.name || ""
+                        Accessible.name: qsTr("Attachment %1 of %2").arg(page+1).arg(gallery.files.length)
                         Accessible.onPressAction: pager.selectPage(page)
                         HoverHandler { id: mouse; cursorShape: Qt.PointingHandCursor }
                         TapHandler {

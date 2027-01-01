@@ -365,6 +365,7 @@ def run(*_):
             assert qml(
                 "chat.viewer.files.length===1 && !chat.viewer.ownWorkspace && attachmentPlayback.visible"
             )
+            assert window.findChild(QObject, "attachmentTitle").property("text").endswith(" · Video")
             assert qml("chat.viewer.audio.muted && !chat.viewer.protectOutput()")
             wait(lambda: qml("chat.viewer.audio.volume < 0.75"))
             client.setting("normalizeMedia", False)
