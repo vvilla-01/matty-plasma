@@ -1082,7 +1082,18 @@ FocusScope {
                         onClicked: keyboard.typeIn(compose)
                     }
                     ChatButton { id: emotes; objectName: "chat-emotes"; glyph: "smiley-add"; tip: qsTr("Emoji and GIFs (Ctrl+E)"); onClicked: expressions.forMessage(emotes) }
-                    ChatButton { id: sendButton; objectName: "chat-sendButton"; glyph: "mail-send"; tip: qsTr("Send"); selected: true; enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0); opacity: enabled ? 1 : .55; onClicked: chat.submit() }
+                    ChatButton {
+                        id: sendButton
+                        objectName: "chat-sendButton"
+                        glyph: "mail-send"
+                        tip: qsTr("Send")
+                        selected: true
+                        enabled: !client.composerBusy && (!!compose.text.trim() || client.attachments.length>0)
+                        opacity: enabled ? 1 : .55
+                        // A click leaves the cursor in the text, for the next message.
+                        focusPolicy: chat.tv ? Qt.StrongFocus : Qt.TabFocus
+                        onClicked: chat.submit()
+                    }
                 }
                 DropArea {
                     anchors.fill: parent
@@ -1353,9 +1364,10 @@ FocusScope {
     ExpressionPicker {
         id: expressions
         objectName: "chatExpressions"
+        messageBar: editorBox
         sendImmediately: !chat.editing && !client.composerBusy && client.settings.sendGifsImmediately
         onInsert: value=>chat.append(value,quick)
-        onQuickClosed: if (client.signedIn && chat.visible && client.channelId) compose.forceActiveFocus()
+        onBackToMessage: if (client.signedIn && chat.visible && client.channelId) compose.forceActiveFocus()
     }
     Shortcut {
         sequence: "Ctrl+E"
