@@ -12,8 +12,13 @@ C.Dialog {
     // Over the stream itself it stands at the side, and goes by itself like the player's own controls.
     property bool beside: false
     property real below: 0
-    // What to do once it is closed, unless something else was opened from it.
+    // Where the remote goes once it is closed.
     property var after: null
+    // A profile was opened from here and may still be in front of it.
+    property bool led: false
+    // Nobody is left to show. It only closes once nothing is in front of it any more, or the remote
+    // would go to the page behind both.
+    property bool gone: false
     property var audience: ({})
     property var people: []
     property string stream
@@ -27,18 +32,15 @@ C.Dialog {
         beside = under > 0
         after = then
         people = []
+        led = gone = false
         follow()
         if (!people.length) return
         roster.currentIndex = 0
         open()
     }
-    function leave() {
-        after = null
-        close()
-    }
     function follow() {
         const now = plugin.audience(handle), at = roster.currentItem?.person.id
-        if (!now.people.length) { close(); return }
+        gone = !now.people.length
         audience = now
         stream = plugin.streams.find(s => s.handle === handle)?.title || ""
         // The rows are only made anew when they are others. The remote stays with whom it is on.
@@ -48,6 +50,10 @@ C.Dialog {
         const same = people.findIndex(person => person.id === at)
         roster.currentIndex = same < 0 ? Math.max(0, Math.min(index, people.length - 1)) : same
         roster.positionViewAtIndex(roster.currentIndex, ListView.Contain)
+    }
+    onGoneChanged: if (gone) settle()
+    function settle() {
+        if (gone && (roster.activeFocus || !led && !ui.active)) close()
     }
 
     parent: C.Overlay.overlay
@@ -63,10 +69,15 @@ C.Dialog {
     dim: !beside
     focus: true
     closePolicy: C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
-    onOpened: roster.forceActiveFocus(Qt.TabFocusReason)
+    // Somebody quick has opened a profile before this list is done appearing.
+    onOpened: if (!led) roster.forceActiveFocus(Qt.TabFocusReason)
     onClosed: {
         const then = after
         after = null
+        // Who watched is not kept.
+        handle = stream = ""
+        people = []
+        audience = ({})
         if (then && !ui.quitting) then()
     }
     Connections {
@@ -118,10 +129,15 @@ C.Dialog {
     contentItem: ListView {
         id: roster
         objectName: "watcherRows"
+        focus: true
         readonly property bool nativeKeys: true
         implicitHeight: contentHeight
         clip: true
         model: list.people
+        onActiveFocusChanged: if (activeFocus) {
+            list.led = false
+            if (list.gone) Qt.callLater(list.settle)
+        }
         boundsBehavior: Flickable.StopAtBounds
         highlightMoveDuration: 120
         WheelScroll { view: roster }
@@ -144,7 +160,7 @@ C.Dialog {
             }
         }
         Keys.onPressed: event => {
-            idle.restart()
+            if (idle.running) idle.restart()
             switch (event.key) {
             case Qt.Key_Select:
             case Qt.Key_Return:
@@ -177,7 +193,9 @@ C.Dialog {
             readonly property color ink: lit ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
             objectName: "watcher-" + person.id
             function openProfile() {
-                ui.profile(client.memberRows().find(user => user.id === person.id) || {id: person.id, nickname: person.name})
+                const user = client.known(person.id)
+                list.led = true
+                ui.profile(user.id ? user : {id: person.id, nickname: person.name})
             }
             width: roster.width - (roster.longer ? Math.round(10*list.u) : 0)
             height: Math.round(58*list.u)
@@ -188,6 +206,7 @@ C.Dialog {
             Accessible.onPressAction: openProfile()
             HoverHandler { id: pointer }
             TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: {
                     roster.currentIndex = row.index
                     row.openProfile()

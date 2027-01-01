@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from on_screen import OnScreen
+from on_screen import FIND, OnScreen
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QVideoFrame
@@ -52,7 +52,7 @@ class Counting(unittest.TestCase):
     def test_without_names_it_is_the_number_of_players(self):
         for stream in ({"viewers": 5}, {"viewers": 5, "watchers": [], "others": 5}):
             told = audience(stream, "leo")
-            self.assertEqual(told, {"count": 5, "people": [], "more": 0, "lines": []})
+            self.assertEqual(told, {"count": 5, "people": [], "more": 0, "lines": [], "rest": ""})
 
     def test_nobody(self):
         self.assertEqual(audience({})["count"], 0)
@@ -79,7 +79,10 @@ class Counting(unittest.TestCase):
             ),
         ):
             with self.subTest(lines[0]):
-                self.assertEqual(audience(stream, "leo")["lines"], lines)
+                told = audience(stream, "leo")
+                self.assertEqual(told["lines"], lines)
+                self.assertTrue(lines[-1].endswith(told["rest"]))
+                self.assertEqual(bool(told["rest"]), "more" in lines[-1])
 
     def test_a_strange_answer_is_no_trouble(self):
         for strange in (None, "x", 4, True, [None, 3, "x", {}, {"userId": "a"}, {"userId": 3, "who": "A"}]):
@@ -153,6 +156,23 @@ class ByRemote(OnScreen, unittest.TestCase):
     def gone(self):
         self.settle(lambda: not self.qml("extraUI.watchersOpen"))
 
+    def open_profile(self):
+        """From the list, of the second one in it."""
+        self.press(OK, at="watcher-leo")
+        self.press(DOWN, at="watcher-finn")
+        self.press(OK)
+        self.settle(lambda: self.focus().startswith("profile"))
+
+    def still_on_the_profile(self):
+        QTest.qWait(400)
+        self.assertTrue(self.focus().startswith("profile"), self.focus())
+
+    def faces(self, name):
+        """How many are made, seen or not."""
+        button = self.qml(FIND.replace("&& item.visible", "") % name)
+        faces = button.findChild(QObject, "watcherFaces") if button else None
+        return sum(child.property("person") is not None for child in faces.childItems()) if faces else 0
+
     def test_from_a_card_to_everybody_to_a_profile_and_back(self):
         def check():
             self.open_panel()
@@ -203,6 +223,167 @@ class ByRemote(OnScreen, unittest.TestCase):
             self.streams(dict(self.mara, watchers=None, others=None, viewers=6))
             self.gone()
             self.on("pluginTab0")
+
+        self.run_in("Bigscreen", check)
+
+    def test_two_answers_at_once(self):
+        def check():
+            self.open_panel()
+            self.press(RIGHT, at="streamWatchers0")
+            for viewers in (6, 7):
+                rows = [dict(self.mara, viewers=viewers), dict(self.sofia)]
+                self.plugin._update(dict(self.plugin._snapshot, streams=rows))
+            QTest.qWait(80)
+            self.on("streamWatchers0")
+            self.press(LEFT, at="pluginCard0")
+            self.watching("noah", "leo")
+            self.on("pluginCard0")
+
+        self.run_in("Bigscreen", check)
+
+    def test_a_profile_from_the_list_keeps_the_remote(self):
+        def check():
+            self.open_panel()
+            self.press(RIGHT, at="streamWatchers0")
+            idle = self.win.findChild(QObject, "watcherListIdle")
+            idle.setProperty("interval", 200)
+            self.open_profile()
+            self.still_on_the_profile()
+            self.press(BACK, at="watcher-finn")
+            self.press(UP, at="watcher-leo")
+            QTest.qWait(400)
+            self.on("watcher-leo")
+            idle.setProperty("interval", 15000)
+            self.press(BACK, at="streamWatchers0")
+            # Nobody is named any more.
+            self.open_profile()
+            self.watching(viewers=4)
+            self.still_on_the_profile()
+            self.press(BACK)
+            self.gone()
+            self.on("pluginCard0")
+            # The stream ends.
+            self.watching("finn", "leo")
+            self.press(RIGHT, at="streamWatchers0")
+            self.open_profile()
+            self.streams(self.sofia)
+            self.still_on_the_profile()
+            self.press(BACK)
+            self.gone()
+            self.on("pluginTab0")
+
+        self.run_in("Bigscreen", check)
+
+    def test_a_stream_that_ends_behind_a_profile(self):
+        def check():
+            self.open_panel()
+            self.play()
+            self.press(LEFT, at="playbackMute")
+            self.press(LEFT, at="playbackWatchers")
+            self.assertTrue(self.qml("burnIn.busy"))
+            self.open_profile()
+            self.assertFalse(
+                self.qml("burnIn.busy"), "What stands still over a stream is dimmed like a page"
+            )
+            self.streams(self.sofia)
+            self.plugin.player.stop()
+            self.settle(lambda: not self.qml("playback.expanded"))
+            self.still_on_the_profile()
+            self.press(BACK)
+            self.gone()
+            self.on("pluginTab0")
+
+        self.run_in("Bigscreen", check)
+
+    def test_the_page_changes_under_the_list(self):
+        def check():
+            self.open_panel()
+            self.press(RIGHT, at="streamWatchers0")
+            self.press(OK, at="watcher-leo")
+            self.plugin.selectSection(1)
+            self.press(BACK)
+            self.gone()
+            self.on("pluginTab1")
+            self.press(LEFT, at="pluginTab0")
+            self.press(DOWN, at="pluginCard0")
+            self.press(RIGHT, at="streamWatchers0")
+            self.press(OK, at="watcher-leo")
+            self.qml("ui.openHome()")
+            self.press(BACK)
+            self.gone()
+            self.on("homeResume")
+
+        self.run_in("Bigscreen", check)
+
+    def test_from_the_bar_of_a_stream(self):
+        def check():
+            self.play()
+            self.press(BACK)
+            self.settle(lambda: not self.qml("playback.expanded"))
+            self.qml("playback.focusControls()")
+            self.until(LEFT, "playbackWatchers")
+            self.open_profile()
+            self.press(BACK, at="watcher-finn")
+            self.press(BACK, at="playbackWatchers")
+            self.press(OK, at="watcher-leo")
+            self.watching(viewers=4)
+            self.gone()
+            self.on("playbackMute")
+            # From here the way leads to the chat, although the TV home is open behind it.
+            self.assertTrue(self.qml("home.visible"))
+            self.watching("finn", "leo")
+            self.press(LEFT, at="playbackWatchers")
+            self.open_profile()
+            self.until(RIGHT, "profileMention")
+            self.press(OK)
+            QTest.qWait(400)
+            self.on("composer")
+            self.press(BACK)
+            self.assertTrue(self.qml("chat.visible && chat.activeFocus"))
+
+        self.run_in("Bigscreen", check)
+
+    def test_a_message_that_the_server_refuses(self):
+        def check():
+            self.open_panel()
+            self.play()
+            self.press(LEFT, at="playbackMute")
+            self.press(LEFT, at="playbackWatchers")
+            self.open_profile()
+            self.qml("extraUI.returnToChat()")  # All that Message does before the server has answered.
+            QTest.qWait(400)
+            self.on("pluginCard0")
+            self.assertFalse(self.qml("playback.expanded"))
+
+        self.run_in("Bigscreen", check)
+
+    def test_names_and_faces_are_only_there_while_they_show(self):
+        def check():
+            self.assertEqual(self.faces("streamWatchers0"), 0)
+            self.open_panel()
+            self.assertEqual(self.faces("streamWatchers0"), 3)
+            self.press(RIGHT, at="streamWatchers0")
+            self.press(OK, at="watcher-leo")
+            self.press(BACK, at="streamWatchers0")
+            self.gone()
+            roster = self.win.findChild(QObject, "watcherRows")
+            self.assertEqual(roster.property("count"), 0)
+            self.play()
+            self.assertEqual(self.faces("playbackWatchers"), 3)
+            self.assertEqual(self.faces("streamWatchers0"), 0, "The player is in front of them")
+            # Another server would be asked for these pictures, and learn who is watching.
+            self.qml("playback.awayFromOwner = true")
+            self.assertIsNone(self.find("playbackWatchers"))
+            self.assertEqual(self.faces("playbackWatchers"), 0)
+
+        self.run_in("Bigscreen", check)
+
+    def test_a_long_name_leaves_room_for_the_number(self):
+        def check():
+            with patch.dict(NAMES, finn="Maximiliane von Hohenstein-Wittelsbach zu Something"):
+                self.watching("finn", "noah", others=4)
+            self.play()
+            self.assertRegex(self.words("playbackWatchers"), "^Maxi.*… and 5 more$")
 
         self.run_in("Bigscreen", check)
 
@@ -260,15 +441,6 @@ class ByRemote(OnScreen, unittest.TestCase):
 
         self.run_in("Bigscreen", check)
 
-    def test_another_server_than_the_one_on_screen_names_nobody_in_the_player(self):
-        def check():
-            self.qml("chat.enter()")
-            self.play()
-            self.qml("playback.awayFromOwner = true")
-            self.assertIsNone(self.find("playbackWatchers"))
-
-        self.run_in("Bigscreen", check)
-
     def test_the_desktop_only_has_the_number(self):
         def check():
             self.qml("ui.showPlugin()")
@@ -279,6 +451,7 @@ class ByRemote(OnScreen, unittest.TestCase):
             QTest.qWait(80)
             self.assertIsNone(self.find("playbackWatchers"))
             self.assertNotIn("watching", self.words("playbackState"))
+            self.assertEqual(self.faces("streamWatchers0") + self.faces("playbackWatchers"), 0)
 
         self.run_in("Desktop", check)
 

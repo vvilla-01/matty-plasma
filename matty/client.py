@@ -3964,6 +3964,11 @@ class Client(QObject):
         known = self.users.get(uid, {})
         return {"id": uid, "nickname": name, "last_picture_update": known.get("last_picture_update", 0)}
 
+    @Slot(str, result="QVariantMap")
+    def known(self, uid):
+        """What there is of somebody already, in this channel or not."""
+        return self.users.get(uid, {})
+
     @Slot(str, result=str)
     def resultPresence(self, uid):
         return self.users.get(uid, {}).get("status") or ""

@@ -124,6 +124,12 @@ Item {
         const sec = Math.floor(ms / 1000)
         return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
     }
+    // From the list of who is watching to its button again, or to what there is instead.
+    function leaveWatchers() {
+        if (watchers.visible) watchers.forceActiveFocus(Qt.TabFocusReason)
+        else if (visible) mute.forceActiveFocus(Qt.TabFocusReason)
+        else backRequested()
+    }
     function focusControls() {
         if (expanded) reveal()
         if (expanded && !player.live) { surface.forceActiveFocus(Qt.OtherFocusReason); return }
@@ -308,7 +314,9 @@ Item {
             if (ui.quitting) return
             root.ungrow()
             // The original live tile may have been destroyed by a refresh.
-            if (restoreFocus) root.backRequested()
+            // Who is watching, or a profile from there, can still be open in front of it. That list
+            // gives the remote back later.
+            if (restoreFocus && !(root.listing && ui.popupFocused)) root.backRequested()
             root.chrome=true
             // A press beside the card closed it.
             if (root.player.active && !root.player.live) root.dismiss()
@@ -621,16 +629,12 @@ Item {
                 id: watchers
                 objectName: "playbackWatchers"
                 // Their pictures and profiles are on the server of the stream.
-                visible: client.bigscreen && root.player.live && people.length>0 && !root.awayFromOwner
-                audience: root.player.audience
-                room: stage.width*.36
+                readonly property bool near: client.bigscreen && root.player.live && !root.awayFromOwner
+                visible: near && people.length>0
+                audience: near ? root.player.audience : ({})
+                room: stage.width*.4
                 onActiveFocusChanged: if (activeFocus && root.expanded) root.reveal()
-                // Also while the list is open, which gives the focus back to here.
-                onVisibleChanged: {
-                    if (visible || !focus) return
-                    if (activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
-                    else mute.focus=true
-                }
+                onVisibleChanged: if (!visible && activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
                 onClicked: root.watchersRequested(root.expanded ? root.barHeight : 0)
                 Keys.onPressed: event => root.key(event)
             }

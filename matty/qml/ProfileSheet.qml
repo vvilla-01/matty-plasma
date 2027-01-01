@@ -460,7 +460,7 @@ ExtraSheet {
                     Fact {
                         objectName: "profileHandle"
                         rightPadding: links.visible ? Math.round(4 * ui.scale) : Math.round(10 * ui.scale)
-                        text: "@" + (sheet.person.username || "")
+                        text: sheet.person.username ? "@" + sheet.person.username : ""
                     }
                     // The services they connected, right after it.
                     Row {
@@ -558,6 +558,8 @@ ExtraSheet {
                 id: mentionButton
                 objectName: "profileMention"
                 width: guestActions.each
+                // Somebody whom only the plugin has named so far.
+                enabled: !!sheet.person.username
                 text: qsTr("Mention")
                 icon.name: "mail-flag"
                 onClicked: { const name = sheet.person.username; sheet.owner.returnToChat(); client.mention(name) }

@@ -8,6 +8,8 @@ FocusScope {
     readonly property real u: ui.scale
     readonly property bool tv: client.bigscreen
     readonly property bool compact: tv && height < 455*u
+    // A player fills the screen in front of this page.
+    property bool covered: false
     readonly property color onAccent: ui.dark ? "#07182a" : "white"
     readonly property bool narrow: width < 600 * u
     readonly property int section: plugin.enabled ? plugin.section : 5
@@ -514,7 +516,8 @@ FocusScope {
             onModelChanged: if (activeFocus && selectedKey && !beside) Qt.callLater(restoreSelection)
             // New rows take the focus and go back to the first of them, also from what is beside them.
             onRowsChanged: {
-                among = root.section === 0 && activeFocus && (ui.activeFocusItem?.objectName || "").startsWith("streamWatchers")
+                // Two answers can come at once, and then the first one has moved the focus already.
+                if (root.section === 0 && activeFocus && (ui.activeFocusItem?.objectName || "").startsWith("streamWatchers")) among = true
                 const held = beside ? ui.activeFocusItem : null
                 const reason = held?.focusReason ?? Qt.TabFocusReason
                 model = rows
@@ -537,12 +540,14 @@ FocusScope {
                 return model.findIndex(x => (x.id || x.handle || "") === key)
             }
             function restoreSelection() {
+                const back = among
+                among = false
                 if (!activeFocus || beside) return
                 if (!count) { root.firstFocus(); return }
                 const index = indexForKey(selectedKey)
                 if (index >= 0) currentIndex = index
                 focusCard()
-                if (among && index >= 0) currentItem?.extraFocus()
+                if (back && index >= 0) currentItem?.extraFocus()
             }
             // The card may be another one by the time that the list is closed.
             function listWatchers(key) {
@@ -550,7 +555,9 @@ FocusScope {
                 ui.watchers(key, 0, () => returnTo(key))
             }
             function returnTo(key) {
-                if (!root.visible || root.section !== 0) return
+                if (!root.visible) { ui.returnFromActivity(); return }
+                // The plugin may have been locked meanwhile.
+                if (root.section !== 0) { root.firstFocus(); return }
                 root.restoreActivityFocus(key)
                 if (indexForKey(key) >= 0) currentItem?.extraFocus()
             }
@@ -749,8 +756,8 @@ FocusScope {
                     else if (plan && join.enabled && join.visible) join.click()
                 }
                 function extraFocus() {
-                    for (const item of [outside, watchers, vote, save, change, send, join]) {
-                        if (item.visible && item.enabled) {
+                    for (const item of [outside, watchers.item, vote, save, change, send, join]) {
+                        if (item?.visible && item.enabled) {
                             item.forceActiveFocus(Qt.TabFocusReason)
                             return
                         }
@@ -942,10 +949,10 @@ FocusScope {
                             text: (modelData.awards || []).map(x => x.label).join("  ·  ")
                         }
                         RowLayout {
-                            visible: tile.clipItem || tile.plan || tile.embedded || watchers.shown
+                            visible: tile.clipItem || tile.plan || tile.embedded || watchers.active
                             spacing: (root.tv ? 10 : 5) * root.u
                             Keys.onPressed: event => {
-                                const items = [outside, watchers, vote, save, change, send, join].filter(x => x.visible && x.enabled)
+                                const items = [outside, watchers.item, vote, save, change, send, join].filter(x => x?.visible && x.enabled)
                                 const index = items.indexOf(ui.activeFocusItem)
                                 if (index < 0) return
                                 if (event.key === Qt.Key_Select) items[index].click()
@@ -973,14 +980,17 @@ FocusScope {
                                     client.openLink(page)
                                 }
                             }
-                            Watchers {
+                            Loader {
                                 id: watchers
-                                objectName: "streamWatchers" + tile.index
-                                readonly property bool shown: root.tv && people.length > 0
-                                visible: shown
-                                audience: tile.audience
-                                room: Math.max(0, details.width)
-                                onClicked: cards.listWatchers(tile.modelData.handle)
+                                active: root.tv && tile.stream && tile.audience.people.length > 0
+                                visible: active
+                                sourceComponent: Watchers {
+                                    objectName: "streamWatchers" + tile.index
+                                    audience: tile.audience
+                                    asleep: root.covered
+                                    room: Math.max(0, details.width)
+                                    onClicked: cards.listWatchers(tile.modelData.handle)
+                                }
                             }
                             Tool {
                                 id: vote

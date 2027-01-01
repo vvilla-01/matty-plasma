@@ -58,11 +58,15 @@ Item {
     readonly property bool watchersOpen: watcherList.visible
     function watchers(handle, under, then) { watcherList.show(handle, under, then) }
     function returnToChat() {
-        // A stream that fills a television is in front of every page. It goes on in its bar.
-        watcherList.leave()
+        watcherList.gone = false
+        // Each gives the remote back to what was below it. On a television that happens at once: after
+        // they have faded it would be taken from the chat or the player that has it by then.
+        for (const popup of [profileSheet, watcherList, memberPane]) {
+            if (client.bigscreen) ui.dismissForSwitch(popup)
+            else popup.close()
+        }
+        // A stream that fills the screen is in front of every page. It goes on in its bar.
         ui.dockStream()
-        profileSheet.close()
-        memberPane.close()
     }
     function admin() { extras.openAdmin("") }
     function plugins() {

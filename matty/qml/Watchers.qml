@@ -9,6 +9,8 @@ T.Button {
     property var audience: ({})
     // The most that it may take up.
     property real room: 420*u
+    // Under something that hides it, so that its faces need not be made.
+    property bool asleep: false
     readonly property var people: audience.people || []
     readonly property real u: ui.scale
     readonly property bool nativeKeys: true
@@ -19,9 +21,13 @@ T.Button {
     property int arrivals: 0
     Connections { target: client; function onRoster() { watchers.arrivals++ } }
     text: {
-        const lines = audience.lines || [], most = room - 2*padding - eye.width - crowd.width - 2*marks.spacing
-        return lines.find(line => metrics.advanceWidth(line) <= most) ?? lines[lines.length - 1] ?? ""
+        const lines = audience.lines || [], fits = lines.find(line => metrics.advanceWidth(line) <= wide)
+        if (fits || !lines.length) return fits || ""
+        // A name that is too long is cut, and not how many more there are.
+        const last = lines[lines.length - 1], rest = audience.rest
+        return metrics.elidedText(last.slice(0, last.length - rest.length), Qt.ElideRight, wide - metrics.advanceWidth(rest)) + rest
     }
+    readonly property real wide: Math.max(0, room - 2*padding - eye.width - crowd.width - 2*marks.spacing)
     visible: people.length > 0
     implicitWidth: Math.min(room, Math.ceil(marks.implicitWidth + 2*padding))
     implicitHeight: Math.round(46*u)
@@ -56,8 +62,9 @@ T.Button {
             spacing: -Math.round(.27*watchers.faceSize)
             anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                // A list of people would make every face anew with each answer of the server.
-                model: Math.min(3, watchers.people.length)
+                // A list of people would make every face anew with each answer of the server. A face asks
+                // for its picture, also where nobody can see it.
+                model: watchers.visible && !watchers.asleep ? Math.min(3, watchers.people.length) : 0
                 Rectangle {
                     id: ring
                     required property int index
@@ -81,7 +88,7 @@ T.Button {
         }
         C.Label {
             id: words
-            width: Math.min(implicitWidth, watchers.room - 2*watchers.padding - eye.width - crowd.width - 2*marks.spacing)
+            width: Math.min(implicitWidth, watchers.wide)
             anchors.verticalCenter: parent.verticalCenter
             text: watchers.text
             textFormat: Text.PlainText

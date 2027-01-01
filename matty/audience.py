@@ -43,4 +43,6 @@ def audience(stream, me=""):
     people = _people(stream, me) if viewers and stream.get("source") != "twitch" else []
     more = _count(stream.get("others")) if people else 0
     count = len(people) + more if people else viewers
-    return {"count": count, "people": people, "more": more, "lines": _lines(people, count)}
+    # The end of the shortest wording, which stays whole when the name before it is cut.
+    rest = f" and {count - 1} more" if people and count > 1 else ""
+    return {"count": count, "people": people, "more": more, "lines": _lines(people, count), "rest": rest}

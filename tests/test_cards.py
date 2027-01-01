@@ -574,6 +574,7 @@ class Popups(unittest.TestCase):
             "TvEmojiSections",
             "TvKeyboard",
             "TvMediaPicker",
+            "WatcherList",
         ):
             code = (Path(__file__).parents[1] / "matty/qml" / f"{name}.qml").read_text()
             self.assertGreater(code.count("TapHandler {"), 0, name)
