@@ -11,13 +11,13 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QPalette, QWindow
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QStyle
 
-from matty import scheme
+from matty import scheme, toolbar
 from matty.__main__ import _window
 from matty.config import Config
 
@@ -172,6 +172,32 @@ class Lending(unittest.TestCase):
         self.assertEqual(self.app.palette().color(QPalette.Window), before)
         self.scheme.lend(named("OLED"))
         self.assertEqual(self.app.palette().color(QPalette.Window), QColor("#000000"))
+
+
+class Height(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.addCleanup(self.app.setFont, self.app.font())
+
+    def test_a_toolbar_has_room_for_its_icons_and_its_text(self):
+        style = self.app.style()
+        usual = toolbar.measure()
+        self.assertGreater(usual, style.pixelMetric(QStyle.PM_ToolBarIconSize) + 10)
+        self.assertLess(usual, 56)
+        heard = []
+        bar = toolbar.Toolbar(self.app)
+        bar.changed.connect(lambda: heard.append(bar.property("height")))
+        font = self.app.font()
+        font.setPointSize(40)
+        self.app.setFont(font)
+        # On Bigscreen nobody asks, so nothing is measured.
+        self.assertEqual(heard, [])
+        large = bar.property("height")
+        self.assertGreater(large, usual)
+        font.setPointSize(10)
+        self.app.setFont(font)
+        self.assertEqual(len(heard), 1)
+        self.assertLess(heard[0], large)
 
 
 class Masks(unittest.TestCase):
@@ -331,6 +357,128 @@ class Look(unittest.TestCase):
                         line = {frame.pixelColor(x, round(*bottoms) - 1).name() for x in range(width)}
                         self.assertEqual(len(line), 1, line)
                         self.assertNotIn(self.win.property("head").name(), line)
+
+        self.run_window(check)
+
+    def test_the_top_is_as_high_as_a_toolbar_of_kde(self):
+        def check():
+            high = toolbar.measure()
+            # The bar of the demo stands above everything.
+            start = next(self.strips()).mapToScene(QPointF(0, 0)).y()
+            for width in (1180, 700):
+                self.win.resize(width, 760)
+                QTest.qWait(200)
+                with self.subTest(width=width):
+                    self.assertEqual({strip.height() for strip in self.strips()}, {high})
+                    # Everything in it has its middle on one line.
+                    names = ["chatTitle", "chat-pins", "chat-find", "chat-details"]
+                    names += ["sidebarTitle", "workspaceMenu", "memberSearch"] if width > 1000 else []
+                    for name in names:
+                        item = self.item(name)
+                        middle = item.mapToScene(item.boundingRect().center()).y()
+                        self.assertAlmostEqual(middle - start, high / 2, delta=1, msg=name)
+                        self.assertLessEqual(item.height(), high, name)
+
+        self.run_window(check)
+
+    def test_the_lines_are_those_of_kdes_widgets(self):
+        def check():
+            # KDE's share of the text's color, unless somebody has chosen another one.
+            text = self.win.property("fg")
+            edge = scheme.mix(self.win.property("panel"), text, 0.2)
+            below = scheme.mix(self.win.property("head"), text, 0.2)
+            frame = self.win.grabWindow()
+
+            def near(x, y, color):
+                found = frame.pixelColor(x, y)
+                apart = max(abs(a - b) for a, b in zip(found.getRgb(), color.getRgb(), strict=True))
+                self.assertLessEqual(apart, 1, (found.name(), color.name()))
+
+            start = round(next(self.strips()).mapToScene(QPointF(0, 0)).y())
+            high = start + toolbar.measure()
+            sidebar = round(self.qml("sidebar.width"))
+            members = round(self.qml("beside.mapToItem(null,0,0).x")) - 1
+            # Beside the channel list and beside the member list, whatever lies next to them.
+            for x in (sidebar, members):
+                near(x, 400, edge)
+                near(x, high - 1, below)
+                near(x, high - 20, self.win.property("head"))
+
+        self.run_window(check)
+
+    def test_the_line_below_the_top_stays_when_another_window_is_in_use(self):
+        def check():
+            line, kept = self.win.property("headEdge"), QColor("#123456")
+            other = QWindow()
+            self.addCleanup(other.destroy)
+            other.show()
+            other.requestActivate()
+            QTest.qWait(200)
+            self.assertFalse(self.win.property("active"))
+            # KDE dims the top now. The line has to keep what it had, here a color to tell it by.
+            self.win.setProperty("litHead", kept)
+            self.qml("ui.keepHead()")
+            self.assertEqual(self.win.property("headEdge"), kept)
+            # Another scheme reaches it at once.
+            self.win.setProperty("litFor", kept)
+            self.qml("ui.keepHead()")
+            self.assertNotEqual(self.win.property("headEdge"), kept)
+            self.win.requestActivate()
+            QTest.qWait(200)
+            self.win.setProperty("litHead", kept)
+            self.qml("ui.keepHead()")
+            self.assertEqual(self.win.property("headEdge"), line)
+
+        self.run_window(check)
+
+    def test_the_name_at_the_top_left_leads_to_the_servers(self):
+        def check():
+            self.assertFalse(self.win.findChild(QObject, "servers").property("visible"))
+            title = self.item("sidebarTitle")
+            self.assertLess(title.mapToScene(QPointF(0, 0)).x(), 30)
+            self.click("sidebarServers")
+            self.assertTrue(self.qml("sidebar.menuOpen"))
+
+        self.run_window(check)
+
+    def test_television_keeps_the_logo(self):
+        def check():
+            self.qml("ui.openChannels()")
+            QTest.qWait(300)
+            self.assertTrue(self.item("servers"))
+            self.assertFalse(self.win.findChild(QObject, "sidebarServers").property("visible"))
+
+        self.run_window(check, "Bigscreen")
+
+    def test_icons_have_the_sizes_of_kde(self):
+        def icons(item, inside=""):
+            """What is painted, and in what. A badge on a picture is as small as the picture makes it."""
+            for child in item.childItems():
+                kind = child.metaObject().className().split("_QML")[0]
+                if not child.isVisible() or kind == "Avatar":
+                    continue
+                name = child.objectName() or inside
+                if kind in ("Icon", "SystemIcon") and child.property("source"):
+                    yield name, str(child.property("source")), child.property("paintedWidth")
+                yield from icons(child, name)
+
+        def check():
+            seen = 0
+            for page in ("", "ui.settings()", "preferences.close()", "ui.profile(client.me)"):
+                if page:
+                    self.qml(page)
+                    QTest.qWait(300)
+                root = self.win.contentItem()
+                while root.parentItem():
+                    root = root.parentItem()
+                for name, source, size in icons(root):
+                    seen += 1
+                    self.assertIn(size, (16, 22, 32, 48, 64), (page, name, source))
+                    if name in ("workspaceMenu", "chat-pins", "memberSearch", "workspaceSettings"):
+                        self.assertEqual(size, 22, name)
+                    if name.startswith(("sidebar", "channel-", "category-", "settingsPage")):
+                        self.assertEqual(size, 16, name)
+            self.assertGreater(seen, 40)
 
         self.run_window(check)
 

@@ -513,7 +513,7 @@ C.Dialog {
                             MediaGlyph {
                                 glyph: tab.modelData.icon
                                 ink: tab.ink
-                                Layout.preferredHeight: (prefs.tv ? 24 : 18)*ui.scale
+                                Layout.preferredHeight: prefs.tv ? 24*ui.scale : ui.smallIcon
                                 Layout.preferredWidth: Layout.preferredHeight
                             }
                             C.Label {

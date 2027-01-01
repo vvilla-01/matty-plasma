@@ -50,14 +50,13 @@ RowLayout {
         font.weight: Font.DemiBold
         text: line.title
     }
-    K.Icon {
+    SystemIcon {
         objectName: "statusActivity"
         visible: line.busy
-        implicitWidth: Math.round(line.size * 1.2)
+        implicitWidth: client.bigscreen ? Math.round(line.size * 1.2) : ui.smallIcon
         implicitHeight: implicitWidth
-        source: line.streaming ? "video-television" : "applications-games"
+        glyph: line.streaming ? "video-television" : "applications-games"
         color: line.ink
-        isMask: true
     }
     Item { visible: !line.title; Layout.fillWidth: true }
 }

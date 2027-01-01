@@ -19,11 +19,12 @@ C.ToolButton {
     C.ToolTip.delay: client.bigscreen ? 200 : 450
     Accessible.name: tip
     contentItem: MediaGlyph {
-        tv: control.mediaFace || control.overPicture
+        tv: client.bigscreen && (control.mediaFace || control.overPicture)
         glyph: control.glyph
         ink: control.tvFocus ? (ui.accent.hslLightness>.56 ? "#111723" : "white") : control.overPicture ? "white" : control.ink
     }
-    padding: (mediaFace ? 10 : 7) * ui.scale
+    // In a window the icon has the size of those in KDE's toolbars.
+    padding: client.bigscreen ? (mediaFace ? 10 : 7)*ui.scale : Math.max(0,Math.floor((Math.min(width,height)-ui.barIcon)/2))
     background: Rectangle {
         radius: control.overPicture ? width/2 : control.mediaFace ? 11*ui.scale : 6
         color: control.tvFocus ? ui.accent : control.overPicture ? Qt.rgba(0,0,0,control.down ? .78 : control.hovered ? .66 : .46) : control.selected || control.down ? ui.tint :

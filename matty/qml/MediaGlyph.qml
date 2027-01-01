@@ -1,15 +1,13 @@
 import QtQuick
 import QtQuick.Shapes
-import org.kde.kirigami as K
 
-// TV controls need a consistent stroke even when the icon theme changes
+// KDE's own icon in a window. TV controls need a consistent stroke even when the icon theme changes
 // from small symbolic icons to detailed, full-colour artwork at 32 px.
 Loader {
     id: icon
     required property string glyph
     required property color ink
     property bool tv: client.bigscreen
-    property bool mask: true
     active: !!glyph
     readonly property bool solid: glyph==="media-playback-start" || glyph==="media-playback-pause" ||
                                   glyph==="like-liked" || glyph==="process-stop"
@@ -94,9 +92,8 @@ Loader {
     sourceComponent: drawing ? vector : themed
     Component {
         id: themed
-        K.Icon {
-            source: icon.glyph
-            isMask: icon.mask
+        SystemIcon {
+            glyph: icon.glyph
             color: icon.ink
         }
     }
@@ -114,7 +111,8 @@ Loader {
                 scale: Math.min(parent.width, parent.height)/24
                 ShapePath {
                     strokeColor: icon.ink
-                    strokeWidth: icon.solid ? 1 : 2
+                    // Beside KDE's icons a thin one.
+                    strokeWidth: icon.solid ? 1 : client.bigscreen ? 2 : 1.1
                     capStyle: ShapePath.RoundCap
                     joinStyle: ShapePath.RoundJoin
                     fillColor: icon.solid ? icon.ink : "transparent"

@@ -43,6 +43,7 @@ Rectangle {
         // In a narrow window the chat would cover the channels that were asked for.
         else if (!ui.narrow) client.leaveDirect()
     }
+    readonly property string serversTip: client.alertCount ? qsTr("Servers · %1 alerts").arg(client.alertCount) : qsTr("Servers")
     function switchServer() {
         if (client.isDemo) account.open()
         else chooser.open()
@@ -134,7 +135,7 @@ Rectangle {
         else focusItem(search)
     }
     function railItems() {
-        const list=[servers,directMessages]
+        const list=tv ? [servers,directMessages] : [directMessages]
         for (let i=0; i<teamButtons.count; i++) {
             const team=teamButtons.itemAt(i)
             if (team) list.push(team)
@@ -142,7 +143,7 @@ Rectangle {
         return list.concat([browseTeams,settingsButton,profile])
     }
     function focusRail(item) {
-        const target=item || railItems().find(team=>team.chosen) || servers
+        const target=item || railItems().find(team=>team.chosen) || railItems()[0]
         if (target.parent===teamsColumn) {
             const view=teamsView.contentItem
             view.contentY=Math.max(0, Math.min(target.y, Math.max(view.contentY,target.y+target.height-view.height)))
@@ -262,8 +263,8 @@ Rectangle {
         contentItem: RowLayout {
             spacing: 10*nav.u
             Avatar { visible: !!link.person; user: link.person || ({}); size: 28*nav.u }
-            K.Icon { source: link.glyph || "user"; visible: !!link.glyph; implicitWidth: (link.caption ? 12 : 17)*nav.u; implicitHeight: implicitWidth; isMask: true; color: link.symbol }
-            C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: 19*nav.u; color: link.symbol; Layout.preferredWidth: 17*nav.u; horizontalAlignment: Text.AlignHCenter }
+            SystemIcon { glyph: link.glyph || "user"; visible: !!link.glyph; implicitWidth: nav.tv ? 17*nav.u : ui.smallIcon; implicitHeight: implicitWidth; color: link.symbol }
+            C.Label { visible: !link.glyph && !link.person; text: "#"; font.pixelSize: (nav.tv ? 19 : 18)*nav.u; color: link.symbol; Layout.preferredWidth: nav.tv ? 17*nav.u : ui.smallIcon; horizontalAlignment: Text.AlignHCenter }
             C.Label {
                 text: link.label; textFormat: Text.PlainText
                 font.pixelSize: (nav.tv ? 18 : link.caption ? 12 : 14)*nav.u; font.weight: link.focused || link.chosen || link.bold || link.caption ? Font.DemiBold : Font.Normal
@@ -287,20 +288,21 @@ Rectangle {
         anchors.topMargin: nav.tv ? 14*nav.u : 0
         anchors.bottomMargin: nav.tv ? 14*nav.u : 0
         Rectangle {
+            id: rail
             Layout.fillHeight: true; implicitWidth: 63*nav.u; color: nav.tv ? ui.rail : "transparent"
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 7*nav.u; spacing: 8*nav.u
-                // The logo belongs to the strip on the desktop, and the rest begins below its line.
-                anchors.topMargin: nav.tv ? 7*nav.u : Math.floor((ui.headHeight-servers.height)/2)
+                // On the desktop the title has the strip to itself, from edge to edge.
+                anchors.topMargin: (nav.tv ? 0 : ui.headHeight)+7*nav.u
                 RailButton {
                     id: servers
                     objectName: "servers"
+                    visible: nav.tv
                     Layout.alignment: Qt.AlignHCenter
-                    Layout.bottomMargin: nav.tv ? 0 : ui.headHeight-parent.anchors.topMargin-height
                     implicitWidth: 45*nav.u; implicitHeight: implicitWidth
-                    Accessible.name: client.alertCount ? qsTr("Servers · %1 alerts").arg(client.alertCount) : qsTr("Servers")
+                    Accessible.name: nav.serversTip
                     contentItem: Image { source: "../matty.svg"; sourceSize.width: 96; fillMode: Image.PreserveAspectFit }
-                    Counter { objectName: "serverAlerts"; count: client.alertCount }
+                    Counter { count: client.alertCount }
                     onClicked: nav.switchServer()
                 }
                 Rectangle { visible: nav.tv; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
@@ -313,7 +315,7 @@ Rectangle {
                     mediaAction: true
                     selected: nav.inbox
                     ink: nav.tv ? (ui.dark ? "#b3a5ff" : "#6b4bb6") : selected ? ui.accent : ui.fg
-                    implicitWidth: 45*nav.u; implicitHeight: implicitWidth
+                    implicitWidth: (nav.tv ? 45 : 46)*nav.u; implicitHeight: implicitWidth
                     onClicked: nav.showDirect()
                     Counter { count: client.directCount }
                 }
@@ -400,17 +402,60 @@ Rectangle {
         ColumnLayout {
             Layout.fillHeight: true; Layout.fillWidth: true; spacing: 0
             RowLayout {
-                Layout.fillWidth: true; Layout.preferredHeight: nav.tv ? 72*nav.u : ui.headHeight; Layout.leftMargin: 16; Layout.rightMargin: 7
+                Layout.fillWidth: true; Layout.preferredHeight: nav.tv ? 72*nav.u : ui.headHeight; Layout.rightMargin: 7
+                // On the desktop also above the teams.
+                Layout.leftMargin: nav.tv ? 16 : 6-rail.width
                 ColumnLayout {
+                    visible: nav.tv
                     Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
                     C.Label {
-                        objectName: "currentServer"
                         visible: !!text; text: ui.serverName
                         Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideMiddle
                         font.pixelSize: (nav.tv ? 14 : 12)*nav.u; color: ui.muted
                         TapHandler { onTapped: nav.switchServer() }
                     }
-                    C.Label { objectName: "sidebarTitle"; text: nav.inbox ? qsTr("Direct messages") : nav.team.display_name || "Matty"; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: (nav.tv ? 24 : 18)*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                    C.Label { text: title.text; textFormat: Text.PlainText; color: ui.fg; font.pixelSize: 24*nav.u; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                }
+                // The way to the other servers, and what waits there.
+                C.AbstractButton {
+                    id: place
+                    objectName: "sidebarServers"
+                    visible: !nav.tv
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    implicitHeight: 34
+                    leftPadding: 10; rightPadding: 6
+                    Accessible.name: [title.text,ui.serverName,nav.serversTip].filter(Boolean).join(" · ")
+                    C.ToolTip.visible: hovered
+                    C.ToolTip.text: nav.serversTip
+                    C.ToolTip.delay: 450
+                    background: Rectangle {
+                        radius: 6
+                        color: place.down ? ui.tint : place.hovered ? Qt.alpha(ui.fg,.08) : "transparent"
+                        border.width: place.visualFocus ? 2 : 0
+                        border.color: ui.accent
+                    }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        C.Label {
+                            id: title
+                            objectName: "sidebarTitle"
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
+                            Layout.fillWidth: true
+                            text: nav.inbox ? qsTr("Direct messages") : nav.team.display_name || "Matty"
+                            textFormat: Text.PlainText; elide: Text.ElideRight
+                            color: ui.fg; font.pixelSize: 16; font.weight: Font.DemiBold
+                        }
+                        C.Label {
+                            objectName: "currentServer"
+                            visible: !!text && text!==title.text
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: ui.serverName
+                            textFormat: Text.PlainText; elide: Text.ElideMiddle
+                            color: ui.muted; font.pixelSize: 12
+                        }
+                        Item { visible: client.alertCount>0; implicitWidth: waiting.width; implicitHeight: waiting.height; Counter { id: waiting; objectName: "serverAlerts"; count: client.alertCount } }
+                    }
+                    onClicked: nav.switchServer()
                 }
                 TvHint {
                     visible: browser.guide && channelList.activeFocus && !channelList.focusedRow.startsWith("room-")
@@ -609,7 +654,7 @@ Rectangle {
                                 }
                                 K.Icon {
                                     visible: !!occupant.modelData.muted || !!occupant.modelData.deaf
-                                    implicitWidth: 15*nav.u; implicitHeight: implicitWidth
+                                    implicitWidth: nav.tv ? 15*nav.u : ui.smallIcon; implicitHeight: implicitWidth
                                     color: ui.muted; isMask: true
                                     source: occupant.modelData.deaf ? "audio-volume-muted" : "microphone-sensitivity-muted"
                                 }
@@ -679,7 +724,7 @@ Rectangle {
                 id: connected
                 objectName: "connectedServers"
                 Layout.fillWidth: true
-                readonly property real rowHeight: Math.round(76*nav.u)
+                readonly property real rowHeight: Math.round((nav.tv ? 76 : 84)*nav.u)
                 Layout.preferredHeight: Math.min(5*rowHeight,ui.height*(ui.hasBars ? .42 : .53),count*rowHeight)
                 clip: true
                 model: chooser.urls
@@ -746,17 +791,17 @@ Rectangle {
                         K.Icon {
                             visible: connection.calling
                             source: "audio-headphones"; isMask: true; color: ui.accent
-                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
                         }
                         K.Icon {
                             visible: connection.playing
                             source: "video-display"; isMask: true; color: ui.accent
-                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
                         }
                         K.Icon {
                             visible: !!connection.info.active
                             source: "emblem-ok-symbolic"; isMask: true; color: ui.accent
-                            implicitWidth: 19*nav.u; implicitHeight: implicitWidth
+                            implicitWidth: nav.tv ? 19*nav.u : ui.smallIcon; implicitHeight: implicitWidth
                         }
                         Item {
                             visible: !!connection.info.alerts
