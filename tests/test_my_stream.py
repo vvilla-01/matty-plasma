@@ -83,6 +83,23 @@ class Form(unittest.TestCase):
         self.api.resolve("/streams", fixture("snapshot"))
         self.assertEqual(self.api.calls, [])
 
+    def test_the_chat_is_offered_from_a_plugin_that_has_it(self):
+        self.opened()
+        self.assertFalse(self.mine.chatKnown)
+        self.mine.save(self.form(chat=False))
+        self.assertEqual((self.api.calls, self.saves), ([], [1]))
+        self.mine.show()
+        self.api.resolve("/me/profile", {"available": True, "motd": "", "isPublic": True})
+        self.api.resolve("/nowplaying", {"nowPlaying": PLAYING})
+        self.api.resolve("/me?key=no", fixture("me-stream-chat"))
+        self.assertTrue(self.mine.chatKnown and self.mine.chat)
+        self.mine.save(self.form(chat=True))
+        self.assertEqual(self.api.calls, [])
+        self.mine.save(self.form(chat=False))
+        sent = self.api.resolve("/me/stream-chat", {"on": False})
+        self.assertEqual((sent[0], sent[2]), ("PUT", {"on": False}))
+        self.assertFalse(self.mine.chat)
+
     def test_joined_emoji_survive(self):
         self.opened()
         self.mine.save(self.form(title="Family 👨\u200d👩\u200d👧\u202e run"))

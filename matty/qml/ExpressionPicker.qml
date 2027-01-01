@@ -9,6 +9,8 @@ Popup {
     signal insert(string text)
     signal pickedEmoji(string name, string serverId)
     signal backToMessage()
+    // Where a reaction and a GIF go: the conversation, or the chat of a stream.
+    property var room: client
     property string postId: ""
     property bool emojiOnly: false
     property bool builtInOnly: false
@@ -240,13 +242,13 @@ Popup {
         if (gifMode) {
             if (!allowGifs || !item.url) return
             close()
-            if (sendImmediately) client.sendGif(item.url)
+            if (sendImmediately) room.sendGif(item.url)
             else insert("![gif](" + item.url + ") ")
         } else {
             const result = item.id ? item : extras.emojiVariant(item.name, tones[tone.currentIndex] || "")
             if (!postId && !builtInOnly && rememberChoice) client.noteEmoji(item.name)
             close()
-            if (pid) client.react(pid, result.name)
+            if (pid) room.react(pid, result.name)
             else {
                 pickedEmoji(result.name, item.id || "")
                 insert(":" + result.name + ": ")

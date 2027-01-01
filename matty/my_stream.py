@@ -1,4 +1,4 @@
-"""What the reader decides about their own stream: its title, what is on, and clips of it."""
+"""What the reader decides about their own stream: its title, what is on, its chat and clips of it."""
 
 import re
 
@@ -45,6 +45,7 @@ class MyStream(QObject):
         self._hidden = False
         self._on = None  # The same, for (category, title, ref).
         self._clips = {}
+        self._chat = None  # The same, for whether people can chat with their streams.
         self._kinds = {}
         self._suggestions = []
 
@@ -65,6 +66,8 @@ class MyStream(QObject):
     playing = Property(str, lambda self: self._on[1] if self._on else "", notify=changed)
     playingRef = Property(str, lambda self: self._on[2] if self._on else "", notify=changed)
     clips = Property("QVariantMap", lambda self: self._clips, notify=changed)
+    chatKnown = Property(bool, lambda self: self._chat is not None, notify=changed)
+    chat = Property(bool, lambda self: bool(self._chat), notify=changed)
     suggestions = Property("QVariantList", lambda self: self._suggestions, notify=found)
 
     def _keyless(self):
@@ -135,6 +138,7 @@ class MyStream(QObject):
             self._clips["allowed"] = said["allowed"]
         if isinstance(said.get("downloads"), bool):
             self._clips["downloads"] = said["downloads"]
+        self._chatted(_map(data.get("streamChat")), "")
 
     # Looking a title up.
 
@@ -196,6 +200,9 @@ class MyStream(QObject):
             value = form.get(key)
             if key in self._clips and isinstance(value, bool) and value != self._clips[key]:
                 steps.append(("PUT", "/clips/streamer", {sent: value}, self._decided))
+        chat = form.get("chat")
+        if self._chat is not None and isinstance(chat, bool) and chat != self._chat:
+            steps.append(("PUT", "/me/stream-chat", {"on": chat}, self._chatted))
         if self._secret(title) or self._secret(playing):
             self._problem = SECRET
         if self._problem:
@@ -209,6 +216,10 @@ class MyStream(QObject):
         for key in self._clips:
             if isinstance(data.get(key), bool):
                 self._clips = self._clips | {key: data[key]}
+
+    def _chatted(self, data, error):
+        if isinstance(data.get("on"), bool):
+            self._chat = data["on"]
 
     def _next(self, steps, some):
         if not steps:

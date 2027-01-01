@@ -22,6 +22,9 @@ Item {
     signal shareRequested(var info)
     // A live stream started in the window instead of full screen.
     signal stayed()
+    // The stream has a chat that could be below its picture and is not.
+    property bool chatHidden: false
+    signal chatRequested()
     property bool canShare: false
     // Where the picture of a live stream goes on the desktop. Without it there is only the bar here.
     property Item dock: null
@@ -170,7 +173,7 @@ Item {
     }
     function shrink(small) {
         const item=ui.activeFocusItem
-        const held=[mute,shrinkButton,resizeButton,owner,done,surface].includes(item)
+        const held=[mute,talk,shrinkButton,resizeButton,owner,done,surface].includes(item)
         shrunk=small
         // Moving the controls to their other place can lose the keyboard.
         if (held) item.forceActiveFocus(Qt.TabFocusReason)
@@ -380,7 +383,7 @@ Item {
                 event.accepted = true
             } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) {
                 const fwd = event.key === Qt.Key_Down || event.key === Qt.Key_Right
-                const items=[cardSeek, pause, seek, mute, vote, like, save, share, owner, shrinkButton, resizeButton, done]
+                const items=[cardSeek, pause, seek, mute, vote, like, save, share, talk, owner, shrinkButton, resizeButton, done]
                             .filter(item=>item.visible && item.enabled)
                 const at=items.indexOf(ui.activeFocusItem)
                 const target=items[at+(fwd ? 1 : -1)]
@@ -666,6 +669,14 @@ Item {
                 glyph: "document-share"
                 tip: qsTr("Share to this conversation")
                 onClicked: if (visible) root.shareRequested(root.info)
+            }
+            Control {
+                id: talk
+                objectName: "playbackChat"
+                visible: root.open && root.chatHidden
+                glyph: "view-conversation-balloon"
+                tip: qsTr("Show the stream’s chat")
+                onClicked: root.chatRequested()
             }
             Control {
                 id: owner

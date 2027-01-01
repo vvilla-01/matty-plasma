@@ -163,3 +163,51 @@ class SampleHours:
                 if uid not in away
             ],
         }
+
+
+class SampleChats:
+    """The chats of the two streams in the demo. They last as long as the demo does."""
+
+    SAID = {
+        "a": (
+            ("finn", 9, "You made it out on the second try :tada:", ("sofia", "zara")),
+            ("zara", 7, "Wait, was that the **whole** boss?", ()),
+            ("zara", 7, "I looked away for one second", ()),
+            ("mara", 6, "He gives up if you dash enough :joy:", ("finn",)),
+            ("noah", 3, "What are you playing with, the axe?", ()),
+            ("mara", 2, "@noah The staff. It took me a while to like it", ()),
+            ("finn", 1, "Next run with `no dash`, please", ("noah", "zara", "sofia")),
+        ),
+        "b": (
+            ("noah", 4, "The cows have better names than mine", ()),
+            ("sofia", 2, "Taking suggestions for the next one :cow:", ("noah",)),
+        ),
+    }
+
+    def __init__(self):
+        now = int(time.time() * 1000)
+        self._chats = {
+            handle: {
+                f"{handle}{i}": {
+                    "id": f"{handle}{i}",
+                    "user_id": uid,
+                    "create_at": now - minutes * 60_000 + i,
+                    "update_at": 1,
+                    "message": text,
+                    "metadata": {"reactions": [{"user_id": who, "emoji_name": "heart"} for who in hearts]},
+                }
+                for i, (uid, minutes, text, hearts) in enumerate(said)
+            }
+            for handle, said in self.SAID.items()
+        }
+
+    def posts(self, handle):
+        return list(self._chats.get(handle, {}).values())
+
+    def keep(self, handle, post):
+        post = post | {"update_at": post["update_at"] + 1}
+        self._chats.setdefault(handle, {})[post["id"]] = post
+        return post
+
+    def drop(self, handle, ident):
+        self._chats.get(handle, {}).pop(ident, None)

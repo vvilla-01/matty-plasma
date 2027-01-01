@@ -66,6 +66,7 @@ from .recent import RecentPages
 from .sample import sample
 from .session_access import portal_links
 from .storage import PAGE, History
+from .stream_chat import StreamChat
 from .system_wide import Dismissals, colors
 from .timeline import TimelineModel
 from .upload_limits import LARGE_FILE, MAX_UPLOAD, effective_limit, over_limit, server_limit
@@ -257,6 +258,7 @@ class Client(QObject):
     posts = prop("posts", LIST, timeline)
     historyStart = prop("reached_start", bool, changed)
     timelineModel = Property(QObject, lambda self: self._timelineModel, constant=True)
+    streamChat = Property(QObject, lambda self: self._stream_chat, constant=True)
     typing = prop("typing", str, changed)
     rootId = prop("rootId", str, navigation)
     following = prop("following", bool, navigation)
@@ -502,6 +504,7 @@ class Client(QObject):
         self._categoryEditor = CategoryEditor(self)
         self._reset()
         self._twitch = Twitch(self)
+        self._stream_chat = StreamChat(self)
         self._preferences()
         # The workspace transport is REST-only. Each Account owns its socket.
         api.expired.connect(self._expired)
@@ -1902,6 +1905,7 @@ class Client(QObject):
             self._complete_replies()
         if online:
             self._synced = True
+            self._stream_chat.again()
 
     def _sync(self, force=False):
         if not self._signedIn or self._demo:
@@ -2221,6 +2225,7 @@ class Client(QObject):
         if posts is not None:
             self._posts = posts
             self.timeline.emit()
+        self._stream_chat.people()
 
     def _note_names(self, users):
         if self.history and self.history.note_people(users) and not self._names_timer.isActive():
