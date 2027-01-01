@@ -539,7 +539,13 @@ FocusScope {
             if (mine && !messages.interacting) chat.jump()
         }
         function onFocusComposer(text) {
-            if (ui.profileAside && streamChat.visible && client.streamChat.on) return streamChat.append(text)
+            if (ui.profileAside) {
+                // Meant for those who watch that stream. Once its chat is gone it is for nobody.
+                const room=client.streamChat
+                if (!streamChat.visible || !room.on || room.handle!==ui.profileStream)
+                    return ui.toast(qsTr("That chat is over."))
+                return streamChat.append(text)
+            }
             ui.showChat()
             chat.append(text)
         }

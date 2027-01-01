@@ -32,8 +32,24 @@ ExtraSheet {
         enabled: sheet.visible
         function onImagesChanged() { ++sheet.pictures }
     }
+    // While the server makes a new conversation the profile stays in front. Otherwise the cursor would
+    // be back in some text field by then, and the first words of a private message with it.
+    property bool opening: false
+    Connections {
+        target: client
+        enabled: sheet.opening
+        function onDirectAnswered(opens) {
+            sheet.opening = false
+            if (opens) sheet.owner.returnToChat()
+        }
+    }
+    onAboutToHide: {
+        if (opening) client.stayHere()
+        opening = false
+    }
 
     function begin() {
+        opening = false
         body.column = 0
         biography.expanded = false
         bubble.expanded = false
@@ -549,9 +565,13 @@ ExtraSheet {
                 objectName: "profileMessage"
                 width: guestActions.each
                 primary: sheet.owner.accent
-                text: qsTr("Message")
+                text: sheet.opening ? qsTr("Opening…") : qsTr("Message")
                 icon.name: "mail-message"
-                onClicked: { const uid = sheet.person.id; sheet.owner.returnToChat(); client.direct(uid) }
+                onClicked: {
+                    if (sheet.opening) return
+                    sheet.opening = true
+                    client.direct(sheet.person.id)
+                }
             }
             Tile {
                 id: mentionButton

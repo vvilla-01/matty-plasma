@@ -11,6 +11,9 @@ FocusScope {
     readonly property var room: client.streamChat
     readonly property real u: ui.scale
     property string editing: ""
+    // Somebody else can delete a message while it is being changed. Its new words stay for whoever wrote them.
+    readonly property bool orphaned: !!editing && !room.posts.some(post=>post.id===editing)
+    onEditingChanged: room.draft(compose.text || editing)
     property var target: ({})
     property string targetLink: ""
     property var options: []
@@ -29,6 +32,11 @@ FocusScope {
     function append(text, keepPicker=false) {
         compose.insert(compose.cursorPosition,text)
         if (!keepPicker) compose.forceActiveFocus()
+    }
+    function edit(id) {
+        editing=id
+        compose.text=room.words(id)
+        compose.cursorPosition=compose.length
     }
     function endEdit() {
         editing=""
@@ -96,10 +104,11 @@ FocusScope {
             else if (!box.following) ++box.unread
         }
         function onRestored(text) {
-            if (compose.length) return
+            if (compose.length || box.editing) return
             compose.text=text
             compose.cursorPosition=compose.length
         }
+        function onReopened(id) { if (!compose.length && !box.editing) box.edit(id) }
         function onClosed() {
             menu.close()
             remove.close()
@@ -109,10 +118,6 @@ FocusScope {
             box.options=[]
             box.endEdit()
             box.latest()
-        }
-        function onTimeline() {
-            // Somebody else can delete it while it is being changed.
-            if (box.editing && box.room.model.locate(box.editing)<0) box.endEdit()
         }
     }
     Rectangle { anchors.fill: parent; color: ui.bg }
@@ -239,7 +244,12 @@ FocusScope {
             spacing: 4
             RowLayout {
                 visible: !!box.editing
-                C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
+                C.Label {
+                    Layout.fillWidth: true
+                    text: box.orphaned ? qsTr("This message was deleted") : qsTr("Editing message")
+                    textFormat: Text.PlainText
+                    color: ui.muted
+                }
                 C.ToolButton { text: qsTr("Cancel"); onClicked: box.endEdit() }
             }
             Rectangle {
@@ -293,7 +303,7 @@ FocusScope {
                             Component.onCompleted: streamEmoji.attach(textDocument,Math.round(20*box.u))
                             onTextChanged: {
                                 streamEmoji.schedule()
-                                box.room.draft(text)
+                                box.room.draft(text || box.editing)
                                 Qt.callLater(box.suggest)
                             }
                             onActiveFocusChanged: if (!activeFocus) Qt.callLater(box.suggest)
@@ -383,9 +393,7 @@ FocusScope {
             icon.name: "document-edit"
             offered: menu.mine && !menu.failed
             onTriggered: {
-                box.editing=box.target.id
-                compose.text=box.room.source(box.target.id)
-                compose.cursorPosition=compose.length
+                box.edit(box.target.id)
                 box.write()
             }
         }

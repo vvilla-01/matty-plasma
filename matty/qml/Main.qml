@@ -416,7 +416,13 @@ C.ApplicationWindow {
     }
     // Whether the profile on the screen is from the chat of a stream. A mention goes where its name was pressed.
     property bool profileAside: false
-    function profile(user, aside=false) { profileAside=aside; extraUI.profile(user) }
+    property string profileStream: ""
+    function profile(user, aside=false) {
+        client.stayHere()
+        profileAside=aside
+        profileStream=aside ? client.streamChat.handle : ""
+        extraUI.profile(user)
+    }
     function watchers(handle, under=0, then=null) { extraUI.watchers(handle, under, then) }
     function dockStream() { playback.minimize() }
     function connectedAccounts() { extraUI.connections() }

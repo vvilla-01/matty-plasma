@@ -601,13 +601,47 @@ class SessionTests(unittest.TestCase):
             for name in ("finn", "zoe"):
                 for aside in (True, False):
                     client.openPostLink("matty:@" + name, aside)
-            client.openLink("matty:@finn")
-        self.assertEqual(shown, [("finn", True), ("finn", False), ("finn", False)])
-        self.assertEqual([path for path, _ in asked], ["/users/username/zoe"] * 2)
-        # The later answer comes first.
-        for _, done in reversed(asked):
-            done({"id": "z", "username": "zoe"}, None, 200, {})
-        self.assertEqual(shown[3:], [("zoe", False), ("zoe", True)])
+            self.assertEqual(shown, [("finn", True), ("finn", False)])
+            self.assertEqual([path for path, _ in asked], ["/users/username/zoe"] * 2)
+            # Only the last link that was pressed brings somebody up.
+            for _, done in asked:
+                done({"id": "z", "username": "zoe"}, None, 200, {})
+            self.assertEqual(shown[2:], [("zoe", False)])
+            client.openPostLink("matty:@zoe", True)
+            client.stayHere()
+            asked.pop()[1]({"id": "z", "username": "zoe"}, None, 200, {})
+            self.assertEqual(len(shown), 3, "Another profile was opened")
+            client.openPostLink("matty:@zoe", True)
+            asked.pop()[1]({"id": "z", "username": "zoe"}, None, 200, {})
+            self.assertEqual(shown[3:], [("zoe", True)])
+
+    def test_a_new_conversation_takes_nobody_away_from_where_they_went(self):
+        client, asked, told = self.client, [], []
+        client._demo = False
+        client._channels = [{"id": "town", "name": "town", "type": "O"}]
+        client.directAnswered.connect(told.append)
+        made = {"id": "d", "name": "me__f", "type": "D", "peer": "f"}
+        with (
+            patch.object(client, "req", lambda method, path, done, body=None: asked.append(done)),
+            patch.object(client, "_open") as opened,
+            patch.object(client, "_sync"),
+        ):
+            client.direct("f")
+            asked.pop()(made, None, 201, {})
+            self.assertEqual(told, [True])
+            opened.assert_called_once_with("d")
+            client.direct("f")
+            self.assertEqual((len(asked), told, opened.call_count), (0, [True, True], 2), "It is there now")
+            for elsewhere in (client.stayHere, lambda: setattr(client, "_gen", client._gen + 1)):
+                client.direct("g")
+                elsewhere()
+                asked.pop()(made | {"id": "e", "peer": "g"}, None, 201, {})
+            self.assertEqual((opened.call_count, told[2:]), (2, [False]))
+            with patch.object(client, "feedback") as feedback:
+                client.direct("h")
+                asked.pop()(None, "You can't write to them.", 403, {})
+            feedback.emit.assert_called_once_with("You can't write to them.")
+            self.assertEqual((opened.call_count, told[3:]), (2, [False]))
 
     def test_youtube_probe_cannot_open_stale_links_or_run_in_template(self):
         client = self.client

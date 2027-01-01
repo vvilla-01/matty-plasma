@@ -71,6 +71,7 @@ class StreamChat(QObject):
     timeline = Signal()
     arrived = Signal(bool)  # A message was added. Whether it is the reader's own.
     restored = Signal(str)  # The server refused this text, and nothing else was begun.
+    reopened = Signal(str)  # The server didn't take a change of this message. words() has what it was.
     closed = Signal()  # Another stream, or none.
 
     def __init__(self, client):
@@ -97,6 +98,7 @@ class StreamChat(QObject):
         self._beat.stop()
         self._room = self._tag = self._problem = self._draft = ""
         self._raw, self._gone, self._pending = {}, set(), {}
+        self._edits = {}  # The last change of a message that the server has not taken yet.
         self._since = None  # What changed while an answer was under way.
         self._late = set()  # Whose rows are still to be drawn.
         self._asking = self._again = self._missed = self._read = False
@@ -104,6 +106,7 @@ class StreamChat(QObject):
         self._wanted = None  # What the reader decided for their own streams, once it is known.
         self._count = 0
 
+    handle = Property(str, lambda self: self._handle, notify=changed)
     offered = Property(bool, lambda self: self._on or self._own, notify=changed)
     on = Property(bool, lambda self: self._on, notify=changed)
     own = Property(bool, lambda self: self._own, notify=changed)
@@ -250,8 +253,10 @@ class StreamChat(QObject):
     def _take_all(self, data, posts, since, whole):
         room = _word(data.get("room"))
         if room != self._room:
-            self._room, self._gone = room, set()
-            self._raw = {}
+            if self._room:
+                # Before it had a name it was the same chat, with what was deleted from it since.
+                self._gone = set()
+            self._room, self._raw = room, {}
         held = self._raw
         self._raw = {p["id"]: p for p in posts if p["id"] not in self._gone}
         if not whole and len(posts) >= PAGE:
@@ -440,8 +445,9 @@ class StreamChat(QObject):
     # Writing.
 
     @Slot(str)
-    def draft(self, text):
-        self._draft = text
+    def draft(self, begun):
+        """What is being written or changed. Nothing else may go into the text field meanwhile."""
+        self._draft = begun
 
     @Slot(str, str, result=bool)
     def send(self, text, edit):
@@ -517,7 +523,7 @@ class StreamChat(QObject):
             self._pending.pop(key)
             self._render(set())
 
-    def _change(self, method, path, body, done):
+    def _change(self, method, path, body, done, failed=None):
         serial = self._serial
 
         def answered(data, error, status, _):
@@ -527,6 +533,8 @@ class StreamChat(QObject):
                 self.client.feedback.emit(error)
                 if status == 404 and _map(data).get("code") == "gone" and body:
                     self._lose(body["id"])
+                if failed:
+                    failed()
             else:
                 done(data)
 
@@ -541,14 +549,33 @@ class StreamChat(QObject):
         p = self._raw.get(ident)
         if not p or p["user_id"] != self.client.myId:
             self.client.feedback.emit("That message isn’t there any more.")
-            return True
+            return False
         if text == self.source(ident):
             return True
         if sample := self.plugin.sample_chats:
             self._changed(sample.keep(self._handle, p | {"message": text, "edit_at": 1}))
-        else:
-            self._change("PUT", PATH, {"handle": self._handle, "id": ident, "message": text}, self._changed)
+            return True
+        self._count += 1
+        mine = self._edits[ident] = (self._count, text)
+
+        def done(data):
+            if self._edits.get(ident) == mine:
+                self._edits.pop(ident)
+            self._changed(data)
+
+        def failed():
+            if self._edits.get(ident) == mine:
+                self.reopened.emit(ident)
+
+        body = {"handle": self._handle, "id": ident, "message": text}
+        self._change("PUT", PATH, body, done, failed)
         return True
+
+    @Slot(str, result=str)
+    def words(self, ident):
+        """What somebody who changes a message begins with. A change that the server didn't take comes back once."""
+        _, text = self._edits.pop(ident, (0, ""))
+        return text or self.source(ident)
 
     @Slot(str, result=str)
     def source(self, ident):
@@ -640,7 +667,10 @@ class StreamChat(QObject):
             for row in rows:
                 row.pop("pick", None)
                 row["title"] = line(row["title"], 128, " ") or row["name"]
-            rows[0]["pick"] = not self.client.isName(term, here)
+            # Somebody whose name doesn't begin with the word can still be who was meant: "victor." is victor.
+            rows[0]["pick"] = not self.client.isName(
+                term, {p["username"] for p in self._raw.values()} | {*here}
+            )
         return rows[:40]
 
     # The switch of whoever streams.

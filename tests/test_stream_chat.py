@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
@@ -397,7 +397,7 @@ class Messages(unittest.TestCase):
         self.reading()
         mine, theirs = (p["id"] for p in CHAT["posts"])
         self.assertTrue(self.chat.send("Hello, everybody :wave:", mine))
-        self.assertTrue(self.chat.send("not mine", theirs))
+        self.assertFalse(self.chat.send("not mine", theirs))
         self.assertEqual(self.asked(), [])
         self.chat.send("Hello", mine)
         change = {"handle": HANDLE, "id": mine, "message": "Hello"}
@@ -425,6 +425,43 @@ class Messages(unittest.TestCase):
         self.chat.remove(mine)
         call = self.api.resolve(f"{ASKED}&id={mine}", {"deleted": mine})
         self.assertEqual((call[0], len(self.chat.posts)), ("DELETE", 1))
+
+    def test_the_words_of_a_refused_change_are_not_lost(self):
+        self.reading()
+        mine, back = CHAT["posts"][0]["id"], []
+        before = self.chat.source(mine)
+        self.chat.reopened.connect(back.append)
+        self.assertTrue(self.chat.send("long and careful", mine))
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.assertEqual((back, self.said()[0]), ([mine], before))
+        self.assertEqual(self.chat.words(mine), "long and careful")
+        self.assertEqual(self.chat.words(mine), before, "Whoever lets them go begins with what is there")
+        # Only the last change counts.
+        self.chat.send("first", mine)
+        self.chat.send("second", mine)
+        first = self.api.calls.pop(-2)
+        self.api.resolve("/stream-chat", post(mine, "second", ERIN, 1, update_at=9, edit_at=9))
+        self.api.calls.append(first)
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.assertEqual((len(back), self.chat.words(mine)), (1, "second"))
+        # It was deleted in the meantime.
+        self.chat.send("third", mine)
+        self.api.resolve("/stream-chat", {"code": "gone"}, "It is gone.", 404)
+        self.assertEqual((back, self.chat.words(mine), len(self.chat.posts)), ([mine] * 2, "third", 1))
+        self.assertFalse(self.chat.send("third", mine), "Its words stay in the text field")
+
+    def test_what_was_deleted_before_the_chat_had_a_name_stays_away(self):
+        self.reading(CHAT | {"room": "", "posts": []})
+        self.chat.send("oops", "")
+        key = self.api.calls[-1][2]["pending_post_id"]
+        mine = post("m1", "oops", ERIN, pending_post_id=key)
+        self.api.resolve("/stream-chat", mine, status=201)
+        self.tell(post=json.dumps(mine))
+        self.assertEqual(self.asked(), [("GET", ASKED)])
+        self.chat.remove("m1")
+        self.api.resolve(ASKED + "&id=m1", {"deleted": "m1"})
+        self.api.resolve(ASKED, CHAT | {"posts": [mine]}, etag='"2"')
+        self.assertEqual(self.said(), [])
 
     def test_a_streamer_may_delete_and_has_the_switch(self):
         self.start(DAVE)
@@ -529,6 +566,13 @@ class Messages(unittest.TestCase):
         self.reader.users[DAVE] = {"id": DAVE, "username": "dave", "nickname": "Davey"}
         self.chat.people()
         self.assertEqual(self.chat.posts[0]["author"]["nickname"], "Davey")
+        # A full stop behind somebody's name, and another name that begins like the two.
+        for i, name in enumerate(("zoe", "zoe.b")):
+            self.tell(post=json.dumps(post(f"z{i}", who="uid-" + name, at=20 + i)))
+        self.assertEqual([r["pick"] for r in self.chat.matches("@", "zo")[:1]], [True])
+        self.assertEqual(
+            [(r["name"], r["pick"]) for r in self.chat.matches("@", "zoe.")], [("zoe.b", False)]
+        )
 
 
 class Box(OnScreen, unittest.TestCase):
@@ -739,6 +783,125 @@ class Box(OnScreen, unittest.TestCase):
             self.client._results = [user]
             self.client.result("people", user["id"])
             self.assertFalse(self.qml("ui.profileAside"), "Found in the search")
+
+        self.run_in(check)
+
+    def profile(self, field):
+        """The profile of somebody without a conversation so far, opened while the cursor was in a text field."""
+        new = {"id": "u" * 26, "username": "newbie", "nickname": "Newbie"}
+        self.client.users[new["id"]] = new
+        self.click(field)
+        self.client.openPostLink("matty:@newbie", field == "streamComposer")
+        self.wait(400)
+        return new["id"]
+
+    def test_a_mention_for_a_chat_that_is_over_goes_nowhere(self):
+        def check():
+            for ends in ("stream", "another", "chat"):
+                self.play()
+                self.profile("streamComposer")
+                plugin = self.client.plugin
+                if ends == "chat":
+                    for row in plugin.streams:
+                        row.pop("chat", None)
+                    plugin.changed.emit()
+                elif ends == "stream":
+                    plugin.player.stop()
+                else:
+                    self.play("b")
+                self.wait(200)
+                self.click("profileMention")
+                self.wait(300)
+                self.assertEqual(
+                    [self.qml(f"{field}.message()") for field in ("streamEmoji", "emojiEditor")],
+                    ["", ""],
+                    ends,
+                )
+
+        self.run_in(check)
+
+    def test_a_private_message_is_not_begun_in_the_chat(self):
+        def check():
+            self.play()
+            client, asked = self.client, []
+            for field in ("streamComposer", "composer"):
+                for answer in ("opens", "refused", "closed"):
+                    uid = self.profile(field)
+                    with (
+                        patch.object(client, "_demo", False),
+                        patch.object(
+                            client, "req", lambda method, path, done, body=None: asked.append(done)
+                        ),
+                    ):
+                        self.click("profileMessage")
+                        self.click("profileMessage")
+                    self.assertEqual(len(asked), 1)
+                    self.type("private")
+                    self.assertEqual(self.qml("streamEmoji.message()+emojiEditor.message()"), "", field)
+                    room = client.channelId
+                    if answer == "closed":
+                        self.qml("extraUI.returnToChat()")
+                        self.wait(300)
+                    made = {"id": "d" * 26, "name": uid, "display_name": "Newbie", "type": "D", "peer": uid}
+                    asked.pop()(*(None, "No.") if answer == "refused" else (made, ""))
+                    self.wait(400)
+                    if answer == "opens":
+                        self.assertEqual((client.channelId, self.focus()), ("d" * 26, "composer"))
+                        client._channels = [c for c in client._channels if c.get("peer") != uid]
+                    else:
+                        self.assertEqual(client.channelId, room)
+                        self.assertEqual(
+                            self.focus() == field, answer == "closed", "The profile is there still"
+                        )
+                        self.qml("extraUI.returnToChat()")
+                        self.wait(300)
+
+        self.run_in(check)
+
+    def test_a_change_keeps_its_words_until_it_is_made(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            self.type("hello", Qt.Key_Return)
+            mine, chat, asked = self.chat.posts[-1]["id"], self.chat, []
+            words = "streamEmoji.message()"
+
+            def refused(text, error, status):
+                """Send something that the server answers later."""
+                real = chat.plugin
+                with (
+                    patch.object(
+                        chat, "_request", lambda method, path, done, body=None: asked.append(done)
+                    ),
+                    patch.object(chat, "plugin", Mock(wraps=real, sample_chats=None)),
+                ):
+                    self.type(text, Qt.Key_Return)
+                return lambda: (asked.pop()({}, error, status, {}), self.wait())
+
+            self.qml(f"streamChat.edit('{mine}')")
+            answer = refused(" again", "Connection lost", 0)
+            self.assertEqual(self.qml(words), "")
+            answer()
+            self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), (mine, "hello again"))
+            QTest.keyClick(self.win, Qt.Key_Escape)
+            # A new message that is refused does not come into the middle of a change.
+            answer = refused("not wanted", "No.", 400)
+            self.qml(f"streamChat.edit('{mine}')")
+            self.qml("ui.activeFocusItem.clear()")
+            answer()
+            self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), (mine, ""))
+            self.assertEqual(self.said()[-2:], ["hello", "not wanted"])
+            # Somebody else deletes it while it is being changed.
+            self.type("good wor")
+            self.client.plugin.sample_chats.drop("a", mine)
+            chat._lose(mine)
+            self.wait()
+            self.assertTrue(self.qml("streamChat.orphaned"))
+            self.type("ds", Qt.Key_Return)
+            self.assertEqual(self.qml(words), "good words")
+            self.assertEqual(self.said()[-1], "not wanted", "The rest of a change is no message")
+            QTest.keyClick(self.win, Qt.Key_Escape)
+            self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), ("", ""))
 
         self.run_in(check)
 

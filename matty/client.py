@@ -150,6 +150,7 @@ class Client(QObject):
     showProfile = Signal(dict, bool)  # Somebody, and whether their name stood in the chat of a stream.
     showPanel = Signal(str, str)
     openChat = Signal()
+    directAnswered = Signal(bool)  # Whether the conversation that direct() was asked for opens now.
     startupFallback = Signal()
     focusPost = Signal(str)
     sessionEnded = Signal()
@@ -723,7 +724,7 @@ class Client(QObject):
         self._last_alert = {}
         self._recent_events = {}
         self._destination = self._landing = None
-        self._link_lookup = None
+        self._link_lookup = self._direct_wish = None
         self._focus_post = ""
         self._demoPosts = {}
         self._gen = 0
@@ -4354,15 +4355,37 @@ class Client(QObject):
 
     @Slot(str)
     def direct(self, uid):
+        """Open the conversation with somebody. The server makes a new one first, and directAnswered tells when."""
+        self._direct_wish = None
         existing = next((c["id"] for c in self._channels if c.get("peer") == uid), None)
         if existing:
+            self.directAnswered.emit(True)
             self._open(existing)
         elif self._demo:
+            self.directAnswered.emit(True)
             self._addChannel(
                 dict(id="dm" + uid, name=uid, display_name=display(self.users[uid]), type="D", peer=uid), ""
             )
         else:
-            self.req("POST", "/channels/direct", self._addChannel, [self._myId, uid])
+            wish, generation = object(), self._gen
+            self._direct_wish = wish
+
+            def made(data, error, *_):
+                # Whoever went elsewhere in the meantime stays there. It is in the list all the same.
+                if wish is not self._direct_wish:
+                    return
+                self._direct_wish = None
+                opens = not error and generation == self._gen
+                self.directAnswered.emit(opens)
+                if opens or error:
+                    self._addChannel(data, error)
+
+            self.req("POST", "/channels/direct", made, [self._myId, uid])
+
+    @Slot()
+    def stayHere(self):
+        """Whatever was asked for before no longer comes in front: a conversation, or what a link leads to."""
+        self._direct_wish = self._link_lookup = None
 
     @Slot(LIST)
     def group(self, uids):
@@ -4468,11 +4491,15 @@ class Client(QObject):
             if found:
                 self.showProfile.emit(found, aside)
             elif not self._demo:
-                self.req(
-                    "GET",
-                    "/users/username/" + quote(name, safe=""),
-                    lambda d, e, *_: self.feedback.emit(e) if e else self.showProfile.emit(d, aside),
-                )
+                lookup = self._link_lookup = object()
+
+                def known(user, error, *_):
+                    if self._link_lookup is not lookup:
+                        return
+                    self._link_lookup = None
+                    self.feedback.emit(error) if error else self.showProfile.emit(user, aside)
+
+                self.req("GET", "/users/username/" + quote(name, safe=""), known)
             return
         if text.startswith("matty:~"):
             found = next((c for c in self._channels if c["name"] == text[7:]), None)
