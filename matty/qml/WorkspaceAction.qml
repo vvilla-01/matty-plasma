@@ -10,6 +10,21 @@ C.MenuItem {
     Binding { target: entry.background; property: "visible"; value: !client.bigscreen }
     Binding { target: entry.contentItem; property: "opacity"; value: 0; when: client.bigscreen }
     Binding { target: entry; property: "implicitHeight"; value: Math.round(43*ui.scale); when: client.bigscreen }
+    // The next one up or down in the menu. The order of the focus is the one in which they came in.
+    function tvStep(key) {
+        const way=key===Qt.Key_Down ? 1 : key===Qt.Key_Up ? -1 : 0, many=menu?.count ?? 0
+        let at=0
+        while (at<many && menu.itemAt(at)!==entry) ++at
+        if (!way || at===many) return false
+        for (let i=1; i<many; ++i) {
+            const to=(at+way*i+many)%many, next=menu.itemAt(to)
+            if (!next?.tvStep || !next.visible || !next.enabled) continue
+            menu.currentIndex=to
+            next.forceActiveFocus(Qt.TabFocusReason)
+            break
+        }
+        return true
+    }
     Rectangle {
         anchors.fill: parent
         visible: client.bigscreen

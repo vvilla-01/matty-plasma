@@ -47,10 +47,13 @@ Item {
     onFoundChanged: Qt.callLater(back)
     function back() {
         if (!client.bigscreen || !dashboard.activeFocus || ui.activeFocusItem?.activeFocusOnTab) return
-        let row = query
-        for (let i = 0; i < rows.count; i++)
-            if (rows.itemAt(i)?.modelData.id === at) row = rows.itemAt(i)
+        const row = person() ?? query
         row.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function person() {
+        for (let i = 0; i < rows.count; i++)
+            if (rows.itemAt(i)?.modelData.id === at && rows.itemAt(i).enabled) return rows.itemAt(i)
+        return null
     }
     // clear() would leave a password to Ctrl+Z.
     function wipe(field) {
@@ -103,6 +106,8 @@ Item {
         page: true
         glyph: "security-high"
         title: qsTr("Server admin")
+        whereabouts: manager.person
+        onClosed: manager.at = ""
         preferred: 560
         Heading { text: qsTr("Matty Plugin") }
         AdaptiveButton {

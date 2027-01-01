@@ -551,12 +551,16 @@ class ProfileSheet(unittest.TestCase):
                 self.assertTrue(self.box.property("open"))
                 self.press(*[Qt.Key_Down if i > at else Qt.Key_Up] * abs(i - at), ok)
                 self.assertFalse(self.box.property("open"))
-                self.assertEqual((self.box.property("currentText"), self.box.hasActiveFocus()), (words[i], True))
+                self.assertEqual(
+                    (self.box.property("currentText"), self.box.hasActiveFocus()), (words[i], True)
+                )
                 self.assertEqual(sent(), (taken[i], bool(taken[i])))
                 at = i
             # Back leaves the list and not the page.
             self.press(ok, Qt.Key_Up, Qt.Key_Back)
-            self.assertEqual((self.box.property("currentText"), self.box.hasActiveFocus()), (words[3], True))
+            self.assertEqual(
+                (self.box.property("currentText"), self.box.hasActiveFocus()), (words[3], True)
+            )
 
         self.run_window(desktop)
         self.run_window(remote, "Bigscreen")

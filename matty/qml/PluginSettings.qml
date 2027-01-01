@@ -342,7 +342,7 @@ Item {
         title: qsTr("Discard your edits?")
         primary: qsTr("Discard")
         onSubmitted: { page.service.discard(); close() }
-        onClosed: if (page.service.count) sheet.open()
+        onClosed: if (page.service.count) sheet.resume(sheet.lastRow)
         ExtraText { text: qsTr("Nothing you changed here has been saved.") }
     }
 }

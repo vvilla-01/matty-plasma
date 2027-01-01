@@ -67,6 +67,8 @@ Dialog {
     readonly property real pageEdge: Math.min(ui.tvSafe, ui.height*.056)
     // Where the remote was last among the rows. Right leads back there from the side.
     property Item lastRow: null
+    // Rows that are made anew take it along. Says which one it was on, or null.
+    property var whereabouts: () => null
     readonly property alias rows: body
     signal submitted()
     parent: Overlay.overlay
@@ -93,11 +95,18 @@ Dialog {
         submit.focus = false
         lastRow = null
     }
+    // Opens again where it was, after a question about leaving it.
+    property Item resumed: null
+    function resume(row) {
+        resumed = row
+        open()
+    }
     onOpened: {
         view.contentItem.contentY = 0
         if (tvPage) {
             // It has just given the focus to what had it last, maybe a while ago.
-            lastRow = null
+            lastRow = resumed
+            resumed = null
             toPage()
         } else if (initialFocus?.visible && initialFocus.enabled) {
             initialFocus.forceActiveFocus(arrival)
@@ -154,7 +163,7 @@ Dialog {
         const first = item => !item?.visible || !item.enabled || !holds(body, item) ? null :
                               item.cursorPosition === undefined || ui.remoteDigits ? item :
                               item.keyboardButton?.visible ? item.keyboardButton : null
-        const to = (lastRow && all.includes(lastRow) ? lastRow : null) ?? first(initialFocus) ?? first(all[0]) ??
+        const to = (lastRow && all.includes(lastRow) ? lastRow : null) ?? whereabouts() ?? first(initialFocus) ?? first(all[0]) ??
                    (pageSubmit?.enabled ? pageSubmit : null) ?? pageTop.item?.closeButton.item
         to?.forceActiveFocus(Qt.TabFocusReason)
         if (to) reveal(to)

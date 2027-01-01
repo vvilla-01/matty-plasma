@@ -488,6 +488,7 @@ FocusScope {
         function onOpenChat() {
             qubeConfirm.close()
             qubeFiles.close()
+            answers.close()
             messages.cancelVim()
             chat.linkedPost=""
             linkHighlight.stop()
@@ -550,6 +551,7 @@ FocusScope {
             galleryView.switchWorkspace()
             qubeConfirm.close()
             qubeFiles.close()
+            answers.close()
             actions.close()
             reactions.close()
             links.close()
@@ -1231,7 +1233,9 @@ FocusScope {
         property string postId: ""
         property var field: ({})
         readonly property string source: field.data_source || ""
-        readonly property var options: (field.options?.length ? field.options : extras.state.options[client.teamId+":"+source]) || []
+        // As text, which only changes with what is in it. The rows stay while other things of the server arrive.
+        readonly property string offered: JSON.stringify(field.options?.length ? field.options : extras.state.options[client.teamId+":"+source] ?? [])
+        readonly property var options: JSON.parse(offered)
         function show(id,question) {
             postId=id
             field=question
@@ -1247,7 +1251,11 @@ FocusScope {
         }
         onOpened: settle()
         onOptionsChanged: if (opened) Qt.callLater(settle)
-        onClosed: if (chat.tv && chat.visible) chat.focusMessages()
+        onClosed: {
+            postId=""
+            field=({})
+            if (chat.tv && chat.visible) chat.focusMessages()
+        }
         Repeater {
             model: answers.options
             WorkspaceAction {
@@ -1364,18 +1372,6 @@ FocusScope {
             visible: !!chat.targetLink
             height: visible ? implicitHeight : 0
         }
-        // What an integration put below its message. A remote never stops inside a message.
-        Repeater {
-            model: chat.tv && !client.isDemo ? chat.questions(chat.target) : []
-            WorkspaceAction {
-                required property var modelData
-                objectName: "messageAnswer"
-                text: modelData.name ? ui.plain(modelData.name) : qsTr("Run")
-                icon.name: modelData.type==="select" ? "application-menu" : "media-playback-start"
-                onTriggered: modelData.type==="select" ? answers.show(chat.target.id,modelData)
-                                                       : extras.action(chat.target.id,modelData.id,"",false)
-            }
-        }
         SharedPostAction {
             post: chat.target
             does: "watch"
@@ -1403,7 +1399,26 @@ FocusScope {
             onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
         WorkspaceAction { text: qsTr("Reply in thread"); icon.name: chat.tv ? "mail-reply-sender" : "view-conversation-balloon"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
-        WorkspaceAction { text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
+        WorkspaceAction { id: reactTo; text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
+        // What an integration put below its message. A remote never stops inside a message. Not first
+        // in this menu: a second OK that comes late would land on it.
+        Instantiator {
+            model: chat.tv && !client.isDemo ? chat.questions(chat.target) : []
+            onObjectAdded: (index,item)=>{
+                let place=0
+                while (place<actions.count && actions.itemAt(place)!==reactTo) ++place
+                actions.insertItem(place+1+index,item)
+            }
+            onObjectRemoved: (index,item)=>actions.removeItem(item)
+            delegate: WorkspaceAction {
+                required property var modelData
+                objectName: "messageAnswer"
+                text: modelData.name ? ui.plain(modelData.name) : qsTr("Run")
+                icon.name: modelData.type==="select" ? "application-menu" : "media-playback-start"
+                onTriggered: modelData.type==="select" ? answers.show(chat.target.id,modelData)
+                                                       : extras.action(chat.target.id,modelData.id,"",false)
+            }
+        }
         WorkspaceAction {
             objectName: "showMessageLinks"
             text: qsTr("Links and hashtags")

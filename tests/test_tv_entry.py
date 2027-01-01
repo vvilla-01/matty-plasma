@@ -63,6 +63,26 @@ class EveryField(unittest.TestCase):
         self.assertEqual(bare, [], "Use EntryField or EntryArea, or put a RemoteEntry inside.")
 
 
+class EveryIcon(unittest.TestCase):
+    # Kept in KDE's drawing: those of SystemIcon.qml beside a status, and what only a window shows.
+    OTHERS = {"applications-games", "video-television", "password-show", "password-hide"}
+
+    def test_each_is_drawn_for_the_television(self):
+        """KDE's own are thin there, or a blot."""
+        name = re.compile(r'"([a-z]+(?:-[a-z0-9]+)+)"')
+        drawn = set(re.findall(r'case "([^"]+)"', (QML / "MediaGlyph.qml").read_text()))
+        seen = set()
+        for page in sorted(QML.glob("*.qml")):
+            if page.name == "MediaGlyph.qml":
+                continue
+            for line in page.read_text().splitlines():
+                if re.search(r"\bglyph\b|\bicon\b|\baction\(", line):
+                    seen |= {found for found in name.findall(line) if not found.startswith("chat-")}
+        without = seen - drawn - self.OTHERS
+        self.assertGreater(len(seen), 50)
+        self.assertEqual(without, set(), "Give these a drawing in MediaGlyph.qml.")
+
+
 class Television(OnScreen, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -204,7 +224,9 @@ class Television(OnScreen, unittest.TestCase):
 
     def form(self, *elements, text=""):
         """What an integration asks, as its dialog gets it."""
-        self.client.extras.formOpened.emit({"title": "Hand over", "introduction_text": text, "elements": list(elements)})
+        self.client.extras.formOpened.emit(
+            {"title": "Hand over", "introduction_text": text, "elements": list(elements)}
+        )
         return self.page("integrationForm")
 
     def test_ok_that_arrives_as_enter_writes_no_empty_lines(self):
@@ -254,9 +276,10 @@ class Television(OnScreen, unittest.TestCase):
                     self.press(key)
                 with self.subTest(key=key):
                     item = self.win.activeFocusItem()
-                    box = item.mapRectToScene(item.boundingRect())
-                    self.assertGreater(box.top(), 0)
-                    self.assertLess(box.bottom(), self.win.height())
+                    window = self.win.contentItem()
+                    self.settle(
+                        lambda: window.boundingRect().contains(item.mapRectToScene(item.boundingRect()))
+                    )
             self.assertIs(self.win.activeFocusItem(), field)
             sheet.close()
 
@@ -265,7 +288,12 @@ class Television(OnScreen, unittest.TestCase):
     def test_a_page_of_words_moves_with_the_arrows(self):
         def probe():
             plugins = [
-                {"id": f"p{n}", "name": f"Plugin {n}", "version": "1.0", "description": "Does one thing. " * 9}
+                {
+                    "id": f"p{n}",
+                    "name": f"Plugin {n}",
+                    "version": "1.0",
+                    "description": "Does one thing. " * 9,
+                }
                 for n in range(14)
             ]
             self.qml("extraUI.plugins()")
@@ -273,7 +301,9 @@ class Television(OnScreen, unittest.TestCase):
             sheet = self.page("serverPlugins")
             self.on("pageCloseButton")
             self.press(*[DOWN] * 12)
-            self.assertAlmostEqual(self.qml("flick.contentHeight - flick.height - flick.contentY", sheet), 0, delta=1)
+            self.assertAlmostEqual(
+                self.qml("flick.contentHeight - flick.height - flick.contentY", sheet), 0, delta=1
+            )
             self.assertGreater(self.qml("flick.contentY", sheet), 300)
             self.press(*[UP] * 12, at="pageCloseButton")
             self.assertEqual(self.qml("flick.contentY", sheet), 0)
@@ -484,7 +514,8 @@ class Television(OnScreen, unittest.TestCase):
         def probe():
             voice = QQmlEngine.contextForObject(self.win).contextProperty("mumble")
             voice.rooms = {0: {"name": "Villa"}} | {
-                n: {"name": name, "parent": 0, "position": n} for n, name in enumerate(("Lobby", "Games", "Music"), 1)
+                n: {"name": name, "parent": 0, "position": n}
+                for n, name in enumerate(("Lobby", "Games", "Music"), 1)
             }
             voice.users = {7: {"name": "iris", "channel_id": 2}, 8: {"name": "mara", "channel_id": 2}}
             voice.session, voice.current, voice.socket = 7, 2, Mock()
@@ -517,11 +548,22 @@ class Television(OnScreen, unittest.TestCase):
                 "type": "select",
                 "options": [{"text": "Mara", "value": "m"}, {"text": "Finn", "value": "f"}],
             },
+            {"id": "whom", "name": "Tell", "type": "select", "data_source": "users"},
         ]
 
-        def menu():
+        def menu(to):
             self.press(OK)
             self.settle(lambda: self.win.findChild(QObject, "messageActions").property("opened"))
+            # A second OK that comes late lands here.
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Reply in thread")
+            for _ in range(8):
+                if self.win.activeFocusItem().property("text") == to:
+                    return
+                self.press(DOWN)
+            self.fail(f"{to} is not in the menu")
+
+        def chosen():
+            return self.win.activeFocusItem().property("text")
 
         def probe():
             post = self.client.posts[-1]["id"]
@@ -534,19 +576,40 @@ class Television(OnScreen, unittest.TestCase):
             self.addCleanup(setattr, self.client, "_demo", True)
             self.client.changed.emit()
             with patch.object(self.client.extras, "action") as action:
-                menu()
-                self.assertEqual(self.win.activeFocusItem().property("text"), "Approve")
+                menu("Approve")
                 self.press(OK)
                 action.assert_called_once_with(post, "approve", "", False)
                 action.reset_mock()
                 QTest.qWait(150)
-                menu()
-                self.press(DOWN)
-                self.assertEqual(self.win.activeFocusItem().property("text"), "Hand over to")
+                menu("Hand over to")
                 self.press(OK)
-                self.settle(lambda: self.win.findChild(QObject, "messageAnswers").property("opened"))
+                answers = self.win.findChild(QObject, "messageAnswers")
+                self.settle(lambda: answers.property("opened"))
                 self.press(DOWN, OK)
                 action.assert_called_once_with(post, "who", "f", True)
+                action.reset_mock()
+                QTest.qWait(150)
+
+                # People come from the server, and what else comes from it leaves the remote in its place.
+                extras, source = self.client.extras, f"{self.client.teamId}:users"
+                with patch.object(extras, "loadOptions"):
+                    menu("Tell")
+                    self.press(OK)
+                    self.settle(lambda: answers.property("opened"))
+                people = [{"text": f"@u{i}", "value": f"u{i}"} for i in range(6)]
+                extras._set(options={source: people})
+                self.settle(lambda: chosen() == "@u0")
+                self.press(DOWN, DOWN)
+                extras._set(pending=[])
+                QTest.qWait(60)
+                self.assertEqual(chosen(), "@u2")
+
+                # It is about a message of this chat, and ends with it.
+                other = next(c["id"] for c in self.client.channels if c["id"] != self.client.channelId)
+                self.client.selectChannel(other)
+                self.settle(lambda: not answers.property("visible"))
+                self.press(DOWN, OK)
+                action.assert_not_called()
             self.client._demo = True
 
         self.run_window(probe)
