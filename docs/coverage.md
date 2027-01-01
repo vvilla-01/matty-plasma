@@ -4,6 +4,9 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 ## Changes after 0.46.0
 
+- A plan that somebody shared in a chat has the card that it has on Android, on the desktop and on Bigscreen: the wide picture of the movie or game, how far off it is, the faces and names of those who are in, and **Join**. Once somebody in it is live, **Watch** opens their stream. Before, it was a small box with the date.
+- On Bigscreen **OK** on such a post opens the plan full screen, with the cover, what the movie or game is about and **Join** already selected. **Back** returns to the post. Hold **OK** for the message actions. See [the guide](guide.md#chat-and-media).
+- A plan that is over and one that was cancelled say which of the two it is.
 - The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
 - In a desktop window the bar at the top is as high as the one of Dolphin, 46 pixels instead of 62 with KDE's usual settings, and follows KDE's font and icon theme. The name of a channel and its description share one line, and so do the names of the team and the server.
 - The Matty logo at the top left is gone in a desktop window. The name there opens the list of servers, and a number beside it counts what waits on the others. Bigscreen keeps the logo.

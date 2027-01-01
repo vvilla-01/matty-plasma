@@ -114,8 +114,8 @@ Open **Settings → Controller**. On TV, press OK before browsing controller lay
 | Right from messages | Focus the composer |
 | OK or Select | Open the focused item. In the composer, accept a pending word and keep the draft visible |
 | DVD Menu or hold Right on a post | Focus **Jump to recent** or the new-message count when present. Otherwise start at **Pins**. Move Right to **Search**, **Members** or **Channel info**. Press OK to open or Back to return |
-| OK on a post | View a picture or play an uploaded video full screen without controls. Otherwise open a single link, choose between multiple links or show message actions |
-| Hold OK on a post | Show the message actions, including on media and link posts |
+| OK on a post | View a picture or play an uploaded video full screen without controls. On a shared plan, open its details. Otherwise open a single link, choose between multiple links or show message actions |
+| Hold OK on a post | Show the message actions, including on media, plan and link posts |
 | Double-press OK on a post | Toggle the reaction chosen under **Settings → Chat → Double OK reaction** |
 | Back | Close the keyboard, menu or view. In the composer, return to messages. In chat, return to TV home. On Home or Welcome, offer to quit |
 | Play, Pause, Stop | Control an active clip or live player when the remote sends media keys |
@@ -248,6 +248,8 @@ While the tray icon shows, its menu lets you mute the microphone, leave a call, 
 **Sending…** appears immediately for a new post. A failed delivery offers **Retry** and **Discard** in the conversation. On TV, press OK on the failed post. A retry uses the original message ID for duplicate detection. Check the conversation if delivery was uncertain. A server rejection can return the text and files to an empty composer for correction. Pending posts stay in memory by default. [Encrypted outbox](cache.md#offline-outbox) can keep them across restarts. Posts queued while offline are sent on reconnect within the same run. After a restart or an uncertain result, review and retry manually.
 
 Shared Matty clips and plans have cards in chat. Open a clip, vote, or join a plan from its card or from the TV message menu. Locked or expired items respect the server's access rules.
+
+The card of a plan shows the picture of the movie or game, when it starts, who is in and **Join** or **Leave**. Once its time has come and somebody in it is live, **Watch** opens their stream. On the desktop, click the card to see it among the other plans. On Bigscreen, press **OK** on the post to open the plan full screen, with its cover and what it is about. **Join** is already selected there, so a second **OK** signs you up, and **Back** returns to the post. **All plans** leads to **Up next**. Pictures and descriptions are there when the plan was made with a title that the server looked up.
 
 ### Plans and when everyone’s free
 
