@@ -869,6 +869,12 @@ class Box(OnScreen, unittest.TestCase):
                     ["", ""],
                     ends,
                 )
+                if ends == "chat":
+                    for row in plugin.streams:
+                        row["chat"] = True
+                    plugin.changed.emit()
+                    self.wait(200)
+                    self.assertFalse(self.words("sheetNote"), "It is back")
                 self.qml("extraUI.returnToChat()")
                 self.wait(300)
                 self.assertEqual(self.focus(), "composer")
@@ -965,6 +971,30 @@ class Box(OnScreen, unittest.TestCase):
             self.assertEqual(self.said()[-1], "not wanted", "The rest of a change is no message")
             QTest.keyClick(self.win, Qt.Key_Escape)
             self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), ("", ""))
+
+        self.run_in(check)
+
+    def test_a_message_that_was_only_opened_keeps_what_was_written_elsewhere(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            self.type("hello :wave:", Qt.Key_Return)
+            mine, sent = self.chat.posts[-1]["id"], []
+            words, samples = "streamEmoji.message()", self.client.plugin.sample_chats
+            self.qml(f"streamChat.edit('{mine}')")
+            self.chat._changed(samples.keep("a", self.chat._raw[mine] | {"message": "from the phone"}))
+            self.wait()
+            with patch.object(self.chat, "_edit", lambda *change: sent.append(change) or True):
+                self.type("", Qt.Key_Return)
+                self.assertEqual((sent, self.qml("streamChat.editing"), self.qml(words)), ([], "", ""))
+                # What was written is saved, also when it says what was there before.
+                self.qml(f"streamChat.edit('{mine}')")
+                self.type("s", Qt.Key_Return)
+                self.chat._edits[mine] = "not taken"
+                self.qml(f"streamChat.edit('{mine}')")
+                self.type("", Qt.Key_Return)
+            self.assertEqual(sent, [(mine, "from the phones"), (mine, "not taken")])
+            self.assertEqual(self.said()[-1], "from the phone")
 
         self.run_in(check)
 

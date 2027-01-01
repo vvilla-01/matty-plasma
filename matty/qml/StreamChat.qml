@@ -16,6 +16,8 @@ FocusScope {
     onEditingChanged: room.draft(compose.text || editing)
     // The new message that was begun before. It comes back after the change.
     property string begun: ""
+    // What the message said when it was opened to be changed, while nothing else is in the field.
+    property string before: ""
     property var target: ({})
     property string targetLink: ""
     property var options: []
@@ -38,12 +40,14 @@ FocusScope {
     function edit(id) {
         if (!editing) begun=streamEmoji.message()
         editing=id
+        const now=room.source(id)
         compose.text=room.words(id)
+        before=compose.text===now ? streamEmoji.message() : ""
         compose.cursorPosition=compose.length
     }
     function endEdit() {
         const back=begun
-        begun=editing=""
+        begun=editing=before=""
         // Unlike clear(), this leaves nothing for Ctrl+Z to bring back. An empty text that is set to
         // be empty keeps what it had, so it gets one first.
         compose.text=" "
@@ -55,7 +59,10 @@ FocusScope {
     Timer { id: back; objectName: "streamWordsBack"; interval: Qt.styleHints.mouseDoubleClickInterval }
     function submit() {
         // Keep intentional whitespace, as the other composer does.
-        if (back.running || !room.send(streamEmoji.message(),editing)) return
+        const text=streamEmoji.message()
+        if (back.running) return
+        // Who only opened a message and closes it again has nothing to save, whatever it says by now.
+        if (!(before && !orphaned && text===before) && !room.send(text,editing)) return
         if (begun) back.restart()
         endEdit()
     }
