@@ -1323,7 +1323,7 @@ FocusScope {
                 required property var modelData
                 objectName: "messageAnswer"
                 text: modelData.name ? ui.plain(modelData.name) : qsTr("Run")
-                icon.name: modelData.type==="select" ? "view-list-details" : "media-playback-start"
+                icon.name: modelData.type==="select" ? "application-menu" : "media-playback-start"
                 onTriggered: modelData.type==="select" ? answers.show(chat.target.id,modelData)
                                                        : extras.action(chat.target.id,modelData.id,"",false)
             }

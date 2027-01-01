@@ -5,11 +5,12 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QMetaObject, QObject, Qt
+from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -180,6 +181,77 @@ class Television(OnScreen, unittest.TestCase):
                     self.leaves(sheet)
                     self.qml("ui.openHome()")
                     QTest.qWait(60)
+
+        self.run_window(probe)
+
+    def test_the_rooms_of_a_call_are_beside_its_buttons(self):
+        def probe():
+            voice = QQmlEngine.contextForObject(self.win).contextProperty("mumble")
+            voice.rooms = {0: {"name": "Villa"}} | {
+                n: {"name": name, "parent": 0, "position": n} for n, name in enumerate(("Lobby", "Games", "Music"), 1)
+            }
+            voice.users = {7: {"name": "iris", "channel_id": 2}, 8: {"name": "mara", "channel_id": 2}}
+            voice.session, voice.current, voice.socket = 7, 2, Mock()
+            self.addCleanup(setattr, voice, "socket", None)
+            voice.changed.emit()
+            voice.rosterChanged.emit()
+            self.qml("ui.directVoice()")
+            self.page("directPane")
+            self.on("directVoiceLeaveButton")
+            self.press(RIGHT, at="directRoom2")
+            self.press(DOWN, at="directRoom3")
+            self.press(UP, UP, UP, at="directRoom0")
+            with patch.object(voice, "move") as move:
+                self.press(OK)
+            move.assert_called_once_with(0)
+            self.press(UP, at="voiceCloseButton")
+            self.press(DOWN, at="directVoiceLeaveButton")
+            voice.socket = voice.session = None
+            voice.changed.emit()
+
+        self.run_window(probe)
+
+    def test_what_an_integration_asks_is_in_the_menu_of_its_message(self):
+        actions = [
+            {"id": "approve", "name": "Approve", "type": "button"},
+            {"id": "off", "name": "Not now", "type": "button", "disabled": True},
+            {
+                "id": "who",
+                "name": "Hand over to",
+                "type": "select",
+                "options": [{"text": "Mara", "value": "m"}, {"text": "Finn", "value": "f"}],
+            },
+        ]
+
+        def menu():
+            self.press(OK)
+            self.settle(lambda: self.win.findChild(QObject, "messageActions").property("opened"))
+
+        def probe():
+            post = self.client.posts[-1]["id"]
+            self.client.raw[post]["props"] = {"attachments": [{"text": "Ready", "actions": actions}]}
+            self.client._render(changed={post})
+            self.qml("ui.resumeChat()")
+            QTest.qWait(150)
+            # The demo runs nothing, so it offers nothing either.
+            self.client._demo = False
+            self.addCleanup(setattr, self.client, "_demo", True)
+            self.client.changed.emit()
+            with patch.object(self.client.extras, "action") as action:
+                menu()
+                self.assertEqual(self.win.activeFocusItem().property("text"), "Approve")
+                self.press(OK)
+                action.assert_called_once_with(post, "approve", "", False)
+                action.reset_mock()
+                QTest.qWait(150)
+                menu()
+                self.press(DOWN)
+                self.assertEqual(self.win.activeFocusItem().property("text"), "Hand over to")
+                self.press(OK)
+                self.settle(lambda: self.win.findChild(QObject, "messageAnswers").property("opened"))
+                self.press(DOWN, OK)
+                action.assert_called_once_with(post, "who", "f", True)
+            self.client._demo = True
 
         self.run_window(probe)
 

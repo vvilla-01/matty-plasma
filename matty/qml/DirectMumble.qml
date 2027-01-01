@@ -147,6 +147,11 @@ C.Dialog {
             if (key === Qt.Key_Up) return go(mine[mine.indexOf(at) - 1] ?? dismiss.item)
             if (key === Qt.Key_Down) return go(mine[mine.indexOf(at) + 1])
             if (left(at) !== (key === Qt.Key_Right)) return true
+            // The rooms have no stop of their own for Tab. Starts at the one you are in.
+            if (rooms.visible && rooms.count) {
+                rooms.focusRoom(Math.max(0, rooms.model.findIndex(x => x.number === mumble.channel)))
+                return true
+            }
             return go(all.find(x => left(x) !== left(at)))
         }
         Keys.onPressed: event => {
@@ -400,7 +405,8 @@ C.Dialog {
             Layout.rowSpan: pane.tv ? 6 : 1
             spacing: pane.tv ? 6*pane.u : 0
             Layout.fillHeight: true; Layout.fillWidth: true; clip: true
-            C.ScrollBar.vertical: C.ScrollBar {}
+            C.ScrollBar.vertical: C.ScrollBar { policy: pane.tv ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+            SlimBar { parent: rooms; flick: rooms; visible: pane.tv && rooms.contentHeight > rooms.height + 1; anchors { top: parent.top; bottom: parent.bottom; right: parent.right } }
             WheelScroll { view: rooms }
             model: mumble.channels
             delegate: C.ItemDelegate {
@@ -409,16 +415,22 @@ C.Dialog {
                 required property int index
                 required property var modelData
                 objectName: "directRoom" + modelData.number
-                width: rooms.width
+                readonly property real inset: pane.tv ? Math.min(12,modelData.depth)*18*pane.u : 0
+                width: rooms.width - (pane.tv ? 14*pane.u : 0)
                 leftPadding: (14+Math.min(12,modelData.depth)*18)*pane.u
                 topPadding: (pane.tv ? 10 : 5)*pane.u
                 bottomPadding: topPadding
+                // KDE puts the background close around the words, which a television's rows are not.
+                Binding on leftInset { when: pane.tv; value: room.inset }
+                Binding on rightInset { when: pane.tv; value: 0 }
+                Binding on topInset { when: pane.tv; value: 0 }
+                Binding on bottomInset { when: pane.tv; value: 0 }
                 background: Rectangle {
                     color: room.highlighted ? pane.tv ? Qt.tint(ui.panel,ui.tint) : ui.tint : pane.tv ? ui.panel : room.hovered ? Qt.alpha(pane.ink,.07) : "transparent"
                     radius: (pane.tv ? 11 : 5)*pane.u
                 }
                 Rectangle {
-                    anchors.fill: parent
+                    anchors { fill: parent; leftMargin: room.inset }
                     visible: room.activeFocus && client.bigscreen
                     color: "transparent"
                     radius: 11 * ui.scale

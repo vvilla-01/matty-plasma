@@ -207,6 +207,9 @@ Control {
                         id: select
                         ExtraChoice {
                             field: actionLoader.act
+                            // Nothing beside it gives a row of the television its size here.
+                            Binding on implicitWidth { when: client.bigscreen; value: 340*ui.scale }
+                            Binding on implicitHeight { when: client.bigscreen; value: 54*ui.scale }
                             onActivated: extras.action(card.postId, field.id, String(currentValue), true)
                         }
                     }

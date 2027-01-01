@@ -149,18 +149,25 @@ ExtraSheet {
         Rectangle {
             anchors.fill: parent
             color: "transparent"
-            border.width: frame.activeFocus ? 2 : 1
+            border.width: frame.activeFocus ? client.bigscreen ? Math.ceil(3*ui.scale) : 2 : 1
             border.color: frame.activeFocus ? ui.accent : ui.line
         }
     }
-    RowLayout {
+    GridLayout {
+        // Left and Right zoom, so on a television the button is below that.
+        columns: client.bigscreen ? 1 : 4
         visible: !!sheet.draft.source && sheet.adjustable
         enabled: !sheet.busy
         Layout.fillWidth: true
-        Label { text: qsTr("Zoom"); color: ui.fg }
+        rowSpacing: 9*ui.scale
+        Label { visible: !client.bigscreen; text: qsTr("Zoom"); color: ui.fg }
         Slider {
+            id: level
+            objectName: "bannerZoom"
+            readonly property bool tv: client.bigscreen
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            Layout.minimumHeight: tv ? Math.round(54*ui.scale) : 0
             Accessible.name: qsTr("Zoom")
             from: 1
             to: sheet.maxZoom
@@ -168,8 +175,60 @@ ExtraSheet {
             value: sheet.zoom
             stepSize: 0.05
             onMoved: sheet.zoomAt(value)
+            // A row like the others of a page, with the bar between its name and how much it is.
+            Binding { target: level; property: "leftPadding"; value: 32*ui.scale + name.width; when: level.tv }
+            Binding { target: level; property: "rightPadding"; value: 96*ui.scale; when: level.tv }
+            Binding { target: level.background; property: "visible"; value: false; when: level.tv }
+            Binding { target: level.handle; property: "visible"; value: false; when: level.tv }
+            Rectangle {
+                anchors.fill: parent
+                visible: level.tv
+                z: -1
+                opacity: level.enabled ? 1 : .55
+                radius: 11*ui.scale
+                color: ui.panel
+                border.color: level.activeFocus ? ui.accent : ui.line
+                border.width: level.activeFocus ? Math.ceil(2*ui.scale) : 1
+                Label {
+                    id: name
+                    anchors { left: parent.left; leftMargin: 16*ui.scale; verticalCenter: parent.verticalCenter }
+                    text: qsTr("Zoom")
+                    color: ui.fg
+                    font.pixelSize: Math.round(18*ui.scale)
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    anchors { right: parent.right; rightMargin: 16*ui.scale; verticalCenter: parent.verticalCenter }
+                    textFormat: Text.PlainText
+                    text: Math.round(sheet.zoom * 100) + "%"
+                    color: ui.fg
+                    font.pixelSize: Math.round(18*ui.scale)
+                }
+                Rectangle {
+                    x: level.leftPadding
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: level.availableWidth
+                    height: Math.round(6*ui.scale)
+                    radius: height/2
+                    color: ui.line
+                    Rectangle {
+                        width: parent.width*level.visualPosition
+                        height: parent.height
+                        radius: height/2
+                        color: ui.accent
+                    }
+                    Rectangle {
+                        width: Math.round(20*ui.scale)
+                        height: width
+                        radius: width/2
+                        x: (parent.width - width)*level.visualPosition
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: level.activeFocus ? ui.accent : ui.fg
+                    }
+                }
+            }
         }
-        Label { textFormat: Text.PlainText; text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
+        Label { visible: !client.bigscreen; textFormat: Text.PlainText; text: Math.round(sheet.zoom * 100) + "%"; color: ui.fg }
         PanelButton {
             mediaAction: true
             text: qsTr("Reset")
