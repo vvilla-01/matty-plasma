@@ -25,9 +25,9 @@ When Matty starts, its logo turns while it restores your session and chooses the
 
 ## Use several servers at once
 
-1. Sign in to the first server. Open **Servers** at the top of the team rail or press **Ctrl+Shift+S**.
+1. Sign in to the first server. Click the name at the top left, or press **Ctrl+Shift+S**. On Bigscreen, open **Servers** at the top of the team rail.
 2. Choose **Add or manage servers**, then add a server or select an existing address and sign in. The first server stays connected. Repeat for more servers.
-3. Use **Servers** to switch chats. Each entry shows its connection state and pending alerts. On Bigscreen, press Left twice from the messages, move up to the Matty icon and press OK. Use Up, Down, OK and Back to switch. Back from the server list returns to your previous workspace.
+3. Switch chats in the same list. Each entry shows its connection state and pending alerts. A number beside the name at the top left counts what waits on your other servers. On Bigscreen, press Left twice from the messages, move up to the Matty icon and press OK. Use Up, Down, OK and Back to switch. Back from the server list returns to your previous workspace.
 4. Sign out from a server's row to stop its connection. All other signed-in servers keep running. Quitting Matty closes all connections.
 
 Matty keeps one live connection per signed-in server address, including any deployment subpath. Drafts, uploads, channel selection and threads stay with the account during this run. Ordinary posts finish on the original connection after switching. Wait for in-progress uploads, edits and commands before switching. To change user on the same server, sign out there first.

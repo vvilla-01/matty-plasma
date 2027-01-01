@@ -109,7 +109,6 @@ ExtraSheet {
                 anchors.centerIn: parent
                 spacing: Math.round(7 * ui.scale)
                 MediaGlyph {
-                    tv: true
                     visible: !!glyph
                     glyph: pill.icon.name
                     ink: pill.shownInk
@@ -560,6 +559,7 @@ ExtraSheet {
                 width: guestActions.each
                 text: qsTr("Mention")
                 icon.name: "mail-flag"
+                drawn: true
                 onClicked: { const name = sheet.person.username; sheet.owner.returnToChat(); client.mention(name) }
             }
             Tile {

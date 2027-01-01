@@ -319,7 +319,7 @@ Item {
                                 spacing: 8 * root.unit
                                 Kirigami.Icon {
                                     source: "audio-volume-high"
-                                    implicitWidth: (root.tv ? 23 : 19) * root.unit
+                                    implicitWidth: root.tv ? 23 * root.unit : ui.smallIcon
                                     isMask: root.tv
                                     implicitHeight: width
                                     color: card.joined ? ui.accent : ui.muted

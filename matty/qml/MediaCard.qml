@@ -118,7 +118,7 @@ Rectangle {
                     source: "external-link-symbolic"
                     isMask: true
                     color: "#c8d1de"
-                    Layout.preferredWidth: 15*tile.u
+                    Layout.preferredWidth: client.bigscreen ? 15*tile.u : ui.smallIcon
                     Layout.preferredHeight: Layout.preferredWidth
                 }
             }

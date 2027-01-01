@@ -195,7 +195,7 @@ C.Popup {
                             anchors.top: parent.top
                             anchors.margins: Math.ceil(6*editor.u)
                             visible: !!tile.entry.pinned
-                            width: 15*editor.u; height: width
+                            width: editor.tv ? 15*editor.u : ui.smallIcon; height: width
                             source: "pin"
                             isMask: true
                             color: ui.accent

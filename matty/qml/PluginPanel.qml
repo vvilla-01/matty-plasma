@@ -159,6 +159,9 @@ FocusScope {
     component Press: PanelButton { mediaAction: true }
     component Tool: Press {
         flat: true
+        // KDE gives a button the small icons. These stand in the bar at the top.
+        icon.width: ui.barIcon
+        icon.height: ui.barIcon
         property string hint: ""
         Accessible.name: hint
         QQC.ToolTip.visible: hovered && !!hint
@@ -189,7 +192,7 @@ FocusScope {
             Caption {
                 Layout.fillWidth: true
                 text: ui.narrow && ui.serverName ? ui.serverName+" · "+plugin.name : plugin.name
-                font.pixelSize: (root.tv ? 24 : 20) * root.u
+                font.pixelSize: (root.tv ? 24 : 16) * root.u
                 Layout.minimumWidth: 0
                 Layout.leftMargin: root.tv ? 10*root.u : 0
                 font.weight: Font.DemiBold
@@ -289,7 +292,7 @@ FocusScope {
                 MediaGlyph {
                     glyph: "go-next"
                     ink: newToken.lit ? root.onAccent : ui.accent
-                    Layout.preferredHeight: (root.tv ? 26 : 18) * root.u
+                    Layout.preferredHeight: root.tv ? 26 * root.u : ui.smallIcon
                     Layout.preferredWidth: Layout.preferredHeight
                 }
             }
@@ -350,9 +353,8 @@ FocusScope {
                         MediaGlyph {
                             visible: !root.narrow || tab.width < 58 * root.u
                             glyph: tab.modelData[1]
-                            Layout.preferredHeight: Math.round((root.tv ? 30 : 17) * root.u)
+                            Layout.preferredHeight: root.tv ? Math.round(30 * root.u) : ui.smallIcon
                             Layout.preferredWidth: Layout.preferredHeight
-                            mask: root.tv
                             ink: tab.ink
                         }
                         Caption {

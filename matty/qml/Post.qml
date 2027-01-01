@@ -224,8 +224,8 @@ Item {
                         font.weight: Font.DemiBold
                     }
                     C.Label { textFormat: Text.PlainText; text: Qt.formatTime(new Date(row.post.create_at),"hh:mm")+(row.post.edit_at ? qsTr("  edited") : ""); font.pixelSize: (row.tv ? 14 : 12)*row.u; color: ui.muted }
-                    K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
-                    K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: row.tv ? 23*row.u : 15; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
+                    K.Icon { source: "pin"; visible: !!row.post.is_pinned; implicitWidth: row.tv ? 23*row.u : ui.smallIcon; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
+                    K.Icon { source: "bookmarks"; visible: !!row.post.saved; implicitWidth: row.tv ? 23*row.u : ui.smallIcon; implicitHeight: implicitWidth; isMask: row.tv; color: ui.accent }
                     Item { Layout.fillWidth: true }
                 }
                 RowLayout {
