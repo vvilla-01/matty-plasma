@@ -106,6 +106,11 @@ FocusScope {
     }
     readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || answers.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
+    // Whether the chat that the profile on the screen was opened from is still there.
+    function asideOpen() {
+        const room=client.streamChat
+        return streamChat.visible && room.on && room.handle===ui.profileStream
+    }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
         // ListView is a focus scope. Focusing it alone re-enters the last
@@ -540,11 +545,8 @@ FocusScope {
         }
         function onFocusComposer(text) {
             if (ui.profileAside) {
-                // Meant for those who watch that stream. Once its chat is gone it is for nobody.
-                const room=client.streamChat
-                if (!streamChat.visible || !room.on || room.handle!==ui.profileStream)
-                    return ui.toast(qsTr("That chat is over."))
-                return streamChat.append(text)
+                if (chat.asideOpen()) streamChat.append(text)
+                return
             }
             ui.showChat()
             chat.append(text)

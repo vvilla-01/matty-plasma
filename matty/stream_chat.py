@@ -98,7 +98,8 @@ class StreamChat(QObject):
         self._beat.stop()
         self._room = self._tag = self._problem = self._draft = ""
         self._raw, self._gone, self._pending = {}, set(), {}
-        self._edits = {}  # The last change of a message that the server has not taken yet.
+        self._edits = {}  # What a message was changed to last, until the server has taken it.
+        self._changing = {}  # The number of that change, while it is on its way.
         self._since = None  # What changed while an answer was under way.
         self._late = set()  # Whose rows are still to be drawn.
         self._asking = self._again = self._missed = self._read = False
@@ -550,21 +551,23 @@ class StreamChat(QObject):
         if not p or p["user_id"] != self.client.myId:
             self.client.feedback.emit("That message isn’t there any more.")
             return False
-        if text == self.source(ident):
+        if text == self.source(ident) and ident not in self._changing:
             return True
         if sample := self.plugin.sample_chats:
             self._changed(sample.keep(self._handle, p | {"message": text, "edit_at": 1}))
             return True
         self._count += 1
-        mine = self._edits[ident] = (self._count, text)
+        mine = self._changing[ident] = self._count
+        self._edits[ident] = text
 
         def done(data):
-            if self._edits.get(ident) == mine:
-                self._edits.pop(ident)
+            if self._changing.get(ident) == mine:
+                del self._changing[ident], self._edits[ident]
             self._changed(data)
 
         def failed():
-            if self._edits.get(ident) == mine:
+            if self._changing.get(ident) == mine:
+                del self._changing[ident]
                 self.reopened.emit(ident)
 
         body = {"handle": self._handle, "id": ident, "message": text}
@@ -574,8 +577,10 @@ class StreamChat(QObject):
     @Slot(str, result=str)
     def words(self, ident):
         """What somebody who changes a message begins with. A change that the server didn't take comes back once."""
-        _, text = self._edits.pop(ident, (0, ""))
-        return text or self.source(ident)
+        text = self._edits.get(ident) or self.source(ident)
+        if ident not in self._changing:
+            self._edits.pop(ident, None)
+        return text
 
     @Slot(str, result=str)
     def source(self, ident):

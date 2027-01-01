@@ -582,7 +582,14 @@ ExtraSheet {
                 text: qsTr("Mention")
                 icon.name: "mail-flag"
                 drawn: true
-                onClicked: { const name = sheet.person.username; sheet.owner.returnToChat(); client.mention(name) }
+                onClicked: {
+                    // It was meant for those who watch that stream, and so is the rest of the sentence. The
+                    // profile stays in front, or that would go to whatever field had the cursor before.
+                    if (ui.profileAside && !chat.asideOpen()) return ui.toast(qsTr("That chat is over."))
+                    const name = sheet.person.username
+                    sheet.owner.returnToChat()
+                    client.mention(name)
+                }
             }
             Tile {
                 id: manageButton

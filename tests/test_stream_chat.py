@@ -444,6 +444,15 @@ class Messages(unittest.TestCase):
         self.api.calls.append(first)
         self.api.resolve("/stream-chat", None, "Connection lost", 0)
         self.assertEqual((len(back), self.chat.words(mine)), (1, "second"))
+        # Opened again while it is on its way: it can be taken back, and is not lost if it is refused.
+        self.chat.send("regretted", mine)
+        self.assertEqual(self.chat.words(mine), "regretted")
+        self.assertTrue(self.chat.send("second", mine))
+        self.assertEqual([call[2]["message"] for call in self.api.calls], ["regretted", "second"])
+        self.api.calls.pop(0)
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.assertEqual((back, self.chat.words(mine)), ([mine] * 2, "second"))
+        back.pop()
         # It was deleted in the meantime.
         self.chat.send("third", mine)
         self.api.resolve("/stream-chat", {"code": "gone"}, "It is gone.", 404)
@@ -800,6 +809,12 @@ class Box(OnScreen, unittest.TestCase):
             for ends in ("stream", "another", "chat"):
                 self.play()
                 self.profile("streamComposer")
+                # A stream doesn't take the keyboard, so the cursor was in the channel all along.
+                self.qml("extraUI.returnToChat()")
+                self.wait(300)
+                self.click("composer")
+                self.client.openPostLink("matty:@newbie", True)
+                self.wait(400)
                 plugin = self.client.plugin
                 if ends == "chat":
                     for row in plugin.streams:
@@ -812,11 +827,15 @@ class Box(OnScreen, unittest.TestCase):
                 self.wait(200)
                 self.click("profileMention")
                 self.wait(300)
+                self.type("only for them")
                 self.assertEqual(
                     [self.qml(f"{field}.message()") for field in ("streamEmoji", "emojiEditor")],
                     ["", ""],
                     ends,
                 )
+                self.qml("extraUI.returnToChat()")
+                self.wait(300)
+                self.assertEqual(self.focus(), "composer")
 
         self.run_in(check)
 
@@ -884,6 +903,14 @@ class Box(OnScreen, unittest.TestCase):
             answer()
             self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), (mine, "hello again"))
             QTest.keyClick(self.win, Qt.Key_Escape)
+            # A new message that was begun waits for the change.
+            self.type("half a thought")
+            self.qml(f"streamChat.edit('{mine}')")
+            self.assertEqual(self.qml(words), "hello")
+            self.qml(f"streamChat.edit('{mine}')")
+            QTest.keyClick(self.win, Qt.Key_Escape)
+            self.assertEqual(self.qml(words), "half a thought")
+            self.qml("ui.activeFocusItem.clear()")
             # A new message that is refused does not come into the middle of a change.
             answer = refused("not wanted", "No.", 400)
             self.qml(f"streamChat.edit('{mine}')")

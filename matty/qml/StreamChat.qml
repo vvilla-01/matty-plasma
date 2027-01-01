@@ -14,6 +14,8 @@ FocusScope {
     // Somebody else can delete a message while it is being changed. Its new words stay for whoever wrote them.
     readonly property bool orphaned: !!editing && !room.posts.some(post=>post.id===editing)
     onEditingChanged: room.draft(compose.text || editing)
+    // The new message that was begun before. It comes back after the change.
+    property string begun: ""
     property var target: ({})
     property string targetLink: ""
     property var options: []
@@ -34,16 +36,19 @@ FocusScope {
         if (!keepPicker) compose.forceActiveFocus()
     }
     function edit(id) {
+        if (!editing) begun=streamEmoji.message()
         editing=id
         compose.text=room.words(id)
         compose.cursorPosition=compose.length
     }
     function endEdit() {
-        editing=""
+        const back=begun
+        begun=editing=""
         // Unlike clear(), this leaves nothing for Ctrl+Z to bring back. An empty text that is set to
         // be empty keeps what it had, so it gets one first.
         compose.text=" "
-        compose.text=""
+        compose.text=back
+        compose.cursorPosition=compose.length
     }
     function submit() {
         // Keep intentional whitespace, as the other composer does.
@@ -116,6 +121,7 @@ FocusScope {
             reactions.close()
             box.target={}
             box.options=[]
+            box.begun=""
             box.endEdit()
             box.latest()
         }
