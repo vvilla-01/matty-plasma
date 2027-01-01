@@ -39,7 +39,7 @@ from .picture_info import probe
 from .planning import Planning
 from .profile_awards import beside, profile_awards
 from .release import check_release
-from .sample import SampleHours
+from .sample import SampleChats, SampleHours
 from .selfcheck import installed_release
 from .server_json import loads
 from .soundboard import Soundboard
@@ -240,6 +240,7 @@ class Plugin(QObject):
     sectionChanged = Signal()
     peopleChanged = Signal()
     lookChanged = Signal()
+    streamChatted = Signal(object)  # Something changed in the chat of a stream that the reader looks at.
     notice = Signal(str)
     releaseResult = Signal(int, str, str)
     releaseRead = Signal(int, str, object)
@@ -331,6 +332,7 @@ class Plugin(QObject):
         self._retry.stop()
         self.in_call = False
         self._preview = self._visible = self._busy = False
+        self.sample_chats = None
         self._access = {}
         self._gif_search = None
         self._emblem.clear()
@@ -430,6 +432,7 @@ class Plugin(QObject):
         self._emblem.heard(self._access)
         self._invalidate("preview")
         self.sample = SampleHours(self.api.my_id)
+        self.sample_chats = SampleChats()
         self._snapshot = {
             "configured": True,
             "people": {
@@ -466,6 +469,7 @@ class Plugin(QObject):
                     others=3,
                     nowPlaying={"title": "Hades II"},
                     motd="A first trip to the surface",
+                    chat=True,
                 ),
                 dict(
                     title="Sofia Vale",
@@ -476,6 +480,7 @@ class Plugin(QObject):
                     others=2,
                     nowPlaying={"title": "Stardew Valley"},
                     motd="Spring on the farm",
+                    chat=True,
                 ),
             ],
             "schedule": [
@@ -1411,6 +1416,8 @@ class Plugin(QObject):
             self._read("accounts")
         elif kind == "sound":
             self._soundboard.heard(data)
+        elif kind == "stream_chat":
+            self.streamChatted.emit(data)
         elif kind == "streams" and self.enabled:
             try:
                 payload = loads(data.get("payload", ""))
