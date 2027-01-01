@@ -168,7 +168,14 @@ def command_rows(items):
         hint = item.get("Hint") or item.get("auto_complete_hint") or ""
         desc = item.get("Description") or item.get("auto_complete_desc") or item.get("description")
         title = f"/{command} {hint}".strip()
-        rows.append({"label": f"{title} · {desc}" if desc else title, "insert": "/" + command + " "})
+        rows.append(
+            {
+                "label": f"{title} · {desc}" if desc else title,
+                "insert": "/" + command + " ",
+                "title": title,
+                "hint": str(desc or ""),
+            }
+        )
     return rows[:20]
 
 
