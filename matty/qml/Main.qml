@@ -309,8 +309,23 @@ C.ApplicationWindow {
     readonly property bool roomBeside: !client.bigscreen && width >= 1080 * scale
     // A live stream plays beside the chat, or above it in a narrow window.
     readonly property bool streamBeside: playback.open && playback.dock===streamDock
-    readonly property bool peopleFit: roomBeside &&
-        (!streamBeside || beside.height-streamDock.Layout.preferredHeight>=170*scale)
+    readonly property real belowStream: columns.height-playback.heightFor(streamWidth,columns.height)
+    readonly property bool peopleFit: roomBeside && !streamChatBeside && (!streamBeside || belowStream>=170*scale)
+    // Its chat is below the picture, in place of the members. In a narrow window it takes the place
+    // of the conversation, and only when somebody asks for it.
+    readonly property bool streamChatBeside: streamBeside && client.streamChat.offered &&
+        !!client.settings.streamChat && belowStream>=220*scale
+    property bool streamChatAsked: false
+    readonly property bool streamChatBelow: playback.open && !streamBeside && !showingPlugin &&
+        streamChatAsked && client.streamChat.offered
+    function showStreamChat(on) {
+        if (streamBeside) client.setting("streamChat",on)
+        else {
+            if (on) showingPlugin=false
+            streamChatAsked=on
+        }
+    }
+    onStreamBesideChanged: streamChatAsked=false
     readonly property bool showPeople: peopleFit && membersVisible && !showingPlugin
     // The chat keeps a readable width.
     readonly property real streamRoom: width - sidebar.width
@@ -436,6 +451,7 @@ C.ApplicationWindow {
                 return
             }
         }
+        if (streamChatBelow) { streamChatAsked=false; return }
         if (client.rootId) { client.thread(""); return }
         if (tv && client.signedIn) { openHome(); return }
         if (client.signedIn) { showNav = true; sidebar.focusActive(); return }
@@ -493,7 +509,7 @@ C.ApplicationWindow {
         // In the TV workspace the focused surface owns Back, including modal popups.
         enabled: !ui.popupFocused && !ui.focusInActivity && !(client.bigscreen && client.signedIn) && !setup.confirming && !quitTv.visible
                  && !keyboard.visible && !chat.menuOpen && !sidebar.menuOpen && !restore.visible
-                 && !preferences.visible && !finder.visible && !directPane.visible && !openLink.visible
+                 && !preferences.visible && !finder.visible && !directPane.visible && !openLink.visible && !streamChat.menuOpen
                  && !voiceLogin.visible && !playback.expanded && !chat.galleryOpen && !chat.pasteOpen
         onActivated: ui.back()
     }
@@ -514,6 +530,7 @@ C.ApplicationWindow {
             }
             ui.channelsFromHome=false
             ui.showingPlugin = false
+            ui.streamChatAsked=false
             ui.showNav = !ui.narrow
             ui.tvLanding = ui.tv && ui.firstWorkspace && !client.rootId && !ui.hasActivity
             ui.firstWorkspace=false
@@ -711,6 +728,12 @@ C.ApplicationWindow {
             dock: !client.signedIn || ui.narrow && ui.showNav ? null : ui.roomBeside ? streamDock : streamTop
             roomy: ui.roomBeside || ui.height>=560
             onStayed: if (ui.narrow && client.channelId) ui.showNav=false
+            chatHidden: client.streamChat.offered && !(ui.streamChatBeside || ui.streamChatBelow) &&
+                (!ui.streamBeside || ui.belowStream>=220*ui.scale)
+            onChatRequested: {
+                ui.showStreamChat(true)
+                Qt.callLater(streamChat.write)
+            }
             onShareRequested: info=>pluginPanel.requestShare("clip",info)
             onSaveRequested: key=>pluginPanel.saveVideo(key)
             onClipClosed: key=>{
@@ -744,6 +767,7 @@ C.ApplicationWindow {
             Layout.fillWidth: true; Layout.fillHeight: true; visible: !client.signedIn
         }
         RowLayout {
+            id: columns
             visible: client.signedIn && !home.visible
             Layout.fillHeight: true
             Layout.fillWidth: true
@@ -775,7 +799,12 @@ C.ApplicationWindow {
                 Chat {
                     id: chat
                     transform: ViewMotion { id: chatMotion; page: chat; scene: ui.tv ? client.channelId+"/"+client.rootId : "" }
-                    Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin
+                    Layout.fillHeight: true; Layout.fillWidth: true; visible: !ui.showingPlugin && !ui.streamChatBelow
+                }
+                Item {
+                    id: chatBelow
+                    visible: ui.streamChatBelow
+                    Layout.fillWidth: true; Layout.fillHeight: true
                 }
                 PluginPanel {
                     id: pluginPanel
@@ -831,14 +860,31 @@ C.ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: playback.heightFor(ui.streamWidth,beside.height)
                 }
+                Item {
+                    id: chatBeside
+                    visible: ui.streamChatBeside
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                }
                 People {
                     id: roster
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: ui.showPeople
                 }
-                Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; color: ui.panel; visible: ui.streamBeside && !roster.visible }
+                Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; color: ui.panel; visible: ui.streamBeside && !roster.visible && !ui.streamChatBeside }
             }
+        }
+    }
+    StreamChat {
+        id: streamChat
+        parent: ui.streamBeside ? chatBeside : chatBelow
+        anchors.fill: parent
+        visible: ui.streamChatBeside || ui.streamChatBelow
+        onDismissed: {
+            const held=activeFocus
+            ui.showStreamChat(false)
+            if (held && chat.visible) chat.remoteWrite()
         }
     }
     Extras { id: extraUI; anchors.fill: parent }

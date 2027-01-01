@@ -66,8 +66,15 @@ DEFAULTS = {
 }
 # Saved only where they differ, and never exported.
 # avifPhotos belongs to the server's AVIF test. streamShare is how much of the room beside the
-# channel list a live stream takes, in thousandths. 0 leaves it to Matty.
-PERSONAL = {"startMinimized": False, "microphone": "", "avifPhotos": False, "streamShare": 0}
+# channel list a live stream takes, in thousandths. 0 leaves it to Matty. streamChat shows the chat
+# of a stream below its picture.
+PERSONAL = {
+    "startMinimized": False,
+    "microphone": "",
+    "avifPhotos": False,
+    "streamShare": 0,
+    "streamChat": True,
+}
 # Newer than Matty 0.41.0, which refuses a whole file, with its list of servers, for one
 # setting it does not know. Written only where they say something, for a step back to it.
 # 0.45.0 knows all of them but notifyAll.

@@ -17,7 +17,7 @@ ExtraSheet {
     glyph: "video-display"
     primary: qsTr("Save")
     busy: stream.busy
-    canSubmit: !stream.loading && (stream.titleKnown || stream.onKnown || clipsKnown)
+    canSubmit: !stream.loading && (stream.titleKnown || stream.onKnown || clipsKnown || stream.chatKnown)
     readonly property bool clipsKnown: Object.keys(stream.clips).length > 0
     error: stream.problem
     initialFocus: titleField
@@ -38,10 +38,11 @@ ExtraSheet {
         ref = stream.playingRef
         allowed.checked = !!stream.clips.allowed
         downloads.checked = !!stream.clips.downloads
+        talk.checked = stream.chat
         find.stop()
     }
     onSubmitted: stream.save({title: titleField.text, category: category, playing: playing.text, ref: ref,
-                              allowed: allowed.checked, downloads: downloads.checked})
+                              allowed: allowed.checked, downloads: downloads.checked, chat: talk.checked})
     onClosed: {
         find.stop()
         plugin.myStream.hide()
@@ -164,6 +165,23 @@ ExtraSheet {
         visible: playing.visible
         text: qsTr("It shows with your stream, and clears itself once your stream has been off the air for a moment.")
         color: ui.muted
+    }
+    ExtraText {
+        visible: talk.visible
+        text: qsTr("Chat")
+        font.weight: Font.DemiBold
+    }
+    AdaptiveCheckBox {
+        id: talk
+        objectName: "streamTalk"
+        visible: sheet.stream.chatKnown && !sheet.stream.loading
+        text: qsTr("Show a chat with my streams")
+        enabled: !sheet.busy
+    }
+    ExtraText {
+        visible: talk.visible
+        color: ui.muted
+        text: qsTr("Whoever watches can read and write there. It’s deleted when your stream ends.")
     }
     ExtraText {
         visible: allowed.visible || downloads.visible

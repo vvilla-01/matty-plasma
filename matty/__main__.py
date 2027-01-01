@@ -302,7 +302,7 @@ def _window(
     push = Push(cfg, client, inactive=demo or probe is not None)
     plugin.notice.connect(client.feedback)
     media = Media(client)
-    editor = EmojiEditor(media)
+    editor, stream_editor = EmojiEditor(media), EmojiEditor(media)
     keypad = Keypad()
     dictation = Dictation(client)
     dictation.notice.connect(client.feedback)
@@ -340,6 +340,7 @@ def _window(
         audioRoutes=routes,
         callControls=controls,
         emojiEditor=editor,
+        streamEmoji=stream_editor,
         remotePad=keypad,
         dictation=dictation,
         microphones=microphones,
