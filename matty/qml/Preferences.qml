@@ -606,7 +606,7 @@ C.Dialog {
                     Hint {
                         id: burnInHint
                         visible: burnInProtection.visible
-                        text: prefs.tv ? qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10.") :
+                        text: prefs.tv ? qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input and shows a drifting clock after 10. About once an hour the screen also goes dark for a minute, but only after a minute without input and never while a video or stream plays.") :
                               qsTr("Softens text and artwork and moves the picture slightly every minute. Matty dims after 5 minutes without input.")
                     }
                     Option { id: members; visible: prefs.section===0; key: "members"; text: qsTr("Show members in wide windows") }

@@ -23,6 +23,7 @@ Item {
     Binding { target: burnIn; property: "rests"; value: ui.tv }
     // The list of who is watching stands still in front of the stream, and so does a profile opened from it.
     Binding { target: burnIn; property: "busy"; value: ui.watching && !extraUI.watchersOpen }
+    Binding { target: burnIn; property: "playing"; value: ui.playing }
     // An on-screen keyboard or input method edits the text without sending any key to the window.
     readonly property string typed: [ui.activeFocusItem?.length, ui.activeFocusItem?.preeditText].join()
     onTypedChanged: burnIn.wake()
@@ -117,6 +118,8 @@ Item {
                 font.pixelSize: Math.round(58*ui.scale)
                 font.weight: Font.Light
             }
+            // A screen that goes dark by itself must not look broken.
+            Line { objectName: "burnInBreak"; visible: burnIn.inBreak; text: qsTr("Dark break · any button ends it") }
             // A covered microphone must never be a surprise.
             Line { objectName: "burnInCall"; visible: !!text; text: guard.microphone }
             Line {
