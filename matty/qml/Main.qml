@@ -226,6 +226,8 @@ C.ApplicationWindow {
         litHead=headerColors.line
         litFor=panel
     }
+    // Every other row of a list, as in KDE's file manager.
+    readonly property color stripe: plasma && sameInk ? viewColors.other : Qt.tint(bg,Qt.alpha(fg,dark ? .06 : .04))
     readonly property color rail: !tv ? panel : dark ? Qt.darker(bg,1.28) : "#e5eaf0"
     // KDE's sizes for an icon beside words, and for one that stands alone in a bar.
     readonly property int smallIcon: K.Units.iconSizes.small
@@ -409,6 +411,23 @@ C.ApplicationWindow {
         tvLanding=false
         showNav = !narrow
         if (kind) plugin.showPost(kind,key)
+    }
+    // On a television a plan has a page of its own, over the chat that it was posted in.
+    function planDetails(post) { return chat.showPlan(post) }
+    function canWatch(stream) {
+        return stream.source!=="twitch" || /^[a-z0-9_]{1,25}$/.test(stream.twitchLogin || "")
+    }
+    function watchStream(stream) {
+        const handle=stream.handle
+        if (stream.source==="twitch") client.twitch.watch(stream.twitchLogin || "")
+        // On the desktop it plays beside whatever is open.
+        else if (!client.bigscreen) plugin.watch(handle)
+        else {
+            showPlugin()
+            plugin.selectSection(0)
+            // The page takes the focus a moment after it is shown, and would take it from the player.
+            Qt.callLater(()=>plugin.watch(handle))
+        }
     }
     function back() {
         if (ui.launching) { finishLaunch(); return }

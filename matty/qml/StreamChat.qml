@@ -37,12 +37,16 @@ FocusScope {
         if (!room.send(streamEmoji.message(),editing)) return
         endEdit()
     }
+    // Where the list above the text field was closed with Escape. It stays away from that word.
+    property int declined: -1
     function suggest() {
         const value=compose.text.slice(0,compose.cursorPosition)
         const m=compose.activeFocus ? value.match(/(?:^|\s)([@:])([\w.\-]*)$/) : null
-        options=!m ? [] : room.completions(m[1],m[2]).map(row=>{
+        const from=m ? value.length-m[2].length-1 : -1
+        if (from!==declined) declined=-1
+        options=!m || declined>=0 ? [] : room.matches(m[1],m[2]).map(row=>{
             const token=m[1]+row.name+(m[1]===":" ? ":" : "")
-            return {label:(row.symbol||"")+" "+token, from:value.length-m[2].length-1, insert:token+" "}
+            return Object.assign({from:from,insert:token+" ",hint:m[1]===":" ? "" : token},row)
         })
     }
     function take(row) {
@@ -233,22 +237,28 @@ FocusScope {
                 C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
                 C.ToolButton { text: qsTr("Cancel"); onClicked: box.endEdit() }
             }
-            Repeater {
-                model: box.options
-                C.ItemDelegate {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    text: ui.plain(modelData.label)
-                    contentItem: ExtraText { text: modelData.label }
-                    onClicked: box.take(modelData)
-                }
-            }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: inputRow.implicitHeight+10
                 radius: 11*box.u
                 color: ui.panel
                 border.color: compose.activeFocus ? ui.accent : ui.line
+                CompletionList {
+                    id: completions
+                    objectName: "streamCompletions"
+                    visible: compose.activeFocus && rows.length>0
+                    anchors { bottom: parent.top; bottomMargin: 6 }
+                    // Above the word that it completes.
+                    x: {
+                        if (!visible) return 0
+                        const at=compose.positionToRectangle(rows[0].from)
+                        return Math.max(0,Math.min(parent.width-width,compose.mapToItem(parent,at.x,0).x-9))
+                    }
+                    rows: box.options
+                    room: list.height
+                    widest: parent.width
+                    onChosen: row=>box.take(row)
+                }
                 RowLayout {
                     id: inputRow
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 6 }
@@ -280,17 +290,31 @@ FocusScope {
                                 Qt.callLater(box.suggest)
                             }
                             onActiveFocusChanged: if (!activeFocus) Qt.callLater(box.suggest)
+                            // The list stays with the word at the cursor.
+                            onCursorPositionChanged: if (completions.visible) Qt.callLater(box.suggest)
+                            function steer(event) {
+                                if (!completions.visible || event.modifiers & ~Qt.KeypadModifier) return false
+                                if (event.key===Qt.Key_Escape) {
+                                    box.declined=box.options[0].from
+                                    box.options=[]
+                                } else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) completions.move(event.key===Qt.Key_Up ? -1 : 1)
+                                else if (event.key===Qt.Key_Tab) box.take(box.options[Math.max(0,completions.current)])
+                                else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && completions.current>=0)
+                                    box.take(box.options[completions.current])
+                                else return false
+                                return true
+                            }
                             Keys.onShortcutOverride: event=>{
-                                if (event.key===Qt.Key_Escape && (box.editing || box.options.length)) event.accepted=true
+                                if (event.key===Qt.Key_Escape && (box.editing || completions.visible)) event.accepted=true
                             }
                             Keys.onPressed: event=>{
-                                if (event.key===Qt.Key_Escape && box.options.length) box.options=[]
-                                else if (event.key===Qt.Key_Escape && box.editing) box.endEdit()
+                                if (steer(event)) {
+                                    // Its list takes them.
+                                } else if (event.key===Qt.Key_Escape && box.editing) box.endEdit()
                                 else if ((event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)) && selectedText.length) {
                                     streamEmoji.copy(selectionStart,selectionEnd)
                                     if (event.matches(StandardKey.Cut)) remove(selectionStart,selectionEnd)
-                                } else if (event.key===Qt.Key_Tab && box.options.length) box.take(box.options[0])
-                                else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && !(event.modifiers & Qt.ShiftModifier) &&
+                                } else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && !(event.modifiers & Qt.ShiftModifier) &&
                                          (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) box.submit()
                                 else return
                                 event.accepted=true

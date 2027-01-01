@@ -64,8 +64,12 @@ class Reader(QObject):
     def noteEmoji(self, name):
         self.noted.append(name)
 
-    def completions(self, trigger, prefix):
-        return [{"name": name, "symbol": ""} for name in ("dan", "dave") if name.startswith(prefix)]
+    def matches(self, trigger, prefix):
+        return [
+            {"name": name, "title": name, "pick": name != prefix}
+            for name in ("dan", "dave")
+            if name.startswith(prefix)
+        ]
 
 
 class Messages(unittest.TestCase):
@@ -379,7 +383,11 @@ class Messages(unittest.TestCase):
     def test_who_writes_here_is_suggested_first_and_copies_have_the_real_address(self):
         picture = post("g", "![gif](/api/v4/image?url=x)", message_source="![gif](https://e.com/x.gif)")
         self.reading({"handle": HANDLE, "room": ROOM, "moderate": False, "posts": [post("c"), picture]})
-        self.assertEqual([row["name"] for row in self.chat.completions("@", "da")], ["dave", "dan"])
+        rows = self.chat.matches("@", "da")
+        self.assertEqual([(r["name"], r["title"]) for r in rows], [("dave", "Dave"), ("dan", "dan")])
+        self.assertEqual([r.get("pick") for r in rows], [True, None])
+        self.assertFalse(self.chat.matches("@", "dave")[0]["pick"], "Enter sends a whole name")
+        self.assertEqual(self.chat.matches("~", "da"), [])
         self.chat.copy("g")
         self.assertEqual(QGuiApplication.clipboard().text(), "![gif](https://e.com/x.gif)")
         self.reader.users[DAVE] = {"id": DAVE, "username": "dave", "nickname": "Davey"}
@@ -482,6 +490,31 @@ class Box(OnScreen, unittest.TestCase):
             self.assertIsNone(self.find("streamChat"))
             self.assertIsNotNone(self.find("memberSidebar"))
             self.assertEqual(self.said(), [])
+
+        self.run_in(check)
+
+    def test_names_are_offered_above_the_word_and_enter_takes_one(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            self.type("thanks @fin")
+            self.wait(150)
+            names = self.box("streamCompletions")
+            self.assertLess(names.bottom(), self.box("streamComposer").top())
+            self.assertGreaterEqual(names.left(), self.box("streamChat").left())
+            self.assertIsNone(self.find("completionList"), "The list of the channel's own field stays away")
+            self.type("", Qt.Key_Escape)
+            self.assertIsNone(self.find("streamCompletions"))
+            self.assertIsNotNone(self.find("streamChat"))
+            self.type("n")
+            self.type("", Qt.Key_Backspace)
+            self.assertIsNone(self.find("streamCompletions"), "It was sent away from this word")
+            self.type(" @fin")
+            self.wait(150)
+            self.type("", Qt.Key_Return)
+            self.assertEqual(self.qml("streamEmoji.message()"), "thanks @fin @finn ")
+            self.type("", Qt.Key_Return)
+            self.assertEqual(self.said()[-1].strip(), "thanks @fin @finn")
 
         self.run_in(check)
 

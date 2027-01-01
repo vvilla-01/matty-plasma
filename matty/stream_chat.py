@@ -15,7 +15,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
-from .formatting import decorate, decorate_people, display, plain_row
+from .formatting import BROADCASTS, decorate, decorate_people, display, plain_row
 from .linked_accounts import reaches
 from .server_json import loads
 from .timeline import TimelineModel
@@ -548,20 +548,31 @@ class StreamChat(QObject):
             self.react(ident, choice["name"])
 
     @Slot(str, str, result="QVariantList")
-    def completions(self, trigger, prefix):
-        """Who is writing here comes before everybody else."""
-        found = self.client.completions(trigger, prefix) if trigger != "~" else []
+    def matches(self, trigger, prefix):
+        """Like the client's, with whoever is writing here before everybody else."""
+        found = self.client.matches(trigger, prefix) if trigger != "~" else []
         if trigger != "@":
             return found
-        term, here = prefix.casefold(), []
+        term, here = prefix.casefold(), {}
         for p in sorted(self._raw.values(), key=lambda p: -p["create_at"]):
-            user = self.client.users.get(p["user_id"]) or {"username": p["username"], "nickname": p["who"]}
-            name = user.get("username") or ""
-            if name and name not in here and p["user_id"] != self.client.myId:
-                if term in name.casefold() or term in display(user).casefold():
-                    here.append(name)
-        names = list(dict.fromkeys([*here, *(row["name"] for row in found)]))
-        return [{"name": name, "symbol": ""} for name in names[:6]]
+            user = self.client.users.get(p["user_id"]) or {
+                "id": p["user_id"],
+                "username": p["username"],
+                "nickname": p["who"],
+            }
+            name, title = user.get("username") or "", display(user)
+            if (
+                name
+                and p["user_id"] != self.client.myId
+                and any(words.startswith(term) for words in (name.casefold(), *title.casefold().split()))
+            ):
+                here.setdefault(name, {"name": name, "title": title, "user": user})
+        rows = [*here.values(), *(row for row in found if row["name"] not in here)]
+        if here:
+            for row in rows:
+                row.pop("pick", None)
+            rows[0]["pick"] = rows[0]["name"].casefold() != term and "@" + term not in BROADCASTS
+        return rows[:40]
 
     # The switch of whoever streams.
 
