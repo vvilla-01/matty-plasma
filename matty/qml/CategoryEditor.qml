@@ -303,7 +303,7 @@ C.Popup {
                         source: option.modelData.icon
                         color: option.lit ? option.ink : ui.accent
                         isMask: true
-                        implicitHeight: 20*sheet.u; implicitWidth: implicitHeight
+                        implicitHeight: client.bigscreen ? 20*sheet.u : ui.smallIcon; implicitWidth: implicitHeight
                     }
                     C.Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0

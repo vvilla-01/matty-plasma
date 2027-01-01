@@ -260,6 +260,7 @@ def _window(
     from .scheme import Scheme
     from .share import Share
     from .shortcuts import Shortcuts
+    from .toolbar import Toolbar
     from .tv_pointer import TvPointer
     from .ui_sounds import UiSounds
     from .verification import BuildCheck
@@ -346,6 +347,7 @@ def _window(
         shortcuts=shortcuts,
         burnIn=burn_in,
         colorScheme=Scheme(app, engine),
+        desktopToolbar=Toolbar(app, engine),
     ).items():
         engine.rootContext().setContextProperty(name, obj)
 

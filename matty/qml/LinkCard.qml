@@ -59,7 +59,7 @@ C.ItemDelegate {
             spacing: 11 * ui.scale
             K.Icon {
                 source: "internet-services"
-                implicitWidth: 30*ui.scale
+                implicitWidth: ui.tv ? 30*ui.scale : ui.barIcon
                 implicitHeight: implicitWidth
                 isMask: true
                 color: ui.accent

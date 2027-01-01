@@ -51,7 +51,7 @@ C.Dialog {
         roster.currentIndex = same < 0 ? Math.max(0, Math.min(index, people.length - 1)) : same
         roster.positionViewAtIndex(roster.currentIndex, ListView.Contain)
     }
-    onGoneChanged: if (gone) settle()
+    onGoneChanged: if (gone) Qt.callLater(settle)
     function settle() {
         if (gone && (roster.activeFocus || !led && !ui.active)) close()
     }

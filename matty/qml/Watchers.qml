@@ -17,9 +17,6 @@ T.Button {
     readonly property bool lit: activeFocus || down
     readonly property color ink: lit ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
     readonly property int faceSize: Math.round(26*u)
-    // The client can learn of a newer picture later.
-    property int arrivals: 0
-    Connections { target: client; function onRoster() { watchers.arrivals++ } }
     text: {
         const lines = audience.lines || [], fits = lines.find(line => metrics.advanceWidth(line) <= wide)
         if (fits || !lines.length) return fits || ""
@@ -56,35 +53,16 @@ T.Button {
             height: width
             anchors.verticalCenter: parent.verticalCenter
         }
-        Row {
+        PlanFaces {
             id: crowd
             objectName: "watcherFaces"
-            spacing: -Math.round(.27*watchers.faceSize)
             anchors.verticalCenter: parent.verticalCenter
-            Repeater {
-                // A list of people would make every face anew with each answer of the server. A face asks
-                // for its picture, also where nobody can see it.
-                model: watchers.visible && !watchers.asleep ? Math.min(3, watchers.people.length) : 0
-                Rectangle {
-                    id: ring
-                    required property int index
-                    readonly property var person: watchers.people[index] || ({id: "", name: ""})
-                    width: watchers.faceSize + 2*Math.round(2*watchers.u)
-                    height: width
-                    radius: width/2
-                    // Each stands a little before the one on its left.
-                    color: watchers.lit ? ui.accent : ui.subtle
-                    // Initials are made for the color of a page, not for the one of the remote.
-                    Rectangle { anchors.centerIn: parent; width: watchers.faceSize; height: width; radius: width/2; color: ui.panel }
-                    Avatar {
-                        anchors.centerIn: parent
-                        size: watchers.faceSize
-                        presence: false
-                        extra: ({})
-                        user: { const told = watchers.arrivals; return client.face(ring.person.id, ring.person.name) }
-                    }
-                }
-            }
+            // A face asks for its picture, also where nobody can see it.
+            people: watchers.visible && !watchers.asleep ? watchers.people : []
+            most: 3
+            size: watchers.faceSize
+            ground: watchers.lit ? ui.accent : ui.subtle
+            paper: ui.panel
         }
         C.Label {
             id: words
