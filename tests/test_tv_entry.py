@@ -326,6 +326,22 @@ class Television(OnScreen, unittest.TestCase):
 
         self.run_window(probe)
 
+    def test_a_made_channel_is_ready_to_be_written_in(self):
+        def probe():
+            self.qml("ui.search('channels')")
+            self.settle(lambda: self.find("newChannelButton"))
+            self.qml("click()", self.find("newChannelButton"))
+            self.on("channelDisplayName")
+            self.find("channelDisplayName").setProperty("text", "Raids")
+            for _ in range(4):
+                QTest.keyClick(self.win, Qt.Key.Key_Tab)
+            self.press(Qt.Key.Key_Space)
+            self.settle(lambda: not self.qml("finder.visible"))
+            QTest.qWait(300)
+            self.on("composer")
+
+        self.run_window(probe, "Desktop", (1250, 830))
+
     def test_a_layout_chosen_while_it_runs_leaves_every_control_whole(self):
         def faces():
             self.qml("extraUI.editStatus()")

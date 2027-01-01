@@ -672,6 +672,8 @@ C.Dialog {
         page: true
         glyph: "list-add"
         primary: qsTr("Create")
+        // Gone before the finder below it, which gives the focus back to the page.
+        exit: Transition {}
         // Not busy meanwhile: an answer that never comes must not keep them here.
         readonly property bool pending: finder.pending
         canSubmit: !!name.text.trim() && !pending
