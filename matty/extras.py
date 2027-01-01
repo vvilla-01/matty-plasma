@@ -15,7 +15,7 @@ from .formatting import card_parts, card_words, markdown
 from .image_compression import compress_image
 from .media_privacy import private_name
 from .outgoing import sanitize
-from .server_json import loads
+from .server_json import line, loads
 
 
 def custom_status(user):
@@ -167,13 +167,15 @@ def command_rows(items):
             continue
         hint = item.get("Hint") or item.get("auto_complete_hint") or ""
         desc = item.get("Description") or item.get("auto_complete_desc") or item.get("description")
+        # Both are words of whoever made the command.
+        hint, desc = line(hint, 128, " "), line(desc, 512, " ")
         title = f"/{command} {hint}".strip()
         rows.append(
             {
                 "label": f"{title} · {desc}" if desc else title,
                 "insert": "/" + command + " ",
                 "title": title,
-                "hint": str(desc or ""),
+                "hint": desc,
             }
         )
     return rows[:20]

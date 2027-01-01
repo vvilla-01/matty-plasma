@@ -11,6 +11,9 @@ ExtraSheet {
     title: form.title || qsTr("Integration")
     page: true
     glyph: "plugins"
+    // All the words in it are somebody else's. The server's name alone over them would vouch for them.
+    over: ui.serverName ? qsTr("Form of an integration on %1").arg(ui.serverName) : qsTr("Form of an integration")
+    asks: true
     primary: form.submit_label || qsTr("Submit")
     error: extras.state.formError || ""
     busy: !!extras.state.submitting

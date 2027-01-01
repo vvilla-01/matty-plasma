@@ -412,7 +412,9 @@ C.ApplicationWindow {
         else if (pluginPanel.visible) pluginPanel.firstFocus()
         else if (chat.visible) chat.focusMessages()
     }
-    function profile(user) { extraUI.profile(user) }
+    // Whether the profile on the screen is from the chat of a stream. A mention goes where its name was pressed.
+    property bool profileAside: false
+    function profile(user, aside=false) { profileAside=aside; extraUI.profile(user) }
     function watchers(handle, under=0, then=null) { extraUI.watchers(handle, under, then) }
     function dockStream() { playback.minimize() }
     function connectedAccounts() { extraUI.connections() }
@@ -526,7 +528,7 @@ C.ApplicationWindow {
         target: client
         function onTvKeyboard(field) { if (client.bigscreen) keyboard.typeIn(field) }
         function onFeedback(text) { ui.toast(text) }
-        function onShowProfile(user) { ui.profile(user) }
+        function onShowProfile(user,aside) { ui.profile(user,aside) }
         function onSearchHashtag(tag) { ui.search("search",tag) }
         function onShowPanel(kind,key) { ui.showPlugin(kind,key) }
         function onStartupFallback() { ui.finishLaunch() }

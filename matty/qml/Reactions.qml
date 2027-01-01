@@ -212,7 +212,7 @@ C.Popup {
                 onClicked: {
                     const user=client.memberRows().find(person=>person.id===modelData.id) || {id:modelData.id, username:text}
                     sheet.close()
-                    ui.profile(user)
+                    ui.profile(user,sheet.room!==client)
                 }
             }
         }

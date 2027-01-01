@@ -538,7 +538,11 @@ FocusScope {
         function onNewPost(mine) {
             if (mine && !messages.interacting) chat.jump()
         }
-        function onFocusComposer(text) { ui.showChat(); chat.append(text) }
+        function onFocusComposer(text) {
+            if (ui.profileAside && streamChat.visible && client.streamChat.on) return streamChat.append(text)
+            ui.showChat()
+            chat.append(text)
+        }
         function onSessionEnded() {
             messages.cancelOk()
             motion.stop()
@@ -1265,8 +1269,18 @@ FocusScope {
         function settle() {
             x=Math.round((parent.width-width)/2)
             y=Math.max(8,Math.round((parent.height-height)/2))
-            currentIndex=0
-            itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+            currentIndex=-1
+            calm.restart()
+        }
+        // Each row acts at once. A second OK that was meant for the menu before finds none of them.
+        Timer {
+            id: calm
+            interval: 700
+            onTriggered: {
+                if (!answers.opened || answers.currentIndex>=0) return
+                answers.currentIndex=0
+                answers.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+            }
         }
         onOpened: settle()
         onOptionsChanged: if (opened) Qt.callLater(settle)
@@ -1420,9 +1434,10 @@ FocusScope {
         WorkspaceAction { text: qsTr("Reply in thread"); icon.name: chat.tv ? "mail-reply-sender" : "view-conversation-balloon"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
         WorkspaceAction { id: reactTo; text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
         // What an integration put below its message. A remote never stops inside a message. Not first
-        // in this menu: a second OK that comes late would land on it.
+        // in this menu: a second OK that comes late would land on it. Their names are anybody's, so
+        // each says where it is from, and no message fills the menu with them.
         Instantiator {
-            model: chat.tv && !client.isDemo ? chat.questions(chat.target) : []
+            model: chat.tv && !client.isDemo ? chat.questions(chat.target).slice(0,10) : []
             onObjectAdded: (index,item)=>{
                 let place=0
                 while (place<actions.count && actions.itemAt(place)!==reactTo) ++place
@@ -1432,7 +1447,7 @@ FocusScope {
             delegate: WorkspaceAction {
                 required property var modelData
                 objectName: "messageAnswer"
-                text: modelData.name ? ui.plain(modelData.name) : qsTr("Run")
+                text: qsTr("In this message: %1").arg(modelData.name ? ui.plain(modelData.name) : qsTr("Run"))
                 icon.name: modelData.type==="select" ? "application-menu" : "media-playback-start"
                 onTriggered: modelData.type==="select" ? answers.show(chat.target.id,modelData)
                                                        : extras.action(chat.target.id,modelData.id,"",false)
@@ -1539,7 +1554,8 @@ FocusScope {
     }
     Shortcut {
         sequence: "Ctrl+E"
-        enabled: chat.visible && !!client.channelId && !ui.popupFocused && !chat.menuOpen && !chat.galleryOpen && !chat.pasteOpen
+        // Whoever writes in the chat of a stream picks for that one.
+        enabled: chat.visible && !!client.channelId && !streamChat.inUse && !ui.popupFocused && !chat.menuOpen && !chat.galleryOpen && !chat.pasteOpen
         onActivated: expressions.forMessage(emotes)
     }
     ExtraSheet {

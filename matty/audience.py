@@ -1,5 +1,7 @@
 """Who is watching a stream, as far as the server says. The counts are those of Android's StreamFacts.kt."""
 
+from .server_json import line
+
 NAMED = 3  # Nobody takes in more names than that at a glance.
 
 
@@ -13,7 +15,7 @@ def _people(stream, me):
     people = {}
     for row in rows if isinstance(rows, list) else []:
         uid, who = (row.get("userId"), row.get("who")) if isinstance(row, dict) else ("", "")
-        name = " ".join(who.split()) if isinstance(who, str) else ""
+        name = " ".join(line(who, 128, " ").split())[:64]
         if name and isinstance(uid, str) and uid:
             people.setdefault(uid, {"id": uid, "name": name, "me": uid == me})
     return sorted(people.values(), key=lambda person: not person["me"])
@@ -21,9 +23,9 @@ def _people(stream, me):
 
 def _lines(people, count):
     """Who it is, in ever fewer words."""
-    names = ["You" if person["me"] else person["name"] for person in people]
-    if names == ["You"] and count == 1:
+    if count == 1 and people and people[0]["me"]:
         return ["Only you"]
+    names = ["You" if person["me"] else person["name"] for person in people]
     lines = []
     for named in range(min(NAMED, len(names)), 0, -1):
         said, rest = names[:named], count - named

@@ -592,6 +592,23 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(browser.call_count, 3)
             launch.assert_called_once()
 
+    def test_a_profile_knows_whether_its_link_was_in_the_chat_of_a_stream(self):
+        client, shown, asked = self.client, [], []
+        client._demo = False
+        client.showProfile.connect(lambda user, aside: shown.append((user["username"], aside)))
+        client.users["f"] = {"id": "f", "username": "finn"}
+        with patch.object(client, "req", lambda method, path, done: asked.append((path, done))):
+            for name in ("finn", "zoe"):
+                for aside in (True, False):
+                    client.openPostLink("matty:@" + name, aside)
+            client.openLink("matty:@finn")
+        self.assertEqual(shown, [("finn", True), ("finn", False), ("finn", False)])
+        self.assertEqual([path for path, _ in asked], ["/users/username/zoe"] * 2)
+        # The later answer comes first.
+        for _, done in reversed(asked):
+            done({"id": "z", "username": "zoe"}, None, 200, {})
+        self.assertEqual(shown[3:], [("zoe", False), ("zoe", True)])
+
     def test_youtube_probe_cannot_open_stale_links_or_run_in_template(self):
         client = self.client
         client.config.settings.update(disposableLinks=False, confirmLinks=False)

@@ -84,6 +84,13 @@ class Counting(unittest.TestCase):
                 self.assertTrue(lines[-1].endswith(told["rest"]))
                 self.assertEqual(bool(told["rest"]), "more" in lines[-1])
 
+    def test_nobody_is_the_reader_by_their_name(self):
+        named = {"viewers": 1, "watchers": [{"userId": "finn", "who": "You"}]}
+        self.assertEqual(audience(named, "leo")["lines"], ["You"])
+        self.assertEqual(audience(named, "finn")["lines"], ["Only you"])
+        named["watchers"][0]["who"] = "\u202eFinn\n\n Ross"
+        self.assertEqual(audience(named, "leo")["lines"], ["Finn Ross"])
+
     def test_a_strange_answer_is_no_trouble(self):
         for strange in (None, "x", 4, True, [None, 3, "x", {}, {"userId": "a"}, {"userId": 3, "who": "A"}]):
             with self.subTest(strange):

@@ -203,7 +203,7 @@ Item {
                 Layout.preferredWidth: face; Layout.preferredHeight: row.grouped ? 1 : face; Layout.alignment: Qt.AlignTop
                 visible: !row.compact
                 Avatar { user: row.post.author; size: parent.face; ground: ui.bg; visible: !row.grouped }
-                TapHandler { onTapped: ui.profile(row.post.author) }
+                TapHandler { onTapped: ui.profile(row.post.author,row.aside) }
             }
             ColumnLayout {
                 id: body
@@ -216,7 +216,7 @@ Item {
                         text: ui.fullname(row.post.author); font.pixelSize: (row.tv ? 17 : 14.5)*row.u; font.weight: Font.DemiBold
                         elide: Text.ElideRight; textFormat: Text.PlainText
                         color: ui.nameColor(row.post.user_id, ui.bg, client.settings.colorNames ? ui.personColor(row.post.user_id) : ui.fg)
-                        TapHandler { onTapped: ui.profile(row.post.author) }
+                        TapHandler { onTapped: ui.profile(row.post.author,row.aside) }
                     }
                     C.Label {
                         textFormat: Text.PlainText
@@ -295,7 +295,7 @@ Item {
                                     return row.post.custom.length ? emojiEditor.inlineBody(content,row.post.custom,Math.round(1.3*font.pixelSize)) : content
                                 }
                                 color: ui.fg; selectionColor: ui.accent
-                                onLinkActivated: link=>{if (!link.startsWith("matty-emoji:")) client.openPostLink(link)}
+                                onLinkActivated: link=>{if (!link.startsWith("matty-emoji:")) client.openPostLink(link,row.aside)}
                                 Connections {
                                     target: emojiEditor
                                     enabled: !!row.post.custom.length

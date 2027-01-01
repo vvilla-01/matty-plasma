@@ -17,6 +17,8 @@ FocusScope {
     // The latest message stays in view until the reader scrolls up, and again once they are back.
     property bool following: true
     property int unread: 0
+    // Whether the cursor is here. A box that is gone can still have it.
+    readonly property bool inUse: visible && room.on && activeFocus
     readonly property bool menuOpen: menu.visible || remove.visible || expressions.visible || reactions.visible
     signal dismissed()
 
@@ -30,7 +32,10 @@ FocusScope {
     }
     function endEdit() {
         editing=""
-        compose.clear()
+        // Unlike clear(), this leaves nothing for Ctrl+Z to bring back. An empty text that is set to
+        // be empty keeps what it had, so it gets one first.
+        compose.text=" "
+        compose.text=""
     }
     function submit() {
         // Keep intentional whitespace, as the other composer does.
@@ -210,7 +215,7 @@ FocusScope {
                 width: parent.width-40*box.u
                 visible: !list.count && !box.room.loading
                 icon.name: box.room.on ? "view-conversation-balloon" : ""
-                text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? box.room.problem : qsTr("Say hello")
+                text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? ui.plain(box.room.problem) : qsTr("Say hello")
                 explanation: !box.room.on ? qsTr("Nobody sees it or can write until you turn it on.") :
                              box.room.problem ? "" : qsTr("Everybody who watches can read and write here. It’s deleted when the stream ends.")
             }
@@ -328,7 +333,7 @@ FocusScope {
                         id: emotes
                         objectName: "streamEmotes"
                         glyph: "smiley-add"
-                        tip: qsTr("Emoji and GIFs")
+                        tip: qsTr("Emoji and GIFs (Ctrl+E)")
                         onClicked: expressions.forMessage(emotes)
                     }
                     ActionIcon {
@@ -360,7 +365,7 @@ FocusScope {
         objectName: "streamChatActions"
         readonly property bool failed: !!box.target.localOnly
         readonly property bool mine: box.target.user_id===client.myId
-        Action { text: qsTr("Open link"); icon.name: "document-open"; offered: !!box.targetLink; onTriggered: client.openPostLink(box.targetLink) }
+        Action { text: qsTr("Open link"); icon.name: "document-open"; offered: !!box.targetLink; onTriggered: client.openPostLink(box.targetLink,true) }
         Action { text: qsTr("Copy link"); icon.name: "edit-copy"; offered: !!box.targetLink; onTriggered: client.copyLink(box.targetLink) }
         C.MenuSeparator { visible: !!box.targetLink; height: visible ? implicitHeight : 0 }
         Action { text: qsTr("Retry"); icon.name: "view-refresh"; offered: menu.failed; onTriggered: box.room.resolvePost(box.target.id,true) }
@@ -422,5 +427,10 @@ FocusScope {
         sendImmediately: !box.editing && client.settings.sendGifsImmediately
         onInsert: value=>box.append(value,quick)
         onBackToMessage: if (box.visible) box.write()
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        enabled: box.inUse && !ui.popupFocused && !box.menuOpen
+        onActivated: expressions.forMessage(emotes)
     }
 }

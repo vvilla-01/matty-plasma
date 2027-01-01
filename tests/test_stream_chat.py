@@ -17,7 +17,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from matty.__main__ import _window
+from matty.client import Client
 from matty.config import Config
+from matty.formatting import decorate
 from matty.plugin import PREFIX, Plugin
 from matty.stream_chat import FULL, KEPT, MOST, PAGE, StreamChat, message
 
@@ -52,15 +54,20 @@ class Reader(QObject):
         super().__init__()
         self.plugin, self.myId = plugin, uid
         self.users = {uid: {"id": uid, "username": uid[4:], "first_name": "Reader"}}
+        self._members = []
         self.me, self._custom, self._clock_offset, self.canGif = self.users[uid], {}, 0, True
         self.wanted, self.noted = set(), []
+        self.kept = set()
         self.favoriteReaction = {"name": "heart", "missing": False}
 
     def _contains_credential(self, text):
         return "secret" in text
 
-    def _fetchUsers(self, ids):
+    def _fetchUsers(self, ids, *, note=True):
         self.wanted |= set(ids) - set(self.users)
+        self.kept |= set(ids) if note else set()
+
+    isName = Client.isName
 
     def noteEmoji(self, name):
         self.noted.append(name)
@@ -139,7 +146,9 @@ class Messages(unittest.TestCase):
         self.assertEqual(second["author"]["nickname"], "Dave", "The server says who somebody is at first")
         self.assertEqual(first["reacts"][0]["ids"], [DAVE])
         self.assertIn("<", second["parts"][0]["html"])
-        self.assertEqual(self.reader.wanted, {DAVE})
+        self.assertEqual(
+            (self.reader.wanted, self.reader.kept), ({DAVE}, set()), "Nobody’s name is kept for it"
+        )
         # Once a beat, and with what is here already.
         self.chat._beat.timeout.emit()
         call = self.api.resolve(ASKED, None, status=304)
@@ -182,6 +191,120 @@ class Messages(unittest.TestCase):
         self.api.resolve(ASKED, CHAT, etag='"2"')
         self.assertEqual(self.said(), ["Welcome, **Erin**!", "just now"])
         self.assertEqual(self.asked(), [("GET", ASKED)], "The second wish to ask is not forgotten")
+
+    def test_a_message_whose_deletion_nobody_told_of_does_not_stay(self):
+        def beat():
+            self.chat._beat.timeout.emit()
+            return self.api.calls[-1][3]["headers"]
+
+        self.reading()
+        self.tell(post=json.dumps(post("c", "came and went")))
+        self.assertEqual(beat(), {}, "What is here is no longer that answer")
+        self.tell(post=json.dumps(post("d", "while it is under way")))
+        self.api.resolve(ASKED, CHAT, etag='"1"')
+        self.assertEqual(self.said()[2:], ["while it is under way"])
+        self.assertEqual(beat(), {})
+        self.api.resolve(ASKED, CHAT, etag='"1"')
+        self.assertEqual(len(self.chat.posts), 2)
+        self.assertEqual(beat(), {"If-None-Match": '"1"'})
+        self.api.resolve(ASKED, None, status=304)
+        # After a while away it stands for older messages too.
+        for away in (self.chat.again, lambda: [setattr(self.chat, "looking", on) for on in (False, True)]):
+            away()
+            self.assertEqual(self.api.calls[-1][3]["headers"], {})
+            self.api.resolve(ASKED, CHAT, etag='"1"')
+
+    def test_a_read_that_failed_is_made_up_for(self):
+        """The server stops telling somebody who has not asked for a while, whatever the reason."""
+        held = [post(f"p{i}", at=i + 1) for i in range(PAGE + 1)]
+        latest = CHAT | {"posts": held[1:]}
+        for failing in (self.chat.again, self.chat._beat.timeout.emit):
+            self.reading(latest)
+            self.chat._raw["p0"] = message(held[0])
+            failing()
+            self.api.resolve(ASKED, None, "Bad gateway", 502)
+            self.assertIn("p0", self.chat._raw)
+            self.chat._beat.timeout.emit()
+            self.assertEqual(self.api.calls[-1][3]["headers"], {})
+            self.api.resolve(ASKED, latest, etag='"2"')
+            self.assertNotIn("p0", self.chat._raw, "Deleted without a word")
+            self.chat._beat.timeout.emit()
+            self.assertEqual(self.api.calls[-1][3]["headers"], {"If-None-Match": '"2"'})
+            self.api.resolve(ASKED, None, status=304)
+            self.p.player.stop()
+
+    def test_what_changed_without_a_new_time_is_drawn(self):
+        self.reading(CHAT | {"posts": [post("a", "**a**", at=5)]})
+        heart = {"reactions": [{"user_id": "uid-finn", "emoji_name": "heart", "create_at": 6}]}
+        self.chat._beat.timeout.emit()
+        self.api.resolve(ASKED, CHAT | {"posts": [post("a", "**a**", at=5, metadata=heart)]}, etag='"2"')
+        self.assertEqual([r["name"] for r in self.chat.posts[0]["reacts"]], ["heart"])
+        self.assertIn("uid-finn", self.reader.wanted, "Whoever only reacts has a name too")
+
+    def test_without_events_it_is_cut_too(self):
+        self.reading(CHAT | {"posts": []})
+        for turn in range(5):
+            posts = [post(f"p{turn}-{i}", at=turn * PAGE + i + 1) for i in range(PAGE)]
+            self.chat._beat.timeout.emit()
+            self.api.resolve(ASKED, CHAT | {"posts": posts}, etag=f'"{turn}"')
+        self.assertLessEqual(len(self.chat._raw), FULL)
+        self.assertEqual(self.chat.posts[-1]["id"], f"p4-{PAGE - 1}")
+        # One from long before that somebody reacts to is no new message.
+        self.tell(post=json.dumps(post("p0-0", at=1, update_at=9999)))
+        self.assertNotIn("p0-0", self.chat._raw)
+        self.assertEqual(self.arrivals, [])
+
+    def test_a_message_on_its_way_when_the_chat_goes_off_can_be_discarded(self):
+        self.reading()
+        self.chat.send("hello", "")
+        self.list_again(chat=False)
+        self.assertEqual(self.said(), [], "Out of sight at once")
+        self.list_again(chat=True)
+        self.api.resolve(ASKED, CHAT, etag='"2"')
+        mine = self.chat.posts[-1]
+        self.assertEqual((mine["message"], mine["localOnly"]), ("hello", True))
+        self.assertTrue(mine["sendError"])
+        self.chat.resolvePost(mine["id"], False)
+        self.assertNotIn("hello", self.said())
+
+    def test_what_takes_long_to_draw_waits_for_its_turn(self):
+        drawn = []
+
+        def drawing(row, *args, **more):
+            drawn.append(row["id"])
+            return decorate(row, *args, **more)
+
+        def page(*more):
+            posts = [post(f"p{i}", f"**{i}**", at=i + 1) for i in range(5)]
+            return {"handle": HANDLE, "room": ROOM, "moderate": False, "posts": [*posts, *more]}
+
+        def bold():
+            return [
+                "<b" in str(row["parts"]) or "font-weight" in str(row["parts"]) for row in self.chat.posts
+            ]
+
+        self.enterContext(patch("matty.stream_chat.decorate", drawing))
+        with patch("matty.stream_chat.TURN", 0):
+            self.reading(page())
+            self.assertEqual(self.said(), [f"**{i}**" for i in range(5)], "All of them can be read at once")
+            self.assertEqual(bold(), [False] * 4 + [True], "The newest is drawn first")
+            self.assertEqual(drawn, ["p4"])
+            self.tell(post=json.dumps(post("c", "**new**", at=50)))
+            self.assertEqual(bold(), [False] * 4 + [True] * 2)
+            self.app.processEvents()
+            deadline = time.monotonic() + 3
+            while not all(bold()) and time.monotonic() < deadline:
+                self.app.processEvents()
+            self.assertEqual(bold(), [True] * 6)
+            self.assertEqual(sorted(drawn), ["c", "p0", "p1", "p2", "p3", "p4"], "Each of them once")
+        # Another answer draws only what is new in it.
+        drawn.clear()
+        self.chat._beat.timeout.emit()
+        self.api.resolve(ASKED, page(post("c", "**new**", at=50), post("d", at=60)))
+        self.assertEqual(drawn, ["d"])
+        drawn.clear()
+        self.reader.emojiChanged.emit()
+        self.assertEqual(len(drawn), 7)
 
     def test_a_chat_that_ended_and_began_again_is_read_anew(self):
         self.reading()
@@ -383,10 +506,15 @@ class Messages(unittest.TestCase):
             {"id": "x"},
             post("ok", "fine"),
             post("odd", "odd", metadata={"reactions": [7, {}]}),
+            post("none", "none", at=11, metadata={"reactions": 5}),
+            post("late", "late", at=12, edit_at=10**30, metadata=[]),
         ]
         self.reading({"handle": HANDLE, "room": ROOM, "moderate": "yes", "posts": posts})
-        self.assertEqual(self.said(), ["fine", "odd"])
+        self.assertEqual(self.said(), ["fine", "odd", "none", "late"])
         self.assertFalse(self.chat.moderate)
+        self.chat.react("odd", "tada")
+        self.assertTrue(self.api.calls[-1][2]["on"])
+        self.assertEqual(message(post("x", at=10**400))["create_at"], 0)
 
     def test_who_writes_here_is_suggested_first_and_copies_have_the_real_address(self):
         picture = post("g", "![gif](/api/v4/image?url=x)", message_source="![gif](https://e.com/x.gif)")
@@ -544,6 +672,104 @@ class Box(OnScreen, unittest.TestCase):
             self.click("streamSend")
             self.assertEqual(self.said()[-1], "again")
             self.assertEqual(self.focus(), "streamComposer", "The cursor stays for the next message")
+
+        self.run_in(check)
+
+    def test_the_rest_of_a_sentence_goes_nowhere_when_the_chat_is_over(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            self.type("and then ")
+            self.client.plugin.player.stop()
+            self.wait(200)
+            self.type("we won", Qt.Key_Return)
+            self.assertEqual(self.qml("emojiEditor.message()"), "")
+            self.assertNotIn("we won", [row["message"] for row in self.client.posts])
+            # The shortcut is the channel's again.
+            QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
+            self.wait(400)
+            self.assertTrue(self.win.findChild(QObject, "chatExpressions").property("visible"))
+
+        self.run_in(check)
+
+    def test_what_was_written_does_not_come_back_with_undo(self):
+        def check():
+            for emptied in (False, True):
+                self.play()
+                self.click("streamComposer")
+                self.type("first", Qt.Key_Return)
+                self.type("half a thought")
+                if emptied:
+                    QTest.keyClick(self.win, Qt.Key_A, Qt.ControlModifier)
+                    QTest.keyClick(self.win, Qt.Key_Backspace)
+                self.client.plugin.player.stop()
+                self.wait()
+                self.play()
+                self.click("streamComposer")
+                for _ in range(4):
+                    QTest.keyClick(self.win, Qt.Key_Z, Qt.ControlModifier)
+                    self.wait()
+                    self.assertEqual(self.qml("streamEmoji.message()"), "")
+                self.client.plugin.player.stop()
+                self.wait()
+
+        self.run_in(check)
+
+    def test_a_mention_goes_where_the_name_was_pressed(self):
+        def check():
+            self.play()
+            for aside, field in ((True, "streamEmoji"), (False, "emojiEditor")):
+                self.qml(f"ui.profile({{id:'x',username:'finn'}},{str(aside).lower()})")
+                self.wait(300)
+                self.qml("extraUI.returnToChat()")
+                self.client.mention("finn")
+                self.wait(300)
+                self.assertEqual(self.qml(f"{field}.message()"), "@finn ")
+                self.assertEqual(self.focus(), "streamComposer" if aside else "composer")
+            # A name in a message is a link. One that is nobody's leaves nothing behind for the next.
+            user = next(u for u in self.client.users.values() if u["id"] != self.client.myId)
+            for name, aside, shown in (
+                (user["username"], True, True),
+                (user["username"], False, False),
+                ("nobody.at.all", True, False),
+            ):
+                self.client.openPostLink("matty:@" + name, aside)
+                self.assertEqual(self.qml("ui.profileAside"), shown)
+            self.client.openPostLink("matty:@" + user["username"], True)
+            self.client._results = [user]
+            self.client.result("people", user["id"])
+            self.assertFalse(self.qml("ui.profileAside"), "Found in the search")
+
+        self.run_in(check)
+
+    def test_the_emoji_shortcut_is_of_the_field_with_the_cursor(self):
+        def check():
+            own, rooms = (
+                self.win.findChild(QObject, n) for n in ("streamChatExpressions", "chatExpressions")
+            )
+            self.assertIsNotNone(rooms)
+            self.play()
+            for field, opens, stays in (("streamComposer", own, rooms), ("composer", rooms, own)):
+                self.click(field)
+                QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
+                self.wait(400)
+                self.assertEqual(
+                    (opens.property("visible"), stays.property("visible")), (True, False), field
+                )
+                opens.setProperty("visible", False)
+                self.wait(400)
+
+        self.run_in(check)
+
+    def test_an_error_of_the_server_is_only_words(self):
+        def check():
+            self.play()
+            self.chat._raw = {}
+            self.chat._render()
+            self.chat._problem = '<img src="http://127.0.0.1:9/x"> <b>Sign in</b>'
+            self.chat.changed.emit()
+            self.wait()
+            self.assertNotIn("<", self.find("streamChatEmpty").property("text"))
 
         self.run_in(check)
 
