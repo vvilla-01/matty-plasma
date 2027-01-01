@@ -7,6 +7,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - A plan that somebody shared in a chat has the card that it has on Android, on the desktop and on Bigscreen: the wide picture of the movie or game, how far off it is, the faces and names of those who are in, and **Join**. Once somebody in it is live, **Watch** opens their stream. Before, it was a small box with the date.
 - On Bigscreen **OK** on such a post opens the plan full screen, with the cover, what the movie or game is about and **Join** already selected. **Back** returns to the post. Hold **OK** for the message actions. See [the guide](guide.md#chat-and-media).
 - A plan that is over and one that was cancelled say which of the two it is.
+- The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
 
 ## Changes in 0.46.0
 

@@ -164,7 +164,7 @@ class GalleryTests(unittest.TestCase):
             self.key(Qt.Key_Right)
         self.assertEqual(self.pager.property("cursor"), 14)
         title = self.win.findChild(QQuickItem, "galleryPageTitle")
-        self.assertIn("File 14", title.property("text"))
+        self.assertEqual(title.property("text"), "15 of 15")
         self.assertEqual(self.pager.property("count"), 9)
         self.assertGreater(self.pager.property("first"), 0)
         self.assertIsNone(self.media.fd)
@@ -205,11 +205,11 @@ class GalleryTests(unittest.TestCase):
 
     def test_no_file_name_over_the_picture_on_a_television(self):
         self.photo()
-        name = self.win.findChild(QQuickItem, "galleryName")
-        self.assertTrue(name.isVisible())
-        self.assertEqual(name.property("text"), "")
+        room = self.win.findChild(QQuickItem, "galleryKind")
+        self.assertTrue(room.isVisible())
+        self.assertFalse(room.property("text"))
         # The buttons beside it keep their place at the right.
-        self.assertGreater(name.width(), self.win.width() / 2)
+        self.assertGreater(room.width(), self.win.width() / 2)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "Optional video fixture generator unavailable")
     def test_a_video_that_ended_shows_its_picture_until_it_plays_again(self):

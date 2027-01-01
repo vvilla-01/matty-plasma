@@ -86,6 +86,11 @@ class ViewerTests(unittest.TestCase):
                 }
                 Gallery { id: gallery; workspace: "example" }
                 function present(files, index) { gallery.present(media.galleryFiles(files), index) }
+                function words(item: Item): string {
+                    const parts = item.visible ? Array.from(item.children).map(words) : []
+                    const own = item.visible ? [item.text, item.Accessible.name && "name="+item.Accessible.name] : []
+                    return [...own, ...parts].filter(Boolean).join("\\n")
+                }
             }
             """,
             QUrl.fromLocalFile(str(QML / "GalleryTest.qml")),
@@ -185,11 +190,19 @@ class ViewerTests(unittest.TestCase):
                     self.assertAlmostEqual(place.center().y(), 250, delta=1)
                     self.gallery.reset()
 
-    def test_the_desktop_names_the_file(self):
+    def test_nothing_shows_or_says_the_file_name(self):
         self.present()
-        name = self.win.findChild(QQuickItem, "galleryName")
-        self.assertTrue(name.isVisible())
-        self.assertEqual(name.property("text"), "0.png")
+        # With the keyboard on the dots, the number of the page shows above them.
+        self.win.findChild(QQuickItem, "galleryPager").forceActiveFocus(Qt.TabFocusReason)
+        words = self.win.words(self.win.findChild(QQuickItem, "gallerySurface")).split("\n")
+        self.assertIn("1 / 3", words)
+        self.assertIn("1 of 3", words)
+        self.assertFalse([text for text in words if ".png" in text])
+        room = self.win.findChild(QQuickItem, "galleryKind")
+        self.assertIn("name=Picture", words)
+        self.assertIn("name=Attachment 2 of 3", words)
+        # The buttons keep their place at the right.
+        self.assertGreater(room.width(), self.win.width() / 2)
 
     def test_wheel_zooms_about_the_pointer(self):
         self.present()
