@@ -398,6 +398,43 @@ class Client(QObject):
                     break
         return items
 
+    @Slot(str, str, result=LIST)
+    def matches(self, trigger, prefix):
+        """Like completions, for the list above the chat bar of the desktop: by both names, the best first.
+
+        Enter takes a row that has "pick". Who wrote a whole name already wants to send.
+        """
+        prefix = prefix.casefold()
+        found = [[], [], []]
+        for item in {"@": self._members, "~": self._channels, ":": self._emoji}.get(trigger, []):
+            if trigger == "@":
+                name, title, more = item.get("username"), display(item), {"user": item}
+            elif trigger == "~" and not conv.is_direct(item):
+                name, title = item.get("name"), item.get("display_name")
+                more = {"locked": item.get("type") == "P"}
+            elif trigger == ":":
+                name = title = item.get("name")
+                more = {"picture": item["id"]} if item.get("id") else {"symbol": item.get("symbol", "")}
+            else:
+                continue
+            if not name:
+                continue
+            title = title or name
+            words = title.casefold()
+            if name.casefold().startswith(prefix):
+                place = 0
+            elif words.startswith(prefix) or " " + prefix in words:
+                place = 1
+            elif prefix in name.casefold() or prefix in words:
+                place = 2
+            else:
+                continue
+            found[place].append({"name": name, "title": title, **more})
+        likely = found[0] + found[1]
+        if trigger == "@" and likely and "@" + prefix not in BROADCASTS:
+            likely[0]["pick"] = likely[0]["name"].casefold() != prefix
+        return (likely + found[2])[:40]
+
     # For the server's AVIF test. See _avif_photos.
     avifReady = Property(bool, lambda self: avif_ready(), constant=True)
     avifResult = prop("avifResult", str, prefs)
@@ -3957,6 +3994,12 @@ class Client(QObject):
     @Slot(str, result=str)
     def resultAuthor(self, uid):
         return display(self.users[uid]) if uid in self.users else ""
+
+    @Slot(str, str, result="QVariantMap")
+    def face(self, uid, name):
+        """Somebody whom only the plugin names, as an avatar needs them. roster says when more is known."""
+        known = self.users.get(uid, {})
+        return {"id": uid, "nickname": name, "last_picture_update": known.get("last_picture_update", 0)}
 
     @Slot(str, result=str)
     def resultPresence(self, uid):

@@ -4,11 +4,15 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 
 ## Changes after 0.46.0
 
+- A plan that somebody shared in a chat has the card that it has on Android, on the desktop and on Bigscreen: the wide picture of the movie or game, how far off it is, the faces and names of those who are in, and **Join**. Once somebody in it is live, **Watch** opens their stream. Before, it was a small box with the date.
+- On Bigscreen **OK** on such a post opens the plan full screen, with the cover, what the movie or game is about and **Join** already selected. **Back** returns to the post. Hold **OK** for the message actions. See [the guide](guide.md#chat-and-media).
+- A plan that is over and one that was cancelled say which of the two it is.
 - The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
 - In a desktop window the bar at the top is as high as the one of Dolphin, 46 pixels instead of 62 with KDE's usual settings, and follows KDE's font and icon theme. The name of a channel and its description share one line, and so do the names of the team and the server.
 - The Matty logo at the top left is gone in a desktop window. The name there opens the list of servers, and a number beside it counts what waits on the others. Bigscreen keeps the logo.
 - Icons have KDE's sizes, 22 pixels in bars and 16 pixels beside words, and are KDE's own in profiles and Settings too. A few of them were only filled squares before.
 - The lines beside the channel list and the member list and the one below the bar have the colors that Dolphin gives them, also while another window is in use.
+- What **@**, **~**, **:** and **/** offer while you write is a list of its own above the text in a desktop window, with the alternating rows of Dolphin. People show with their picture, name and user name, can be found by either name, and are chosen with the arrow keys, Enter, Tab or a click. Before, the names stood among the messages like text. Bigscreen keeps its rows.
 
 ## Changes in 0.46.0
 

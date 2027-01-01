@@ -3,13 +3,14 @@
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QApplication
 
 from matty import free_times
 from matty.my_stream import SECRET
-from matty.planning import looked_up, sentence, usual_start
+from matty.planning import away, company, looked_up, posted, sentence, usual_start
 from matty.plugin import PLANS, Plugin
 
 if __package__:
@@ -207,6 +208,162 @@ class Sheet(unittest.TestCase):
             self.assertEqual(rest.start.call_count, 2)
             self.plan.hide()
         self.assertFalse(self.p.freeTimes.asking)
+
+
+LONDON = ZoneInfo("Europe/London")
+NOON = int(datetime(2027, 1, 1, 12, tzinfo=LONDON).timestamp() * 1000)
+MINUTE = 60_000
+HOUR = 60 * MINUTE
+DAY = 24 * HOUR
+
+
+class Posted(unittest.TestCase):
+    """What the card of a plan says in a chat. Android's PlanLogicTest has the same cases."""
+
+    def setUp(self):
+        before = QLocale()
+        self.addCleanup(QLocale.setDefault, before)
+        QLocale.setDefault(QLocale("en_GB"))
+
+    def card(self, start, snapshot, me="u-me"):
+        return posted(PLAN, start, snapshot, me, NOON, LONDON)
+
+    def plan(self, start, host="u-dave", joined=(), **more):
+        people = [{"userId": uid, "who": uid[2:].title()} for uid in joined]
+        return {
+            "id": PLAN,
+            "title": "Arma",
+            "startsAt": start,
+            "userId": host,
+            "who": "Dave",
+            "joined": people,
+        } | more
+
+    def snapshot(self, *plans, live=()):
+        return {"schedule": list(plans), "people": {uid: {"live": "h-" + uid} for uid in live}}
+
+    def test_a_date_says_how_far_off_it_is(self):
+        for start, words in (
+            (-HOUR, "due now"),
+            (20_000, "due now"),
+            (40 * MINUTE, "in 40 min"),
+            (HOUR, "in 1 hour"),
+            (11 * HOUR, "in 11 hours"),
+            # After midnight, and still soon enough to be counted in hours.
+            (12 * HOUR + 30 * MINUTE, "tomorrow"),
+            (33 * HOUR, "tomorrow"),
+            (2 * DAY + 13 * HOUR, "in 3 days"),
+        ):
+            with self.subTest(words):
+                self.assertEqual(away(NOON + start, NOON, LONDON), words)
+        late = NOON + 11 * HOUR
+        self.assertEqual(away(late + 239 * MINUTE, late, LONDON), "in 4 hours")
+        self.assertEqual(away(late + 240 * MINUTE, late, LONDON), "tomorrow")
+
+    def test_who_is_in_beside_the_host(self):
+        people = ["Bob", "Erin", "Cat", "Dan"]
+        self.assertEqual(company([]), "")
+        self.assertEqual(company(people[:1]), "with Bob")
+        self.assertEqual(company(people[:2]), "with Bob and Erin")
+        self.assertEqual(company(people), "with Bob and 3 others")
+        self.assertEqual(company(people, 4), "with Bob, Erin, Cat and Dan")
+        self.assertEqual(company([*people, "Eve"], 4), "with Bob, Erin, Cat and 2 others")
+
+    def test_a_posted_plan_says_how_it_stands(self):
+        self.assertEqual(self.card(NOON, {})["state"], "waiting")
+        self.assertEqual(self.card(NOON, {})["say"], "Loading…")
+        # The start as it now is, not as the post has it.
+        upcoming = self.card(NOON - 5 * DAY, self.snapshot(self.plan(NOON + HOUR), live=["u-dave"]))
+        self.assertEqual(upcoming["state"], "upcoming")
+        self.assertEqual(upcoming["line"], "Fri 1 Jan, 13:00 · in 1 hour")
+        self.assertFalse(upcoming["watch"], "On the air tonight says nothing of tomorrow's.")
+        self.assertEqual(self.card(NOON, self.snapshot(self.plan(NOON - 1)))["state"], "due")
+        live = self.card(NOON, self.snapshot(self.plan(NOON), live=["u-dave"]))
+        self.assertEqual(live["state"], "live")
+        self.assertEqual(live["watch"], {"handle": "h-u-dave", "name": "Dave"})
+        self.assertEqual(live["line"], "Fri 1 Jan, 12:00 · live now")
+        # Off the list: past its three hours it has been, before that somebody took it down.
+        gone = self.card(NOON - 3 * HOUR, self.snapshot())
+        self.assertEqual(gone, {"state": "ended", "say": "This stream has been and gone."})
+        gone = self.card(NOON - 3 * HOUR + 1, self.snapshot())
+        self.assertEqual(gone, {"state": "cancelled", "say": "This plan was cancelled."})
+
+    def test_the_hosts_stream_comes_first_then_whoever_is_in_and_on(self):
+        plan = self.plan(NOON, joined=["u-quiet", "u-bob", "u-cat"])
+        self.assertEqual(
+            self.card(NOON, self.snapshot(plan, live=["u-dave", "u-bob"]))["watch"]["name"], "Dave"
+        )
+        self.assertEqual(
+            self.card(NOON, self.snapshot(plan, live=["u-cat", "u-bob"]))["watch"]["name"], "Bob"
+        )
+        self.assertFalse(self.card(NOON, self.snapshot(self.plan(NOON, host=""), live=[""]))["watch"])
+
+    def test_whose_plan_it_is_and_who_is_in(self):
+        snapshot = self.snapshot(self.plan(NOON, joined=["u-bob"], full=True))
+        seen = {me: self.card(NOON, snapshot, me) for me in ("u-dave", "u-bob", "u-me", "")}
+        self.assertEqual(
+            {me: (s["mine"], s["attending"]) for me, s in seen.items()},
+            {"u-dave": (True, False), "u-bob": (False, True), "u-me": (False, False), "": (False, False)},
+        )
+        self.assertTrue(seen["u-me"]["full"])
+        self.assertEqual(
+            seen["u-me"]["people"], [{"id": "u-dave", "name": "Dave"}, {"id": "u-bob", "name": "Bob"}]
+        )
+
+    def test_what_was_looked_up_is_told(self):
+        media = dict(
+            ref="tmdb:movie:949",
+            kind="movie",
+            title="Heat",
+            year="1995",
+            overview="A thief\nand a cop.",
+            facts="Crime · 2h 50m",
+            source="TMDB",
+            link="",
+        )
+        told = self.card(
+            NOON, self.snapshot(self.plan(NOON, title="Movie night", category="movie", media=media))
+        )
+        self.assertEqual(
+            {key: told[key] for key in ("ref", "category", "kind", "about", "facts", "overview", "source")},
+            dict(
+                ref="tmdb:movie:949",
+                category="movie",
+                kind="Movie · 1995",
+                about="Heat",
+                facts="Crime · 2h 50m",
+                overview="A thief and a cop.",
+                source="TMDB",
+            ),
+        )
+        # Nothing is said twice.
+        self.assertFalse(
+            self.card(NOON, self.snapshot(self.plan(NOON, title="heat", media=media)))["about"]
+        )
+        plain = self.card(NOON, self.snapshot(self.plan(NOON, category="game")))
+        self.assertEqual((plain["ref"], plain["kind"], plain["overview"]), ("", "Game", ""))
+
+    def test_strange_answers_are_no_trouble(self):
+        for plan in (
+            None,
+            "x",
+            {},
+            {"id": PLAN},
+            {"id": PLAN, "startsAt": "soon"},
+            {"id": PLAN, "startsAt": 1e30},
+        ):
+            with self.subTest(plan):
+                self.assertEqual(self.card(NOON, {"schedule": [plan], "people": []})["state"], "cancelled")
+        for schedule in (None, 5, {}):
+            self.assertEqual(self.card(NOON, {"schedule": schedule, "x": 1})["state"], "cancelled")
+        odd = self.plan(NOON, title=None, category=[], joined="x", who=7, media=[], full="yes")
+        told = self.card(NOON, {"schedule": [odd], "people": {"u-dave": {"live": 5}}})
+        self.assertEqual(
+            (told["title"], told["category"], told["full"], told["watch"]), ("Untitled", "", False, {})
+        )
+        odd = self.plan(NOON, media={"ref": "../etc", "kind": ["movie"], "title": 5, "overview": {}})
+        told = self.card(NOON, {"schedule": [odd], "people": None})
+        self.assertEqual((told["ref"], told["kind"], told["overview"]), ("", "", ""))
 
 
 if __name__ == "__main__":

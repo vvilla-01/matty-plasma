@@ -114,6 +114,27 @@ FocusScope {
         if (earlier?.focus) earlier.focus=false
         messages.forceActiveFocus(Qt.TabFocusReason)
     }
+    // False where there is nothing to show of it: a clip, a plan that is over, a desktop.
+    function showPlan(post) {
+        if (!planPage.item?.inspect(post)) return false
+        // Posts that come in meanwhile must not take the selection with them, nor must a mouse leave it elsewhere.
+        const row=client.timelineModel.locate(post.id)
+        if (row>=0) messages.currentIndex=row
+        rememberAnchor(true)
+        followingEnd=false
+        return true
+    }
+    function leavePlan(post) {
+        if (!visible || !client.signedIn) return
+        const there=client.timelineModel.locate(post.id)>=0
+        // The list leaves its selection below the end where the latest post was deleted.
+        if (messages.currentIndex>=messages.count) messages.currentIndex=messages.count-1
+        // Another conversation has found its own place already.
+        if (there || !followingEnd) keepPlace(true)
+        focusMessages()
+        // The list gives it back to the row that had it before, which may be another one.
+        if (there) messages.currentItem?.forceActiveFocus(Qt.TabFocusReason)
+    }
     function handleBack() {
         if (!chat.activeFocus || onTimeline || !visible) return false
         if (compose.activeFocus) chat.options=[]
@@ -398,13 +419,26 @@ FocusScope {
         // Keep intentional whitespace (including Markdown line breaks).
         client.send(compose.t9Space && message.endsWith(" ") ? message.slice(0,-1) : message,chat.editing)
     }
+    // Where the list above the chat bar was closed with Escape. It stays away from that word.
+    property int declined: -1
     function suggest() {
-        if (!compose.activeFocus || !compose.text) { chat.options=[]; return }
+        if (!compose.activeFocus || !compose.text) { chat.options=[]; declined=-1; return }
         const value = compose.text.slice(0,compose.cursorPosition)
-        if (value.startsWith("/")) { chat.options=extras.suggestions.slice(0,6); return }
+        if (value.startsWith("/")) {
+            if (chat.tv) chat.options=extras.suggestions.slice(0,6)
+            else chat.options=declined===0 ? [] : extras.suggestions.map(row=>Object.assign({from:0},row))
+            return
+        }
         const m = value.match(/(?:^|\s)([@~:])([\w.\-]*)$/)
         let out=[]
-        if (m) {
+        const from=m ? value.length-m[2].length-1 : -1
+        if (from!==declined) declined=-1
+        if (m && !chat.tv) {
+            if (declined<0) out=client.matches(m[1],m[2]).map(row=>{
+                const token=m[1]+row.name+(m[1]===":" ? ":" : "")
+                return Object.assign({from:from,insert:token+" ",hint:m[1]===":" ? "" : token},row)
+            })
+        } else if (m) {
             const list=client.completions(m[1],m[2])
             for (const row of list) {
                 const name=row.name
@@ -413,6 +447,10 @@ FocusScope {
             }
         }
         chat.options=out
+    }
+    function decline() {
+        declined=chat.options[0].from
+        chat.options=[]
     }
     function take(row) {
         const start=row.from || 0
@@ -746,6 +784,7 @@ FocusScope {
                         const pictures=item.viewerFiles()
                         const first=pictures.findIndex(file=>!file.video)
                         if (item.modelData.localOnly) chat.menu(item.modelData,item)
+                        else if (chat.showPlan(item.modelData)) return
                         else if (chat.routeFiles && item.modelData.files?.length) chat.chooseAttachment(item.modelData)
                         else if (pictures.length)
                             galleryView.present(pictures,Math.max(first,0),messages.okTarget,true)
@@ -928,7 +967,7 @@ FocusScope {
                 onTimelineRequested: chat.focusMessages()
             }
             Repeater {
-                model: chat.options
+                model: chat.tv ? chat.options : []
                 C.ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
@@ -971,6 +1010,22 @@ FocusScope {
                 implicitHeight: inputRow.implicitHeight + 12
                 radius: 11*chat.u; color: ui.panel
                 readonly property bool composing: compose.activeFocus || ui.tvEditing(compose)
+                CompletionList {
+                    id: completions
+                    objectName: "completionList"
+                    visible: !chat.tv && compose.activeFocus && rows.length>0
+                    anchors { bottom: parent.top; bottomMargin: 6 }
+                    // Above the word that it completes.
+                    x: {
+                        if (!visible) return 0
+                        const at=compose.positionToRectangle(rows[0].from)
+                        return Math.max(0,Math.min(parent.width-width,compose.mapToItem(parent,at.x,0).x-9))
+                    }
+                    rows: chat.tv ? [] : chat.options
+                    room: history.height
+                    widest: Math.min(parent.width,560)
+                    onChosen: row=>chat.take(row)
+                }
                 border.color: composing ? ui.accent : ui.line
                 border.width: chat.tv && composing ? Math.ceil(2*chat.u) : 1
                 RowLayout {
@@ -1029,7 +1084,21 @@ FocusScope {
                                 return chat.vimEnabled && activeFocus && !inputMethodComposing &&
                                     !event.modifiers && event.key===Qt.Key_Escape
                             }
-                            Keys.onShortcutOverride: event=>{ if (vimEscape(event)) event.accepted=true }
+                            Keys.onShortcutOverride: event=>{
+                                if (vimEscape(event) || completions.visible && event.key===Qt.Key_Escape) event.accepted=true
+                            }
+                            // The list stays with the word at the cursor.
+                            onCursorPositionChanged: if (completions.visible) Qt.callLater(chat.suggest)
+                            function steer(event) {
+                                if (!completions.visible || event.modifiers & ~Qt.KeypadModifier) return false
+                                if (event.key===Qt.Key_Escape) chat.decline()
+                                else if (event.key===Qt.Key_Up || event.key===Qt.Key_Down) completions.move(event.key===Qt.Key_Up ? -1 : 1)
+                                else if (event.key===Qt.Key_Tab) chat.take(chat.options[Math.max(0,completions.current)])
+                                else if ((event.key===Qt.Key_Return || event.key===Qt.Key_Enter) && completions.current>=0)
+                                    chat.take(chat.options[completions.current])
+                                else return false
+                                return true
+                            }
                             Keys.onReleased: event=>{
                                 if (!pendingVimExit || event.key!==Qt.Key_Escape || event.isAutoRepeat) return
                                 pendingVimExit=false
@@ -1040,7 +1109,8 @@ FocusScope {
                             }
                             Keys.onPressed: event=>{
                                 if (!event.isAutoRepeat) pendingVimExit=false
-                                if (vimEscape(event)) {
+                                if (steer(event)) event.accepted=true
+                                else if (vimEscape(event)) {
                                     event.accepted=true
                                     if (!event.isAutoRepeat) pendingVimExit=true
                                 } else if (chat.tv && !event.modifiers && event.key===Qt.Key_Left && cursorPosition===0 && attachButton.enabled) {
@@ -1114,8 +1184,10 @@ FocusScope {
                 readonly property bool picture: !!(messages.currentItem?.galleryFiles.some(file=>!file.video) ||
                                                    messages.currentItem?.readyGifs.length)
                 readonly property bool movie: !picture && !!messages.currentItem?.galleryFiles.length
-                readonly property bool shortcut: picture || movie || messages.destinations.length>0
-                readonly property string tapAction: picture ? qsTr("View") : movie ? qsTr("Play")
+                readonly property bool plan: pointed.told
+                SharedPostState { id: pointed; post: tvHints.visible ? messages.currentItem?.modelData : null }
+                readonly property bool shortcut: plan || picture || movie || messages.destinations.length>0
+                readonly property string tapAction: plan ? qsTr("Details") : picture ? qsTr("View") : movie ? qsTr("Play")
                     : messages.destinations.length>1 ? qsTr("Links") : shortcut ? qsTr("Open link") : qsTr("Actions")
                 TvHint { button: parent.typing ? "2–9" : "←"; action: parent.typing ? qsTr("Type") : qsTr("Channels") }
                 TvHint { button: parent.typing ? "Clear" : ui.controller==="Keyboard" ? qsTr("Enter") : qsTr("OK"); action: parent.typing ? qsTr("Erase") : parent.tapAction }
@@ -1198,15 +1270,20 @@ FocusScope {
         objectName: "messageActions"
         // Open it once the menu is gone. A closing menu hands focus back to the
         // messages, which would take it from the question about the link.
+        // The same goes for a stream, which may ask as well.
         property string chosenApp: ""
+        property var chosenStream: null
         function openChosen() {
-            if (!chosenApp || visible) return
-            const app=chosenApp
+            if (visible) return
+            const app=chosenApp, stream=chosenStream
             chosenApp=""
-            client.openLinkIn(chat.appLink,app)
+            chosenStream=null
+            if (app) client.openLinkIn(chat.appLink,app)
+            else if (stream) ui.watchStream(stream)
         }
         onOpened: {
             chosenApp=""
+            chosenStream=null
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
                 y=Math.max(8,Math.round((parent.height-height)/2))
@@ -1221,7 +1298,7 @@ FocusScope {
         }
         onClosed: {
             if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible) chat.focusMessages()
+                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible && !planPage.item?.visible) chat.focusMessages()
             openChosen()
         }
         WorkspaceAction {
@@ -1251,8 +1328,16 @@ FocusScope {
             visible: !!chat.targetLink
             height: visible ? implicitHeight : 0
         }
-        SharedPostAction { id: sharedOpen; post: chat.target }
-        SharedPostAction { post: chat.target; secondary: true }
+        SharedPostAction {
+            post: chat.target
+            does: "watch"
+            onStreamChosen: stream=>{
+                actions.chosenStream=stream
+                actions.openChosen()
+            }
+        }
+        SharedPostAction { post: chat.target }
+        SharedPostAction { post: chat.target; does: "change" }
         WorkspaceAction {
             text: qsTr("Open in another qube")
             icon.name: "document-open"
@@ -1423,6 +1508,13 @@ FocusScope {
         target: client
         function onAttachmentsChosen() {
             if (chat.tv && chat.visible && attachButton.enabled) attachButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
+    Loader {
+        id: planPage
+        active: chat.tv
+        sourceComponent: TvPlan {
+            onClosed: chat.leavePlan(post)
         }
     }
     Gallery {

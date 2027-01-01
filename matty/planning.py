@@ -1,16 +1,22 @@
-"""Planning a stream, and changing one's own plan."""
+"""Planning a stream, changing one's own plan, and what the card of a plan says in a chat."""
 
+import math
 import time
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from .free_times import a_day, clock, say_day
+from .free_times import SOMEBODY, _moment, a_day, at, clock, say_day
 from .my_stream import IDENT, KINDS, SECRET, _line, _map
 
 TITLE_MOST = 80
 AHEAD = 90  # Days, as far as the server takes a plan.
 EVENING = 20
+LISTED = 3 * 3_600_000  # Milliseconds that a plan stays on the server's list once it has started.
+ENDED = "This stream has been and gone."
+CANCELLED = "This plan was cancelled."
+TITLES = {"movie": "Movie", "tv": "TV series", "game": "Game"}
+NAMED = 4  # How many people the page of a plan names before it counts the rest.
 
 
 def usual_start(now):
@@ -32,6 +38,107 @@ def looked_up(plan):
         return "", ""
     title = _line(media.get("title"), TITLE_MOST) or _line(plan.get("title"), TITLE_MOST)
     return ref, " · ".join(filter(None, (title, _line(media.get("year"), 4))))
+
+
+# A plan in a chat. The server posts only which plan it is and when it starts, so that nothing of one
+# that was changed or cancelled stays behind in a message. The rest is the list's, as it is now.
+
+
+def away(start, now, zone=None):
+    """How far off a plan is, after its date: in 40 min, in 3 hours, tomorrow, in 3 days."""
+
+    def whole(number):
+        return math.floor(number + 0.5)
+
+    minutes = whole((start - now) / 60_000)
+    if minutes < 1:
+        return "due now"
+    if minutes < 60:
+        return f"in {minutes} min"
+    days = (at(start, zone).date() - at(now, zone).date()).days
+    if not days or minutes < 240:
+        hours = whole(minutes / 60)
+        return "in 1 hour" if hours == 1 else f"in {hours} hours"
+    return "tomorrow" if days == 1 else f"in {days} days"
+
+
+def company(names, most=2):
+    """Who is in beside the host, by name as far as most of them."""
+    if not names:
+        return ""
+    if len(names) == 1:
+        return "with " + names[0]
+    if len(names) > most:
+        named = names[: most - 1]
+        return f"with {', '.join(named)} and {len(names) - len(named)} others"
+    return f"with {', '.join(names[:-1])} and {names[-1]}"
+
+
+def date_and_time(start, zone=None):
+    when = at(start, zone)
+    return f"{say_day(when)}, {clock(when.hour, when.minute)}"
+
+
+def about(plan):
+    """What was looked up for a plan, as its page shows it."""
+    media = _map(plan.get("media"))
+    title, name = (_line(plan.get("title"), TITLE_MOST), _line(media.get("title"), 200))
+    kind = TITLES.get(str(media.get("kind") or plan.get("category")), "")
+    return {
+        "kind": " · ".join(filter(None, (kind, _line(media.get("year"), 4)))),
+        # The title itself, where the plan has somebody's own words.
+        "about": "" if name.casefold() == title.casefold() else name,
+        "facts": _line(media.get("facts"), 100),
+        "overview": _line(media.get("overview"), 320),
+        "source": _line(media.get("source"), 20),
+    }
+
+
+def posted(ident, start, snapshot, me, now, zone=None):
+    """What the card of plan ident says, whose post has start. There is no snapshot before the first answer."""
+    plans = snapshot.get("schedule")
+    plans = plans if isinstance(plans, list) else []
+    plan = next((p for p in map(_map, plans) if p.get("id") == ident), None)
+    begins = _moment(plan.get("startsAt")) if plan else 0
+    if not begins:
+        if not snapshot:
+            return {
+                "state": "waiting",
+                "say": "Loading…",
+                "line": date_and_time(start, zone) if start else "",
+            }
+        ended = now >= start + LISTED
+        return {"state": "ended" if ended else "cancelled", "say": ENDED if ended else CANCELLED}
+    joined = plan.get("joined")
+    people = [
+        {"id": str(person.get("userId") or ""), "name": _line(person.get("who"), 64) or SOMEBODY}
+        for person in map(_map, [plan, *(joined if isinstance(joined, list) else [])])
+    ]
+    watch = {}
+    if begins <= now:
+        # Somebody who streams tonight has not started what they planned for tomorrow.
+        known = _map(snapshot.get("people"))
+        for person in people:
+            handle = _map(known.get(person["id"])).get("live") if person["id"] else ""
+            if handle and isinstance(handle, str):
+                watch = {"handle": handle, "name": person["name"]}
+                break
+    return {
+        "state": "live" if watch else "due" if begins <= now else "upcoming",
+        "title": _line(plan.get("title"), TITLE_MOST) or "Untitled",
+        "category": plan["category"] if plan.get("category") in KINDS else "",
+        "line": date_and_time(begins, zone) + " · " + ("live now" if watch else away(begins, now, zone)),
+        "people": people,
+        "host": people[0]["name"],
+        "company": company([person["name"] for person in people[1:]]),
+        "everybody": company([person["name"] for person in people[1:]], NAMED),
+        "watch": watch,
+        "mine": bool(me) and people[0]["id"] == me,
+        "attending": bool(me) and any(person["id"] == me for person in people[1:]),
+        "full": plan.get("full") is True,
+        "ref": looked_up(plan)[0],
+        **about(plan),
+    }
 
 
 class Planning(QObject):
@@ -105,6 +212,12 @@ class Planning(QObject):
     def hide(self):
         self.plugin.freeTimes.stopAsking()
         self.clear()
+
+    @Slot(str, float, float, result="QVariantMap")
+    def posted(self, ident, start, now):
+        if not self.plugin.enabled:
+            return {"state": "locked", "line": date_and_time(start) if start else ""}
+        return posted(ident, start, self.plugin._snapshot, self.plugin.api.my_id, now)
 
     # When it starts.
 
