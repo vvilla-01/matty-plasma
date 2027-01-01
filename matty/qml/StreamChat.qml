@@ -238,6 +238,7 @@ FocusScope {
                 C.ToolButton { text: qsTr("Cancel"); onClicked: box.endEdit() }
             }
             Rectangle {
+                id: messageBox
                 Layout.fillWidth: true
                 implicitHeight: inputRow.implicitHeight+10
                 radius: 11*box.u
@@ -336,7 +337,12 @@ FocusScope {
                         selected: true
                         enabled: !!compose.text.trim()
                         opacity: enabled ? 1 : .55
-                        onClicked: box.submit()
+                        // As in Chat.qml: the cursor stays in the text, and a word that is still being composed goes along.
+                        focusPolicy: Qt.TabFocus
+                        onClicked: {
+                            Qt.inputMethod.commit()
+                            box.submit()
+                        }
                     }
                 }
             }
@@ -411,8 +417,9 @@ FocusScope {
         id: expressions
         objectName: "streamChatExpressions"
         room: box.room
+        messageBar: messageBox
         sendImmediately: !box.editing && client.settings.sendGifsImmediately
         onInsert: value=>box.append(value,quick)
-        onQuickClosed: if (box.visible) box.write()
+        onBackToMessage: if (box.visible) box.write()
     }
 }

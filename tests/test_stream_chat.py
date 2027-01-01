@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -515,6 +516,27 @@ class Box(OnScreen, unittest.TestCase):
             self.assertEqual(self.qml("streamEmoji.message()"), "thanks @fin @finn ")
             self.type("", Qt.Key_Return)
             self.assertEqual(self.said()[-1].strip(), "thanks @fin @finn")
+
+        self.run_in(check)
+
+    def test_one_click_sends_while_the_picker_is_open(self):
+        def check():
+            self.play()
+            self.click("streamEmotes")
+            picker = self.win.findChild(QObject, "streamChatExpressions")
+            deadline = time.monotonic() + 3
+            while not picker.property("opened") and time.monotonic() < deadline:
+                QTest.qWait(20)
+            self.assertTrue(picker.property("opened"))
+            self.qml("streamChat.append(':wave:', true)")
+            self.click("streamSend")
+            self.assertFalse(picker.property("visible"))
+            self.assertEqual(self.said()[-1], ":wave:")
+            self.assertEqual(self.focus(), "streamComposer")
+            self.type("again")
+            self.click("streamSend")
+            self.assertEqual(self.said()[-1], "again")
+            self.assertEqual(self.focus(), "streamComposer", "The cursor stays for the next message")
 
         self.run_in(check)
 
