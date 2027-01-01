@@ -8,7 +8,7 @@ Popup {
     id: picker
     signal insert(string text)
     signal pickedEmoji(string name, string serverId)
-    signal quickClosed()
+    signal backToMessage()
     property string postId: ""
     property bool emojiOnly: false
     property bool builtInOnly: false
@@ -21,6 +21,8 @@ Popup {
     property var recents: []
     property var results: []
     property Item origin
+    // Where the message is written. Send and the text in it take a click at once, also while this is open.
+    property Item messageBar
     property bool quick: false
     readonly property bool tv: client.bigscreen
     readonly property real u: ui.scale
@@ -58,7 +60,34 @@ Popup {
     padding: Math.round(16 * ui.scale)
     modal: true
     // A window keeps its light while something is picked for a message.
-    Overlay.modal: Rectangle { color: picker.tv ? "#77020710" : "transparent" }
+    Overlay.modal: Rectangle {
+        id: shade
+        color: picker.tv ? "#77020710" : "transparent"
+        // Any other click beside the picker only closes it.
+        containmentMask: QtObject {
+            function contains(at: point): bool { return !picker.forBar(at,shade) }
+        }
+        Item {
+            anchors.fill: parent
+            containmentMask: QtObject {
+                function contains(at: point): bool { return picker.forBar(at,shade) }
+            }
+            // No tips from under the picker. One that fades out takes the next click from it.
+            HoverHandler { blocking: true }
+            // Sees the press first and leaves it to what is under it.
+            PointHandler {
+                acceptedButtons: Qt.AllButtons
+                onActiveChanged: {
+                    if (!active) return
+                    // The end of a fade would take the focus from what was clicked.
+                    const fade=picker.exit
+                    picker.exit=null
+                    picker.close()
+                    picker.exit=fade
+                }
+            }
+        }
+    }
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle { color: ui.bg; radius: (picker.tv ? 20 : 12)*picker.u; border.color: ui.line }
@@ -67,6 +96,7 @@ Popup {
         else query.forceActiveFocus(Qt.TabFocusReason)
     }
     onClosed: {
+        const writing=composing && !client.bigscreen
         search.stop()
         timeout.stop()
         gifMode = false
@@ -81,7 +111,7 @@ Popup {
         postId = ""
         if (quick && origin?.visible && origin.enabled && client.bigscreen)
             origin.forceActiveFocus(Qt.TabFocusReason)
-        else if (quick && origin?.visible && !client.bigscreen) quickClosed()
+        else if (writing && origin?.visible) backToMessage()
         quick = false
         origin = null
     }
@@ -91,6 +121,12 @@ Popup {
         grid.positionViewAtBeginning()
     }
 
+    // Over the chat bar, with neither this nor one of its own menus in between.
+    function forBar(at,shade) {
+        if (tv || !composing || !messageBar) return false
+        const over=item=>!!item?.visible && item.contains(item.mapFromItem(parent,at))
+        return over(messageBar) && !over(origin) && !parent.children.some(item=>item!==shade && over(item))
+    }
     function focusGrid() {
         const hasResults=grid.count>0
         if (hasResults && grid.currentIndex<0) grid.currentIndex=0

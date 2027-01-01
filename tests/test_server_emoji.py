@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMetaObject, QObject, Qt
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QMetaObject, QObject, QPointF, Qt
 from PySide6.QtGui import QImage, QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
@@ -182,6 +182,158 @@ class ServerEmojiTests(unittest.TestCase):
             self.assertEqual(client.currentDraft(), "")
 
         self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
+
+    def desktop_picker(self, check):
+        def probe(win, client):
+            win.showNormal()
+            win.resize(1200, 800)
+            client.demo()
+            client._got_emoji([dict(name=f"acorn{i}", id=f"id{i}") for i in range(25)], "")
+            client._giphy = "key"
+            client._preferences()
+            win.requestActivate()
+            QTest.qWait(200)
+            picker = win.findChild(QObject, "chatExpressions")
+            emotes = win.findChild(QObject, "chat-emotes")
+
+            def click(item, x=0.5, y=0.5, button=Qt.LeftButton):
+                at = item.mapToScene(QPointF(item.width() * x, item.height() * y)).toPoint()
+                QTest.mouseClick(win, button, Qt.NoModifier, at)
+                QTest.qWait(50)
+
+            def open_picker(section=None):
+                click(emotes)
+                self.wait_picker(picker, True)
+                self.assertTrue(picker.property("quick"))
+                if section is not None:
+                    picker.selectSection(section)
+                    QTest.qWait(50)
+                    self.assertEqual(picker.property("section"), section)
+
+            check(win, client, picker, click, open_picker)
+
+        self.assertEqual(_window(self.app, Config(), "Desktop", probe=probe), 0)
+
+    def test_desktop_sends_with_one_click_while_the_picker_is_open(self):
+        def check(win, client, picker, click, open_picker):
+            field = win.findChild(QObject, "composer")
+            grid = picker.findChild(QObject, "expressionGrid")
+            send = win.findChild(QObject, "chat-sendButton")
+            count = len(client.posts)
+            open_picker()
+            cell = grid.property("currentItem")
+            for _ in range(2):
+                click(cell)
+            self.assertTrue(picker.property("opened"))
+            self.assertEqual(client.currentDraft(), ":acorn0::acorn0:")
+            click(send)
+            self.wait_picker(picker, False)
+            self.assertEqual(client.posts[-1]["message"], ":acorn0::acorn0:")
+            self.assertEqual(client.currentDraft(), "")
+            self.assertTrue(field.hasActiveFocus())
+            # Also beside all emoji and the GIFs, with words that were there before.
+            for section, words in (0, "emoji"), (-1, "gifs"):
+                field.setProperty("text", words)
+                open_picker(section)
+                click(send)
+                self.wait_picker(picker, False)
+                self.assertEqual(client.posts[-1]["message"], words)
+                self.assertTrue(field.hasActiveFocus())
+            self.assertEqual(len(client.posts), count + 3)
+            # Without the picker the cursor stays too.
+            field.setProperty("text", "words")
+            click(send)
+            self.assertEqual(client.posts[-1]["message"], "words")
+            self.assertTrue(field.hasActiveFocus())
+            self.assertEqual(len(client.posts), count + 4)
+            # Nothing to send. It still closes.
+            open_picker()
+            self.assertFalse(send.property("enabled"))
+            click(send)
+            self.wait_picker(picker, False)
+            self.assertEqual(len(client.posts), count + 4)
+
+        self.desktop_picker(check)
+
+    def test_desktop_clicks_beside_the_picker(self):
+        def check(win, client, picker, click, open_picker):
+            field = win.findChild(QObject, "composer")
+            send = win.findChild(QObject, "chat-sendButton")
+            count = len(client.posts)
+            field.setProperty("text", "one two three")
+            for section in None, 0, -1:
+                field.setProperty("cursorPosition", field.property("length"))
+                open_picker(section)
+                click(field, 0.001)
+                self.wait_picker(picker, False)
+                self.assertTrue(field.hasActiveFocus())
+                self.assertEqual(field.property("cursorPosition"), 0)
+            # Words can be selected at once. The end of a fade must not start that again in the middle.
+            open_picker()
+            first, last = (
+                field.mapToScene(field.positionToRectangle(n).center()).toPoint() for n in (0, 7)
+            )
+            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, first)
+            for at in (first + last) / 2, last:
+                QTest.qWait(200)
+                QTest.mouseMove(win, at)
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, last)
+            self.assertFalse(picker.property("visible"))
+            self.assertEqual(field.property("selectedText"), "one two")
+            with patch.object(client, "chooseAttachments") as attach:
+                open_picker()
+                click(win.findChild(QObject, "chat-attachButton"))
+                self.wait_picker(picker, False)
+                attach.assert_called_once_with()
+            # Its own button closes it and does not open it again.
+            open_picker()
+            click(win.findChild(QObject, "chat-emotes"))
+            self.wait_picker(picker, False)
+            QTest.qWait(200)
+            self.assertFalse(picker.property("visible"))
+            # Every other click only closes it.
+            people = win.findChild(QObject, "chat-members")
+            shown = people.property("selected")
+            open_picker()
+            click(people)
+            self.wait_picker(picker, False)
+            self.assertEqual(people.property("selected"), shown)
+            click(people)
+            self.assertNotEqual(people.property("selected"), shown)
+            click(people)
+            self.assertEqual(len(client.posts), count)
+            # So does a menu of its own over the bar.
+            win.resize(1200, 520)
+            QTest.qWait(100)
+            open_picker(0)
+            kinds = next(
+                x for x in picker.findChildren(QObject) if x.property("currentText") == "All emoji"
+            )
+            click(kinds)
+            QTest.qWait(300)
+            context = QQmlEngine.contextForObject(kinds)
+            entries, _ = QQmlExpression(context, kinds, "popup.contentItem").evaluate()
+            bar = field.mapToScene(QPointF(field.width() / 2, field.height() / 2)).y()
+            bottom = entries.mapToScene(QPointF(0, entries.height())).y()
+            self.assertGreater(bottom, bar)
+            click(entries, 0.5, 1 - (bottom - bar) / entries.height())
+            QTest.qWait(300)
+            self.assertTrue(picker.property("opened"))
+            self.assertGreater(picker.property("section"), 0)
+            QMetaObject.invokeMethod(picker, "close")
+            self.wait_picker(picker, False)
+            # Where it covers the bar, it has the click.
+            win.resize(560, 450)
+            QTest.qWait(100)
+            open_picker(0)
+            self.assertGreater(
+                picker.property("y") + picker.property("height"), send.mapToScene(QPointF(0, 0)).y()
+            )
+            click(send)
+            self.assertTrue(picker.property("opened"))
+            self.assertEqual(len(client.posts), count)
+
+        self.desktop_picker(check)
 
     def test_remote_paging_search_and_late_custom_emoji(self):
         def probe(win, client):
