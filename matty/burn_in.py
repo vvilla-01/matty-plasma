@@ -63,7 +63,8 @@ class BurnIn(QObject):
         self._on = self._rests = self._busy = self._playing = False
         self._stage = AWAKE
         self._dark = False
-        self._position = self._held = self._down = None
+        self._position = self._held = None
+        self._keys = set()
         self._pointer_held = False
         self._path = orbit()
         self._at, self._way = 0, 1
@@ -122,7 +123,8 @@ class BurnIn(QObject):
             self._window.removeEventFilter(self)
             if self._on:
                 self._window.installEventFilter(self)
-        self._held = self._down = None
+        self._held = None
+        self._keys.clear()
         self._pointer_held = False
         if self._on:
             self._orbit.start()
@@ -171,6 +173,8 @@ class BurnIn(QObject):
         if not self._on or self._busy or stage <= self._stage:
             return
         self._position = None
+        # Nobody holds a key for this long. Its release must have been lost.
+        self._keys.clear()
         if stage == DIMMED and self._rests:
             self._rest.start()
         self._show(stage, self._dark)
@@ -188,7 +192,7 @@ class BurnIn(QObject):
             or not (self._on and self._rests and self._window.isActive())
             or self._playing
             or self._busy
-            or self._down is not None
+            or self._keys
             or self._dark
             or self._stage != AWAKE
         ):
@@ -217,12 +221,16 @@ class BurnIn(QObject):
 
     def _key(self, event):
         kind, key = event.type(), event.key()
-        # A remote need not repeat a key that is held, say to talk or to dictate.
-        if kind == QEvent.KeyPress:
-            self._down = key
-        elif kind == QEvent.KeyRelease and key == self._down and not event.isAutoRepeat():
-            self._down = None
-            self._listen()
+        # A remote need not repeat a key that is held, say to talk or to dictate. Presses that
+        # Matty sends on under another name are not spontaneous and have no release.
+        if kind != QEvent.ShortcutOverride and event.spontaneous() and not event.isAutoRepeat():
+            # Shift can change the name of a key before its release.
+            code = event.nativeScanCode() or key
+            if kind == QEvent.KeyPress:
+                self._keys.add(code)
+            else:
+                self._keys.discard(code)
+                self._listen()
         if self._held is not None and key == self._held:
             # Swallow the rest of the press that woke the screen, however long it is held.
             if kind == QEvent.KeyRelease and not event.isAutoRepeat():
@@ -299,7 +307,8 @@ class BurnIn(QObject):
         if kind == QEvent.WindowActivate:
             self.wake()
         elif kind == QEvent.WindowDeactivate:
-            self._held = self._down = None
+            self._held = None
+            self._keys.clear()
             self._pointer_held = False
         return False
 

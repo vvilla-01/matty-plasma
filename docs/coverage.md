@@ -15,6 +15,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - A plan that is over and one that was cancelled say which of the two it is.
 - On Bigscreen you can see who is watching a stream: a few faces and names on its card and in the controls of its player, and a list of everybody behind **OK**, which leads to their profiles. It needs no newer Matty Plugin, and shows nobody while an admin has the names off. Before, there was only a number. See [the guide](guide.md#chat-and-media).
 - The number of people watching counts somebody with two players once, as on Android.
+- **OLED burn-in protection** on Bigscreen also takes a dark break of one minute about once an hour, without a setting of its own. It waits until nobody has touched the remote for a minute and never comes while a video or stream plays. Any button ends it. See [the guide](guide.md#oled-burn-in-protection).
 - The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
 - In a desktop window the bar at the top is as high as the one of Dolphin, 46 pixels instead of 62 with KDE's usual settings, and follows KDE's font and icon theme. The name of a channel and its description share one line, and so do the names of the team and the server.
 - The Matty logo at the top left is gone in a desktop window. The name there opens the list of servers, and a number beside it counts what waits on the others. Bigscreen keeps the logo.
@@ -142,7 +143,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 ## Changes in 0.39.0
 
 - Matty starts again. The session bus filter of 0.38.0 refused the name that every normal start needs, so 0.38.0 quit before it opened a window.
-- **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. There it also takes a dark break of a minute about once an hour, in a quiet moment and never over a video or stream. See [the guide](guide.md#oled-burn-in-protection).
+- **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. See [the guide](guide.md#oled-burn-in-protection).
 
 ## Changes in 0.38.0
 

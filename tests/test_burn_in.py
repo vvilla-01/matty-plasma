@@ -374,10 +374,21 @@ class BreakTests(GuardedWindow):
         self.after_an_hour()
         self.after_a_quiet_minute()
         self.assertFalse(self.guard.resting)
+        # Another key meanwhile changes nothing, though the first one stops repeating then.
+        QTest.keyClick(self.window, Qt.Key_Down)
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
         QTest.keyRelease(self.window, Qt.Key_F8)
         self.assertFalse(self.guard.resting)
+        self.assertTrue(self.guard._quiet.isActive())
         self.after_a_quiet_minute()
         self.assertTrue(self.guard.inBreak)
+
+    def test_a_lost_release_does_not_stop_it_for_good(self):
+        QTest.keyPress(self.window, Qt.Key_Select)
+        self.guard._enter(DIMMED)
+        self.guard.wake()
+        self.go_dark()
 
     def test_never_while_another_window_is_in_use(self):
         other = QWindow()
@@ -722,6 +733,19 @@ class WindowTests(unittest.TestCase):
 
         self.run_window("Bigscreen", check)
 
+    def test_dark_break_after_any_last_key(self):
+        # Some keys go on through the window under another name, as a press without a release.
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            QTest.qWait(300)
+            for key in (Qt.Key_Down, Qt.Key_Back, Qt.Key_Close, Qt.Key_Select, Qt.Key_5):
+                QTest.keyClick(win, key)
+                self.take_a_break(guard)
+                self.assertTrue(guard.inBreak, key)
+                guard.wake()
+
+        self.run_window("Bigscreen", check)
+
     def test_no_dark_break_on_the_desktop(self):
         def check(win, client, guard):
             client.setting("theme", "OLED")
@@ -762,7 +786,7 @@ class WindowTests(unittest.TestCase):
                 movie._playing = playing
                 movie.changed.emit()
                 self.assertEqual(guard.playing, playing)
-            self.assertFalse(guard.busy)
+                self.assertFalse(guard.busy)
 
             # Twitch plays in a window of its own, and goes on when that is put away.
             twitch = client.twitch
