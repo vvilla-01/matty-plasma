@@ -634,7 +634,12 @@ Item {
                 audience: near ? root.player.audience : ({})
                 room: stage.width*.4
                 onActiveFocusChanged: if (activeFocus && root.expanded) root.reveal()
-                onVisibleChanged: if (!visible && activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
+                onVisibleChanged: {
+                    if (visible || !focus) return
+                    if (activeFocus) mute.forceActiveFocus(Qt.TabFocusReason)
+                    // Another window has the keyboard, or the list does.
+                    else mute.focus=true
+                }
                 onClicked: root.watchersRequested(root.expanded ? root.barHeight : 0)
                 Keys.onPressed: event => root.key(event)
             }

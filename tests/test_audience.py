@@ -343,6 +343,47 @@ class ByRemote(OnScreen, unittest.TestCase):
 
         self.run_in("Bigscreen", check)
 
+    def test_watching_somebody_who_watches(self):
+        """Watch in a profile fills the screen with that stream, and the remote is on it, wherever it came from."""
+
+        def check():
+            self.plugin.player.watch = lambda title, handle: self.plugin.player._open(title, handle=handle)
+            self.client._demo = self.plugin._preview = False
+            self.client.changed.emit()
+            self.watching("sofia", "leo")
+
+            def watch(page):
+                self.settle(lambda: self.focus().startswith("profile"))
+                self.until(DOWN, "watchProfile")
+                self.press(OK)
+                QTest.qWait(400)
+                self.assertTrue(self.qml("playback.expanded"))
+                self.assertEqual(self.plugin.player.handle, self.sofia["handle"])
+                self.assertEqual(self.focus(), "playbackSurface")
+                self.press(BACK)
+                self.settle(lambda: not self.qml("playback.expanded"))
+                self.on(page)
+
+            for start in ("ui.openHome()", "ui.resumeChat()"):
+                self.qml(start)
+                self.play()
+                self.press(LEFT, at="playbackMute")
+                self.press(LEFT, at="playbackWatchers")
+                self.press(OK, at="watcher-leo")
+                self.press(DOWN, at="watcher-sofia")
+                self.press(OK)
+                watch("pluginTab0")
+            self.press(DOWN, at="pluginCard0")
+            self.press(RIGHT, at="streamWatchers0")
+            self.press(OK, at="watcher-leo")
+            self.press(DOWN, at="watcher-sofia")
+            self.press(OK)
+            watch("streamWatchers0")
+            self.qml("ui.resumeChat(); ui.profile({id: 'sofia', username: 'sofia'})")
+            watch("pluginTab0")
+
+        self.run_in("Bigscreen", check)
+
     def test_a_message_that_the_server_refuses(self):
         def check():
             self.open_panel()

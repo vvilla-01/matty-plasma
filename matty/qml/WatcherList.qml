@@ -69,6 +69,8 @@ C.Dialog {
     dim: !beside
     focus: true
     closePolicy: C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+    // While a popup fades away, a quick key goes to the page behind it.
+    exit: Transition {}
     // Somebody quick has opened a profile before this list is done appearing.
     onOpened: if (!led) roster.forceActiveFocus(Qt.TabFocusReason)
     onClosed: {
