@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QLocale, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QLocale, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -53,6 +54,7 @@ class PlanPosts(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp))
         self.calls = []
         self.refusal = ""
+        self.pictures = True
         now = int(time.time() * 1000)
         self.schedule = [
             who("mara")
@@ -94,7 +96,14 @@ class PlanPosts(unittest.TestCase):
         self.calls.append((route, body))
         data, error, status = {}, "", 200
         if route.startswith("/media/image?"):
-            data = ART.read_bytes()
+            if self.pictures:
+                data = ART.read_bytes()
+            else:
+                data, error, status = None, "Not just now", 502
+        elif route == "/access":
+            data = dict(self.plugin._access)
+        elif route == "/whep":
+            return  # The stream is on its way for as long as the test takes.
         elif route == "/schedule/join":
             if self.refusal:
                 data, error, status = None, self.refusal, 409
@@ -203,6 +212,31 @@ class PlanPosts(unittest.TestCase):
             item = item.parentItem()
         return item.objectName() if item else ""
 
+    def answer(self):
+        """What the server says now has come in."""
+        self.plugin._snapshot = self.snapshot()
+        self.plugin.cardsChanged.emit()
+        self.plugin._notify()
+        QTest.qWait(30)
+
+    def hold(self, key, seconds):
+        """As a remote or a keyboard sends it: again and again after half a second."""
+        self.app.sendEvent(self.win, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier))
+        QTest.qWait(500)
+        for _ in range(int((seconds - 0.5) / 0.04)):
+            self.app.sendEvent(self.win, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier, "", True))
+            QTest.qWait(40)
+        self.app.sendEvent(self.win, QKeyEvent(QEvent.KeyRelease, key, Qt.NoModifier))
+
+    def streaming(self):
+        """The stream fills the screen and has the remote, and one Back leaves it."""
+        self.opened("playbackSurface")
+        QTest.qWait(200)
+        self.assertEqual(self.focus(), "playbackSurface")
+        self.assertTrue(self.qml("playback.expanded"))
+        self.press(BACK)
+        self.settle(lambda: not self.qml("playback.expanded"))
+
     def press(self, *keys):
         for key in keys:
             QTest.keyClick(self.win, key)
@@ -256,7 +290,7 @@ class PlanPosts(unittest.TestCase):
 
         self.run_window(probe, "Desktop", size=(1280, 1000))
 
-    def test_ones_own_plan_a_full_one_and_one_of_a_locked_plugin(self):
+    def test_ones_own_plan_a_full_one_and_one_that_is_not_known_yet(self):
         self.schedule[0] |= who("leo")
         self.schedule[2]["full"] = True
 
@@ -271,7 +305,32 @@ class PlanPosts(unittest.TestCase):
             self.assertEqual(self.text("planTitle", 0), "Loading…")
             self.assertFalse(self.card(0, "planJoin") or self.card(0, "planStanding"))
 
+            self.plugin._access.update(access="locked")
+            self.plugin._notify()
+            QTest.qWait(50)
+            self.assertEqual(self.text("planTitle", 0), "Open Matty to view this plan")
+            self.assertRegex(self.text("planWhen", 0), r"^\w+ \d+ \w+, \d\d:\d\d$")
+            self.assertEqual(self.text("planUnlock", 0), "Open Matty")
+            self.assertFalse(self.card(0, "planJoin") or self.card(0, "planPeople"))
+
         self.run_window(probe, "Desktop", size=(1280, 1000))
+
+    def test_a_plan_that_ran_its_time_was_not_cancelled(self):
+        def probe():
+            # Three hours after its start the server takes it off the list.
+            start = int(time.time() * 1000) - 3 * HOUR + 1000
+            self.schedule[2]["startsAt"] = start
+            self.post(20, PLAIN, start)
+            self.answer()
+            self.client._render()
+            self.settle(lambda: self.list.property("count") == 2)
+            self.assertRegex(self.text("planWhen", 1), r" · due now$")
+            QTest.qWait(1100)
+            del self.schedule[2]
+            self.answer()
+            self.assertEqual(self.text("planTitle", 1), "This stream has been and gone.")
+
+        self.run_window(probe, "Desktop", plans=("",), size=(1280, 1000))
 
     # The page behind it on a television.
 
@@ -327,6 +386,10 @@ class PlanPosts(unittest.TestCase):
             self.press(OK)
             self.settle(lambda: self.text("tvPlanNews") == self.refusal)
             self.opened()
+            QTest.qWait(800)
+            before = len(self.joins())
+            self.hold(OK, 1.5)
+            self.assertEqual(len(self.joins()), before + 1)
 
         self.run_window(probe, plans=("", MOVIE))
 
@@ -351,11 +414,135 @@ class PlanPosts(unittest.TestCase):
             self.press(OK)
             self.opened("tvPlanWatchButton")
             self.press(OK)
-            self.settle(lambda: self.win.property("showingPlugin"))
+            self.streaming()
+            self.assertTrue(self.win.property("showingPlugin"))
             self.assertEqual(self.plugin.section, 0)
             self.assertFalse(self.find("tvPlanTitle"))
 
         self.run_window(probe, plans=("", GAME))
+
+    def test_watching_from_the_menu(self):
+        def probe():
+            self.hold(OK, 0.7)
+            self.opened("sharedPostWatch")
+            self.press(OK)
+            self.streaming()
+
+        self.run_window(probe, plans=("", GAME))
+
+    def test_back_leads_to_the_plan_and_not_to_what_came_after_it(self):
+        def probe():
+            self.press(OK)
+            self.opened()
+            for number in range(20, 25):
+                self.post(number)
+                self.client.raw[f"p{number}"]["message"] = "A longer answer.\n" * 6
+                self.client._render()
+                QTest.qWait(50)
+            self.press(BACK)
+            self.opened("timeline")
+            QTest.qWait(200)
+            self.assertEqual(self.list.property("okTarget"), "p1")
+            card = self.card(1)
+            at = card.mapToItem(self.list, QPointF(0, 0)).y()
+            self.assertTrue(-1 <= at and at + card.height() <= self.list.height() + 1, at)
+
+        self.run_window(probe, plans=("", MOVIE))
+
+    def test_back_where_the_post_was_deleted_meanwhile(self):
+        def probe():
+            self.press(OK)
+            self.opened()
+            del self.client.raw["p1"]
+            self.client._render()
+            QTest.qWait(50)
+            self.press(BACK)
+            self.opened("timeline")
+            self.assertEqual(self.list.property("currentIndex"), 0)
+            # It was the latest one, so the chat still goes along with what comes in.
+            self.post(20)
+            self.client._render()
+            self.settle(lambda: self.list.property("currentIndex") == 1)
+
+        self.run_window(probe, plans=("", MOVIE))
+
+    def test_a_mouse_opens_it_and_back_leads_there_too(self):
+        def probe():
+            self.assertEqual(self.list.property("okTarget"), "p1")
+            card = self.qml(FIND % ("planCard", WINDOW))
+            self.click(card)
+            self.opened()
+            self.press(BACK)
+            self.opened("timeline")
+            self.assertEqual(self.list.property("okTarget"), "p0")
+
+        self.run_window(probe, plans=(PLAIN, ""))
+
+    def test_a_held_ok_signs_up_once(self):
+        def probe():
+            for key in (OK, Qt.Key_Return):
+                self.press(OK)
+                self.opened()
+                before = len(self.joins())
+                self.hold(key, 2)
+                self.assertEqual(self.joins()[before:], [{"id": MOVIE, "join": True}])
+                self.assertEqual(self.text("tvPlanStanding"), "You’re in")
+                self.press(BACK)
+                self.opened("timeline")
+                self.schedule[0]["joined"].pop()
+                self.answer()
+
+        self.run_window(probe, plans=("", MOVIE))
+
+    def test_join_is_selected_once_the_plan_is_known(self):
+        def probe():
+            self.plugin._snapshot = {}
+            self.plugin.cardsChanged.emit()
+            self.press(OK)
+            self.opened("tvPlanPlansButton")
+            self.assertEqual(self.text("tvPlanTitle"), "Loading…")
+            self.answer()
+            self.opened()
+            self.assertEqual(self.text("tvPlanTitle"), "Movie night")
+            # Whoever went on to another button meanwhile stays there.
+            self.plugin._snapshot = {}
+            self.plugin.cardsChanged.emit()
+            self.opened("tvPlanPlansButton")
+            self.press(Qt.Key_Up)
+            self.opened("tvPlanCloseButton")
+            self.answer()
+            QTest.qWait(100)
+            self.assertEqual(self.focus(), "tvPlanCloseButton")
+
+        self.run_window(probe, plans=("", MOVIE))
+
+    def test_the_page_makes_way_once_the_plugin_is_locked(self):
+        def probe():
+            self.press(OK)
+            self.opened()
+            self.plugin._access.update(access="locked")
+            self.plugin._drop()
+            self.plugin._notify()
+            self.opened("timeline")
+            self.assertEqual(self.list.property("okTarget"), "p1")
+            self.assertEqual(self.text("planTitle", 1), "Open Matty to view this plan")
+
+        self.run_window(probe, plans=("", MOVIE))
+
+    def test_pictures_that_failed_are_asked_for_again(self):
+        self.pictures = False
+
+        def probe():
+            self.settle(lambda: any("backdrop" in route for route, _ in self.calls))
+            QTest.qWait(100)
+            self.assertFalse(self.card(1, "planPicture").property("loaded"))
+            self.pictures = True
+            self.press(OK)
+            self.opened()
+            self.settle(lambda: self.find("tvPlanCover").property("loaded"))
+            self.settle(lambda: self.find("tvPlanBackdrop").property("loaded"))
+
+        self.run_window(probe, plans=("", MOVIE))
 
     def test_a_plan_that_is_cancelled_while_it_is_open(self):
         def probe():

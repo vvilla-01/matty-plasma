@@ -14,15 +14,14 @@ QtObject {
         enabled: !!shared.clip
         function onShareChanged() { shared.revision++ }
     }
-    // What a plan is read by: the card moves it on, and a menu opens with the time it is.
-    property double now: Date.now()
-    onPostChanged: now=Date.now()
+    // What a plan says changes with the time as well. Whoever shows one for longer counts this up.
+    property int ticks: 0
     readonly property var details: {
         const change = revision
         if (plan) {
             // With each of them another answer is due.
-            const told = [plugin.enabled,plugin.scheduleLoaded]
-            return plugin.planning.posted(plan,post?.planStart || 0,now)
+            const due = [plugin.enabled,plugin.scheduleLoaded,ticks]
+            return plugin.planning.posted(plan,post?.planStart || 0,Date.now())
         }
         if (!locked && clip && !post.clipGone) return plugin.sharedClip(clip)
         return {}

@@ -24,9 +24,10 @@ Item {
 
     SharedPostState { id: share; post: card.post }
     Timer {
+        // Also for one that is off the list: whether it is over or was cancelled is a matter of time.
         interval: 15000; repeat: true; triggeredOnStart: true
-        running: card.inView && share.ready
-        onTriggered: share.now=Date.now()
+        running: card.inView && !share.locked && card.info.state!=="ended"
+        onTriggered: share.ticks++
     }
 
     Rectangle {

@@ -384,11 +384,15 @@ C.ApplicationWindow {
         return stream.source!=="twitch" || /^[a-z0-9_]{1,25}$/.test(stream.twitchLogin || "")
     }
     function watchStream(stream) {
+        const handle=stream.handle
         if (stream.source==="twitch") client.twitch.watch(stream.twitchLogin || "")
+        // On the desktop it plays beside whatever is open.
+        else if (!client.bigscreen) plugin.watch(handle)
         else {
-            plugin.watch(stream.handle)
-            // On the desktop it plays beside whatever is open.
-            if (client.bigscreen) { showPlugin(); plugin.selectSection(0) }
+            showPlugin()
+            plugin.selectSection(0)
+            // The page takes the focus a moment after it is shown, and would take it from the player.
+            Qt.callLater(()=>plugin.watch(handle))
         }
     }
     function back() {

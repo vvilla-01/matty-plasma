@@ -1845,6 +1845,10 @@ class Plugin(QObject):
             self._cache[path] = ""
             self.imagesChanged.emit()
 
+    @Slot()
+    def retryPictures(self):
+        self._retry_pictures()
+
     def _retry_pictures(self):
         """Ask again for pictures that failed. Only when somebody opens a page, or it would never stop."""
         failed = [path for path, src in self._cache.items() if not src]

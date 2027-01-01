@@ -116,7 +116,24 @@ FocusScope {
     }
     // False where there is nothing to show of it: a clip, a plan that is over, a desktop.
     function showPlan(post) {
-        return !!planPage.item?.inspect(post)
+        if (!planPage.item?.inspect(post)) return false
+        // Posts that come in meanwhile must not take the selection with them, nor must a mouse leave it elsewhere.
+        const row=client.timelineModel.locate(post.id)
+        if (row>=0) messages.currentIndex=row
+        rememberAnchor(true)
+        followingEnd=false
+        return true
+    }
+    function leavePlan(post) {
+        if (!visible || !client.signedIn) return
+        const there=client.timelineModel.locate(post.id)>=0
+        // The list leaves its selection below the end where the latest post was deleted.
+        if (messages.currentIndex>=messages.count) messages.currentIndex=messages.count-1
+        // Another conversation has found its own place already.
+        if (there || !followingEnd) keepPlace(true)
+        focusMessages()
+        // The list gives it back to the row that had it before, which may be another one.
+        if (there) messages.currentItem?.forceActiveFocus(Qt.TabFocusReason)
     }
     function handleBack() {
         if (!chat.activeFocus || onTimeline || !visible) return false
@@ -1172,15 +1189,20 @@ FocusScope {
         objectName: "messageActions"
         // Open it once the menu is gone. A closing menu hands focus back to the
         // messages, which would take it from the question about the link.
+        // The same goes for a stream, which may ask as well.
         property string chosenApp: ""
+        property var chosenStream: null
         function openChosen() {
-            if (!chosenApp || visible) return
-            const app=chosenApp
+            if (visible) return
+            const app=chosenApp, stream=chosenStream
             chosenApp=""
-            client.openLinkIn(chat.appLink,app)
+            chosenStream=null
+            if (app) client.openLinkIn(chat.appLink,app)
+            else if (stream) ui.watchStream(stream)
         }
         onOpened: {
             chosenApp=""
+            chosenStream=null
             if (chat.tv) {
                 x=Math.round((parent.width-width)/2)
                 y=Math.max(8,Math.round((parent.height-height)/2))
@@ -1225,7 +1247,14 @@ FocusScope {
             visible: !!chat.targetLink
             height: visible ? implicitHeight : 0
         }
-        SharedPostAction { post: chat.target; does: "watch" }
+        SharedPostAction {
+            post: chat.target
+            does: "watch"
+            onStreamChosen: stream=>{
+                actions.chosenStream=stream
+                actions.openChosen()
+            }
+        }
         SharedPostAction { post: chat.target }
         SharedPostAction { post: chat.target; does: "change" }
         WorkspaceAction {
@@ -1403,7 +1432,7 @@ FocusScope {
         id: planPage
         active: chat.tv
         sourceComponent: TvPlan {
-            onClosed: if (chat.visible && client.signedIn) chat.focusMessages()
+            onClosed: chat.leavePlan(post)
         }
     }
     Gallery {

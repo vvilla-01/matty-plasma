@@ -13,6 +13,8 @@ C.Dialog {
     property var known: ({})
     readonly property var info: share.details
     readonly property bool tall: !!known.ref
+    // Opened before anything was known of the plan. What comes first then is not there yet.
+    property bool early: false
     readonly property string place: [client.site,client.channelId,client.signedIn].join("/")
     readonly property real u: ui.scale
     readonly property real edge: Math.min(ui.tvSafe,ui.height*.056)
@@ -22,14 +24,15 @@ C.Dialog {
         if (!share.told) return false
         known={}
         keep()
+        plugin.retryPictures()
         open()
         return true
     }
-    function keep() { if (share.ready) known=info }
+    function keep() { if (info.title) known=info }
     function change() {
         // Until it is known what became of it, and a moment longer: a second quick OK would
-        // leave the plan that the first one joined.
-        if (calm.running) return
+        // leave the plan that the first one joined, and so would a key that is held.
+        if (calm.running) { calm.restart(); return }
         news.text=""
         calm.interval=8000
         calm.start()
@@ -39,7 +42,11 @@ C.Dialog {
         return [watch,share.standing==="join" ? join : null,plans,dismiss].find(b => b?.visible).item
     }
     function settle() {
-        if (opened && ![watch,join,plans,dismiss].some(b => b.visible && b.item?.activeFocus)) first()?.forceActiveFocus(Qt.TabFocusReason)
+        if (!opened) return
+        const waiting=!share.standing && !share.gone
+        if (![watch,join,plans,dismiss].some(b => b.visible && b.item?.activeFocus) ||
+            (early && !waiting && plans.item?.activeFocus)) first()?.forceActiveFocus(Qt.TabFocusReason)
+        early=waiting
     }
 
     SharedPostState { id: share; post: page.post }
@@ -48,6 +55,8 @@ C.Dialog {
     Connections {
         target: share
         function onPlanChanged() { if (!share.plan) page.close() }
+        // The card behind this says what to do about it.
+        function onLockedChanged() { if (share.locked) page.close() }
         function onStandingChanged() {
             if (calm.running) { calm.interval=700; calm.restart() }
             Qt.callLater(page.settle)
@@ -59,13 +68,14 @@ C.Dialog {
         enabled: page.visible
         // The window's own notices are behind this page.
         function onNotice(message) {
-            calm.stop()
+            // A key that is still held must not ask the same again at once.
+            if (calm.running) { calm.interval=700; calm.restart() }
             news.text=message
             news.Accessible.announce(message)
         }
     }
     Timer { id: calm }
-    Timer { interval: 15000; repeat: true; running: page.visible; onTriggered: share.now=Date.now() }
+    Timer { interval: 15000; repeat: true; running: page.visible; onTriggered: share.ticks++ }
 
     parent: C.Overlay.overlay
     anchors.centerIn: parent
@@ -82,7 +92,10 @@ C.Dialog {
     exit: Transition {}
     // KDE's style keeps dialogs away from the edges of the window.
     Binding { target: page; property: "margins"; value: 0 }
-    onOpened: first().forceActiveFocus(Qt.TabFocusReason)
+    onOpened: {
+        early=!share.standing
+        first().forceActiveFocus(Qt.TabFocusReason)
+    }
     onClosed: {
         calm.stop()
         news.text=""
