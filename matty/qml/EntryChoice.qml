@@ -16,6 +16,7 @@ C.ComboBox {
     readonly property bool nativeKeys: tv && open
     readonly property real u: ui.scale
     readonly property color ink: activeFocus ? (ui.onDark(ui.accent) ? "white" : "#111723") : ui.fg
+    readonly property Transition still: Transition {}
     readonly property Component row: T.ItemDelegate {
         id: option
         required property int index
@@ -65,7 +66,7 @@ C.ComboBox {
     Binding { target: choice.indicator; property: "visible"; value: false; when: choice.tv }
     Binding { target: choice.contentItem; property: "visible"; value: false; when: choice.tv }
     Binding { target: choice; property: "delegate"; value: choice.row; when: choice.tv }
-    Binding { target: choice.tv ? choice.popup : null; property: "exit"; value: null; when: choice.tv }
+    Binding { target: choice.tv ? choice.popup : null; property: "exit"; value: choice.still; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "width"; value: choice.width; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "padding"; value: 7*choice.u; when: choice.tv }
     Binding {

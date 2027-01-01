@@ -137,7 +137,9 @@ def run(*_):
             assert picker.findChild(QObject, "expressionGrid").hasActiveFocus()
             key(Qt.Key_Up)
             assert focus() == "expressionQuery", focus()
-            key("ok")
+            # The number keys write here, and the keyboard only comes when asked for.
+            assert not obj("tvKeyboard").property("visible")
+            key(Qt.Key_Menu)
             keyboard = popup("tvKeyboard")
             assert keyboard.property("z") > picker.property("z")
             key(Qt.Key_Back)

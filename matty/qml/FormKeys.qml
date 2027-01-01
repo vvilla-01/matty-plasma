@@ -27,7 +27,7 @@ Item {
     }
     function box(item) {
         const at = item.mapToItem(area, 0, 0)
-        return {item: item, x: at.x + item.width/2, y: at.y + item.height/2, height: item.height}
+        return {item: item, x: at.x + item.width/2, y: at.y + item.height/2, left: at.x, right: at.x + item.width, height: item.height}
     }
     function neighbour(from, key) {
         const here = box(from), all = controls(area).filter(x => x !== from).map(box)
@@ -41,7 +41,11 @@ Item {
         const sign = key === Qt.Key_Down ? 1 : -1
         const beyond = all.filter(x => !beside(x, here) && sign*(x.y - here.y) > 0)
                           .sort((a, b) => sign*(a.y - b.y))
-        const row = beyond.filter(x => beside(x, beyond[0])).sort(near)
+        let row = beyond.filter(x => beside(x, beyond[0])).sort(near)
+        // From a field as wide as the page to several things: with the first of them, and not with
+        // whichever is below its middle.
+        if (enclosed && row.length > 1 && row.every(x => x.left >= here.left - 1 && x.right <= here.right + 1))
+            row = row.sort((a, b) => a.left - b.left)
         // The button that removes a row is at its side, and not on the way to the next.
         return (row.find(x => !x.item.aside) ?? row[0])?.item ?? (sign > 0 ? below : null) ??
                (enclosed || sign < 0 && topmost ? null : past(from, sign > 0))

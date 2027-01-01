@@ -132,6 +132,9 @@ Dialog {
         const done = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key), at = ui.activeFocusItem
         if (!done && ![Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) return event.accepted = false
         event.accepted = true
+        // A field that sent the form with this key has closed it, and what has the focus now is
+        // on the page below.
+        if (!opened || !activeFocus) return
         if (!done) tvStep(event.key)
         else if (event.isAutoRepeat) return
         else if (at?.cursorPosition !== undefined) tvStep(Qt.Key_Down)
@@ -184,7 +187,8 @@ Dialog {
             flick.contentY = Math.max(0, Math.min(last, flick.contentY + (down ? leap : -leap)))
             return true
         }
-        return go(next ?? (down ? first : close))
+        // A page of full width saves at the top, and both ends of it lead there.
+        return go(next ?? (wide ? save ?? (down ? null : close) : down ? first : close))
     }
     FormKeys { id: arrows; area: body; enclosed: true }
     // What has the focus can go while something is saved or read.
