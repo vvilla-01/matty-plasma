@@ -172,6 +172,7 @@ def run(*_):
         focused("profilePresence")
         focused("profileEdit", Qt.Key_Down)
         focused("profileLook", Qt.Key_Down)
+        focused("profileAccounts", Qt.Key_Down)
         focused("profilePlugins", Qt.Key_Down)
         focused("profileAdmin", Qt.Key_Down)
         focused("profileAward-1", Qt.Key_Down)  # the column of the banner's button

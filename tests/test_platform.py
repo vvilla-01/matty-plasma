@@ -65,7 +65,10 @@ class PlatformTests(unittest.TestCase):
         entry = entry["Desktop Entry"]
         self.assertEqual(entry["MimeType"], f"x-scheme-handler/{SCHEME};")
         self.assertEqual((entry["Exec"], entry["NoDisplay"]), ("matty-plasma --linked %u", "true"))
-        self.assertEqual((entry["Icon"], entry["StartupWMClass"]), (APP_ID, APP_ID))
+        self.assertEqual(entry["Icon"], APP_ID)
+        # Plasma finds a window's entry by this line first. With it here too, the taskbar
+        # could take this entry for Matty's window, and starting it from there does nothing.
+        self.assertNotIn("StartupWMClass", entry)
         link = f"{SCHEME}:/steam?state=a"
         with patch("sys.argv", ["matty-plasma", "--linked", link]):
             self.assertEqual(arguments().linked, link)
