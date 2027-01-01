@@ -104,7 +104,7 @@ FocusScope {
         event.accepted=client.bigscreen
         if (event.accepted) ui.back()
     }
-    readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
+    readonly property bool menuOpen: qubeConfirm.visible || qubeFiles.visible || answers.visible || actions.visible || remove.visible || expressions.visible || reactions.visible || delivery.visible || links.visible
     ChannelInfo { id: details }
     function focusMessages() {
         if (messages.count && messages.currentIndex<0) messages.currentIndex=messages.count-1
@@ -142,7 +142,7 @@ FocusScope {
         return true
     }
     function moveButton(button, event) {
-        const header=[backButton,serverAlerts,jumpButton,follow,pins,find,members,infoButton]
+        const header=[backButton,serverAlerts,jumpButton,followTool,follow,pins,find,members,infoButton]
         const inHeader=header.includes(button)
         if (!tv && (!inHeader || (event.modifiers & ~Qt.KeypadModifier))) return
         const buttons=(inHeader ? header : [attachButton,compose,keysButton,emotes,sendButton]).filter(b=>b.visible && b.enabled)
@@ -488,6 +488,7 @@ FocusScope {
         function onOpenChat() {
             qubeConfirm.close()
             qubeFiles.close()
+            answers.close()
             messages.cancelVim()
             chat.linkedPost=""
             linkHighlight.stop()
@@ -550,6 +551,7 @@ FocusScope {
             galleryView.switchWorkspace()
             qubeConfirm.close()
             qubeFiles.close()
+            answers.close()
             actions.close()
             reactions.close()
             links.close()
@@ -668,10 +670,20 @@ FocusScope {
             C.Button {
                 id: follow
                 readonly property bool nativeKeys: chat.tv
-                visible: !!client.rootId
+                visible: !!client.rootId && !chat.tv
                 text: client.following ? qsTr("Unfollow") : qsTr("Follow")
                 onClicked: client.follow()
                 Keys.onPressed: event=>chat.moveButton(follow,event)
+            }
+            ChannelTool {
+                id: followTool
+                objectName: "chat-follow"
+                visible: !!client.rootId && chat.tv
+                label: client.following ? qsTr("Unfollow") : qsTr("Follow")
+                glyph: "preferences-desktop-notification"
+                tip: client.following ? qsTr("Unfollow this thread") : qsTr("Follow this thread")
+                selected: client.following
+                onClicked: client.follow()
             }
             TvHint { visible: chat.tv && chat.width>740*chat.u && !client.rootId; button: ui.toolsKey; action: qsTr("Tools") }
             ChannelTool { id: pins; label: qsTr("Pins"); objectName: "chat-pins"; glyph: "pin"; tip: qsTr("Pinned messages"); onClicked: ui.search("pinned") }
@@ -1230,6 +1242,49 @@ FocusScope {
             if (chat.tv && chat.visible) chat.focusMessages()
         }
     }
+    function questions(post) {
+        return [].concat(...Array.from(post?.attachments || [],a=>Array.from(a.actions || []))).filter(a=>!!a.id && !a.disabled)
+    }
+    // One of several, for an integration.
+    WorkspaceMenu {
+        id: answers
+        objectName: "messageAnswers"
+        property string postId: ""
+        property var field: ({})
+        readonly property string source: field.data_source || ""
+        // As text, which only changes with what is in it. The rows stay while other things of the server arrive.
+        readonly property string offered: JSON.stringify(field.options?.length ? field.options : extras.state.options[client.teamId+":"+source] ?? [])
+        readonly property var options: JSON.parse(offered)
+        function show(id,question) {
+            postId=id
+            field=question
+            if (source && !field.options?.length) extras.loadOptions(source)
+            // The menu that asked for it is still closing, and hands the focus back then.
+            Qt.callLater(()=>popup(C.Overlay.overlay))
+        }
+        function settle() {
+            x=Math.round((parent.width-width)/2)
+            y=Math.max(8,Math.round((parent.height-height)/2))
+            currentIndex=0
+            itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onOpened: settle()
+        onOptionsChanged: if (opened) Qt.callLater(settle)
+        onClosed: {
+            postId=""
+            field=({})
+            if (chat.tv && chat.visible) chat.focusMessages()
+        }
+        Repeater {
+            model: answers.options
+            WorkspaceAction {
+                required property var modelData
+                text: ui.plain(modelData.text || "")
+                icon.name: "checkmark"
+                onTriggered: extras.action(answers.postId,answers.field.id,String(modelData.value),true)
+            }
+        }
+    }
     WorkspaceMenu {
         id: qubeFiles
         objectName: "qubeFiles"
@@ -1306,7 +1361,7 @@ FocusScope {
         }
         onClosed: {
             if (chat.tv && client.signedIn && chat.visible && !chat.activeFocus && !galleryView.visible &&
-                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !qubeConfirm.visible && !planPage.item?.visible) chat.focusMessages()
+                !remove.visible && !expressions.visible && !reactions.visible && !links.visible && !qubeFiles.visible && !answers.visible && !qubeConfirm.visible && !planPage.item?.visible) chat.focusMessages()
             openChosen()
         }
         WorkspaceAction {
@@ -1363,7 +1418,26 @@ FocusScope {
             onTriggered: galleryView.present(chat.targetMedia, 0,chat.target.id)
         }
         WorkspaceAction { text: qsTr("Reply in thread"); icon.name: chat.tv ? "mail-reply-sender" : "view-conversation-balloon"; onTriggered: client.thread(chat.target.root_id || chat.target.id) }
-        WorkspaceAction { text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
+        WorkspaceAction { id: reactTo; text: chat.target.reacts?.length ? qsTr("Reactions") : qsTr("React"); icon.name: "smiley-add"; onTriggered: reactions.show(chat.target.id) }
+        // What an integration put below its message. A remote never stops inside a message. Not first
+        // in this menu: a second OK that comes late would land on it.
+        Instantiator {
+            model: chat.tv && !client.isDemo ? chat.questions(chat.target) : []
+            onObjectAdded: (index,item)=>{
+                let place=0
+                while (place<actions.count && actions.itemAt(place)!==reactTo) ++place
+                actions.insertItem(place+1+index,item)
+            }
+            onObjectRemoved: (index,item)=>actions.removeItem(item)
+            delegate: WorkspaceAction {
+                required property var modelData
+                objectName: "messageAnswer"
+                text: modelData.name ? ui.plain(modelData.name) : qsTr("Run")
+                icon.name: modelData.type==="select" ? "application-menu" : "media-playback-start"
+                onTriggered: modelData.type==="select" ? answers.show(chat.target.id,modelData)
+                                                       : extras.action(chat.target.id,modelData.id,"",false)
+            }
+        }
         WorkspaceAction {
             objectName: "showMessageLinks"
             text: qsTr("Links and hashtags")
@@ -1378,14 +1452,15 @@ FocusScope {
         LinkAppAction { app: "FreeTube"; wanted: !chat.targetLink }
         LinkAppAction { app: "Spotify"; wanted: !chat.targetLink }
         LinkAppAction { app: "Browser"; wanted: !chat.targetLink }
-        WorkspaceAction { text: qsTr("Quote"); onTriggered: chat.quote(chat.target.message) }
-        WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); onTriggered: client.postAction(chat.target.id,"save") }
-        WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); onTriggered: client.postAction(chat.target.id,"pin") }
-        WorkspaceAction { text: qsTr("Mark unread"); onTriggered: client.postAction(chat.target.id,"unread") }
-        WorkspaceAction { text: qsTr("Copy text"); onTriggered: client.postAction(chat.target.id,"copy") }
-        WorkspaceAction { objectName: "copyMessageLink"; text: qsTr("Copy link to message"); enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
+        WorkspaceAction { text: qsTr("Quote"); icon.name: chat.tv ? "format-text-blockquote" : ""; onTriggered: chat.quote(chat.target.message) }
+        WorkspaceAction { text: chat.target.saved ? qsTr("Unsave") : qsTr("Save"); icon.name: chat.tv ? "bookmarks" : ""; onTriggered: client.postAction(chat.target.id,"save") }
+        WorkspaceAction { text: chat.target.is_pinned ? qsTr("Unpin") : qsTr("Pin"); icon.name: chat.tv ? "pin" : ""; onTriggered: client.postAction(chat.target.id,"pin") }
+        WorkspaceAction { text: qsTr("Mark unread"); icon.name: chat.tv ? "mail-mark-unread" : ""; onTriggered: client.postAction(chat.target.id,"unread") }
+        WorkspaceAction { text: qsTr("Copy text"); icon.name: chat.tv ? "edit-copy" : ""; onTriggered: client.postAction(chat.target.id,"copy") }
+        WorkspaceAction { objectName: "copyMessageLink"; text: qsTr("Copy link to message"); icon.name: chat.tv ? "insert-link" : ""; enabled: !client.isDemo; onTriggered: client.postAction(chat.target.id,"link") }
         WorkspaceAction {
             text: chat.editReason && chat.target.user_id===client.myId ? qsTr("Edit window closed") : qsTr("Edit")
+            icon.name: chat.tv ? "document-edit" : ""
             enabled: !chat.editReason
             C.ToolTip.visible: hovered && !!chat.editReason
             C.ToolTip.text: chat.editReason

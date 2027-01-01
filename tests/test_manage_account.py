@@ -633,8 +633,10 @@ class ManageAccount(unittest.TestCase):
     def test_from_server_admin_and_back(self):
         def probe():
             self.qml("extras.openAdmin('')")
-            self.until(lambda: self.at() == "Close", "Server admin")
-            self.press(UP)
+            self.until(lambda: self.at() == "pluginSettingsOpenButton", "Server admin")
+            for _ in range(6):
+                self.at() == "adminQuery" or self.press(DOWN)
+            self.assertEqual(self.at(), "adminQuery")
             for letter in "mara":
                 QTest.keyClick(self.win, letter)
             self.until(lambda: self.client.extras.adminInfo["people"], "Finding people")

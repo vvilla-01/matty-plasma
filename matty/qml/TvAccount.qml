@@ -473,6 +473,7 @@ C.Dialog {
                             C.TextField {
                                 id: secret
                                 objectName: "tvAccountPassword"
+                                RemoteEntry { field: secret }
                                 readonly property Item tvUp: page.holds(sheet, keys.neighbour(secret, Qt.Key_Up)) ? null : dismiss.item
                                 // The keyboard on the screen shows what is typed as well.
                                 readonly property bool legible: shown.checked

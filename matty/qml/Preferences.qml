@@ -330,8 +330,8 @@ C.Dialog {
         Layout.maximumWidth: options.width
         Layout.minimumHeight: (prefs.tv ? 50 : 34)*ui.scale
         Keys.onPressed: event=>prefs.settingKey(button,event)
-        Binding { target: button.contentItem; property: "visible"; value: false; when: prefs.tv }
-        Binding { target: button.background; property: "visible"; value: false; when: prefs.tv }
+        Binding { target: button.contentItem; property: "opacity"; value: 0; when: prefs.tv }
+        Binding { target: button.background; property: "visible"; value: !prefs.tv }
         Rectangle {
             anchors.fill: parent
             visible: prefs.tv
@@ -385,9 +385,9 @@ C.Dialog {
         id: choice
         // The wheel moves the page. It must not change a setting on the way.
         wheelEnabled: false
-        Binding { target: choice.background; property: "visible"; value: false; when: prefs.tv }
-        Binding { target: choice.indicator; property: "visible"; value: false; when: prefs.tv }
-        Binding { target: choice.contentItem; property: "visible"; value: false; when: prefs.tv }
+        Binding { target: choice.background; property: "visible"; value: !prefs.tv }
+        Binding { target: choice.indicator; property: "opacity"; value: 0; when: prefs.tv }
+        Binding { target: choice.contentItem; property: "opacity"; value: 0; when: prefs.tv }
         required property string key
         objectName: "choice_" + key
         readonly property bool handlesDpad: prefs.tv

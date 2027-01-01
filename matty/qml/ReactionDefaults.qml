@@ -19,14 +19,16 @@ C.Popup {
     signal finished(int index)
     parent: C.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min((tv ? 656 : 532)*u, (parent?.width || 800)-32)
-    padding: Math.round((tv ? 24 : 18)*u)
+    width: Math.min(532*u, (parent?.width || 800)-32)
+    height: implicitHeight  // Said, so that PageFrame can give it back.
+    padding: Math.round(18*u)
     modal: true
     focus: true
     enter: Transition {}
     exit: Transition {}
     C.Overlay.modal: Rectangle { color: ui.dim }
-    background: Rectangle { radius: (ui.tv ? 19 : 12)*editor.u; color: ui.bg; border.color: ui.line }
+    background: Rectangle { radius: editor.tv ? 0 : 12*editor.u; color: ui.bg; border.color: ui.line; border.width: editor.tv ? 0 : 1 }
+    PageFrame { popup: editor }
     function edit(button, index) {
         if (visible) return
         origin=button
@@ -82,6 +84,7 @@ C.Popup {
         id: control
         readonly property bool handlesDpad: true
         required property int columnIndex
+        mediaAction: true
         property bool scopeControl: false
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -99,16 +102,22 @@ C.Popup {
     }
     contentItem: ColumnLayout {
         spacing: Math.round((editor.tv ? 15 : 10)*editor.u)
-        RowLayout {
+        PageTop {
+            visible: editor.tv
             Layout.fillWidth: true
-            C.Label {
-                Layout.fillWidth: true
-                text: qsTr("Quick reactions")
-                font.pixelSize: Math.round((editor.tv ? 25 : 21)*editor.u)
-                font.weight: Font.DemiBold
-                color: ui.fg
-            }
-            TvHint { visible: editor.tv; button: qsTr("Back"); action: qsTr("Close") }
+            Layout.bottomMargin: 6*editor.u
+            glyph: "smiley-add"
+            over: qsTr("Settings")
+            title: qsTr("Quick reactions")
+            leave: ""
+        }
+        C.Label {
+            visible: !editor.tv
+            Layout.fillWidth: true
+            text: qsTr("Quick reactions")
+            font.pixelSize: Math.round(21*editor.u)
+            font.weight: Font.DemiBold
+            color: ui.fg
         }
         RowLayout {
             visible: client.signedIn
@@ -235,7 +244,6 @@ C.Popup {
                 text: editor.selected.missing ? qsTr("Pin unavailable") : editor.selected.pinned ? qsTr("Pinned") :
                       editor.selected.inherited ? qsTr("All servers") : qsTr("Automatic")
             }
-            TvHint { visible: editor.tv; button: qsTr("OK"); action: qsTr("Change") }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -255,9 +263,11 @@ C.Popup {
                 columnIndex: 1
                 objectName: "finishReactions"
                 text: qsTr("Done")
-                icon.name: "dialog-ok-apply"
+                icon.name: editor.tv ? "checkmark" : "dialog-ok-apply"
                 onClicked: editor.close()
             }
         }
+        Item { visible: editor.tv; Layout.fillHeight: true }
+        PageFoot { visible: editor.tv; Layout.fillWidth: true; select: qsTr("Change") }
     }
 }

@@ -6,8 +6,8 @@ C.CheckBox {
     id: option
     readonly property color onAccent: ui.accent.hslLightness > .56 ? "#09172a" : "white"
     Layout.fillWidth: true
-    Binding { target: option.contentItem; property: "visible"; value: false; when: client.bigscreen }
-    Binding { target: option.indicator; property: "visible"; value: false; when: client.bigscreen }
+    Binding { target: option.contentItem; property: "opacity"; value: 0; when: client.bigscreen }
+    Binding { target: option.indicator; property: "opacity"; value: 0; when: client.bigscreen }
     Layout.minimumHeight: client.bigscreen ? Math.max(50*ui.scale,optionText.implicitHeight+18*ui.scale) : 0
     Layout.minimumWidth: 0
     font.pixelSize: Math.round((client.bigscreen ? 17 : 14) * ui.scale)
@@ -16,13 +16,13 @@ C.CheckBox {
         visible: client.bigscreen
         anchors.fill: parent
         color: option.activeFocus ? ui.accent : ui.panel
-        radius: 9 * ui.scale
+        radius: 11 * ui.scale
         border.color: option.activeFocus ? ui.fg : ui.line
         border.width: option.activeFocus ? Math.ceil(2 * ui.scale) : 1
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 14*ui.scale
-            anchors.rightMargin: 14*ui.scale
+            anchors.leftMargin: 16*ui.scale
+            anchors.rightMargin: 16*ui.scale
             opacity: option.enabled ? 1 : .45
             spacing: 10 * ui.scale
             C.Label {
@@ -30,7 +30,7 @@ C.CheckBox {
                 id: optionText
                 text: option.text
                 color: option.activeFocus ? option.onAccent : ui.fg
-                font.pixelSize: Math.round(17 * ui.scale)
+                font.pixelSize: Math.round(18 * ui.scale)
                 font.weight: option.activeFocus ? Font.DemiBold : Font.Normal
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0

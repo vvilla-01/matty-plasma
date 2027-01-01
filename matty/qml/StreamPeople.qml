@@ -14,6 +14,8 @@ ExtraSheet {
     property string who: ""
     property int at: 0
     title: qsTr("Streams and bearer tokens")
+    page: true
+    glyph: "document-share"
     preferred: 680
     flush: tv
     busy: service.busy

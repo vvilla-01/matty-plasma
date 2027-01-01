@@ -7,6 +7,9 @@ Rectangle {
     color: compact ? "transparent" : ui.panel
     readonly property real u: ui.scale
     property bool compact: false
+    // On a television it fills the screen.
+    readonly property bool page: compact && client.bigscreen
+    readonly property Item searchButton: page ? find : search
     signal dismiss()
     property var users: []
     function refresh() {
@@ -43,13 +46,41 @@ Rectangle {
             roster.currentIndex = 0
             roster.positionViewAtBeginning()
             roster.forceActiveFocus(Qt.TabFocusReason)
-        } else search.forceActiveFocus(Qt.TabFocusReason)
+        } else searchButton.forceActiveFocus(Qt.TabFocusReason)
     }
+    function toSearch() { dismiss(); ui.search("people") }
     readonly property bool strip: !compact && !client.bigscreen
     HeadStrip { visible: people.strip }
     ColumnLayout {
         anchors.fill: parent; spacing: 0
+        PageTop {
+            id: pageHead
+            visible: people.page
+            Layout.fillWidth: true
+            Layout.bottomMargin: 6*people.u
+            glyph: "group"
+            title: qsTr("Members") + " · " + people.users.length
+            onDismissed: people.dismiss()
+            closeButton.tvDown: roster.count ? roster : find
+            closeButton.tvLeft: find
+            PanelButton {
+                id: find
+                objectName: people.page ? "memberSearch" : ""
+                readonly property Item tvDown: roster.count ? roster : null
+                mediaAction: true
+                text: qsTr("Find people")
+                icon.name: "search"
+                onClicked: people.toSearch()
+                Keys.onDownPressed: roster.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onRightPressed: pageHead.closeButton.takeFocus()
+                Keys.onPressed: event => {
+                    event.accepted = event.key === Qt.Key_Select
+                    if (event.accepted && !event.isAutoRepeat) click()
+                }
+            }
+        }
         RowLayout {
+            visible: !people.page
             Layout.fillWidth: true; Layout.preferredHeight: ui.headHeight; Layout.leftMargin: 16; Layout.rightMargin: 8
             C.Label {
                 textFormat: Text.PlainText
@@ -58,10 +89,10 @@ Rectangle {
             }
             ActionIcon {
                 id: search
-                objectName: "memberSearch"
+                objectName: people.page ? "" : "memberSearch"
                 readonly property Item tvDown: roster.count ? roster : closeButton
                 glyph: "search"; tip: qsTr("Find people")
-                onClicked: { people.dismiss(); ui.search("people") }
+                onClicked: people.toSearch()
             }
             ActionIcon {
                 id: closeButton
@@ -71,26 +102,30 @@ Rectangle {
                 onClicked: people.dismiss()
             }
         }
-        Rectangle { visible: !people.strip; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
+        Rectangle { visible: !people.strip && !people.page; Layout.fillWidth: true; color: ui.line; implicitHeight: 1 }
         ListView {
             id: roster
             objectName: people.compact ? "channelRoster" : "memberSidebar"
             readonly property bool nativeKeys: client.bigscreen
-            Layout.fillHeight: true; Layout.fillWidth: true; clip: true; Layout.margins: 8*people.u
+            Layout.fillHeight: true; Layout.fillWidth: true; clip: true; Layout.margins: people.page ? 0 : 8*people.u
+            spacing: people.page ? 6*people.u : 0
             model: people.users
             onActiveFocusChanged: if (activeFocus && count && currentIndex < 0) currentIndex = 0
             Keys.onPressed: event => {
                 if (!client.bigscreen) return
                 if ([Qt.Key_Return,Qt.Key_Enter,Qt.Key_Select].includes(event.key)) {
                     if (currentItem) currentItem.openProfile()
-                } else if (event.key === Qt.Key_Left) people.dismiss()
+                } else if (event.key === Qt.Key_Left) { if (!people.page) people.dismiss() }
                 else if (event.key === Qt.Key_Up && currentIndex > 0) decrementCurrentIndex()
                 else if (event.key === Qt.Key_Down && currentIndex < count - 1) incrementCurrentIndex()
-                else if ([Qt.Key_Up,Qt.Key_Down,Qt.Key_Right].includes(event.key)) search.forceActiveFocus(Qt.TabFocusReason)
+                // Nothing is below the last one on a page of its own.
+                else if (people.page && event.key === Qt.Key_Down) { event.accepted = true; return }
+                else if ([Qt.Key_Up,Qt.Key_Down,Qt.Key_Right].includes(event.key)) people.searchButton.forceActiveFocus(Qt.TabFocusReason)
                 else return
                 event.accepted = true
             }
-            C.ScrollBar.vertical: C.ScrollBar {}
+            C.ScrollBar.vertical: C.ScrollBar { policy: people.page ? C.ScrollBar.AlwaysOff : C.ScrollBar.AsNeeded }
+            SlimBar { parent: roster; flick: roster; visible: people.page && roster.contentHeight > roster.height + 1; anchors { top: parent.top; bottom: parent.bottom; right: parent.right } }
             WheelScroll { view: roster }
             delegate: Column {
                 id: entry
@@ -129,7 +164,7 @@ Rectangle {
                     activeFocusOnTab: !client.bigscreen
                     background: Rectangle {
                         radius: 8*people.u
-                        color: member.activeFocus || entry.selected ? ui.tint : member.hovered ? Qt.alpha(ui.fg,.065) : "transparent"
+                        color: member.activeFocus || entry.selected ? ui.tint : member.hovered ? Qt.alpha(ui.fg,.065) : people.page ? ui.panel : "transparent"
                         LookBackdrop {
                             anchors.fill: parent
                             visible: entry.dressed
@@ -146,6 +181,9 @@ Rectangle {
                     }
                     width: parent.width
                     height: (client.bigscreen ? 58 : 52)*people.u
+                    Binding { target: member; property: "leftPadding"; value: 14*people.u; when: people.page }
+                    Binding { target: member; property: "leftInset"; value: 0; when: people.page }
+                    Binding { target: member; property: "rightInset"; value: 0; when: people.page }
                     Accessible.name: [ui.fullname(entry.modelData), entry.modelData.is_bot ? qsTr("Bot") : "",
                                       entry.level >= 0 ? qsTr("Level %1").arg(entry.level) : "",
                                       ...(entry.detail.badges || []).map(award => award.label),
@@ -244,6 +282,11 @@ Rectangle {
                     }
                 }
             }
+        }
+        PageFoot {
+            visible: people.page
+            Layout.fillWidth: true
+            Layout.topMargin: 12*people.u
         }
     }
 }

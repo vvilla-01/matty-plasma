@@ -412,6 +412,7 @@ Item {
                         Layout.fillWidth: true
                         K.Icon { source: file.audio ? "audio-x-generic" : "mail-attachment"; implicitWidth: (row.tv ? 26 : 16)*row.u; implicitHeight: implicitWidth; isMask: row.tv; color: ui.fg }
                         C.Label {
+                            font.pixelSize: row.tv ? Math.round(17*row.u) : ui.font.pixelSize
                             text: file.audio ? (file.modelData.size>0 ? qsTr("Audio · %1").arg(Qt.locale().formattedDataSize(file.modelData.size)) : qsTr("Audio"))
                                              : file.modelData.name || qsTr("Attachment")
                             textFormat: Text.PlainText; color: ui.fg; elide: Text.ElideMiddle; Layout.fillWidth: true
@@ -461,7 +462,7 @@ Item {
                             id: react
                             leftPadding: 10*row.u; rightPadding: 10*row.u
                             required property var modelData
-                            implicitWidth: reactionLabel.implicitWidth+20*row.u; implicitHeight: 27*row.u
+                            implicitWidth: reactionLabel.implicitWidth+20*row.u; implicitHeight: (row.tv ? 32 : 27)*row.u
                             property bool mine: modelData.ids.includes(client.myId)
                             C.ToolTip.visible: hovered; C.ToolTip.text: modelData.users.join(", ")
                             onClicked: row.room.react(row.post.id,modelData.name)
@@ -477,7 +478,7 @@ Item {
                                     Layout.preferredHeight: 17*row.u
                                 }
                                 C.Label {
-                                    color: ui.fg; font.pixelSize: (row.tv ? 15 : 13)*row.u; textFormat: Text.PlainText
+                                    color: ui.fg; font.pixelSize: (row.tv ? 17 : 13)*row.u; textFormat: Text.PlainText
                                     horizontalAlignment: Text.AlignHCenter
                                     text: (react.modelData.image ? "" : react.modelData.emoji+"  ")+react.modelData.ids.length
                                 }

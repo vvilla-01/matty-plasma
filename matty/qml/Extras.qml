@@ -134,7 +134,13 @@ Item {
         modal: true
         focus: true
         onOpened: Qt.callLater(memberList.focusFirst)
-        background: Rectangle { color: ui.panel; border.color: ui.line; radius: 12*ui.scale }
+        background: Rectangle {
+            color: client.bigscreen ? ui.bg : ui.panel
+            border.color: ui.line
+            border.width: client.bigscreen ? 0 : 1
+            radius: client.bigscreen ? 0 : 12*ui.scale
+        }
+        PageFrame { popup: memberPane }
         contentItem: People { id: memberList; compact: true; onDismiss: memberPane.close() }
     }
     ExtraSheet {
@@ -150,13 +156,16 @@ Item {
         id: extensions
         objectName: "serverPlugins"
         title: qsTr("Server plugins")
+        page: true
+        glyph: "plugins"
         casual: true
         preferred: 500
         ExtraText {
             text: qsTr("Use slash commands, message actions and forms in chat. The Matty Plugin also has its own panel.")
             color: ui.muted
         }
-        Button {
+        PanelButton {
+            mediaAction: true; slim: true
             visible: hub.isAdmin && !client.isDemo
             text: qsTr("Manage Matty Plugin")
             icon.name: "configure"
@@ -252,10 +261,7 @@ Item {
         }
     }
 
-    component ProfileButton: Button {
-        font.pixelSize: Math.round(14 * ui.scale)
-        height: client.bigscreen ? Math.max(implicitHeight, 34 * ui.scale) : implicitHeight
-    }
+    component ProfileButton: PanelButton { mediaAction: true; slim: true }
     ProfileSheet {
         id: profileSheet
         owner: hub
@@ -302,25 +308,32 @@ Item {
     }
     ExtraSheet {
         id: editSheet
+        objectName: "editSheet"
         title: qsTr("Edit profile")
+        page: true
+        glyph: "document-edit"
         busy: !!hub.state.saving
         error: hub.state.profileError || ""
         primary: qsTr("Save")
         onSubmitted: extras.updateProfile({nickname: nick.text, first_name: first.text, last_name: last.text, position: bio.text})
         ExtraText { text: qsTr("Display name") }
-        TextField { id: nick; Layout.fillWidth: true; placeholderText: qsTr("Nickname"); maximumLength: 64 }
+        EntryField { id: nick; objectName: "profileNickname"; placeholderText: qsTr("Nickname"); maximumLength: 64 }
         RowLayout {
             Layout.fillWidth: true
-            TextField { id: first; Layout.fillWidth: true; Layout.minimumWidth: 0; placeholderText: qsTr("First name"); maximumLength: 64 }
-            TextField { id: last; Layout.fillWidth: true; Layout.minimumWidth: 0; placeholderText: qsTr("Last name"); maximumLength: 64 }
+            spacing: (client.bigscreen ? 10 : 5) * ui.scale
+            EntryField { id: first; objectName: "profileFirstName"; placeholderText: qsTr("First name"); maximumLength: 64 }
+            EntryField { id: last; objectName: "profileLastName"; placeholderText: qsTr("Last name"); maximumLength: 64 }
         }
         ExtraText { text: qsTr("About me") }
-        TextField { id: bio; Layout.fillWidth: true; placeholderText: qsTr("A short introduction"); maximumLength: 128 }
+        EntryField { id: bio; objectName: "profileAbout"; prose: true; placeholderText: qsTr("A short introduction"); maximumLength: 128 }
     }
     ExtraSheet {
         id: statusSheet
         objectName: "statusSheet"
         title: qsTr("Custom status")
+        page: true
+        glyph: "smiley-add"
+        initialFocus: client.bigscreen ? activityText : null
         busy: !!hub.state.saving
         error: hub.state.profileError || ""
         primary: qsTr("Save")
@@ -328,7 +341,7 @@ Item {
         onSubmitted: extras.setStatus(emoji.text, activityText.text, hub.durations[expire.currentIndex])
         Flow {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: (client.bigscreen ? 8 : 6) * ui.scale
             Repeater {
                 model: [["calendar", qsTr("In a meeting"), 1], ["hamburger", qsTr("Out for lunch"), 0],
                         ["video_game", qsTr("Gaming"), 2], ["movie_camera", qsTr("Streaming"), 2],
@@ -344,17 +357,19 @@ Item {
                 }
             }
         }
-        ExtraText { text: qsTr("Emoji name") }
+        // On a television the picture is enough, and its button stands before the words.
+        ExtraText { visible: !statusSheet.tvPage; text: qsTr("Emoji name") }
         RowLayout {
+            visible: !statusSheet.tvPage
             Layout.fillWidth: true
-            TextField {
+            EntryField {
                 id: emoji
                 objectName: "statusEmojiName"
-                Layout.fillWidth: true; Layout.minimumWidth: 0
                 placeholderText: "speech_balloon"; maximumLength: 64
             }
             ProfileButton {
                 objectName: "chooseStatusEmoji"
+                visible: !statusSheet.tvPage
                 text: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || qsTr("Choose")
                 Accessible.name: qsTr("Choose an emoji")
                 icon.name: "face-smile"
@@ -362,26 +377,40 @@ Item {
             }
         }
         ExtraText { text: qsTr("Status") }
-        TextField { id: activityText; Layout.fillWidth: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: (statusSheet.tvPage ? 10 : 0)*ui.scale
+            ProfileButton {
+                objectName: "statusEmojiButton"
+                readonly property string symbol: extras.emojiVariant(emoji.text.trim().replace(/:/g, ""), "").symbol || ""
+                visible: statusSheet.tvPage
+                Layout.preferredWidth: symbol || !emoji.text ? 64*ui.scale : Math.min(implicitWidth, 190*ui.scale)
+                Layout.preferredHeight: 54*ui.scale
+                // One of the server's own goes by its name.
+                text: symbol || emoji.text
+                font.family: symbol ? "Noto Color Emoji" : ui.font.family
+                Accessible.name: qsTr("Choose an emoji")
+                icon.name: emoji.text ? "" : "smiley-add"
+                onClicked: statusEmoji.pick()
+            }
+            ProfileButton {
+                objectName: "statusNoEmoji"
+                visible: statusSheet.tvPage && !!emoji.text
+                Layout.preferredWidth: 54*ui.scale
+                Layout.preferredHeight: 54*ui.scale
+                Accessible.name: qsTr("No emoji")
+                icon.name: "window-close"
+                onClicked: emoji.clear()
+            }
+            EntryField { id: activityText; objectName: "statusText"; prose: true; placeholderText: qsTr("What are you doing?"); maximumLength: 100 }
+        }
         ExtraText { text: qsTr("Clear after") }
-        ComboBox {
+        EntryChoice {
             id: expire
             objectName: "statusExpiry"
-            visible: !client.bigscreen
-            wheelEnabled: false
-            Layout.fillWidth: true
-            model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
-        }
-        AdaptiveButton {
-            // A remote cannot open a list. OK steps through the few choices.
-            objectName: "statusExpiryNext"
-            visible: client.bigscreen
-            Layout.fillWidth: true
-            title: expire.currentText
-            about: qsTr("Clear after")
-            glyph: "view-refresh"
+            Accessible.name: qsTr("Clear after")
             enabled: !statusSheet.busy
-            onTriggered: expire.currentIndex = (expire.currentIndex + 1) % expire.count
+            model: [qsTr("30 minutes"), qsTr("1 hour"), qsTr("4 hours"), qsTr("Today"), qsTr("This week"), qsTr("Never")]
         }
         ProfileButton {
             visible: !!(hub.state.custom.text || hub.state.custom.emoji)

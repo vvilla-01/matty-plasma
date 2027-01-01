@@ -73,6 +73,7 @@ ColumnLayout {
     C.TextField {
         id: query
         objectName: "directFilter"
+        RemoteEntry { field: query }
         Layout.fillWidth: true
         Layout.margins: 8*inbox.u
         leftPadding: 32*inbox.u

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as K
 import org.kde.bigscreen as Bigscreen
 
 Bigscreen.Button {
@@ -39,13 +38,13 @@ Bigscreen.Button {
     }
     contentItem: RowLayout {
         spacing: 12 * ui.scale
-        K.Icon {
-            source: control.icon.name
+        MediaGlyph {
+            tv: true
+            glyph: control.icon.name
             visible: !!control.icon.name
             Layout.preferredHeight: 26 * ui.scale
             Layout.preferredWidth: Layout.preferredHeight
-            isMask: true
-            color: control.ink
+            ink: control.ink
         }
         C.Label {
             Layout.fillWidth: true
@@ -57,13 +56,13 @@ Bigscreen.Button {
             font.weight: control.parent.primary || control.activeFocus ? Font.DemiBold : Font.Medium
             font.pixelSize: Math.round(18 * ui.scale)
         }
-        K.Icon {
+        MediaGlyph {
+            tv: true
             visible: control.parent.primary
-            source: "go-next"
+            glyph: "go-next"
             Layout.preferredHeight: 20 * ui.scale
             Layout.preferredWidth: Layout.preferredHeight
-            isMask: true
-            color: control.ink
+            ink: control.ink
         }
     }
 }

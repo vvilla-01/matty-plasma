@@ -50,7 +50,6 @@ def run(*_):
             key(Qt.Key_Select)
 
         dialog = window.findChild(QObject, "qubeDestination")
-        save = window.findChild(QObject, "qubeRouteSave")
 
         def edit(route, initial):
             key(Qt.Key_Down, 170)
@@ -59,44 +58,54 @@ def run(*_):
             focused("qubeRouteMode")
             assert dialog.property("target") == initial
 
+        def choose(way, steps=1):
+            """OK opens the list of kinds, and OK again takes the one that the arrows came to."""
+            focused("qubeRouteMode")
+            key(Qt.Key_Select)
+            for _ in range(steps):
+                key(way)
+            key(Qt.Key_Select)
+            focused("qubeRouteMode")
+
         def commit(route, target):
             assert dialog.property("target") == target
             key(Qt.Key_Down)
-            focused("qubeRouteSaveButton")
+            focused("pageSubmit")
             key(Qt.Key_Select, 180)
             focused("route_" + route)
             assert client.settings[route] == target
 
         edit("qubesWeb", "@dispvm")
-        key(Qt.Key_Right)
-        key(Qt.Key_Select)
+        assert dialog.property("width") == window.width()
+        choose(Qt.Key_Down)
+        key(Qt.Key_Down)
         focused("qubeRouteName")
         field = window.activeFocusItem()
         for bad in ("", "dom0", "bad name", "a" * 32):
             field.setProperty("text", bad)
-            assert field.property("text") == bad and not save.property("enabled")
+            assert field.property("text") == bad and not dialog.property("canSubmit")
         field.setProperty("text", "web-template")
         commit("qubesWeb", "@dispvm:web-template")
         key(Qt.Key_Select)
         focused("qubeRouteMode")
         assert dialog.property("target") == "@dispvm:web-template"
-        key(Qt.Key_Right)
+        choose(Qt.Key_Down)
         assert dialog.property("target") == "web-template"
         key(Qt.Key_Back, 180)
         focused("route_qubesWeb")
         assert client.settings["qubesWeb"] == "@dispvm:web-template"
 
         edit("qubesMedia", "")
-        key(Qt.Key_Left)
+        choose(Qt.Key_Down, 3)
         key(Qt.Key_Down)
         focused("qubeRouteName")
         field.setProperty("text", "player")
         commit("qubesMedia", "player")
         edit("qubesYouTube", "")
-        key(Qt.Key_Right)
+        choose(Qt.Key_Down)
         commit("qubesYouTube", "@dispvm")
         key(Qt.Key_Select)
-        key(Qt.Key_Left)
+        choose(Qt.Key_Up)
         commit("qubesYouTube", "")
         edit("qubesDocuments", "@dispvm")
         key(Qt.Key_Back, 180)

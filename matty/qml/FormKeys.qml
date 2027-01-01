@@ -10,6 +10,8 @@ Item {
     property Item below: null
     // Nothing is above the first of them. The order would lead round to the last button of the sheet.
     property bool topmost: false
+    // Nothing is beyond either end. Who asks knows where to go from there.
+    property bool enclosed: false
     // The form's columns on either side, for one that has them.
     property FormKeys leftward: null
     property FormKeys rightward: null
@@ -25,7 +27,7 @@ Item {
     }
     function box(item) {
         const at = item.mapToItem(area, 0, 0)
-        return {item: item, x: at.x + item.width/2, y: at.y + item.height/2, height: item.height}
+        return {item: item, x: at.x + item.width/2, y: at.y + item.height/2, left: at.x, right: at.x + item.width, height: item.height}
     }
     function neighbour(from, key) {
         const here = box(from), all = controls(area).filter(x => x !== from).map(box)
@@ -39,14 +41,19 @@ Item {
         const sign = key === Qt.Key_Down ? 1 : -1
         const beyond = all.filter(x => !beside(x, here) && sign*(x.y - here.y) > 0)
                           .sort((a, b) => sign*(a.y - b.y))
-        const row = beyond.filter(x => beside(x, beyond[0])).sort(near)
+        let row = beyond.filter(x => beside(x, beyond[0])).sort(near)
+        // From a field as wide as the page to several things: with the first of them, and not with
+        // whichever is below its middle.
+        if (enclosed && row.length > 1 && row.every(x => x.left >= here.left - 1 && x.right <= here.right + 1))
+            row = row.sort((a, b) => a.left - b.left)
         // The button that removes a row is at its side, and not on the way to the next.
         return (row.find(x => !x.item.aside) ?? row[0])?.item ?? (sign > 0 ? below : null) ??
-               (sign < 0 && topmost ? null : past(from, sign > 0))
+               (enclosed || sign < 0 && topmost ? null : past(from, sign > 0))
     }
-    // What is at the height of a control in another column.
+    // What is at the height of a control in another column, or nearest to one that is gone.
     function level(from) {
-        const here = box(from), away = a => Math.abs(a.y - here.y)
+        // In one row not everything has its middle at the same pixel.
+        const here = box(from), away = a => Math.abs(a.y - here.y) < 4 ? 0 : Math.abs(a.y - here.y)
         return controls(area).map(box)
             .sort((a, b) => away(a) - away(b) || Math.abs(a.x - here.x) - Math.abs(b.x - here.x))[0]?.item ?? null
     }
@@ -64,7 +71,10 @@ Item {
         if (event.key === Qt.Key_Select && from.click) {
             if (!event.isAutoRepeat) from.click()
         } else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) {
-            neighbour(from, event.key)?.forceActiveFocus(Qt.TabFocusReason)
+            const to = neighbour(from, event.key)
+            // On a page that fills the television, that page knows what is beyond.
+            if (!to && enclosed) return
+            to?.forceActiveFocus(Qt.TabFocusReason)
         } else return
         event.accepted = true
     }

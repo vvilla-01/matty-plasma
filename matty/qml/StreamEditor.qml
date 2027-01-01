@@ -13,13 +13,14 @@ ExtraSheet {
     readonly property var kinds: [{text: qsTr("Nothing"), value: ""}, {text: qsTr("Movie or show"), value: "movie"}, {text: qsTr("Game"), value: "game"}]
     readonly property int kind: Math.max(0, kinds.findIndex(k => k.value === category))
     title: qsTr("Your stream")
+    page: true
+    glyph: "video-display"
     primary: qsTr("Save")
     busy: stream.busy
     canSubmit: !stream.loading && (stream.titleKnown || stream.onKnown || clipsKnown || stream.chatKnown)
     readonly property bool clipsKnown: Object.keys(stream.clips).length > 0
     error: stream.problem
-    // A remote starts at the buttons, where a text field would open its keyboard.
-    initialFocus: client.bigscreen ? null : titleField
+    initialFocus: titleField
     function edit() {
         stream.show()
         if (stream.shown) open()
@@ -50,7 +51,9 @@ ExtraSheet {
         target: sheet.stream
         function onOpened() {
             sheet.fill()
-            if (sheet.opened && sheet.initialFocus?.visible) sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
+            if (!sheet.opened) return
+            if (client.bigscreen) Qt.callLater(sheet.toPage)
+            else if (titleField.visible) titleField.forceActiveFocus(Qt.TabFocusReason)
         }
         function onSaved() { sheet.close() }
         // The server or the link to it is gone, and with it everything that was read.
@@ -75,13 +78,12 @@ ExtraSheet {
         text: qsTr("Title")
         font.weight: Font.DemiBold
     }
-    TextField {
+    EntryField {
         id: titleField
         objectName: "streamTitle"
+        prose: true
         visible: sheet.stream.titleKnown && !sheet.stream.loading
-        Layout.fillWidth: true
-        Layout.minimumHeight: client.bigscreen ? 42*ui.scale : implicitHeight
-        font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
+        letters: Math.round(14*ui.scale)
         Accessible.name: qsTr("Stream title")
         placeholderText: qsTr("What are you streaming?")
         // Counted in UTF-16 here, and in characters where it matters.
@@ -98,11 +100,9 @@ ExtraSheet {
         text: qsTr("What’s on")
         font.weight: Font.DemiBold
     }
-    ComboBox {
+    EntryChoice {
         objectName: "streamKind"
-        wheelEnabled: false
-        visible: !client.bigscreen && sheet.stream.onKnown && !sheet.stream.loading
-        Layout.fillWidth: true
+        visible: sheet.stream.onKnown && !sheet.stream.loading
         implicitHeight: Math.max(34*ui.scale, implicitContentHeight+8)
         font.pixelSize: Math.round(14*ui.scale)
         Accessible.name: qsTr("What’s on")
@@ -111,23 +111,12 @@ ExtraSheet {
         currentIndex: sheet.kind
         onActivated: index => sheet.choose(index)
     }
-    AdaptiveButton {
-        // A remote cannot open a list. OK steps through the few choices.
-        objectName: "streamKindNext"
-        visible: client.bigscreen && sheet.stream.onKnown && !sheet.stream.loading
-        Layout.fillWidth: true
-        title: sheet.kinds[sheet.kind].text
-        glyph: "view-refresh"
-        enabled: !sheet.busy
-        onTriggered: sheet.choose((sheet.kind+1) % sheet.kinds.length)
-    }
-    TextField {
+    EntryField {
         id: playing
         objectName: "streamPlaying"
+        prose: true
         visible: sheet.stream.onKnown && !sheet.stream.loading && !!sheet.category
-        Layout.fillWidth: true
-        Layout.minimumHeight: client.bigscreen ? 42*ui.scale : implicitHeight
-        font.pixelSize: Math.round((client.bigscreen ? 17 : 14)*ui.scale)
+        letters: Math.round(14*ui.scale)
         Accessible.name: qsTr("Its title")
         placeholderText: qsTr("What’s on your stream?")
         maximumLength: 160

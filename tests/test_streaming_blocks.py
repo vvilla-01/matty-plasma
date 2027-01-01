@@ -209,7 +209,7 @@ class Page(OnScreen, unittest.TestCase):
     def test_an_admin_who_went_on_is_left_alone(self):
         def field():
             item = self.win.activeFocusItem()
-            return item.property("text") if item.metaObject().className().startswith("TextField") else None
+            return item.property("text") if item.metaObject().className().startswith("EntryField") else None
 
         def probe():
             self.held = []

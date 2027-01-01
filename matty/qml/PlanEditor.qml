@@ -16,13 +16,14 @@ ExtraSheet {
     property bool chipSeen: false
     property real tallest: 0  // The same for the line above it, which can be of two lines.
     title: planning.ident ? qsTr("Change plan") : qsTr("Plan a stream")
+    page: true
+    glyph: "view-calendar"
     primary: qsTr("Save")
     flush: true
     busy: planning.busy
     canSubmit: !!titleField.text.trim()
     error: planning.problem
-    // A remote starts below the title, which would open its keyboard.
-    initialFocus: tv ? movie : titleField
+    initialFocus: titleField
     function plan(start) {
         planning.new(start)
         show()
@@ -74,13 +75,13 @@ ExtraSheet {
         Layout.fillWidth: true
         spacing: 10*sheet.u
         Keys.onPressed: event => keys.take(event)
-        FormKeys { id: keys; area: form }
-        TextField {
+        FormKeys { id: keys; area: form; enclosed: sheet.tvPage }
+        EntryField {
             id: titleField
             objectName: "planTitle"
-            Layout.fillWidth: true
-            Layout.minimumHeight: sheet.tv ? 46*sheet.u : 36*sheet.u
-            font.pixelSize: Math.round((sheet.tv ? 18 : 15)*sheet.u)
+            prose: true
+            Layout.minimumHeight: (sheet.tv ? 54 : 36)*sheet.u
+            letters: Math.round(15*sheet.u)
             placeholderText: qsTr("What are you streaming?")
             Accessible.name: placeholderText
             // Counted in UTF-16 here, and in characters where it matters.
@@ -106,7 +107,9 @@ ExtraSheet {
                 ink: ui.muted
                 onClicked: {
                     sheet.planning.unlink()
-                    sheet.initialFocus.forceActiveFocus(Qt.TabFocusReason)
+                    if (!sheet.tvPage) return titleField.forceActiveFocus(Qt.TabFocusReason)
+                    sheet.lastRow = null
+                    sheet.toPage()
                 }
             }
         }

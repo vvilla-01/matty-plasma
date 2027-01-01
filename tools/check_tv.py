@@ -71,6 +71,10 @@ def run(*_):
             key("ok")
             QTest.qWait(160)
             assert focus() == "address", focus()
+            # The number keys write, so no keyboard comes up. It is one press past the text.
+            assert not qml("keyboard.visible")
+            key(Qt.Key_Right)
+            assert focus() == "entryKeyboard", focus()
             key("ok")
             QTest.qWait(150)
             assert qml("keyboard.visible") and focus() == "tvKeyboardKeys", focus()
@@ -85,6 +89,7 @@ def run(*_):
             QTest.qWait(150)
             pw = win.findChild(QObject, "loginSecret")
             pw.forceActiveFocus()
+            key(Qt.Key_Right)
             key(Qt.Key_Select)
             key(Qt.Key_Select)
             assert pw.property("text") == "q", focus()
