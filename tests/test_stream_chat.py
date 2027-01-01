@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, QPointF, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -322,6 +322,30 @@ class Messages(unittest.TestCase):
         self.tell(post=json.dumps(post("c", "first")))
         self.assertEqual((self.said(), self.asked()), (["first"], []))
 
+    def test_what_was_written_for_the_last_chat_stays_out_of_the_next(self):
+        closed = []
+        self.chat.closed.connect(lambda: closed.append(True))
+        self.reading()
+        mine = CHAT["posts"][0]["id"]
+        self.chat.send("refused", "")
+        self.chat.draft("more")
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.chat.send("refused too", mine)
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.chat.send("the first of the new one", "")
+        closed.clear()
+        # The same stream is on again after a while, and the player never heard that it was gone.
+        self.chat.again()
+        new = {"handle": HANDLE, "room": "new", "moderate": False, "posts": [post(mine, "new")]}
+        self.api.resolve(ASKED, new)
+        self.assertEqual((self.said(), closed), (["new", "the first of the new one"], [True]))
+        self.assertEqual(self.chat.words(mine), "new")
+        # And once more, as somebody writes.
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.chat._raw = {}
+        self.tell(room="third", post=json.dumps(post("t", "hello")))
+        self.assertEqual((self.said(), closed), (["hello"], [True] * 2))
+
     def test_nothing_of_it_stays_when_the_stream_ends(self):
         self.reading()
         self.chat.draft("half a sentence")
@@ -458,6 +482,16 @@ class Messages(unittest.TestCase):
         self.api.resolve("/stream-chat", {"code": "gone"}, "It is gone.", 404)
         self.assertEqual((back, self.chat.words(mine), len(self.chat.posts)), ([mine] * 2, "third", 1))
         self.assertFalse(self.chat.send("third", mine), "Its words stay in the text field")
+
+    def test_a_change_that_the_switch_cut_off_comes_back_once(self):
+        self.reading()
+        mine = CHAT["posts"][0]["id"]
+        before = self.chat.source(mine)
+        self.chat.send("on its way", mine)
+        self.list_again(chat=None)
+        self.list_again(chat=True)
+        self.api.resolve(ASKED, CHAT, etag='"2"')
+        self.assertEqual([self.chat.words(mine) for _ in range(2)], ["on its way", before])
 
     def test_what_was_deleted_before_the_chat_had_a_name_stays_away(self):
         self.reading(CHAT | {"room": "", "posts": []})
@@ -825,8 +859,10 @@ class Box(OnScreen, unittest.TestCase):
                 else:
                     self.play("b")
                 self.wait(200)
+                self.assertFalse(self.words("sheetNote"))
                 self.click("profileMention")
                 self.wait(300)
+                self.assertEqual(self.words("sheetNote"), "That chat is over.")
                 self.type("only for them")
                 self.assertEqual(
                     [self.qml(f"{field}.message()") for field in ("streamEmoji", "emojiEditor")],
@@ -929,6 +965,35 @@ class Box(OnScreen, unittest.TestCase):
             self.assertEqual(self.said()[-1], "not wanted", "The rest of a change is no message")
             QTest.keyClick(self.win, Qt.Key_Escape)
             self.assertEqual((self.qml("streamChat.editing"), self.qml(words)), ("", ""))
+
+        self.run_in(check)
+
+    def test_a_second_press_does_not_send_the_words_that_come_back(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            self.type("hello", Qt.Key_Return)
+            mine, words = self.chat.posts[-1]["id"], "streamEmoji.message()"
+            self.type("half a thought")
+            for press in ("double click", "held key"):
+                self.qml(f"streamChat.edit('{mine}')")
+                self.type(" there")
+                if press == "held key":
+                    for again in (False, True, True):
+                        self.app.sendEvent(
+                            self.win,
+                            QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier, "\r", again),
+                        )
+                        self.wait(QApplication.doubleClickInterval() if again else 0)
+                else:
+                    place = self.box("streamSend").center().toPoint()
+                    QTest.mouseDClick(self.win, Qt.LeftButton, Qt.NoModifier, place)
+                self.wait()
+                self.assertEqual(self.qml(words), "half a thought", press)
+                self.wait(QApplication.doubleClickInterval() + 50)
+            self.assertEqual(self.said()[-1], "hello there there")
+            self.type("", Qt.Key_Return)
+            self.assertEqual((self.said()[-1], self.qml(words)), ("half a thought", ""))
 
         self.run_in(check)
 

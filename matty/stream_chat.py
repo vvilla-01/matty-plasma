@@ -72,7 +72,7 @@ class StreamChat(QObject):
     arrived = Signal(bool)  # A message was added. Whether it is the reader's own.
     restored = Signal(str)  # The server refused this text, and nothing else was begun.
     reopened = Signal(str)  # The server didn't take a change of this message. words() has what it was.
-    closed = Signal()  # Another stream, or none.
+    closed = Signal()  # Another stream, another chat of the same one, or none.
 
     def __init__(self, client):
         super().__init__(client)
@@ -169,8 +169,9 @@ class StreamChat(QObject):
         self._room = self._tag = self._problem = ""
         self._raw, self._gone, self._since, self._late = {}, set(), None, set()
         self._asking = self._again = self._missed = self._read = False
+        # The answers come too late now to be told from others'. What was written isn't lost by that.
+        self._changing = {}
         for item in self._pending.values():
-            # Its answer comes too late now to be told from another's.
             item["error"] = item["error"] or UNSURE
         self._render()
 
@@ -254,10 +255,8 @@ class StreamChat(QObject):
     def _take_all(self, data, posts, since, whole):
         room = _word(data.get("room"))
         if room != self._room:
-            if self._room:
-                # Before it had a name it was the same chat, with what was deleted from it since.
-                self._gone = set()
-            self._room, self._raw = room, {}
+            self._raw = {}
+            self._name(room)
         held = self._raw
         self._raw = {p["id"]: p for p in posts if p["id"] not in self._gone}
         if not whole and len(posts) >= PAGE:
@@ -270,6 +269,16 @@ class StreamChat(QObject):
         self._settle(self._raw.values())
         # Most of it was here before, and is drawn already.
         self._render({key for key, p in self._raw.items() if held.get(key) != p})
+
+    def _name(self, room):
+        """Whose messages these are. A chat without a name is the same one once it has got one."""
+        was, self._room = self._room, room
+        if was:
+            # What was written for the last one is not for those who read this one. But a message
+            # that is still on its way may be what began it.
+            self._gone, self._edits, self._changing = set(), {}, {}
+            self._pending = {key: item for key, item in self._pending.items() if not item["error"]}
+            self.closed.emit()
 
     def _cut(self):
         """Nobody reads back further than that, and every change goes through all of it."""
@@ -309,7 +318,7 @@ class StreamChat(QObject):
             if self._raw or self._asking:
                 # That chat ended and began again.
                 return self._ask(whole=True)
-            self._room = room
+            self._name(room)
         if deleted:
             return self._lose(deleted)
         try:

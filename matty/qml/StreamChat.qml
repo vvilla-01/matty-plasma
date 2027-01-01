@@ -50,9 +50,13 @@ FocusScope {
         compose.text=back
         compose.cursorPosition=compose.length
     }
+    // A change was sent and the words that were begun before it are back. The second press of a
+    // double click was for the change.
+    Timer { id: back; objectName: "streamWordsBack"; interval: Qt.styleHints.mouseDoubleClickInterval }
     function submit() {
         // Keep intentional whitespace, as the other composer does.
-        if (!room.send(streamEmoji.message(),editing)) return
+        if (back.running || !room.send(streamEmoji.message(),editing)) return
+        if (begun) back.restart()
         endEdit()
     }
     // Where the list above the text field was closed with Escape. It stays away from that word.
@@ -338,8 +342,9 @@ FocusScope {
                                     streamEmoji.copy(selectionStart,selectionEnd)
                                     if (event.matches(StandardKey.Cut)) remove(selectionStart,selectionEnd)
                                 } else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && !(event.modifiers & Qt.ShiftModifier) &&
-                                         (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) box.submit()
-                                else return
+                                         (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) {
+                                    if (!event.isAutoRepeat) box.submit()
+                                } else return
                                 event.accepted=true
                             }
                         }

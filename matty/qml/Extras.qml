@@ -266,7 +266,7 @@ Item {
     ProfileSheet {
         id: profileSheet
         owner: hub
-        error: hub.state.profileError || ""
+        error: hub.state.profileError || (chatOver ? qsTr("That chat is over.") : "")
         covered: bannerEditor.visible || lookEditor.visible || removeBanner.visible || removeLook.visible || accounts.visible
         onClosed: { extras.closeProfile(); plugin.closeProfile() }
         onBannerRemoval: removeBanner.open()
