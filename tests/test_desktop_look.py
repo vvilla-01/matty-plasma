@@ -431,6 +431,38 @@ class Look(unittest.TestCase):
 
         self.run_window(check)
 
+    def test_the_tools_stay_at_the_right_of_a_chat_without_a_description(self):
+        def check():
+            def edges(name):
+                item = self.item(name)
+                left = item.mapToScene(QPointF(0, 0)).x()
+                return left, left + item.width()
+
+            title = self.item("chatTitle")
+            for width in (1180, 900, 620):
+                self.win.resize(width, 760)
+                for channel in (c["id"] for c in self.client._channels):
+                    self.client.selectChannel(channel)
+                    places = set()
+                    for description in ("Plans and everything else", ""):
+                        self.client._channel.update(header=description, purpose="")
+                        self.client.navigation.emit()
+                        QTest.qWait(150)
+                        case = f"{title.property('text')}, {width}, {description!r}"
+                        self.assertLessEqual(edges("chatTitle")[1], edges("chat-pins")[0], case)
+                        self.assertFalse(title.property("truncated"), case)
+                        places.add(round(edges("chat-details")[1]))
+                    self.assertEqual(len(places), 1, case)
+                # The name gives way where there is no room for it.
+                self.client._channel["display_name"] = "A name that is far too long for any top " * 5
+                self.client.navigation.emit()
+                QTest.qWait(150)
+                self.assertTrue(title.property("truncated"))
+                self.assertLessEqual(edges("chatTitle")[1], edges("chat-pins")[0])
+                self.assertEqual({round(edges("chat-details")[1])}, places)
+
+        self.run_window(check)
+
     def test_the_name_at_the_top_left_leads_to_the_servers(self):
         def check():
             self.assertFalse(self.win.findChild(QObject, "servers").property("visible"))
