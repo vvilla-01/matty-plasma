@@ -9,6 +9,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 - The Matty logo at the top left is gone in a desktop window. The name there opens the list of servers, and a number beside it counts what waits on the others. Bigscreen keeps the logo.
 - Icons have KDE's sizes, 22 pixels in bars and 16 pixels beside words, and are KDE's own in profiles and Settings too. A few of them were only filled squares before.
 - The lines beside the channel list and the member list and the one below the bar have the colors that Dolphin gives them, also while another window is in use.
+- What **@**, **~**, **:** and **/** offer while you write is a list of its own above the text in a desktop window, with the alternating rows of Dolphin. People show with their picture, name and user name, can be found by either name, and are chosen with the arrow keys, Enter, Tab or a click. Before, the names stood among the messages like text. Bigscreen keeps its rows.
 
 ## Changes in 0.46.0
 

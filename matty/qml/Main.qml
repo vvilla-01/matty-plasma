@@ -226,6 +226,8 @@ C.ApplicationWindow {
         litHead=headerColors.line
         litFor=panel
     }
+    // Every other row of a list, as in KDE's file manager.
+    readonly property color stripe: plasma && sameInk ? viewColors.other : Qt.tint(bg,Qt.alpha(fg,dark ? .06 : .04))
     readonly property color rail: !tv ? panel : dark ? Qt.darker(bg,1.28) : "#e5eaf0"
     // KDE's sizes for an icon beside words, and for one that stands alone in a bar.
     readonly property int smallIcon: K.Units.iconSizes.small
