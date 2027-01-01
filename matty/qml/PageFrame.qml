@@ -1,7 +1,8 @@
 import QtQuick
 
 // Lets a dialog with a layout of its own fill the television, as ExtraSheet.qml does with a form.
-// It brings a PageTop and a PageFoot itself.
+// It brings a PageTop and a PageFoot itself, and a width and a height for its window. After a change
+// of the layout Qt gives back what was said there, and has nothing to give back where nothing was.
 Item {
     id: frame
     required property var popup
@@ -15,6 +16,6 @@ Item {
     Binding { target: frame.popup; property: "height"; value: ui.height; when: frame.on }
     Binding { target: frame.popup; property: "margins"; value: 0; when: frame.on }
     Binding { target: frame.popup; property: "padding"; value: frame.edge; when: frame.on }
-    Binding { target: frame.popup; property: "topPadding"; value: frame.above; when: frame.on }
-    Binding { target: frame.popup; property: "bottomPadding"; value: frame.below; when: frame.on }
+    Binding { target: frame.popup; property: "topPadding"; value: frame.on ? frame.above : frame.popup.padding }
+    Binding { target: frame.popup; property: "bottomPadding"; value: frame.on ? frame.below : frame.popup.padding }
 }

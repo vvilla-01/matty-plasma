@@ -712,6 +712,7 @@ Rectangle {
         parent: C.Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(ui.width-48,470*nav.u)
+        height: implicitHeight  // Said, so that PageFrame can give it back.
         font.pixelSize: Math.round((nav.tv ? 17 : 14)*nav.u)
         closePolicy: nav.tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
         // Keep the focused row intact while sockets reconnect or alerts arrive.

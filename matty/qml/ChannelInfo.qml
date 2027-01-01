@@ -25,6 +25,7 @@ C.Dialog {
     parent: C.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(ui.width-32,580*u)
+    height: implicitHeight  // Said, so that PageFrame can give it back.
     padding: 18*u
     closePolicy: tv ? C.Popup.CloseOnEscape : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
     exit: Transition {}

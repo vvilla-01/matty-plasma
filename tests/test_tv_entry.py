@@ -358,6 +358,55 @@ class Television(OnScreen, unittest.TestCase):
 
         self.run_window(probe, "Desktop", (1250, 830))
 
+    def test_a_dialog_has_its_size_back_after_a_visit_to_the_television(self):
+        openers = {
+            "serverSwitcher": "",
+            "directPane": "ui.directVoice()",
+            "soundboard": "soundboard.open()",
+            "reactionDefaults": "reactionDefaults.open()",
+        }
+
+        def sizes():
+            self.win.resize(1250, 830)
+            QTest.qWait(100)
+            said = {}
+            for name, opener in openers.items():
+                if opener:
+                    self.qml(opener)
+                else:
+                    QMetaObject.invokeMethod(self.win.findChild(QObject, name), "open")
+                sheet = self.win.findChild(QObject, name) or self.qml(name)
+                self.settle(lambda: sheet.property("opened"))
+                QTest.qWait(60)
+                said[name] = [round(sheet.property(key)) for key in ("width", "height", "topPadding")]
+                sheet.close()
+                self.settle(lambda: not sheet.property("visible"))
+            self.qml("ui.settings()")
+            self.settle(lambda: self.qml("preferences.opened"))
+            QTest.qWait(100)
+            for name, parts in {
+                "choice_mode": ("background",),
+                "option_members": ("indicator",),
+            }.items():
+                face = self.find(name)
+                said[name] = [
+                    face.property(part).isVisible() and face.property(part).opacity() > 0 for part in parts
+                ]
+            self.qml("preferences.close()")
+            self.settle(lambda: not self.qml("preferences.visible"))
+            return said
+
+        def probe():
+            before = sizes()
+            for mode in ("Bigscreen", "Desktop"):
+                self.client.setting("mode", mode)
+                self.settle(lambda: self.client.bigscreen == (mode == "Bigscreen"))
+                QTest.qWait(200)
+            self.assertEqual(sizes(), before)
+            self.assertTrue(all(before["choice_mode"] + before["option_members"]))
+
+        self.run_window(probe, "Desktop", (1250, 830))
+
     def test_forms_and_lists_fill_the_screen(self):
         pages = {
             "editSheet": "extraUI.editProfile()",

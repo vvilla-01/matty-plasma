@@ -20,6 +20,7 @@ C.Popup {
     parent: C.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(532*u, (parent?.width || 800)-32)
+    height: implicitHeight  // Said, so that PageFrame can give it back.
     padding: Math.round(18*u)
     modal: true
     focus: true
