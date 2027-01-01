@@ -20,7 +20,7 @@ from PySide6.QtCore import (
     Qt,
     QUrl,
 )
-from PySide6.QtGui import QImage, QWheelEvent
+from PySide6.QtGui import QAccessible, QImage, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -86,6 +86,10 @@ class ViewerTests(unittest.TestCase):
                 }
                 Gallery { id: gallery; workspace: "example" }
                 function present(files, index) { gallery.present(media.galleryFiles(files), index) }
+                function words(item: Item): string {
+                    const parts = item.visible ? Array.from(item.children).map(words) : []
+                    return [item.visible && item.text || "", ...parts].filter(Boolean).join("\\n")
+                }
             }
             """,
             QUrl.fromLocalFile(str(QML / "GalleryTest.qml")),
@@ -185,11 +189,15 @@ class ViewerTests(unittest.TestCase):
                     self.assertAlmostEqual(place.center().y(), 250, delta=1)
                     self.gallery.reset()
 
-    def test_the_desktop_names_the_file(self):
+    def test_no_file_name_over_the_picture(self):
         self.present()
+        words = self.win.words(self.win.findChild(QQuickItem, "gallerySurface"))
+        self.assertIn("1 / 3", words)
+        self.assertNotIn("0.png", words)
+        # A screen reader still says it, and the buttons keep their place at the right.
         name = self.win.findChild(QQuickItem, "galleryName")
-        self.assertTrue(name.isVisible())
-        self.assertEqual(name.property("text"), "0.png")
+        self.assertEqual(QAccessible.queryAccessibleInterface(name).text(QAccessible.Name), "0.png")
+        self.assertGreater(name.width(), self.win.width() / 2)
 
     def test_wheel_zooms_about_the_pointer(self):
         self.present()

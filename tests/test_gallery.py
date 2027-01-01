@@ -207,7 +207,7 @@ class GalleryTests(unittest.TestCase):
         self.photo()
         name = self.win.findChild(QQuickItem, "galleryName")
         self.assertTrue(name.isVisible())
-        self.assertEqual(name.property("text"), "")
+        self.assertFalse(name.property("text"))
         # The buttons beside it keep their place at the right.
         self.assertGreater(name.width(), self.win.width() / 2)
 

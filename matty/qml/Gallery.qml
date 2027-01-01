@@ -633,17 +633,13 @@ C.Popup {
                     font.pixelSize: 14*gallery.u
                     color: "#b9c9de"
                 }
-                C.Label {
+                Item {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     objectName: "galleryName"
-                    // On a television nobody needs it. A screen reader still says it.
-                    text: client.bigscreen ? "" : gallery.current.name || ""
+                    // The name is not drawn over the picture. A screen reader still says it.
+                    Accessible.role: Accessible.StaticText
                     Accessible.name: gallery.current.name || ""
-                    textFormat: Text.PlainText
-                    font.pixelSize: 16*gallery.u
-                    font.weight: Font.DemiBold
-                    color: "white"
-                    elide: Text.ElideMiddle
                 }
                 Control { id: save; visible: gallery.ownWorkspace && !!gallery.current.id; glyph: "document-save"; tip: qsTr("Save file"); onClicked: gallery.saveRequested(gallery.current) }
                 Control {
