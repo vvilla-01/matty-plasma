@@ -77,7 +77,7 @@ The launcher ID, Qt desktop file, X11 class, application name and named theme ic
 
 ## Companion check and tests
 
-`matty/burn_in.py` times the OLED protection and `BurnInGuard.qml` draws it. The offset is a transform on the page and on the popup overlay together, so nothing is laid out again and menus stay beside their buttons. Its window filter runs ahead of the remote's, because a key that only wakes the rest screen must not reach a control. Test a held key, a first click and touch, F8 during a hold-to-talk call, pointer jitter and an on-screen keyboard with `tests/test_burn_in.py`.
+`matty/burn_in.py` times the OLED protection and `BurnInGuard.qml` draws it. The offset is a transform on the page and on the popup overlay together, so nothing is laid out again and menus stay beside their buttons. Its window filter runs ahead of the remote's, because a key that only wakes the rest screen must not reach a control. The hourly dark break on Bigscreen uses the same cover and filter. It starts only when the hour is over, nothing was pressed for a minute, no key is held, Matty's window is active and `ui.playing` is false, so a new player must report there as well. Test a held key, a first click and touch, F8 during a hold-to-talk call, pointer jitter and an on-screen keyboard with `tests/test_burn_in.py`.
 
 The TV-only window filter in `matty/tv_pointer.py` clears Qt Quick hover on remote input, idle and mode changes. It never warps the pointer. Test the first pointer entry, movement, stationary events, delayed tooltips, real clicks and desktop mode with `tests/test_tv_pointer.py`. The Activity tests use temporary settings, simulated posts and a loopback server. They cover keyboard and mouse navigation and late responses after the account changes.
 

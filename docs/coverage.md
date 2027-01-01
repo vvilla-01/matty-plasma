@@ -142,7 +142,7 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 ## Changes in 0.39.0
 
 - Matty starts again. The session bus filter of 0.38.0 refused the name that every normal start needs, so 0.38.0 quit before it opened a window.
-- **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. See [the guide](guide.md#oled-burn-in-protection).
+- **OLED burn-in protection** appears under **Settings → Appearance** with the OLED theme and starts on. It moves and softens the picture, dims it when idle and shows a drifting clock on Bigscreen. There it also takes a dark break of a minute about once an hour, in a quiet moment and never over a video or stream. See [the guide](guide.md#oled-burn-in-protection).
 
 ## Changes in 0.38.0
 

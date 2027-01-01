@@ -161,7 +161,8 @@ C.Popup {
     onSpillXChanged: pan(offsetX, offsetY)
     onSpillYChanged: pan(offsetX, offsetY)
     readonly property real u: ui.scale
-    readonly property bool watching: visible && movie && !problem && player.playing
+    readonly property bool playing: movie && !problem && player.playing
+    readonly property bool watching: visible && playing
     readonly property bool canHide: visible && movie && chrome && !problem && activeFocus
                                     && !drag.active && !seek.pressed
                                     && player.playing

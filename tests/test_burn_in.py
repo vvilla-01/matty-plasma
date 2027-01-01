@@ -86,7 +86,7 @@ class Seen(QObject):
         return False
 
 
-class TimingTests(unittest.TestCase):
+class GuardedWindow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -111,6 +111,8 @@ class TimingTests(unittest.TestCase):
         self.assertTrue(self.guard.resting)
         self.seen.kinds.clear()
 
+
+class TimingTests(GuardedWindow):
     def test_orbit_spends_equal_time_everywhere(self):
         path = orbit()
         side = range(-REACH, REACH + 1)
@@ -224,6 +226,223 @@ class TimingTests(unittest.TestCase):
             self.assertFalse(self.guard.dimmed)
             touched = [k for k in self.seen.kinds if k in (QEvent.TouchBegin, QEvent.TouchEnd)]
             self.assertEqual(touched, expected)
+
+
+class BreakTests(GuardedWindow):
+    """About once an hour a TV goes dark for a moment, when nobody minds."""
+
+    def setUp(self):
+        super().setUp()
+        for timer in (self.guard._dim, self.guard._rest):
+            timer.setInterval(10_000_000)
+        self.window.show()
+        self.window.requestActivate()
+        self.assertTrue(QTest.qWaitForWindowActive(self.window))
+        self.seen.kinds.clear()
+
+    def wait(self, done):
+        for _ in range(400):
+            if done():
+                return True
+            QTest.qWait(5)
+        return False
+
+    def after_an_hour(self):
+        self.guard._hour.stop()
+        self.guard._hour.timeout.emit()
+
+    def after_a_quiet_minute(self):
+        self.guard._quiet.stop()
+        self.guard._quiet.timeout.emit()
+
+    def go_dark(self):
+        self.after_an_hour()
+        self.after_a_quiet_minute()
+        self.assertTrue(self.guard.inBreak)
+        self.assertTrue(self.guard.resting)
+
+    def test_comes_and_goes_by_itself(self):
+        self.assertEqual(
+            [timer.interval() for timer in (self.guard._hour, self.guard._quiet, self.guard._break)],
+            [60 * 60_000, 60_000, 60_000],
+        )
+        self.guard._break.setInterval(150)
+        self.guard._quiet.setInterval(30)
+        self.guard._hour.setInterval(60)
+        self.guard.rests = False
+        self.guard.rests = True
+        self.assertFalse(self.guard.resting)
+        for _ in range(2):
+            self.assertTrue(self.wait(lambda: self.guard.resting))
+            self.assertEqual(QGuiApplication.overrideCursor().shape(), Qt.BlankCursor)
+            self.assertTrue(self.wait(lambda: not self.guard.resting))
+            self.assertIsNone(QGuiApplication.overrideCursor())
+
+    def test_waits_until_the_remote_lies_still(self):
+        self.after_an_hour()
+        self.assertFalse(self.guard.resting)
+        self.assertTrue(self.guard._quiet.isActive())
+        self.after_a_quiet_minute()
+        self.assertTrue(self.guard.inBreak)
+        # Quiet minutes before the hour is over do nothing.
+        self.guard.wake()
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+        self.after_an_hour()
+        self.assertTrue(self.guard.inBreak)
+
+    def test_input_starts_the_quiet_minute_again(self):
+        self.guard._quiet.setInterval(10_000)
+        for touch in (
+            lambda: QTest.keyClick(self.window, Qt.Key_Down),
+            lambda: turn(self.window, QPointF(20, 20)),
+            lambda: QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, QPoint(20, 20)),
+            lambda: (move(self.window, QPointF(20, 20)), move(self.window, QPointF(40, 20))),
+            self.guard.wake,
+        ):
+            self.guard._quiet.stop()
+            touch()
+            self.assertTrue(self.guard._quiet.isActive())
+            self.after_an_hour()
+            self.assertFalse(self.guard.resting)
+
+    def test_any_button_ends_it_and_does_nothing_else(self):
+        self.go_dark()
+        QTest.keyPress(self.window, Qt.Key_Select)
+        self.assertFalse(self.guard.resting)
+        self.assertFalse(self.guard._break.isActive())
+        QTest.keyRelease(self.window, Qt.Key_Select)
+        self.assertEqual(self.seen.kinds, [])
+        self.assertIsNone(QGuiApplication.overrideCursor())
+        # The next one is an hour away, however quiet it is.
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+        self.assertTrue(self.guard._hour.isActive())
+        QTest.keyClick(self.window, Qt.Key_Select)
+        self.assertEqual(self.seen.kinds, [QEvent.KeyPress, QEvent.KeyRelease])
+
+    def test_talk_and_sound_keys_work_from_it(self):
+        for key in (Qt.Key_F8, Qt.Key_MediaTogglePlayPause):
+            self.go_dark()
+            self.seen.kinds.clear()
+            QTest.keyClick(self.window, key)
+            self.assertFalse(self.guard.resting)
+            self.assertEqual(self.seen.kinds, [QEvent.KeyPress, QEvent.KeyRelease])
+
+    def test_mouse_wheel_and_touch_end_it_and_do_nothing_else(self):
+        device = QTest.createTouchDevice()
+
+        def touch():
+            QTest.touchEvent(self.window, device).press(0, QPoint(20, 20), self.window).commit()
+            QTest.touchEvent(self.window, device).release(0, QPoint(20, 20), self.window).commit()
+
+        for act in (
+            lambda: QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, QPoint(20, 20)),
+            lambda: turn(self.window, QPointF(20, 20)),
+            touch,
+        ):
+            self.go_dark()
+            self.seen.kinds.clear()
+            act()
+            self.assertFalse(self.guard.resting)
+            self.assertEqual(self.seen.kinds, [])
+        self.go_dark()
+        for x in (200, 201, 199):
+            move(self.window, QPointF(x, 100))
+        self.assertTrue(self.guard.resting)
+        move(self.window, QPointF(206, 100))
+        self.assertFalse(self.guard.resting)
+
+    def test_never_over_a_video(self):
+        self.guard.playing = True
+        self.after_an_hour()
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+        # A quiet minute starts when it ends. The next clip may follow.
+        self.guard.playing = False
+        self.assertFalse(self.guard.resting)
+        self.assertTrue(self.guard._quiet.isActive())
+        self.after_a_quiet_minute()
+        self.assertTrue(self.guard.inBreak)
+        # A stream goes on after its streamer's pause.
+        self.guard.playing = True
+        self.assertFalse(self.guard.resting)
+        self.assertFalse(self.guard._break.isActive())
+
+    def test_never_while_a_key_is_held(self):
+        QTest.keyPress(self.window, Qt.Key_F8)
+        self.after_an_hour()
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+        QTest.keyRelease(self.window, Qt.Key_F8)
+        self.assertFalse(self.guard.resting)
+        self.after_a_quiet_minute()
+        self.assertTrue(self.guard.inBreak)
+
+    def test_never_while_another_window_is_in_use(self):
+        other = QWindow()
+        self.addCleanup(other.deleteLater)
+        # Its release goes to the other window.
+        QTest.keyPress(self.window, Qt.Key_Select)
+        other.show()
+        other.requestActivate()
+        self.assertTrue(QTest.qWaitForWindowActive(other))
+        self.after_an_hour()
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+        self.window.requestActivate()
+        self.assertTrue(QTest.qWaitForWindowActive(self.window))
+        self.assertTrue(self.guard._quiet.isActive())
+        self.after_a_quiet_minute()
+        self.assertTrue(self.guard.inBreak)
+
+    def test_the_clock_is_a_break_too(self):
+        self.guard._enter(DIMMED)
+        self.after_an_hour()
+        self.after_a_quiet_minute()
+        # It would be back after a minute, just before the clock.
+        self.assertFalse(self.guard.resting)
+        self.guard._enter(RESTING)
+        self.assertFalse(self.guard.inBreak)
+        self.guard.wake()
+        self.assertTrue(self.guard._hour.isActive())
+        self.after_a_quiet_minute()
+        self.assertFalse(self.guard.resting)
+
+    def test_idle_time_goes_on_behind_it(self):
+        self.go_dark()
+        self.assertFalse(self.guard.dimmed)
+        self.guard._enter(DIMMED)
+        self.assertTrue(self.guard.inBreak)
+        self.guard._break.timeout.emit()
+        self.assertTrue(self.guard.dimmed)
+        self.assertFalse(self.guard.resting)
+        self.assertIsNone(QGuiApplication.overrideCursor())
+        self.guard.wake()
+        self.go_dark()
+        self.guard._enter(DIMMED)
+        self.guard._enter(RESTING)
+        self.assertFalse(self.guard.inBreak)
+        self.guard._break.timeout.emit()
+        self.assertTrue(self.guard.resting)
+        self.assertEqual(QGuiApplication.overrideCursor().shape(), Qt.BlankCursor)
+        self.guard.wake()
+        self.assertFalse(self.guard.resting)
+        self.assertIsNone(QGuiApplication.overrideCursor())
+
+    def test_belongs_to_the_protection_of_a_tv(self):
+        for switch in ("rests", "on"):
+            self.go_dark()
+            setattr(self.guard, switch, False)
+            self.assertFalse(self.guard.resting)
+            self.assertIsNone(QGuiApplication.overrideCursor())
+            self.after_an_hour()
+            self.after_a_quiet_minute()
+            self.assertFalse(self.guard.resting)
+            self.guard.wake()
+            self.assertFalse(self.guard._hour.isActive() or self.guard._quiet.isActive())
+            setattr(self.guard, switch, True)
+            self.assertTrue(self.guard._hour.isActive() and self.guard._quiet.isActive())
 
 
 class WindowTests(unittest.TestCase):
@@ -462,6 +681,99 @@ class WindowTests(unittest.TestCase):
             QTest.keyClick(win, Qt.Key_Select)
             QTest.qWait(300)
             self.assertFalse(win.property("tvLanding"))
+
+        self.run_window("Bigscreen", check)
+
+    def take_a_break(self, guard):
+        guard._hour.stop()
+        guard._quiet.stop()
+        guard._begin_break()
+
+    def test_tv_dark_break(self):
+        def check(win, client, guard):
+            line = win.findChild(QObject, "burnInBreak")
+            self.take_a_break(guard)
+            self.assertFalse(guard.resting)
+            client.setting("theme", "OLED")
+            QTest.qWait(300)
+            bright = brightness(win)
+            self.take_a_break(guard)
+            self.assertTrue(guard.inBreak)
+            QTest.qWait(1600)
+            self.assertLess(brightness(win), 1)
+            self.assertTrue(line.property("visible"))
+            self.assertLessEqual(line.property("implicitWidth"), line.property("width"))
+            focus = win.activeFocusItem()
+            self.assertEqual(focus.objectName(), "homeResume")
+            QTest.keyClick(win, Qt.Key_Select)
+            QTest.qWait(50)
+            self.assertFalse(win.findChild(QObject, "burnInRest").property("visible"))
+            self.assertIs(win.activeFocusItem(), focus)
+            self.assertTrue(win.property("tvLanding"))
+            self.assertAlmostEqual(brightness(win) / bright, 1, delta=0.05)
+            # The clock that comes to an idle screen says nothing of a break.
+            self.rest(guard)
+            QTest.qWait(50)
+            self.assertFalse(line.property("visible"))
+            guard.wake()
+            client.setting("burnInProtection", False)
+            self.take_a_break(guard)
+            self.assertFalse(guard.resting)
+
+        self.run_window("Bigscreen", check)
+
+    def test_no_dark_break_on_the_desktop(self):
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            self.assertTrue(guard.on)
+            self.take_a_break(guard)
+            self.assertFalse(guard.resting)
+
+        self.run_window("Desktop", check)
+
+    def test_no_dark_break_over_any_player(self):
+        def check(win, client, guard):
+            client.setting("theme", "OLED")
+            self.assertFalse(guard.playing)
+            player = client.plugin.player
+            player._active = player._ready = player._live = True
+            player.handle = "a"
+            player.changed.emit()
+            self.assertTrue(player.live)
+            self.qml("playback.expand()")
+            self.assertTrue(guard.busy and guard.playing)
+            # In the bar at the bottom it is still a stream somebody follows.
+            self.qml("playback.minimize()")
+            QTest.qWait(100)
+            self.assertFalse(guard.busy)
+            self.assertTrue(guard.playing)
+            self.take_a_break(guard)
+            self.assertFalse(guard.resting)
+            player.stop()
+            self.assertFalse(guard.playing)
+
+            # A video from the chat, beside the page that is read meanwhile.
+            self.qml("chat.viewer.files=[{id:'film',name:'film.webm',mime_type:'video/webm',video:true}]")
+            self.qml("chat.viewer.position=0")
+            self.qml("chat.viewer.docked=true")
+            movie = self.qml("chat.viewer.moviePlayer")
+            self.assertFalse(guard.playing)
+            for playing in (True, False):
+                movie._playing = playing
+                movie.changed.emit()
+                self.assertEqual(guard.playing, playing)
+            self.assertFalse(guard.busy)
+
+            # Twitch plays in a window of its own, and goes on when that is put away.
+            twitch = client.twitch
+            twitch._owner, twitch._browser = client, object()
+            twitch.changed.emit()
+            self.assertTrue(guard.playing)
+            twitch._owner = twitch._browser = None
+            twitch.changed.emit()
+            self.assertFalse(guard.playing)
+            self.take_a_break(guard)
+            self.assertTrue(guard.inBreak)
 
         self.run_window("Bigscreen", check)
 

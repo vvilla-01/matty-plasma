@@ -170,6 +170,8 @@ C.ApplicationWindow {
     readonly property bool mediaSurface: chat.galleryOpen || playback.expanded
     readonly property bool watching: playback.watching || chat.viewer.watching
     readonly property Item moving: playback.moving
+    // Anywhere in the window, also small in a bar at the bottom.
+    readonly property bool playing: playback.playing || chat.viewer.playing || twitchPlayback.visible
     NavigationFeedback {
         id: feedback
         enabled: ui.tv && ui.active && client.settings.navigationSounds &&
