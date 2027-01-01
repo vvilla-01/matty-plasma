@@ -163,7 +163,7 @@ FocusScope {
                 MediaGlyph {
                     anchors.verticalCenter: parent.verticalCenter
                     glyph: tool.glyph
-                    width: (chat.tv ? 26 : 19)*chat.u; height: width
+                    width: chat.tv ? 26*chat.u : ui.barIcon; height: width
                     ink: tool.foreground
                 }
                 C.Label {
@@ -534,11 +534,15 @@ FocusScope {
             Layout.fillWidth: true; Layout.preferredHeight: chat.tv ? 72*chat.u : ui.headHeight; Layout.leftMargin: chat.tv ? 0 : 17; Layout.rightMargin: chat.tv ? 0 : 12
             spacing: 7*chat.u
             ChatButton { id: backButton; visible: !!client.rootId || ui.narrow; glyph: chat.tv && !client.rootId ? "go-home" : "go-previous"; tip: chat.tv && !client.rootId ? qsTr("Home") : qsTr("Back"); onClicked: if (chat.tv && !client.rootId) ui.openHome(); else if (chat.tv) client.thread(""); else ui.back() }
-            C.Label { text: "#"; color: ui.muted; visible: !client.rootId && ["O","P"].includes(client.channel.type); font.pixelSize: 23*chat.u }
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 1
+            C.Label { text: "#"; color: ui.muted; visible: !client.rootId && ["O","P"].includes(client.channel.type); font.pixelSize: (chat.tv ? 23 : 18)*chat.u }
+            // On the desktop on one line, the name first. Only one of the two others shows.
+            GridLayout {
+                id: heading
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                columnSpacing: 10; rowSpacing: 1
                 RowLayout {
                     visible: ui.narrow && !!ui.serverName
+                    Layout.row: 0; Layout.column: chat.tv ? 0 : 1
                     Layout.fillWidth: true
                     C.Label {
                         objectName: "chatServer"
@@ -583,16 +587,34 @@ FocusScope {
                     }
                 }
                 C.Label {
+                    objectName: "chatTitle"
                     text: client.rootId ? qsTr("Thread in %1").arg(client.channel.display_name) : client.channel.display_name || qsTr("Conversations")
-                    textFormat: Text.PlainText; color: ui.fg; Layout.fillWidth: true; elide: Text.ElideRight
-                    font.pixelSize: (chat.tv ? 23 : 18)*chat.u; font.weight: Font.DemiBold
+                    textFormat: Text.PlainText; color: ui.fg; Layout.fillWidth: chat.tv; elide: Text.ElideRight
+                    Layout.row: chat.tv ? 1 : 0; Layout.column: 0
+                    Layout.preferredWidth: chat.tv ? -1 : Math.min(Math.ceil(implicitWidth),heading.width-(serverAlerts.visible ? serverAlerts.width+heading.columnSpacing : 0))
+                    font.pixelSize: (chat.tv ? 23 : 16)*chat.u; font.weight: Font.DemiBold
                 }
                 C.Label {
+                    id: about
+                    objectName: "chatAbout"
+                    Layout.row: chat.tv ? 2 : 0; Layout.column: chat.tv ? 0 : 1
+                    Layout.minimumWidth: 0
                     text: client.channelDescription(client.channel.header || client.channel.purpose || "")
                     textFormat: Text.RichText; visible: !!text && !(ui.narrow && ui.serverName); Layout.fillWidth: true
                     Layout.maximumHeight: 23*chat.u
                     clip: true; font.pixelSize: (chat.tv ? 15 : 12)*chat.u; color: ui.muted
                     onLinkActivated: link=>client.openLink(link)
+                    // Rich text has no end with dots. Let it fade where there is no more room.
+                    Rectangle {
+                        visible: !chat.tv && about.contentWidth>about.width
+                        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                        width: Math.min(40,parent.width)
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Qt.alpha(ui.head,0) }
+                            GradientStop { position: 1; color: ui.head }
+                        }
+                    }
                 }
             }
             Item {

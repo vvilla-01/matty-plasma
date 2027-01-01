@@ -115,7 +115,6 @@ Rectangle {
                     anchors.margins: parent.height*.17
                     glyph: "security-medium"
                     ink: card.ink
-                    tv: true
                 }
             }
             ColumnLayout {

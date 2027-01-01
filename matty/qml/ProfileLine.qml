@@ -21,9 +21,8 @@ Item {
         color: Qt.alpha(ui.fg, .08)
         MediaGlyph {
             anchors.centerIn: parent
-            width: Math.round(parent.width * .54)
+            width: client.bigscreen ? Math.round(parent.width * .54) : ui.barIcon
             height: width
-            tv: true
             glyph: line.glyph
             ink: line.ink
         }

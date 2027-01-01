@@ -5,6 +5,10 @@ Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b42
 ## Changes after 0.46.0
 
 - The viewer for pictures and videos no longer shows file names, on the desktop either, and neither does the bar of a video that plays on while you browse. Matty gives what you send a random name anyway.
+- In a desktop window the bar at the top is as high as the one of Dolphin, 46 pixels instead of 62 with KDE's usual settings, and follows KDE's font and icon theme. The name of a channel and its description share one line, and so do the names of the team and the server.
+- The Matty logo at the top left is gone in a desktop window. The name there opens the list of servers, and a number beside it counts what waits on the others. Bigscreen keeps the logo.
+- Icons have KDE's sizes, 22 pixels in bars and 16 pixels beside words, and are KDE's own in profiles and Settings too. A few of them were only filled squares before.
+- The lines beside the channel list and the member list and the one below the bar have the colors that Dolphin gives them, also while another window is in use.
 
 ## Changes in 0.46.0
 

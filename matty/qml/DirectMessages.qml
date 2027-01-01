@@ -203,7 +203,7 @@ ColumnLayout {
                         color: Qt.alpha(ui.fg,.09)
                         K.Icon {
                             anchors.centerIn: parent
-                            implicitWidth: 20*inbox.u; implicitHeight: implicitWidth
+                            implicitWidth: ui.barIcon; implicitHeight: implicitWidth
                             source: "group"; isMask: true; color: ui.muted
                         }
                     }
@@ -243,7 +243,7 @@ ColumnLayout {
                     }
                     K.Icon {
                         visible: entry.muted
-                        implicitWidth: 15*inbox.u; implicitHeight: implicitWidth
+                        implicitWidth: ui.smallIcon; implicitHeight: implicitWidth
                         source: "notifications-disabled"; isMask: true; color: ui.muted
                     }
                     Rectangle {
@@ -285,7 +285,7 @@ ColumnLayout {
         }
         contentItem: RowLayout {
             spacing: 10*inbox.u
-            K.Icon { source: "document-edit"; isMask: true; color: ui.muted; implicitWidth: 17*inbox.u; implicitHeight: implicitWidth }
+            K.Icon { source: "document-edit"; isMask: true; color: ui.muted; implicitWidth: ui.smallIcon; implicitHeight: implicitWidth }
             C.Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: start.Accessible.name; color: ui.fg; font.pixelSize: 14*inbox.u; elide: Text.ElideRight }
         }
     }
