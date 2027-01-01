@@ -373,6 +373,7 @@ Dialog {
             border.color: Qt.alpha(danger, .5)
             ExtraText {
                 id: reason
+                objectName: "pageReason"
                 anchors { left: parent.left; right: parent.right; margins: 16*sheet.u; verticalCenter: parent.verticalCenter }
                 text: sheet.error
                 color: parent.danger

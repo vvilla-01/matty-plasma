@@ -48,10 +48,12 @@ C.ComboBox {
     }
     function pick(index) {
         popup.close()
-        if (index < 0) return
-        // One step at a time keeps the binding of whoever owns this.
-        while (currentIndex < index) incrementCurrentIndex()
-        while (currentIndex > index) decrementCurrentIndex()
+        if (index < 0 || index >= count) return
+        // One step at a time keeps the binding of whoever owns this. While the list is still on
+        // screen the same steps go through the list instead, so it must be gone by now.
+        for (let steps = Math.abs(index - currentIndex); steps > 0; steps--)
+            currentIndex < index ? incrementCurrentIndex() : decrementCurrentIndex()
+        if (currentIndex !== index) currentIndex = index
         activated(index)
     }
     wheelEnabled: false
@@ -63,6 +65,7 @@ C.ComboBox {
     Binding { target: choice.indicator; property: "visible"; value: false; when: choice.tv }
     Binding { target: choice.contentItem; property: "visible"; value: false; when: choice.tv }
     Binding { target: choice; property: "delegate"; value: choice.row; when: choice.tv }
+    Binding { target: choice.tv ? choice.popup : null; property: "exit"; value: null; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "width"; value: choice.width; when: choice.tv }
     Binding { target: choice.tv ? choice.popup : null; property: "padding"; value: 7*choice.u; when: choice.tv }
     Binding {

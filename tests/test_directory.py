@@ -75,7 +75,7 @@ class Directory(unittest.TestCase):
                 win.findChild(QObject, key) for key in ("channelDisplayName", "channelPurpose")
             )
             self.assertTrue(name.hasActiveFocus())
-            self.assertFalse(win.findChild(QObject, "saveChannelButton").isEnabled())
+            self.assertFalse(win.findChild(QObject, "pageSubmit").isEnabled())
             name.setProperty("text", "lounge")
             purpose.setProperty("text", "  Weekly tournaments  ")
             self.press(down, down, ok, down, ok)
@@ -96,8 +96,8 @@ class Directory(unittest.TestCase):
         def probe(win, client):
             self.prepare(win, client, "channels")
 
-            def click(name):
-                button = win.findChild(QObject, name)
+            def click(name, button=None):
+                button = button or win.findChild(QObject, name)
                 point = button.mapToScene(button.boundingRect().center())
                 QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point.toPoint())
                 QTest.qWait(250)
@@ -107,7 +107,9 @@ class Directory(unittest.TestCase):
             field = win.findChild(QObject, "channelPurpose")
             field.setProperty("text", "  Walking  ")
             with patch.object(client, "_demo", False), patch.object(client, "req") as send:
-                click("saveChannelButton")
+                sheet = win.findChild(QObject, "createChannel")
+                self.assertLess(sheet.property("width"), win.width())
+                click("Create", sheet.property("ahead"))
                 method, endpoint, reply, body = send.call_args.args
                 self.assertEqual((method, endpoint), ("POST", "/channels"))
                 self.assertEqual((body["purpose"], body["display_name"]), ("Walking", "散歩"))

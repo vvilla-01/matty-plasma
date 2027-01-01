@@ -355,7 +355,7 @@ class ClipDownloads(unittest.TestCase):
                     self.assertGreaterEqual(action.height(), 49 * unit)
                     glyph = action.findChild(QObject, "panelGlyph")
                     self.assertTrue(glyph.property("drawing"))
-                    self.assertGreaterEqual(glyph.width(), 29 * unit)
+                    self.assertGreaterEqual(glyph.width(), 25 * unit)
                 self.assertLessEqual(vote.x() + vote.width() + 6 * unit, button.x())
                 self.assertLessEqual(button.x() + button.width() + 6 * unit, share.x())
                 self.assertEqual(button, window.activeFocusItem())

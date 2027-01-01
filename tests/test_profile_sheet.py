@@ -71,6 +71,11 @@ class ProfileSheet(unittest.TestCase):
         self.client._me["roles"] = roles
         self.client.userData.emit()
 
+    def press(self, *keys):
+        for key in keys:
+            QTest.keyClick(self.win, key)
+            QTest.qWait(60)
+
     def click(self, item, spot=None):
         spot = spot or QPointF(item.property("width") / 2, item.property("height") / 2)
         QTest.mouseClick(self.win, Qt.LeftButton, Qt.NoModifier, item.mapToScene(spot).toPoint())
@@ -523,7 +528,7 @@ class ProfileSheet(unittest.TestCase):
             self.box = self.child("statusExpiry")
             self.show(self.client.myId)
             self.assertEqual(opened(None), "Today")
-            self.assertEqual(self.box.property("visible"), not bigscreen)
+            self.assertTrue(self.box.property("visible"))
             for said, word in zip(words, taken):
                 self.assertEqual(opened({"text": "Away", "duration": word}), said)
             # One with a date of its own, from the web.
@@ -537,13 +542,21 @@ class ProfileSheet(unittest.TestCase):
 
         def remote():
             common(True)
-            step = self.child("statusExpiryNextButton")
-            step.forceActiveFocus()
+            self.box.forceActiveFocus()
+            at = 3
+            # OK opens the list, and OK again takes what Up and Down came to.
             for i in (4, 5, 0, 1, 2, 3):
-                QTest.keyClick(self.win, Qt.Key_Select if i % 2 else Qt.Key_Return)
-                QTest.qWait(60)
-                self.assertEqual((step.property("text"), step.hasActiveFocus()), (words[i], True))
+                ok = Qt.Key_Select if i % 2 else Qt.Key_Return
+                self.press(ok)
+                self.assertTrue(self.box.property("open"))
+                self.press(*[Qt.Key_Down if i > at else Qt.Key_Up] * abs(i - at), ok)
+                self.assertFalse(self.box.property("open"))
+                self.assertEqual((self.box.property("currentText"), self.box.hasActiveFocus()), (words[i], True))
                 self.assertEqual(sent(), (taken[i], bool(taken[i])))
+                at = i
+            # Back leaves the list and not the page.
+            self.press(ok, Qt.Key_Up, Qt.Key_Back)
+            self.assertEqual((self.box.property("currentText"), self.box.hasActiveFocus()), (words[3], True))
 
         self.run_window(desktop)
         self.run_window(remote, "Bigscreen")
