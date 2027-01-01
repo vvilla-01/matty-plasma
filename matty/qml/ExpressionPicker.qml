@@ -61,16 +61,19 @@ Popup {
     modal: true
     // A window keeps its light while something is picked for a message.
     Overlay.modal: Rectangle {
+        id: shade
         color: picker.tv ? "#77020710" : "transparent"
         // Any other click beside the picker only closes it.
         containmentMask: QtObject {
-            function contains(at: point): bool { return !picker.forBar(at) }
+            function contains(at: point): bool { return !picker.forBar(at,shade) }
         }
         Item {
             anchors.fill: parent
             containmentMask: QtObject {
-                function contains(at: point): bool { return picker.forBar(at) }
+                function contains(at: point): bool { return picker.forBar(at,shade) }
             }
+            // No tips from under the picker. One that fades out takes the next click from it.
+            HoverHandler { blocking: true }
             // Sees the press first and leaves it to what is under it.
             PointHandler {
                 acceptedButtons: Qt.AllButtons
@@ -118,10 +121,11 @@ Popup {
         grid.positionViewAtBeginning()
     }
 
-    function forBar(at) {
+    // Over the chat bar, with neither this nor one of its own menus in between.
+    function forBar(at,shade) {
         if (tv || !composing || !messageBar) return false
-        const over=item=>!!item && item.contains(item.mapFromItem(parent,at))
-        return over(messageBar) && !over(origin) && !over(background)
+        const over=item=>!!item?.visible && item.contains(item.mapFromItem(parent,at))
+        return over(messageBar) && !over(origin) && !parent.children.some(item=>item!==shade && over(item))
     }
     function focusGrid() {
         const hasResults=grid.count>0

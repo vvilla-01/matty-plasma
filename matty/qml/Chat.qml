@@ -1162,7 +1162,11 @@ FocusScope {
                         opacity: enabled ? 1 : .55
                         // A click leaves the cursor in the text, for the next message.
                         focusPolicy: chat.tv ? Qt.StrongFocus : Qt.TabFocus
-                        onClicked: chat.submit()
+                        onClicked: {
+                            // A word that an input method still holds belongs to this one.
+                            Qt.inputMethod.commit()
+                            chat.submit()
+                        }
                     }
                 }
                 DropArea {

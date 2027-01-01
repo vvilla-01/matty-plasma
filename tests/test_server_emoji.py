@@ -302,6 +302,26 @@ class ServerEmojiTests(unittest.TestCase):
             self.assertNotEqual(people.property("selected"), shown)
             click(people)
             self.assertEqual(len(client.posts), count)
+            # So does a menu of its own over the bar.
+            win.resize(1200, 520)
+            QTest.qWait(100)
+            open_picker(0)
+            kinds = next(
+                x for x in picker.findChildren(QObject) if x.property("currentText") == "All emoji"
+            )
+            click(kinds)
+            QTest.qWait(300)
+            context = QQmlEngine.contextForObject(kinds)
+            entries, _ = QQmlExpression(context, kinds, "popup.contentItem").evaluate()
+            bar = field.mapToScene(QPointF(field.width() / 2, field.height() / 2)).y()
+            bottom = entries.mapToScene(QPointF(0, entries.height())).y()
+            self.assertGreater(bottom, bar)
+            click(entries, 0.5, 1 - (bottom - bar) / entries.height())
+            QTest.qWait(300)
+            self.assertTrue(picker.property("opened"))
+            self.assertGreater(picker.property("section"), 0)
+            QMetaObject.invokeMethod(picker, "close")
+            self.wait_picker(picker, False)
             # Where it covers the bar, it has the click.
             win.resize(560, 450)
             QTest.qWait(100)
