@@ -1,8 +1,8 @@
 # Feature coverage
 
-Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.45.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
+Compared with [Matty Android 0.1.40](https://github.com/vvilla-01/matty/tree/b4200de48f2cdb9f48d6ca6fd40bc0a2c2b4da79) and [Matty Plugin 4.8.0](https://github.com/vvilla-01/matty-plugin/tree/ff118eddd08b92ed3af8d2b3f0a17d75e0286957), with the desktop app check of Matty Plugin 4.9. The desktop app is a separate 0.46.0 development build. The following describes implemented paths and known limits. The test evidence is in [development](development.md).
 
-## Changes after 0.45.0
+## Changes in 0.46.0
 
 - **Your profile → Connected accounts** connects your Twitch, Steam and Hytale accounts, where this was only possible in a browser or on Android before. You sign in with your own browser, and it brings you back to Matty. It is also at the top of the Matty panel. Connecting needs Matty Plugin 4.16.0. On Bigscreen it shows what is connected and can disconnect it. See [the guide](guide.md#connect-twitch-steam-and-hytale).
 - **Server admin** has a page for everybody's stream. An administrator can have the server look after a bearer token that was set up by hand, for one person or for all of them, without a change to the stream, and can give somebody a new token. It needs Matty Plugin 4.16.0. See [the guide](guide.md#matty-plugin-settings).
