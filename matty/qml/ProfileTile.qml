@@ -7,6 +7,8 @@ import QtQuick.Templates as T
 T.Button {
     id: tile
     property bool row: false
+    // Draw the icon here also in a window. KDE has none for it.
+    property bool drawn: false
     // The one most people came for, in this colour.
     property color primary: "transparent"
     readonly property bool leading: primary.a > 0 && !client.bigscreen
@@ -42,10 +44,10 @@ T.Button {
         implicitWidth: tile.row ? glyph.width + label.implicitWidth + chevron.width + Math.round(24 * tile.unit) : Math.max(glyph.width, label.implicitWidth)
         MediaGlyph {
             id: glyph
-            tv: true
+            tv: client.bigscreen || tile.drawn
             glyph: tile.icon.name
             ink: tile.ink
-            width: Math.round((client.bigscreen ? 26 : 21) * tile.unit)
+            width: client.bigscreen ? Math.round(26 * tile.unit) : ui.barIcon
             height: width
             x: tile.row ? 0 : Math.round((parent.width - width) / 2)
             y: Math.round(tile.row ? (parent.height - height) / 2 : (parent.height - height - label.height - 4 * tile.unit) / 2)
@@ -66,10 +68,9 @@ T.Button {
         MediaGlyph {
             id: chevron
             visible: tile.row
-            tv: true
             glyph: "go-next"
             ink: tile.lit ? tile.ink : ui.muted
-            width: tile.row ? Math.round(13 * tile.unit) : 0
+            width: !tile.row ? 0 : client.bigscreen ? Math.round(13 * tile.unit) : ui.smallIcon
             height: width
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

@@ -194,10 +194,13 @@ C.ApplicationWindow {
         K.Theme.inherit: false
         readonly property color back: K.Theme.backgroundColor
         readonly property color other: K.Theme.alternateBackgroundColor
+        // Between two parts of a window, as strong as KDE's settings say. Kirigami's own mixture
+        // goes through other hues than the one of KDE's widgets.
+        readonly property color line: Qt.tint(back,Qt.alpha(K.Theme.textColor,K.Theme.frameContrast))
     }
     KdeColors { id: viewColors; K.Theme.colorSet: K.Theme.View }
     KdeColors { id: windowColors; K.Theme.colorSet: K.Theme.Window }
-    KdeColors { id: headerColors; K.Theme.colorSet: K.Theme.Header }
+    KdeColors { id: headerColors; K.Theme.colorSet: K.Theme.Header; onLineChanged: Qt.callLater(ui.keepHead) }
     // Matty writes with one ink. A scheme with light text here and dark text there gets one surface.
     readonly property bool sameInk: onDark(viewColors.back)===onDark(windowColors.back)
     readonly property bool dark: night || theme === "OLED" || theme === "Dim" || (theme === "System" && bg.hslLightness < .5)
@@ -214,8 +217,22 @@ C.ApplicationWindow {
                                 client.settings.accent === "Blue" ? (dark ? "#77baff" : "#1666c7") : night ? "#72def5" : tv ? "#00647e" : theme==="System" ? K.Theme.highlightColor : colorScheme.accent
     readonly property color tint: Qt.alpha(accent,plasma ? .25 : dark ? .22 : .15)
     readonly property color line: Qt.alpha(fg,plasma ? .2 : .12)
+    // Beside a column, and below the tops. KDE has one color for each, whatever lies next to them.
+    readonly property color edge: plasma ? windowColors.line : Qt.tint(panel,line)
+    readonly property color headEdge: !plasma || !Qt.colorEqual(head,headerColors.back) ? edge : litHead
+    // The tops change while another window is in use. KDE leaves the line below them as it was.
+    property color litHead: headerColors.line
+    property color litFor: panel
+    function keepHead() {
+        if (!active && Qt.colorEqual(litFor,panel)) return
+        litHead=headerColors.line
+        litFor=panel
+    }
     readonly property color rail: !tv ? panel : dark ? Qt.darker(bg,1.28) : "#e5eaf0"
-    readonly property int headHeight: Math.round(62*scale)
+    // KDE's sizes for an icon beside words, and for one that stands alone in a bar.
+    readonly property int smallIcon: K.Units.iconSizes.small
+    readonly property int barIcon: K.Units.iconSizes.smallMedium
+    readonly property int headHeight: tv ? Math.round(62*scale) : desktopToolbar.height
     // Behind a dialog. In a window as KDE does it.
     readonly property color dim: tv ? "#99040b16" : "#4d000000"
     color: bg
@@ -720,7 +737,7 @@ C.ApplicationWindow {
                 visible: !ui.narrow || ui.showNav
             }
             Rectangle {
-                Layout.fillHeight: true; implicitWidth: 1; color: ui.line; visible: !ui.narrow
+                Layout.fillHeight: true; implicitWidth: 1; color: ui.tv ? ui.line : ui.edge; visible: !ui.narrow
                 HeadStrip { visible: !ui.tv && !streamTop.visible }
             }
             ColumnLayout {
@@ -751,7 +768,7 @@ C.ApplicationWindow {
             Rectangle {
                 Layout.fillHeight: true
                 implicitWidth: 1
-                color: streamEdge.containsMouse || streamEdge.pressed ? ui.accent : ui.line
+                color: streamEdge.containsMouse || streamEdge.pressed ? ui.accent : ui.tv ? ui.line : ui.edge
                 visible: beside.visible
                 z: 1
                 HeadStrip { visible: !ui.tv && !ui.streamBeside }

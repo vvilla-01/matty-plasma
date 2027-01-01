@@ -221,7 +221,7 @@ Item {
                                     MediaGlyph {
                                         x: Math.round(8 * ui.scale)
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.round(14 * ui.scale)
+                                        width: client.bigscreen ? Math.round(14 * ui.scale) : ui.smallIcon
                                         height: width
                                         glyph: "checkmark"
                                         ink: native.color
