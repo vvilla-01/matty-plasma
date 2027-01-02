@@ -92,6 +92,8 @@ Before you install 0.44.0, open **Settings → Voice and video**, set the first 
 
 After 0.45.0 the same goes for **Also notify for every message in unmuted channels** under **Settings → Notifications**. Turn it off before you go back to 0.45.0 or older. Its entry is `notifyAll`.
 
+After 0.46.0 it also goes for the [chat of a stream](guide.md#chat-with-a-stream), if you hid it with its ×. 0.46.0 itself reads the file as it is, and nothing has to be changed before you go back to it. Before you go back to 0.45.0 or older, make the window at least 1080 pixels wide, play a live stream that has a chat and press the chat button below the picture. Or quit Matty, including the tray, keep a copy of `~/.config/matty-plasma/settings.json`, and remove the entry `streamChat` from it together with the comma at the end of the line before, if the entry is the last one.
+
 Versions after 0.45.0 use the rest of the file when a newer version has added something to it, and leave the addition in the file. When they do not accept the value of a setting they know, its default applies and Matty says which one it is. **Reconnect to signed-in servers on startup** is then off as well, until you turn it on again under **Settings → Sessions and storage**. Before they write over a file with such a value, or over one they cannot read at all, they keep it beside the new one as `settings.json.bad`.
 
 ## Make the package key
@@ -107,19 +109,19 @@ The new directory holds `secret.asc`, `revocation.asc` and the public `RPM-GPG-K
 
 ## Sign and publish a release
 
-Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.46.0 run the following from the source tree.
+Build and review the [matching RPM pair](development.md#build-the-local-rpm) with the [release signatures inside](verification.md#release-signing-handoff). Copy both RPMs to the signing computer and compare their SHA-256 with the reviewed build. The package signature only changes the RPM header, so the signed app files stay the same. For release 0.47.0 run the following from the source tree.
 
 ```bash
 base=https://vvilla-01.github.io/matty-plasma/fedora/45/
 tools/package_signing.sh sign ~/.local/share/matty-package-signing "$base" \
-    https://github.com/vvilla-01/matty-plasma/releases/download/v0.46.0/ ../signed-0.46.0 \
-    ../matty-plasma-0.46.0-1.fc45.noarch.rpm \
-    ../matty-plasma-selinux-0.46.0-1.fc45.noarch.rpm
+    https://github.com/vvilla-01/matty-plasma/releases/download/v0.47.0/ ../signed-0.47.0 \
+    ../matty-plasma-0.47.0-1.fc45.noarch.rpm \
+    ../matty-plasma-selinux-0.47.0-1.fc45.noarch.rpm
 ```
 
 It checks the RPM headers, versions and digests, signs copies, verifies them against the exported key in a temporary RPM database, then writes and signs the metadata. The result has two parts and nothing is uploaded.
 
-1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.46.0` and publish it **first**.
+1. `release/` holds the signed RPMs and `SHA256SUMS`. Attach all three to the GitHub release `v0.47.0` and publish it **first**.
 2. `repo/` holds the metadata, the public key and `matty-plasma.repo`. It replaces `fedora/45/` on the `gh-pages` branch. It points at the release from step 1, so the branch never carries the RPMs.
 
 Upload the files unchanged. Afterwards check the new release from a disposable Fedora 45 system, both as an update and as a first installation. Never replace the RPMs of a published release, because the metadata carries their checksums. Raise the version or the RPM release instead, and keep the same address and key.
