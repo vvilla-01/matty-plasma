@@ -235,7 +235,7 @@ A live stream has a chat of its own, in a box below the picture. Everybody who w
 
 **On your own stream** the box has a switch that turns the chat off and on, and **Your stream** in the Matty panel has the same one. It is on at first. Turning it off hides the chat from everybody at once, for this stream and later ones. What was written shows again if you turn it on before the stream ends. You can also delete messages of others there, and so can system admins.
 
-This needs a Matty Plugin newer than 4.16.0, and an administrator can switch it off for the whole server. Twitch streams don't have it. Neither do full screen and Bigscreen.
+This needs Matty Plugin 4.17.0 or newer, and an administrator can switch it off for the whole server. Twitch streams don't have it. Neither do full screen and Bigscreen.
 
 ### Player controls
 
@@ -486,7 +486,7 @@ Run the following commands from the directory containing the RPMs.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-sudo dnf install ./matty-plasma-0.46.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.46.0-1.fc45.noarch.rpm
+sudo dnf install ./matty-plasma-0.47.0-1.fc45.noarch.rpm ./matty-plasma-selinux-0.47.0-1.fc45.noarch.rpm
 /usr/bin/matty-plasma --self-test-selinux
 ```
 

@@ -1,4 +1,4 @@
-__version__ = "0.46.0"
+__version__ = "0.47.0"
 
 # Mattermost keeps the word after "Mattermost/" in the browser it notes of a
 # session, "Desktop App/Matty". Whoever lists the session knows Matty by it.
