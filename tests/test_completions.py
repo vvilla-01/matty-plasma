@@ -128,9 +128,46 @@ class Completions(unittest.TestCase):
             # These speak to everybody.
             self.assertEqual(picked("@", "here"), [])
             self.assertEqual(picked("@", "her"), ["here2"])
+            self.client._members = [person("all.b", "Allen", "B")]
+            self.assertEqual(picked("@", "al"), ["all.b"])
+            self.assertEqual(picked("@", "all."), [], "At the end of a sentence")
             # ":D" is a face, and "~5" is a number.
             self.assertEqual(picked(":", "D"), [])
             self.assertEqual(picked("~", ""), [])
+
+        self.run_window(check)
+
+    def test_nobody_gets_in_front_of_a_whole_name(self):
+        def check():
+            # The one who is online and comes first has the longer name.
+            self.client._members = [person("victor2", "Aaron", "A"), person("victor", "Victor", "V")]
+            rows = self.client.matches("@", "victor")
+            self.assertEqual([row["name"] for row in rows], ["victor", "victor2"])
+            self.assertFalse(any(row.get("pick") for row in rows), "Enter sends")
+            self.assertEqual(
+                [row["name"] for row in self.client.matches("@", "vict")], ["victor2", "victor"]
+            )
+            # The full stop ends a sentence, and can also be in a name.
+            self.client._members[0] = person("victor.b", "Aaron", "A")
+            self.assertEqual([row.get("pick") for row in self.client.matches("@", "victor.")], [False])
+            self.assertEqual([row.get("pick") for row in self.client.matches("@", "victor.b")], [False])
+            # Nor is somebody who is not in this channel taken for another.
+            self.client._members = [person("zoe.k", "Zoe", "K")]
+            self.assertTrue(self.client.matches("@", "zoe")[0]["pick"])
+            self.client.users["z"] = person("zoe", "Zoe", "Z")
+            self.assertFalse(self.client.matches("@", "zoe")[0]["pick"])
+
+        self.run_window(check)
+
+    def test_a_name_stays_in_its_line(self):
+        def check():
+            self.client._members = [
+                {"id": "1", "username": "eve", "nickname": "Victor Villa\n\n\u202e\n"},
+                {"id": "2", "username": "mallory", "nickname": "\n\u202e\n"},
+            ]
+            self.assertEqual(
+                [row["title"] for row in self.client.matches("@", "")], ["Victor Villa", "mallory"]
+            )
 
         self.run_window(check)
 

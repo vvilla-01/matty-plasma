@@ -11,12 +11,21 @@ FocusScope {
     readonly property var room: client.streamChat
     readonly property real u: ui.scale
     property string editing: ""
+    // Somebody else can delete a message while it is being changed. Its new words stay for whoever wrote them.
+    readonly property bool orphaned: !!editing && !room.posts.some(post=>post.id===editing)
+    onEditingChanged: room.draft(compose.text || editing)
+    // The new message that was begun before. It comes back after the change.
+    property string begun: ""
+    // What the message said when it was opened to be changed, while nothing else is in the field.
+    property string before: ""
     property var target: ({})
     property string targetLink: ""
     property var options: []
     // The latest message stays in view until the reader scrolls up, and again once they are back.
     property bool following: true
     property int unread: 0
+    // Whether the cursor is here. A box that is gone can still have it.
+    readonly property bool inUse: visible && room.on && activeFocus
     readonly property bool menuOpen: menu.visible || remove.visible || expressions.visible || reactions.visible
     signal dismissed()
 
@@ -28,13 +37,33 @@ FocusScope {
         compose.insert(compose.cursorPosition,text)
         if (!keepPicker) compose.forceActiveFocus()
     }
-    function endEdit() {
-        editing=""
-        compose.clear()
+    function edit(id) {
+        if (!editing) begun=streamEmoji.message()
+        editing=id
+        const now=room.source(id)
+        compose.text=room.words(id)
+        before=compose.text===now ? streamEmoji.message() : ""
+        compose.cursorPosition=compose.length
     }
+    function endEdit() {
+        const back=begun
+        begun=editing=before=""
+        // Unlike clear(), this leaves nothing for Ctrl+Z to bring back. An empty text that is set to
+        // be empty keeps what it had, so it gets one first.
+        compose.text=" "
+        compose.text=back
+        compose.cursorPosition=compose.length
+    }
+    // A change was sent and the words that were begun before it are back. The second press of a
+    // double click was for the change.
+    Timer { id: back; objectName: "streamWordsBack"; interval: Qt.styleHints.mouseDoubleClickInterval }
     function submit() {
         // Keep intentional whitespace, as the other composer does.
-        if (!room.send(streamEmoji.message(),editing)) return
+        const text=streamEmoji.message()
+        if (back.running) return
+        // Who only opened a message and closes it again has nothing to save, whatever it says by now.
+        if (!(before && !orphaned && text===before) && !room.send(text,editing)) return
+        if (begun) back.restart()
         endEdit()
     }
     // Where the list above the text field was closed with Escape. It stays away from that word.
@@ -91,10 +120,11 @@ FocusScope {
             else if (!box.following) ++box.unread
         }
         function onRestored(text) {
-            if (compose.length) return
+            if (compose.length || box.editing) return
             compose.text=text
             compose.cursorPosition=compose.length
         }
+        function onReopened(id) { if (!compose.length && !box.editing) box.edit(id) }
         function onClosed() {
             menu.close()
             remove.close()
@@ -102,12 +132,9 @@ FocusScope {
             reactions.close()
             box.target={}
             box.options=[]
+            box.begun=""
             box.endEdit()
             box.latest()
-        }
-        function onTimeline() {
-            // Somebody else can delete it while it is being changed.
-            if (box.editing && box.room.model.locate(box.editing)<0) box.endEdit()
         }
     }
     Rectangle { anchors.fill: parent; color: ui.bg }
@@ -210,7 +237,7 @@ FocusScope {
                 width: parent.width-40*box.u
                 visible: !list.count && !box.room.loading
                 icon.name: box.room.on ? "view-conversation-balloon" : ""
-                text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? box.room.problem : qsTr("Say hello")
+                text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? ui.plain(box.room.problem) : qsTr("Say hello")
                 explanation: !box.room.on ? qsTr("Nobody sees it or can write until you turn it on.") :
                              box.room.problem ? "" : qsTr("Everybody who watches can read and write here. It’s deleted when the stream ends.")
             }
@@ -234,7 +261,12 @@ FocusScope {
             spacing: 4
             RowLayout {
                 visible: !!box.editing
-                C.Label { Layout.fillWidth: true; text: qsTr("Editing message"); color: ui.muted }
+                C.Label {
+                    Layout.fillWidth: true
+                    text: box.orphaned ? qsTr("This message was deleted") : qsTr("Editing message")
+                    textFormat: Text.PlainText
+                    color: ui.muted
+                }
                 C.ToolButton { text: qsTr("Cancel"); onClicked: box.endEdit() }
             }
             Rectangle {
@@ -288,7 +320,7 @@ FocusScope {
                             Component.onCompleted: streamEmoji.attach(textDocument,Math.round(20*box.u))
                             onTextChanged: {
                                 streamEmoji.schedule()
-                                box.room.draft(text)
+                                box.room.draft(text || box.editing)
                                 Qt.callLater(box.suggest)
                             }
                             onActiveFocusChanged: if (!activeFocus) Qt.callLater(box.suggest)
@@ -317,8 +349,9 @@ FocusScope {
                                     streamEmoji.copy(selectionStart,selectionEnd)
                                     if (event.matches(StandardKey.Cut)) remove(selectionStart,selectionEnd)
                                 } else if ([Qt.Key_Return,Qt.Key_Enter].includes(event.key) && !(event.modifiers & Qt.ShiftModifier) &&
-                                         (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) box.submit()
-                                else return
+                                         (client.settings.enterToSend || (event.modifiers & Qt.ControlModifier))) {
+                                    if (!event.isAutoRepeat) box.submit()
+                                } else return
                                 event.accepted=true
                             }
                         }
@@ -328,7 +361,7 @@ FocusScope {
                         id: emotes
                         objectName: "streamEmotes"
                         glyph: "smiley-add"
-                        tip: qsTr("Emoji and GIFs")
+                        tip: qsTr("Emoji and GIFs (Ctrl+E)")
                         onClicked: expressions.forMessage(emotes)
                     }
                     ActionIcon {
@@ -360,7 +393,7 @@ FocusScope {
         objectName: "streamChatActions"
         readonly property bool failed: !!box.target.localOnly
         readonly property bool mine: box.target.user_id===client.myId
-        Action { text: qsTr("Open link"); icon.name: "document-open"; offered: !!box.targetLink; onTriggered: client.openPostLink(box.targetLink) }
+        Action { text: qsTr("Open link"); icon.name: "document-open"; offered: !!box.targetLink; onTriggered: client.openPostLink(box.targetLink,true) }
         Action { text: qsTr("Copy link"); icon.name: "edit-copy"; offered: !!box.targetLink; onTriggered: client.copyLink(box.targetLink) }
         C.MenuSeparator { visible: !!box.targetLink; height: visible ? implicitHeight : 0 }
         Action { text: qsTr("Retry"); icon.name: "view-refresh"; offered: menu.failed; onTriggered: box.room.resolvePost(box.target.id,true) }
@@ -378,9 +411,7 @@ FocusScope {
             icon.name: "document-edit"
             offered: menu.mine && !menu.failed
             onTriggered: {
-                box.editing=box.target.id
-                compose.text=box.room.source(box.target.id)
-                compose.cursorPosition=compose.length
+                box.edit(box.target.id)
                 box.write()
             }
         }
@@ -422,5 +453,10 @@ FocusScope {
         sendImmediately: !box.editing && client.settings.sendGifsImmediately
         onInsert: value=>box.append(value,quick)
         onBackToMessage: if (box.visible) box.write()
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        enabled: box.inUse && !ui.popupFocused && !box.menuOpen
+        onActivated: expressions.forMessage(emotes)
     }
 }

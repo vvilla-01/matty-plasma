@@ -45,6 +45,7 @@ C.MenuItem {
             text: entry.text
             textFormat: Text.PlainText
             elide: Text.ElideRight
+            maximumLineCount: 1
             font.pixelSize: Math.round(18*ui.scale)
             font.weight: entry.lit ? Font.DemiBold : Font.Normal
             color: entry.ink

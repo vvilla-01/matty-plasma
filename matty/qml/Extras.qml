@@ -60,9 +60,10 @@ Item {
     function returnToChat() {
         watcherList.gone = false
         // Each gives the remote back to what was below it. On a television that happens at once: after
-        // they have faded it would be taken from the chat or the player that has it by then.
+        // they have faded it would be taken from the chat or the player that has it by then. So does a
+        // profile beside the chat of a stream: the rest of a mention would go to the other field.
         for (const popup of [profileSheet, watcherList, memberPane]) {
-            if (client.bigscreen) ui.dismissForSwitch(popup)
+            if (client.bigscreen || client.streamChat.on || ui.profileAside) ui.dismissForSwitch(popup)
             else popup.close()
         }
         // A stream that fills the screen is in front of every page. It goes on in its bar.
@@ -265,7 +266,7 @@ Item {
     ProfileSheet {
         id: profileSheet
         owner: hub
-        error: hub.state.profileError || ""
+        error: hub.state.profileError || (chatOver && !chat.asideOpen() ? qsTr("That chat is over.") : "")
         covered: bannerEditor.visible || lookEditor.visible || removeBanner.visible || removeLook.visible || accounts.visible
         onClosed: { extras.closeProfile(); plugin.closeProfile() }
         onBannerRemoval: removeBanner.open()

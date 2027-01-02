@@ -243,6 +243,53 @@ class Television(OnScreen, unittest.TestCase):
 
         self.run_window(probe)
 
+    def test_a_form_says_whose_it_is_and_a_bare_question_starts_on_the_way_out(self):
+        def probe():
+            self.form()
+            form = self.win.findChild(QObject, "integrationForm")
+            self.assertRegex(form.property("over"), "^Form of an integration")
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Cancel")
+            with patch.object(self.client.extras, "submit") as submit:
+                self.press(OK)
+                submit.assert_called_once_with({}, True)
+
+        self.run_window(probe)
+
+    def test_a_form_without_anything_to_fill_in_is_a_bare_question(self):
+        def probe():
+            self.form(
+                {"type": "radio", "name": "r", "display_name": "R", "optional": True, "options": None}
+            )
+            self.assertEqual(self.win.activeFocusItem().property("text"), "Cancel")
+
+        self.run_window(probe)
+
+    def test_a_message_does_not_fill_its_menu(self):
+        def probe():
+            # However it is called, it is one line that says where it is from.
+            name = "\n" * 12 + "Copy text" + "\n" * 12
+            actions = [{"id": f"a{i}", "name": name} for i in range(24)] + [
+                {"id": "z", "name": "x" * 20_000}
+            ]
+            post = self.client.posts[-1]["id"]
+            self.client.raw[post]["props"] = {"attachments": [{"text": "x", "actions": actions}] * 20}
+            self.client._render(changed={post})
+            self.qml("ui.resumeChat()")
+            QTest.qWait(150)
+            self.client._demo = False
+            self.addCleanup(setattr, self.client, "_demo", True)
+            self.client.changed.emit()
+            self.press(OK)
+            menu = self.win.findChild(QObject, "messageActions")
+            self.settle(lambda: menu.property("opened"))
+            texts = [self.qml(f"itemAt({i}).text || ''", menu) for i in range(menu.property("count"))]
+            self.assertEqual(texts.count("In this message: Copy text"), 10)
+            self.assertEqual(len(self.client.posts[-1]["attachments"][0]["actions"][-1]["name"]), 64)
+            self.assertEqual(texts.count("Copy text"), 1)
+            self.client._demo = True
+
+        self.run_window(probe)
+
     def test_a_choice_is_said_once(self):
         def probe():
             options = [{"text": name, "value": name.lower()} for name in ("Mara", "Finn", "Otto", "Iris")]
@@ -576,15 +623,19 @@ class Television(OnScreen, unittest.TestCase):
             self.addCleanup(setattr, self.client, "_demo", True)
             self.client.changed.emit()
             with patch.object(self.client.extras, "action") as action:
-                menu("Approve")
+                menu("In this message: Approve")
                 self.press(OK)
                 action.assert_called_once_with(post, "approve", "", False)
                 action.reset_mock()
                 QTest.qWait(150)
-                menu("Hand over to")
+                menu("In this message: Hand over to")
                 self.press(OK)
                 answers = self.win.findChild(QObject, "messageAnswers")
                 self.settle(lambda: answers.property("opened"))
+                # Another OK that comes late chooses nothing.
+                self.press(OK)
+                action.assert_not_called()
+                self.settle(lambda: answers.property("currentIndex") == 0)
                 self.press(DOWN, OK)
                 action.assert_called_once_with(post, "who", "f", True)
                 action.reset_mock()
@@ -593,7 +644,7 @@ class Television(OnScreen, unittest.TestCase):
                 # People come from the server, and what else comes from it leaves the remote in its place.
                 extras, source = self.client.extras, f"{self.client.teamId}:users"
                 with patch.object(extras, "loadOptions"):
-                    menu("Tell")
+                    menu("In this message: Tell")
                     self.press(OK)
                     self.settle(lambda: answers.property("opened"))
                 people = [{"text": f"@u{i}", "value": f"u{i}"} for i in range(6)]

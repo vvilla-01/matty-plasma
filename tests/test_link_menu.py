@@ -104,7 +104,7 @@ class LinkMenu(unittest.TestCase):
             self.assertEqual(board.text(), SENT)
             with patch.object(self.client, "openLink") as opened:
                 self.entry("openTargetLink").triggered.emit()
-                opened.assert_called_once_with(SENT, direct_player=True)
+                opened.assert_called_once_with(SENT, direct_player=True, aside=False)
             self.shut()
 
             # Beside the text there is no link, and the entries take no room.

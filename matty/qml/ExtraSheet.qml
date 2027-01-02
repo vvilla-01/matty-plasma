@@ -54,6 +54,9 @@ Dialog {
     property string under: ""
     property string over: client.signedIn ? ui.serverName : ""
     property string submitGlyph: "checkmark"
+    // Somebody else's question. With nothing on the page to fill in, the remote starts on the way
+    // out, as it does in a question that stays a card, and not on what the page does.
+    property bool asks: false
     readonly property real u: ui.scale
     readonly property bool sided: tvPage && (!!primary || keepsSide) && !wide
     // It has nothing to save yet, and its rows must not move once it has.
@@ -164,7 +167,7 @@ Dialog {
                               item.cursorPosition === undefined || ui.remoteDigits ? item :
                               item.keyboardButton?.visible ? item.keyboardButton : null
         const to = (lastRow && all.includes(lastRow) ? lastRow : null) ?? whereabouts() ?? first(initialFocus) ?? first(all[0]) ??
-                   (pageSubmit?.enabled ? pageSubmit : null) ?? pageTop.item?.closeButton.item
+                   (!(asks && !all.length) && pageSubmit?.enabled ? pageSubmit : null) ?? pageTop.item?.closeButton.item
         to?.forceActiveFocus(Qt.TabFocusReason)
         if (to) reveal(to)
     }

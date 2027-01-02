@@ -495,6 +495,26 @@ class LoadAhead(unittest.TestCase):
         c._save_names()
         self.assertFalse(fresh.directory.exists())
 
+    def test_a_name_is_noted_once_a_conversation_asks_for_it(self):
+        """The chat of a stream asks for people whose names are not to be kept for it."""
+        c, h = self.prepare()
+        c._demo = False
+        ids = ["a" * 26, "b" * 26, "c" * 26]
+        people = [{"id": uid, "username": uid[0]} for uid in ids]
+        c._channels = []
+        asked = []
+        with patch.object(c, "req", lambda _, path, done, body: asked.append((done, body))):
+            c._fetchUsers(ids[:2], note=False)
+            c._fetchUsers(ids[:1])
+            self.assertEqual(len(asked), 1, "It is on the way")
+            asked[0][0](people[:2], None)
+            self.assertEqual(list(h.names()), ids[:1])
+            c._fetchUsers(ids[1:])
+            self.assertEqual([*asked[-1][1]], ids[2:])
+            self.assertEqual(list(h.names()), ids[:2])
+            asked[-1][0](people[2:], None)
+            self.assertEqual(list(h.names()), ids)
+
     def test_board_and_banner_indices_require_current_access_and_etag_confirmation(self):
         c, h = self.prepare()
         c._settings["preload"] = False

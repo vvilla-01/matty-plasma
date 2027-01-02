@@ -15,9 +15,9 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
-from .formatting import BROADCASTS, decorate, decorate_people, display, plain_row
+from .formatting import decorate, decorate_people, display, plain_row
 from .linked_accounts import reaches
-from .server_json import loads
+from .server_json import line, loads, number
 from .timeline import TimelineModel
 
 PATH = "/stream-chat"
@@ -28,9 +28,12 @@ HEARTBEAT = 30_000
 MOST = 4000
 # What one answer holds, what is kept here of a busy chat, and how far it may grow before it is cut.
 PAGE, KEPT, FULL = 200, 400, 600
+# Seconds that drawing may take before the window gets its turn again.
+TURN = 0.1
 # A refusal with one of these is about the message. It goes back to whoever wrote it.
 REFUSED = (400, 403, 404, 409, 413, 422)
 OFFLINE = "The chat can’t be read right now. Matty tries again in a moment."
+UNSURE = "No delivery confirmation from the server."
 
 
 def _map(value):
@@ -38,7 +41,7 @@ def _map(value):
 
 
 def _number(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+    return number(value) if type(value) is int else 0
 
 
 def _word(value):
@@ -48,13 +51,18 @@ def _word(value):
 def message(value):
     """One message as the chat's rows are made of, or None if it is not one."""
     row = _map(value)
+    reactions = _map(row.get("metadata")).get("reactions")
     if not _word(row.get("id")) or not _word(row.get("user_id")) or not isinstance(row.get("message"), str):
         return None
     return {
         **{key: _number(row.get(key)) for key in ("create_at", "update_at", "edit_at")},
         **{key: _word(row.get(key)) for key in ("pending_post_id", "username", "who", "message_source")},
         **{key: row[key] for key in ("id", "user_id", "message")},
-        "metadata": {"reactions": _map(row.get("metadata")).get("reactions") or []},
+        "metadata": {
+            "reactions": [r for r in reactions if isinstance(r, dict)]
+            if isinstance(reactions, list)
+            else []
+        },
     }
 
 
@@ -63,7 +71,8 @@ class StreamChat(QObject):
     timeline = Signal()
     arrived = Signal(bool)  # A message was added. Whether it is the reader's own.
     restored = Signal(str)  # The server refused this text, and nothing else was begun.
-    closed = Signal()  # Another stream, or none.
+    reopened = Signal(str)  # The server didn't take a change of this message. words() has what it was.
+    closed = Signal()  # Another stream, another chat of the same one, or none.
 
     def __init__(self, client):
         super().__init__(client)
@@ -89,12 +98,16 @@ class StreamChat(QObject):
         self._beat.stop()
         self._room = self._tag = self._problem = self._draft = ""
         self._raw, self._gone, self._pending = {}, set(), {}
+        self._edits = {}  # What a message was changed to last, until the server has taken it.
+        self._changing = {}  # The number of that change, while it is on its way.
         self._since = None  # What changed while an answer was under way.
-        self._asking = self._again = self._read = False
+        self._late = set()  # Whose rows are still to be drawn.
+        self._asking = self._again = self._missed = self._read = False
         self._moderate = self._on = self._own = self._switching = False
         self._wanted = None  # What the reader decided for their own streams, once it is known.
         self._count = 0
 
+    handle = Property(str, lambda self: self._handle, notify=changed)
     offered = Property(bool, lambda self: self._on or self._own, notify=changed)
     on = Property(bool, lambda self: self._on, notify=changed)
     own = Property(bool, lambda self: self._own, notify=changed)
@@ -139,10 +152,10 @@ class StreamChat(QObject):
             self._render()
         elif on == self._on and (mine or not self._own):
             return
-        if not on and self._on:
+        was, self._on = self._on, on
+        if was and not on:
             # Out of sight at once. If it is turned on again, what was written comes back.
             self._clear()
-        self._on = on
         if mine:
             self._know()
         elif self._own:
@@ -154,8 +167,12 @@ class StreamChat(QObject):
         self._serial += 1
         self._beat.stop()
         self._room = self._tag = self._problem = ""
-        self._raw, self._gone, self._since = {}, set(), None
-        self._asking = self._again = self._read = False
+        self._raw, self._gone, self._since, self._late = {}, set(), None, set()
+        self._asking = self._again = self._missed = self._read = False
+        # The answers come too late now to be told from others'. What was written isn't lost by that.
+        self._changing = {}
+        for item in self._pending.values():
+            item["error"] = item["error"] or UNSURE
         self._render()
 
     def _set_looking(self, on):
@@ -189,8 +206,11 @@ class StreamChat(QObject):
         if self._asking:
             self._again = self._again or whole
             return
-        serial, self._asking, self._since = self._serial, True, {}
-        headers = {"If-None-Match": self._tag} if self._tag else {}
+        whole, self._missed = whole or self._missed, False
+        serial, self._asking, self._since, self._moved = self._serial, True, {}, False
+        # It names the answer that is here already. To be told that it still holds says nothing of
+        # older messages, so after a while away all of it is asked for.
+        headers = {"If-None-Match": self._tag} if self._tag and not whole else {}
 
         def answered(data, error, status, meta):
             if serial != self._serial:
@@ -200,11 +220,13 @@ class StreamChat(QObject):
             if status != 304:
                 posts = _map(data).get("posts")
                 if error or not isinstance(posts, list):
-                    # What is there stays. The next question comes by itself.
+                    # What is there stays. The next question comes by itself. After a while
+                    # without an answer the server stops telling, so that one is for all of it.
+                    self._missed = True
                     self._problem = "" if self._read else error or OFFLINE
                     self.changed.emit()
                     return
-                self._tag = meta.get("etag", "")
+                self._tag = "" if self._moved else meta.get("etag", "")
                 self._take_all(data, [m for m in map(message, posts) if m], since, whole)
             self._read, self._problem = True, ""
             if status != 304:
@@ -233,8 +255,8 @@ class StreamChat(QObject):
     def _take_all(self, data, posts, since, whole):
         room = _word(data.get("room"))
         if room != self._room:
-            self._room, self._gone = room, set()
             self._raw = {}
+            self._name(room)
         held = self._raw
         self._raw = {p["id"]: p for p in posts if p["id"] not in self._gone}
         if not whole and len(posts) >= PAGE:
@@ -243,8 +265,34 @@ class StreamChat(QObject):
             self._raw.update((key, p) for key, p in held.items() if p["create_at"] < oldest)
         for p in since.values():
             self._newer(p)
+        self._cut()
         self._settle(self._raw.values())
-        self._render()
+        # Most of it was here before, and is drawn already.
+        self._render({key for key, p in self._raw.items() if held.get(key) != p})
+
+    def _name(self, room):
+        """Whose messages these are. A chat without a name is the same one once it has got one."""
+        was, self._room = self._room, room
+        if was:
+            # What was written for the last one is not for those who read this one. But a message
+            # that is still on its way may be what began it.
+            self._gone, self._edits, self._changing = set(), {}, {}
+            self._pending = {key: item for key, item in self._pending.items() if not item["error"]}
+            self.closed.emit()
+
+    def _cut(self):
+        """Nobody reads back further than that, and every change goes through all of it."""
+        if len(self._raw) > FULL:
+            latest = sorted(self._raw.values(), key=lambda row: row["create_at"])[-KEPT:]
+            self._raw = {row["id"]: row for row in latest}
+
+    def _move(self):
+        """What is here is no longer the last answer.
+
+        A message can come and go while only its coming is told of. With that answer's tag the
+        server would go on saying that nothing has changed, and the message would stay.
+        """
+        self._tag, self._moved = "", True
 
     def _newer(self, p):
         """Take a message in, unless a later state of it is here or it is gone."""
@@ -270,7 +318,7 @@ class StreamChat(QObject):
             if self._raw or self._asking:
                 # That chat ended and began again.
                 return self._ask(whole=True)
-            self._room = room
+            self._name(room)
         if deleted:
             return self._lose(deleted)
         try:
@@ -283,19 +331,25 @@ class StreamChat(QObject):
     def _accept(self, p):
         new = p["id"] not in self._raw and p["id"] not in self._gone
         awaited = p["pending_post_id"] in self._pending
+        self._move()
+        if (
+            new
+            and len(self._raw) >= PAGE
+            and p["create_at"] < min(m["create_at"] for m in self._raw.values())
+        ):
+            return  # Older than all that is here, and only changed.
         if self._since is not None:
             self._since[p["id"]] = p
         if not self._newer(p):
             return
         self._settle([p])
-        if len(self._raw) > FULL:
-            latest = sorted(self._raw.values(), key=lambda row: row["create_at"])[-KEPT:]
-            self._raw = {row["id"]: row for row in latest}
+        self._cut()
         self._render({p["id"]})
         if new and not awaited:
             self.arrived.emit(p["user_id"] == self.client.myId)
 
     def _lose(self, ident):
+        self._move()
         self._gone.add(ident)
         if self._raw.pop(ident, None):
             self._render(set())
@@ -331,16 +385,33 @@ class StreamChat(QObject):
             self._show(rows)
 
     def _render(self, changed=None):
-        """changed: whose rows to draw anew. None is all of them, as after a change of the emoji."""
-        prior = {} if changed is None else {row["id"]: row for row in self._posts}
+        """changed: whose rows to draw anew. None is all of them, as after a change of the emoji.
+
+        The newest are drawn first, at least one at a time. Anybody who watches can write what
+        takes long to draw, so the rest waits for its turn, as it was before or with its plain words.
+        """
+        prior = {row["id"]: row for row in self._posts}
+        anew = self._raw.keys() if changed is None else changed | self._late
         people, custom = self._people(), self.client._custom
-        rows = []
-        for p in sorted(self._raw.values(), key=lambda p: p["create_at"]):
-            held = prior.get(p["id"])
-            if held is not None and p["id"] not in changed and held["update_at"] == p["update_at"]:
-                row = held.copy()
+        posts = sorted(self._raw.values(), key=lambda p: p["create_at"])
+        drawn, late, until = {}, set(), None
+        for p in reversed(posts):
+            ident, held = p["id"], prior.get(p["id"])
+            same = held is not None and held["update_at"] == p["update_at"]
+            if same and ident not in anew:
+                drawn[ident] = held.copy()
+            elif until is None or time.monotonic() < until:
+                until = until or time.monotonic() + TURN
+                drawn[ident] = self._drawn(p, people, custom)
             else:
-                row = self._drawn(p, people, custom)
+                late.add(ident)
+                drawn[ident] = held.copy() if same else self._drawn(p, people, None, plain=True)
+        if late and not self._late:
+            QTimer.singleShot(0, self, self._rest)
+        self._late = late
+        rows = []
+        for p in posts:
+            row = drawn[p["id"]]
             last = rows[-1] if rows else None
             row["grouped"] = bool(
                 last
@@ -348,18 +419,29 @@ class StreamChat(QObject):
                 and row["create_at"] - last["create_at"] < 300_000
             )
             rows.append(row)
-        for p in self._pending.values():
+        for p in self._pending.values() if self._on else ():
             rows.append(self._drawn(p, people, custom) | {"localOnly": True, "sendError": p["error"]})
         self._show(rows)
-        # Asked for once. Their rows come right when the answer is here.
-        self.client._fetchUsers({p["user_id"] for p in self._raw.values()})
+        # Asked for once. Their rows come right when the answer is here. That somebody wrote here
+        # is no reason to keep their name on the disk.
+        uids = {p["user_id"] for p in self._raw.values()}
+        uids |= {r.get("user_id") for p in self._raw.values() for r in p["metadata"]["reactions"]}
+        self.client._fetchUsers({uid for uid in uids if isinstance(uid, str)}, note=False)
+
+    def _rest(self):
+        if self._late:
+            late, self._late = self._late, set()
+            self._render(late)
 
     @staticmethod
-    def _drawn(p, people, custom):
+    def _drawn(p, people, custom, plain=False):
         post = {key: value for key, value in p.items() if key not in ("username", "who", "error")}
         post["channel_id"] = post["root_id"] = ""
         try:
-            row = decorate(post, people, (), None, custom, link_previews=False)
+            if plain:
+                row = plain_row(post, people, ())
+            else:
+                row = decorate(post, people, (), None, custom, link_previews=False)
         except Exception:
             # One strange message must not hide the others.
             row = plain_row(post, people, ())
@@ -373,8 +455,9 @@ class StreamChat(QObject):
     # Writing.
 
     @Slot(str)
-    def draft(self, text):
-        self._draft = text
+    def draft(self, begun):
+        """What is being written or changed. Nothing else may go into the text field meanwhile."""
+        self._draft = begun
 
     @Slot(str, str, result=bool)
     def send(self, text, edit):
@@ -424,7 +507,7 @@ class StreamChat(QObject):
             if p and not error:
                 self._pending.pop(key)
                 return self._accept(p)
-            why = error or "No delivery confirmation from the server."
+            why = error or UNSURE
             if status in REFUSED and not self._draft:
                 self._pending.pop(key)
                 self._render(set())
@@ -450,7 +533,7 @@ class StreamChat(QObject):
             self._pending.pop(key)
             self._render(set())
 
-    def _change(self, method, path, body, done):
+    def _change(self, method, path, body, done, failed=None):
         serial = self._serial
 
         def answered(data, error, status, _):
@@ -460,6 +543,8 @@ class StreamChat(QObject):
                 self.client.feedback.emit(error)
                 if status == 404 and _map(data).get("code") == "gone" and body:
                     self._lose(body["id"])
+                if failed:
+                    failed()
             else:
                 done(data)
 
@@ -474,14 +559,37 @@ class StreamChat(QObject):
         p = self._raw.get(ident)
         if not p or p["user_id"] != self.client.myId:
             self.client.feedback.emit("That message isn’t there any more.")
-            return True
-        if text == self.source(ident):
+            return False
+        if text == self.source(ident) and ident not in self._changing:
             return True
         if sample := self.plugin.sample_chats:
             self._changed(sample.keep(self._handle, p | {"message": text, "edit_at": 1}))
-        else:
-            self._change("PUT", PATH, {"handle": self._handle, "id": ident, "message": text}, self._changed)
+            return True
+        self._count += 1
+        mine = self._changing[ident] = self._count
+        self._edits[ident] = text
+
+        def done(data):
+            if self._changing.get(ident) == mine:
+                del self._changing[ident], self._edits[ident]
+            self._changed(data)
+
+        def failed():
+            if self._changing.get(ident) == mine:
+                del self._changing[ident]
+                self.reopened.emit(ident)
+
+        body = {"handle": self._handle, "id": ident, "message": text}
+        self._change("PUT", PATH, body, done, failed)
         return True
+
+    @Slot(str, result=str)
+    def words(self, ident):
+        """What somebody who changes a message begins with. A change that the server didn't take comes back once."""
+        text = self._edits.get(ident) or self.source(ident)
+        if ident not in self._changing:
+            self._edits.pop(ident, None)
+        return text
 
     @Slot(str, result=str)
     def source(self, ident):
@@ -569,9 +677,14 @@ class StreamChat(QObject):
                 here.setdefault(name, {"name": name, "title": title, "user": user})
         rows = [*here.values(), *(row for row in found if row["name"] not in here)]
         if here:
+            rows.sort(key=lambda row: row["name"].casefold() != term)
             for row in rows:
                 row.pop("pick", None)
-            rows[0]["pick"] = rows[0]["name"].casefold() != term and "@" + term not in BROADCASTS
+                row["title"] = line(row["title"], 128, " ") or row["name"]
+            # Somebody whose name doesn't begin with the word can still be who was meant: "victor." is victor.
+            rows[0]["pick"] = not self.client.isName(
+                term, {p["username"] for p in self._raw.values()} | {*here}
+            )
         return rows[:40]
 
     # The switch of whoever streams.

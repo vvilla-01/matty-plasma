@@ -15,6 +15,7 @@ from .clip_cards import SHARE_ID
 from .composer import POST_PATH, TAG_NAME, TOKENS, units
 from .emoji import EMOJI
 from .server_json import CONTROLS
+from .server_json import line as label
 
 
 def display(user):
@@ -1124,7 +1125,14 @@ def _attachments(value):
         for field in card["fields"]:
             field["value"] = tables.limit(field["value"])
         card["actions"] = [
-            dict(act, options=_rows(act.get("options"), 200)) for act in _rows(card.get("actions"), 25)
+            dict(
+                act,
+                name=label(act.get("name"), 64, " "),
+                options=[
+                    dict(o, text=label(o.get("text"), 128, " ")) for o in _rows(act.get("options"), 200)
+                ],
+            )
+            for act in _rows(card.get("actions"), 25)
         ]
         result.append(card)
     return result

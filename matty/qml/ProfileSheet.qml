@@ -32,8 +32,26 @@ ExtraSheet {
         enabled: sheet.visible
         function onImagesChanged() { ++sheet.pictures }
     }
+    // While the server makes a new conversation the profile stays in front. Otherwise the cursor would
+    // be back in some text field by then, and the first words of a private message with it.
+    property bool opening: false
+    // The name was pressed in the chat of a stream that is no longer there to be written in.
+    property bool chatOver: false
+    Connections {
+        target: client
+        enabled: sheet.opening
+        function onDirectAnswered(opens) {
+            sheet.opening = false
+            if (opens) sheet.owner.returnToChat()
+        }
+    }
+    onAboutToHide: {
+        if (opening) client.stayHere()
+        opening = false
+    }
 
     function begin() {
+        opening = chatOver = false
         body.column = 0
         biography.expanded = false
         bubble.expanded = false
@@ -549,9 +567,13 @@ ExtraSheet {
                 objectName: "profileMessage"
                 width: guestActions.each
                 primary: sheet.owner.accent
-                text: qsTr("Message")
+                text: sheet.opening ? qsTr("Opening…") : qsTr("Message")
                 icon.name: "mail-message"
-                onClicked: { const uid = sheet.person.id; sheet.owner.returnToChat(); client.direct(uid) }
+                onClicked: {
+                    if (sheet.opening) return
+                    sheet.opening = true
+                    client.direct(sheet.person.id)
+                }
             }
             Tile {
                 id: mentionButton
@@ -562,7 +584,17 @@ ExtraSheet {
                 text: qsTr("Mention")
                 icon.name: "mail-flag"
                 drawn: true
-                onClicked: { const name = sheet.person.username; sheet.owner.returnToChat(); client.mention(name) }
+                onClicked: {
+                    // It was meant for those who watch that stream, and so is the rest of the sentence. The
+                    // profile stays in front, or that would go to whatever field had the cursor before.
+                    if (ui.profileAside && !chat.asideOpen()) {
+                        sheet.chatOver = true
+                        return
+                    }
+                    const name = sheet.person.username
+                    sheet.owner.returnToChat()
+                    client.mention(name)
+                }
             }
             Tile {
                 id: manageButton

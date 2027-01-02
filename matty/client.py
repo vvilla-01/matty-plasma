@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QHttpMultiPart, QHttpPart
 
 from . import conversations as conv
-from . import freetube, opentubex, reactions, spotify, unreads, vacuumtube
+from . import freetube, opentubex, reactions, server_json, spotify, unreads, vacuumtube
 from .accounts import Account, decoded, duplicate
 from .categories import CategoryEditor
 from .composer import POST_PATH, TAG_NAME
@@ -147,9 +147,10 @@ class Client(QObject):
     # The same for a link and the app that was picked for it.
     linkChoice = Signal(str, str)
     searchHashtag = Signal(str)
-    showProfile = Signal(dict)
+    showProfile = Signal(dict, bool)  # Somebody, and whether their name stood in the chat of a stream.
     showPanel = Signal(str, str)
     openChat = Signal()
+    directAnswered = Signal(bool)  # Whether the conversation that direct() was asked for opens now.
     startupFallback = Signal()
     focusPost = Signal(str)
     sessionEnded = Signal()
@@ -400,6 +401,18 @@ class Client(QObject):
                     break
         return items
 
+    def isName(self, word, more=()):
+        """Whether a word after @ is a whole name, perhaps with the end of a sentence behind it.
+
+        It is somebody's user name or stands for everybody. More are user names that nobody here
+        knows otherwise. Not everybody is in the list.
+        """
+        whole = {word.casefold(), word.casefold().rstrip(".-_")} - {""}
+        if any("@" + name in BROADCASTS for name in whole):
+            return True
+        people = (user.get("username") for users in (self._members, self.users.values()) for user in users)
+        return bool(whole) and any((name or "").casefold() in whole for name in (*more, *people))
+
     @Slot(str, str, result=LIST)
     def matches(self, trigger, prefix):
         """Like completions, for the list above the chat bar of the desktop: by both names, the best first.
@@ -432,10 +445,16 @@ class Client(QObject):
             else:
                 continue
             found[place].append({"name": name, "title": title, **more})
+        # The whole name of somebody comes before the longer name of somebody else.
+        found[0].sort(key=lambda row: row["name"].casefold() != prefix)
         likely = found[0] + found[1]
-        if trigger == "@" and likely and "@" + prefix not in BROADCASTS:
-            likely[0]["pick"] = likely[0]["name"].casefold() != prefix
-        return (likely + found[2])[:40]
+        if trigger == "@" and likely:
+            likely[0]["pick"] = not self.isName(prefix)
+        rows = (likely + found[2])[:40]
+        for row in rows:
+            # With a line break in it a nickname would push the user name out of its row.
+            row["title"] = server_json.line(row["title"], 128, " ") or row["name"]
+        return rows
 
     # For the server's AVIF test. See _avif_photos.
     avifReady = Property(bool, lambda self: avif_ready(), constant=True)
@@ -705,7 +724,7 @@ class Client(QObject):
         self._last_alert = {}
         self._recent_events = {}
         self._destination = self._landing = None
-        self._link_lookup = None
+        self._link_lookup = self._direct_wish = None
         self._focus_post = ""
         self._demoPosts = {}
         self._gen = 0
@@ -718,6 +737,7 @@ class Client(QObject):
         self.visibleChat = False
         self._pat = False
         self._requestedUsers = set()
+        self._unnoted = set()  # Whose names are for the chat of a stream only.
         self._html = {}
         self._recent_pages = RecentPages()
         self._fresh_page = False
@@ -2235,15 +2255,19 @@ class Client(QObject):
         if self.history:
             self.history.keep("people", self.history.names())
 
-    def _fetchUsers(self, ids, *, refresh=False):
-        want = [
-            i
-            for i in set(filter(conv.valid_id, ids))
-            if i not in self._requestedUsers and (refresh or i not in self.users)
-        ]
+    def _fetchUsers(self, ids, *, refresh=False, note=True):
+        """note: whether their names may also be kept with the encrypted messages."""
+        ids = set(filter(conv.valid_id, ids))
+        if note and (late := self._unnoted & ids):
+            # Asked for without that, and here or on the way.
+            self._unnoted -= late
+            self._note_names([self.users[i] for i in late if i in self.users])
+        want = [i for i in ids if i not in self._requestedUsers and (refresh or i not in self.users)]
         if not want or self._demo:
             return
         self._requestedUsers.update(want)
+        if not note:
+            self._unnoted.update(want)
         for start in range(0, len(want), 100):
             batch = want[start : start + 100]
 
@@ -2251,7 +2275,7 @@ class Client(QObject):
                 self._requestedUsers.difference_update(batch)
                 if not err:
                     self._know(data or [])
-                    self._note_names(data or [])
+                    self._note_names([u for u in data or [] if u["id"] not in self._unnoted])
                     self._people()
                     self._presence([u["id"] for u in data or [] if "status" not in self.users[u["id"]]])
 
@@ -4233,7 +4257,7 @@ class Client(QObject):
             self._open(key)
         elif kind == "people":
             self.users.setdefault(key, {}).update(row)
-            self.showProfile.emit(self.users[key])
+            self.showProfile.emit(self.users[key], False)
         elif kind == "channels":
             if any(c["id"] == key for c in self._channels):
                 self.finderFinished.emit("")
@@ -4331,15 +4355,37 @@ class Client(QObject):
 
     @Slot(str)
     def direct(self, uid):
+        """Open the conversation with somebody. The server makes a new one first, and directAnswered tells when."""
+        self._direct_wish = None
         existing = next((c["id"] for c in self._channels if c.get("peer") == uid), None)
         if existing:
+            self.directAnswered.emit(True)
             self._open(existing)
         elif self._demo:
+            self.directAnswered.emit(True)
             self._addChannel(
                 dict(id="dm" + uid, name=uid, display_name=display(self.users[uid]), type="D", peer=uid), ""
             )
         else:
-            self.req("POST", "/channels/direct", self._addChannel, [self._myId, uid])
+            wish, generation = object(), self._gen
+            self._direct_wish = wish
+
+            def made(data, error, *_):
+                # Whoever went elsewhere in the meantime stays there. It is in the list all the same.
+                if wish is not self._direct_wish:
+                    return
+                self._direct_wish = None
+                opens = not error and generation == self._gen
+                self.directAnswered.emit(opens)
+                if opens or error:
+                    self._addChannel(data, error)
+
+            self.req("POST", "/channels/direct", made, [self._myId, uid])
+
+    @Slot()
+    def stayHere(self):
+        """Whatever was asked for before no longer comes in front: a conversation, or what a link leads to."""
+        self._direct_wish = self._link_lookup = None
 
     @Slot(LIST)
     def group(self, uids):
@@ -4418,12 +4464,13 @@ class Client(QObject):
         self.req("GET", f"/posts/{pid}", received)
 
     @Slot(str)
-    def openPostLink(self, text):
-        """A user activated a displayed destination in a post."""
-        self.openLink(text, direct_player=True)
+    @Slot(str, bool)
+    def openPostLink(self, text, aside=False):
+        """A user activated a displayed destination in a post. Aside is the chat of a stream."""
+        self.openLink(text, direct_player=True, aside=aside)
 
     @Slot(str)
-    def openLink(self, text, *, direct_player=False):
+    def openLink(self, text, *, direct_player=False, aside=False):
         if self._template:
             return
         self._link_lookup = None
@@ -4442,13 +4489,17 @@ class Client(QObject):
                 (u for u in self.users.values() if (u.get("username") or "").lower() == name), None
             )
             if found:
-                self.showProfile.emit(found)
+                self.showProfile.emit(found, aside)
             elif not self._demo:
-                self.req(
-                    "GET",
-                    "/users/username/" + quote(name, safe=""),
-                    lambda d, e, *_: self.feedback.emit(e) if e else self.showProfile.emit(d),
-                )
+                lookup = self._link_lookup = object()
+
+                def known(user, error, *_):
+                    if self._link_lookup is not lookup:
+                        return
+                    self._link_lookup = None
+                    self.feedback.emit(error) if error else self.showProfile.emit(user, aside)
+
+                self.req("GET", "/users/username/" + quote(name, safe=""), known)
             return
         if text.startswith("matty:~"):
             found = next((c for c in self._channels if c["name"] == text[7:]), None)
@@ -4465,7 +4516,7 @@ class Client(QObject):
             if target:
                 kind, name = target[2].split("/")
                 if kind == "messages":
-                    self.openLink("matty:" + name)
+                    self.openLink("matty:" + name, aside=aside)
                     return
                 if any(t["id"] == self._teamId and t.get("name") == target[1] for t in self._teams):
                     channel = next((c for c in self._channels if c.get("name") == name), None)

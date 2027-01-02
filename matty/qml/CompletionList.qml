@@ -105,7 +105,7 @@ K.ShadowedRectangle {
                 }
                 C.Label {
                     text: row.modelData.title
-                    textFormat: Text.PlainText; elide: Text.ElideRight
+                    textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1
                     font.pixelSize: 14; color: ui.fg
                     // What stands at the right gives way first, down to a third.
                     Layout.maximumWidth: Math.min(Math.ceil(implicitWidth),row.width-65-Math.min(hint.implicitWidth,row.width/3))
@@ -113,7 +113,7 @@ K.ShadowedRectangle {
                 C.Label {
                     id: hint
                     text: row.modelData.hint || ""
-                    textFormat: Text.PlainText; elide: Text.ElideRight
+                    textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1
                     font.pixelSize: 12; color: ui.muted
                     horizontalAlignment: Text.AlignRight
                     Layout.fillWidth: true; Layout.minimumWidth: 0
