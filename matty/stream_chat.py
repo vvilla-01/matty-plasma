@@ -2,20 +2,22 @@
 
 From Matty Plugin 4.17. Its messages are posts in a channel without members that
 the server makes for that one stream and deletes with everything in it when the
-stream is over. Only the plugin hands them out, so nothing here asks Mattermost
-for them, and nothing of them is kept: not in the encrypted cache, not in the
-outbox and not in the drafts. "Chatting with a stream" in the plugin's
-contract/README.md has the routes, the event and the refusals.
+stream is over, or every day where a stream never is (from 4.18). Only the plugin
+hands them out, so nothing here asks Mattermost for them, and nothing of them is
+kept: not in the encrypted cache, not in the outbox and not in the drafts.
+"Chatting with a stream" in the plugin's contract/README.md has the routes, the
+event and the refusals.
 """
 
 import time
 from urllib.parse import urlencode
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QDateTime, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
 from .formatting import decorate, decorate_people, display, plain_row
+from .free_times import clock
 from .linked_accounts import reaches
 from .server_json import line, loads, number
 from .timeline import TimelineModel
@@ -73,6 +75,7 @@ class StreamChat(QObject):
     restored = Signal(str)  # The server refused this text, and nothing else was begun.
     reopened = Signal(str)  # The server didn't take a change of this message. words() has what it was.
     closed = Signal()  # Another stream, another chat of the same one, or none.
+    emptied = Signal()  # The same stream's next day: every message is gone, and everybody still here.
 
     def __init__(self, client):
         super().__init__(client)
@@ -97,12 +100,15 @@ class StreamChat(QObject):
         self._serial += 1
         self._beat.stop()
         self._room = self._tag = self._problem = self._draft = ""
+        # _gone: messages that were deleted, and whole chats of this stream's.
         self._raw, self._gone, self._pending = {}, set(), {}
         self._edits = {}  # What a message was changed to last, until the server has taken it.
         self._changing = {}  # The number of that change, while it is on its way.
         self._since = None  # What changed while an answer was under way.
         self._late = set()  # Whose rows are still to be drawn.
         self._asking = self._again = self._missed = self._read = False
+        self._clears = 0  # When all of it is deleted next, where that is every day and the stream goes on.
+        self._days = 0  # How many whole chats of this stream the server said are over.
         self._moderate = self._on = self._own = self._switching = False
         self._wanted = None  # What the reader decided for their own streams, once it is known.
         self._count = 0
@@ -115,8 +121,14 @@ class StreamChat(QObject):
     loading = Property(bool, lambda self: self._on and not self._read and not self._problem, notify=changed)
     problem = Property(str, lambda self: self._problem, notify=changed)
     moderate = Property(bool, lambda self: self._moderate, notify=changed)
+    daily = Property(str, lambda self: self._hour(), notify=changed)
     posts = Property("QVariantList", lambda self: self._posts, notify=timeline)
     model = Property(QObject, lambda self: self._model, constant=True)
+
+    def _hour(self):
+        """The time of day, here, at which a chat that is deleted every day goes. Nothing for any other."""
+        at = QDateTime.fromMSecsSinceEpoch(self._clears).time()
+        return clock(at.hour(), at.minute()) if self._clears else ""
 
     # Which stream it is.
 
@@ -208,6 +220,7 @@ class StreamChat(QObject):
             return
         whole, self._missed = whole or self._missed, False
         serial, self._asking, self._since, self._moved = self._serial, True, {}, False
+        before = self._room
         # It names the answer that is here already. To be told that it still holds says nothing of
         # older messages, so after a while away all of it is asked for.
         headers = {"If-None-Match": self._tag} if self._tag and not whole else {}
@@ -225,18 +238,26 @@ class StreamChat(QObject):
                     self._missed = True
                     self._problem = "" if self._read else error or OFFLINE
                     self.changed.emit()
-                    return
+                    return self._once_more()
+                room = _word(data.get("room"))
+                if room in self._gone or self._room not in (before, room):
+                    # From before that chat was over, or the one that is here began.
+                    self._missed = True
+                    return self._once_more()
                 self._tag = "" if self._moved else meta.get("etag", "")
                 self._take_all(data, [m for m in map(message, posts) if m], since, whole)
             self._read, self._problem = True, ""
             if status != 304:
                 self._moderate = data.get("moderate") is True
             self.changed.emit()
-            if self._again:
-                self._again = False
-                self._ask(whole=True)
+            self._once_more()
 
         self._request("GET", self._path(), answered, headers=headers)
+
+    def _once_more(self):
+        if self._again:
+            self._again = False
+            self._ask(whole=True)
 
     def _sampled(self):
         if sample := self.plugin.sample_chats:
@@ -253,10 +274,14 @@ class StreamChat(QObject):
         return PATH + "?" + urlencode({"handle": self._handle, **more})
 
     def _take_all(self, data, posts, since, whole):
-        room = _word(data.get("room"))
+        room, self._clears = _word(data.get("room")), max(0, _number(data.get("clears")))
         if room != self._room:
-            self._raw = {}
+            # What was told meanwhile was of the chat that was here.
+            # If not, the next answer has it.
+            self._again = self._again or bool(self._room and since)
+            since = {} if self._room else since
             self._name(room)
+            self._raw = {}
         held = self._raw
         self._raw = {p["id"]: p for p in posts if p["id"] not in self._gone}
         if not whole and len(posts) >= PAGE:
@@ -274,9 +299,15 @@ class StreamChat(QObject):
         """Whose messages these are. A chat without a name is the same one once it has got one."""
         was, self._room = self._room, room
         if was:
+            self._gone = set()
+            self._since = None if self._since is None else {}
+        if was and self._clears:
+            # What somebody is writing is for the same people as before.
+            self.emptied.emit()
+        elif was:
             # What was written for the last one is not for those who read this one. But a message
             # that is still on its way may be what began it.
-            self._gone, self._edits, self._changing = set(), {}, {}
+            self._edits, self._changing = {}, {}
             self._pending = {key: item for key, item in self._pending.items() if not item["error"]}
             self.closed.emit()
 
@@ -314,11 +345,18 @@ class StreamChat(QObject):
         if not self._beat.isActive() or data.get("handle") != self._handle:
             return
         room, deleted = _word(data.get("room")), _word(data.get("deleted"))
+        if deleted and not room:
+            return self._over(deleted, data)
+        if room in self._gone:
+            return
         if room != self._room:
-            if self._raw or self._asking:
+            if self._room and self._raw:
                 # That chat ended and began again.
                 return self._ask(whole=True)
             self._name(room)
+            if self._raw or self._asking:
+                # What is here or on its way may be from before it had others' messages.
+                self._ask(whole=True)
         if deleted:
             return self._lose(deleted)
         try:
@@ -327,6 +365,18 @@ class StreamChat(QObject):
             return
         if p:
             self._accept(p)
+
+    def _over(self, room, data):
+        """A whole chat is gone while its stream goes on. The next may have begun by now, and that one stays."""
+        if room == self._room:
+            self._clears = max(0, _number(data.get("clears"))) or self._clears
+            self._name("")
+            self._raw = {}
+            self._render(set())
+            self.changed.emit()
+        self._gone.add(room)
+        self._days += 1
+        self._ask(whole=True)
 
     def _accept(self, p):
         new = p["id"] not in self._raw and p["id"] not in self._gone
@@ -496,7 +546,7 @@ class StreamChat(QObject):
             self.send(f"![gif]({url})", "")
 
     def _deliver(self, key):
-        serial, item = self._serial, self._pending[key]
+        serial, item, day = self._serial, self._pending[key], self._days
         if sample := self.plugin.sample_chats:
             return self._changed(sample.keep(self._handle, item))
 
@@ -506,7 +556,11 @@ class StreamChat(QObject):
             p = message(data)
             if p and not error:
                 self._pending.pop(key)
-                return self._accept(p)
+                if day == self._days:
+                    return self._accept(p)
+                # It may be in the chat that is over, or in the one after it.
+                self._render(set())
+                return self._ask(whole=True)
             why = error or UNSURE
             if status in REFUSED and not self._draft:
                 self._pending.pop(key)
@@ -534,7 +588,7 @@ class StreamChat(QObject):
             self._render(set())
 
     def _change(self, method, path, body, done, failed=None):
-        serial = self._serial
+        serial, room, day = self._serial, self._room, self._days
 
         def answered(data, error, status, _):
             if serial != self._serial:
@@ -546,7 +600,8 @@ class StreamChat(QObject):
                 if failed:
                     failed()
             else:
-                done(data)
+                # What it says of a message in a chat that is over is for nobody any more.
+                done(data if day == self._days and room in ("", self._room) else None)
 
         self._request(method, path, answered, body)
 

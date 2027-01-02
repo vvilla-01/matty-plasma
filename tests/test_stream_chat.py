@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, Signal
+from PySide6.QtCore import QDateTime, QEvent, QLocale, QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtTest import QTest
@@ -32,6 +32,8 @@ else:
 
 CHAT = fixture("stream-chat")
 HANDLE, ROOM = CHAT["handle"], CHAT["room"]
+DAILY = fixture("stream-chat-daily") | {"handle": HANDLE}
+OVER = fixture("event-stream-chat-over") | {"handle": HANDLE}
 ASKED = f"/stream-chat?handle={HANDLE}"
 ERIN, DAVE = "uid-erin", "uid-dave"
 
@@ -345,6 +347,195 @@ class Messages(unittest.TestCase):
         self.chat._raw = {}
         self.tell(room="third", post=json.dumps(post("t", "hello")))
         self.assertEqual((self.said(), closed), (["hello"], [True] * 2))
+
+    def test_a_chat_that_is_deleted_every_day_takes_nothing_of_what_was_being_written(self):
+        closed, emptied = [], []
+        self.chat.closed.connect(lambda: closed.append(True))
+        self.chat.emptied.connect(lambda: emptied.append(True))
+        mine = DAILY["posts"][0]["id"]
+        self.reading(DAILY)
+        at = QDateTime.fromMSecsSinceEpoch(DAILY["clears"]).time()
+        self.assertEqual(self.chat.daily, QLocale().toString(at, QLocale.ShortFormat))
+        self.chat.send("refused", "")
+        self.chat.draft("more")
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.chat.send("better words", mine)
+        closed.clear()
+        self.p.event(PREFIX + "stream_chat", OVER)
+        next_day = DAILY["clears"] + 86_400_000
+        self.api.resolve(ASKED, DAILY | {"room": "", "clears": next_day, "posts": []})
+        self.assertEqual((self.said(), closed, emptied), (["refused"], [], [True]))
+        # The message that was being changed went with the others. Its new words come back.
+        self.chat.draft("")
+        back = []
+        self.chat.reopened.connect(back.append)
+        self.api.resolve("/stream-chat", {"code": "gone"}, "That message is gone.", 404)
+        self.assertEqual((back, self.chat.words(mine)), ([mine], "better words"))
+        # The first message of the day begins the next chat, and the refused one can go there.
+        self.chat.resolvePost(self.chat.posts[0]["id"], True)
+        self.api.resolve("/stream-chat", post("n", "refused", ERIN))
+        self.assertEqual((self.said(), closed, emptied), (["refused"], [], [True]))
+
+    def over(self, **data):
+        self.p.event(PREFIX + "stream_chat", OVER | data)
+
+    def test_a_chat_whose_day_is_over_stays_away(self):
+        mine = DAILY["posts"][0]["id"]
+        empty = DAILY | {"room": "", "clears": OVER["clears"], "posts": []}
+        # The last message was told of while the answer was under way that has nothing any more.
+        self.reading(DAILY)
+        self.chat._ask()
+        self.tell(post=json.dumps(post("late", "last of the day", at=DAILY["posts"][0]["create_at"] + 1)))
+        self.assertEqual(self.said()[-1:], ["last of the day"])
+        self.api.resolve(ASKED, empty)
+        self.assertEqual(self.said(), [])
+        self.over()
+        self.api.resolve(ASKED, empty)
+
+        # A reaction, a message, a read and an event from before, and all of them come after it.
+        self.start(ERIN)
+        self.reading(DAILY)
+        self.chat.react(mine, "tada")
+        self.chat.send("across", "")
+        self.chat._ask()
+        self.over()
+        self.assertEqual((self.said(), self.chat._room), (["across"], ""))
+        self.assertNotEqual(self.chat.daily, "")
+        self.tell(post=json.dumps(DAILY["posts"][0]))
+        self.api.resolve("/stream-chat/reaction", DAILY["posts"][0] | {"update_at": 2**50})
+        self.assertEqual(self.said(), ["across"])
+        key = self.chat.posts[0]["id"]
+        sent = post("m", "across", ERIN, pending_post_id=key)
+        self.api.resolve("/stream-chat", sent, status=201)
+        self.assertEqual(self.said(), [])
+        self.api.resolve(ASKED, DAILY, etag='"2"')
+        self.assertEqual(self.said(), [])
+        today = empty | {"room": "today", "posts": [sent]}
+        self.api.resolve(ASKED, today, etag='"3"')
+        self.assertEqual((self.said(), self.asked()), (["across"], []))
+
+        # The word that it is over can come when somebody has begun the next one.
+        self.over()
+        self.assertEqual(self.said(), ["across"])
+        self.api.resolve(ASKED, today, etag='"3"')
+        self.assertEqual(self.said(), ["across"])
+
+    def test_the_first_message_of_the_day_is_there_for_whoever_wrote_it(self):
+        # Between the hour and the server's next look nobody has been told that the day is over, and
+        # once somebody has begun the next chat nobody is. What I write then begins it.
+        today = {"handle": HANDLE, "room": "today", "moderate": False, "clears": OVER["clears"]}
+        for first in ("answer", "event"):
+            for there in (DAILY, DAILY | {"room": "", "posts": []}):
+                self.start(ERIN)
+                self.reading(there)
+                self.chat.send("good morning", "")
+                mine = post("m", "good morning", ERIN, pending_post_id=self.chat.posts[-1]["id"])
+                tell = lambda: self.tell(room="today", post=json.dumps(mine))
+                if first == "event":
+                    tell()
+                self.api.resolve("/stream-chat", mine, status=201)
+                if first == "answer":
+                    tell()
+                for _ in range(3):
+                    if any(call[1] == ASKED for call in self.api.calls):
+                        self.api.resolve(ASKED, today | {"posts": [mine]})
+                self.assertEqual(self.said(), ["good morning"], (first, there["room"]))
+                # And it is a message like any other from then on.
+                self.tell(room="today", post=json.dumps(mine | {"message": "changed", "update_at": 11}))
+                self.assertEqual(self.said(), ["changed"])
+                self.chat.react("m", "tada")
+                reacted = mine | {"message": "reacted", "update_at": 12}
+                self.api.resolve("/stream-chat/reaction", reacted)
+                self.assertEqual(self.said(), ["reacted"])
+
+    def test_what_is_over_goes_also_where_nothing_can_be_read(self):
+        self.reading(DAILY)
+        self.over()
+        self.assertEqual(self.said(), [])
+        self.api.resolve(ASKED, None, "Connection lost", 0)
+        self.assertEqual((self.said(), self.chat.problem, self.chat.loading), ([], "", False))
+        # Nor does the first answer of all bring it, when it was under way for so long.
+        self.p.player.stop()
+        self.play()
+        self.over()
+        self.api.resolve(ASKED, DAILY)
+        self.assertEqual((self.said(), self.chat.loading), ([], True))
+        self.api.resolve(ASKED, DAILY | {"room": "", "posts": []})
+        self.assertEqual((self.said(), self.chat.loading), ([], False))
+
+    def test_the_first_message_of_the_day_is_there_though_little_is_answered(self):
+        today = DAILY | {"room": "today", "posts": []}
+        self.reading(DAILY)
+        self.chat.send("good morning", "")
+        key = self.chat.posts[-1]["id"]
+        mine = post("m", "good morning", ERIN)
+        self.over()
+        self.tell(room="today", post=json.dumps(mine | {"pending_post_id": key}))
+        self.assertEqual([(p["message"], p["localOnly"]) for p in self.chat.posts], [("good morning", False)])
+        # A read from before it began, and then one that fails.
+        self.api.resolve(ASKED, today | {"room": ""})
+        self.assertEqual(self.said(), ["good morning"])
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.api.resolve(ASKED, None, "Connection lost", 0)
+        self.assertEqual([(p["message"], p["localOnly"]) for p in self.chat.posts], [("good morning", False)])
+        self.chat._beat.timeout.emit()
+        self.api.resolve(ASKED, today | {"posts": [mine]})
+        self.assertEqual((self.said(), self.asked()), (["good morning"], []))
+
+    def test_what_began_a_chat_that_is_over_stays_away_too(self):
+        empty = DAILY | {"room": "", "posts": []}
+        self.reading(empty)
+        self.chat.send("good night", "")
+        late = post("m", "good night", ERIN, pending_post_id=self.chat.posts[-1]["id"])
+        self.api.resolve("/stream-chat", late, status=201)
+        # Nobody said yet what that chat is called.
+        self.chat.react("m", "tada")
+        self.tell(room="brief", post=json.dumps(late))
+        self.over(deleted="brief")
+        self.assertEqual(self.said(), [])
+        self.api.resolve("/stream-chat/reaction", late | {"update_at": 2**50})
+        self.assertEqual(self.said(), [])
+        while self.asked():
+            self.api.resolve(ASKED, empty)
+        self.assertEqual(self.said(), [])
+
+    def test_what_was_said_while_another_chat_was_read_is_asked_for(self):
+        self.reading()
+        new = {"handle": HANDLE, "room": "new", "moderate": False}
+        first = post("q", "first", at=20)
+        self.tell(room="new", post=json.dumps(first))
+        self.chat.send("mine", "")
+        mine = post("m", "mine", ERIN, at=21, pending_post_id=self.chat.posts[-1]["id"])
+        self.api.resolve("/stream-chat", mine, status=201)
+        self.api.resolve(ASKED, new | {"posts": [first]})
+        self.api.resolve(ASKED, new | {"posts": [first, mine]})
+        self.assertEqual((self.said(), self.asked()), (["first", "mine"], []))
+
+    def test_it_can_be_switched_on_while_somebody_writes(self):
+        closed = []
+        self.reading(DAILY | {"clears": 0})
+        self.chat.closed.connect(lambda: closed.append(True))
+        self.chat.send("refused", "")
+        self.chat.draft("more")
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.assertEqual(self.chat.daily, "")
+        self.over()
+        self.assertNotEqual(self.chat.daily, "")
+        self.api.resolve(ASKED, DAILY | {"room": "", "clears": OVER["clears"], "posts": []})
+        self.assertEqual((self.said(), closed), (["refused"], []))
+
+    def test_only_a_chat_that_is_deleted_every_day_says_when(self):
+        self.reading()
+        self.assertEqual(self.chat.daily, "")
+        for strange in (-1, 0, "3", None, True, 1.5, 2**80):
+            self.chat.again()
+            self.api.resolve(ASKED, DAILY | {"clears": strange})
+            self.assertEqual(self.chat.daily, "", strange)
+        self.chat.again()
+        self.api.resolve(ASKED, DAILY)
+        self.assertNotEqual(self.chat.daily, "")
+        self.p.player.stop()
+        self.assertEqual(self.chat.daily, "")
 
     def test_nothing_of_it_stays_when_the_stream_ends(self):
         self.reading()
@@ -776,6 +967,48 @@ class Box(OnScreen, unittest.TestCase):
             QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
             self.wait(400)
             self.assertTrue(self.win.findChild(QObject, "chatExpressions").property("visible"))
+
+        self.run_in(check)
+
+    def test_a_sentence_goes_on_when_the_chat_is_deleted_for_the_day(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            theirs = self.chat.posts[-1]["id"]
+            self.type("and then ")
+            self.qml("streamChat.open(streamChat.room.posts[0],streamChat)")
+            self.wait()
+            self.assertTrue(self.qml("streamChat.menuOpen"))
+
+            def over():
+                self.chat._name("a room")
+                self.chat._clears = DAILY["clears"]
+                for row in [*self.chat.posts]:
+                    self.client.plugin.sample_chats.drop("a", row["id"])
+                self.chat._raw = {}
+                self.chat._name("")
+                self.chat._render()
+                self.chat.changed.emit()
+                self.wait(200)
+
+            over()
+            self.assertEqual((self.said(), self.qml("streamChat.menuOpen")), ([], False))
+            self.assertIn(self.chat.daily, self.find("streamChatEmpty").property("explanation"))
+            self.assertEqual(self.focus(), "streamComposer")
+            self.type("we won", Qt.Key_Return)
+            self.assertEqual(self.said(), ["and then we won"])
+            shown, last = self.box("streamChatTimeline"), self.qml("streamChat.lastPlace()")
+            self.assertTrue(shown.top() < last.y() < shown.bottom(), "The new day begins in view")
+            # The same with a message that is being changed.
+            mine = self.chat.posts[-1]["id"]
+            self.assertNotEqual(mine, theirs)
+            self.qml(f"streamChat.edit('{mine}')")
+            self.type(" it")
+            over()
+            self.assertTrue(self.qml("streamChat.orphaned"))
+            self.type("!", Qt.Key_Return)
+            self.assertEqual(self.qml("streamEmoji.message()"), "and then we won it!")
+            self.assertEqual(self.said(), [])
 
         self.run_in(check)
 

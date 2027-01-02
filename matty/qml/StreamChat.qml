@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import org.kde.kirigami as K
 
 // The chat of the live stream that plays, below its picture. Everybody who watches writes here,
-// and the server deletes all of it when the stream is over. matty/stream_chat.py reads and sends.
+// and the server deletes all of it when the stream is over, or every day where a stream never is.
+// matty/stream_chat.py reads and sends.
 FocusScope {
     id: box
     objectName: "streamChat"
@@ -125,6 +126,13 @@ FocusScope {
             compose.cursorPosition=compose.length
         }
         function onReopened(id) { if (!compose.length && !box.editing) box.edit(id) }
+        // What is open about a message goes with it. What is being written stays where it is.
+        function onEmptied() {
+            if (!menu.failed) menu.close()
+            remove.close()
+            if (expressions.postId) expressions.close()
+            box.latest()
+        }
         function onClosed() {
             menu.close()
             remove.close()
@@ -239,7 +247,9 @@ FocusScope {
                 icon.name: box.room.on ? "view-conversation-balloon" : ""
                 text: !box.room.on ? qsTr("The chat is off for your streams") : box.room.problem ? ui.plain(box.room.problem) : qsTr("Say hello")
                 explanation: !box.room.on ? qsTr("Nobody sees it or can write until you turn it on.") :
-                             box.room.problem ? "" : qsTr("Everybody who watches can read and write here. It’s deleted when the stream ends.")
+                             box.room.problem ? "" :
+                             box.room.daily ? qsTr("Everybody who watches can read and write here. It’s deleted every day at %1.").arg(box.room.daily) :
+                             qsTr("Everybody who watches can read and write here. It’s deleted when the stream ends.")
             }
             C.BusyIndicator { anchors.centerIn: parent; running: visible; visible: box.room.loading }
             PanelButton {
