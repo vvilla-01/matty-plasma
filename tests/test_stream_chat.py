@@ -420,6 +420,34 @@ class Messages(unittest.TestCase):
         self.api.resolve(ASKED, today, etag='"3"')
         self.assertEqual(self.said(), ["across"])
 
+    def test_the_first_message_of_the_day_is_there_for_whoever_wrote_it(self):
+        # Between the hour and the server's next look nobody has been told that the day is over, and
+        # once somebody has begun the next chat nobody is. What I write then begins it.
+        today = {"handle": HANDLE, "room": "today", "moderate": False, "clears": OVER["clears"]}
+        for first in ("answer", "event"):
+            for there in (DAILY, DAILY | {"room": "", "posts": []}):
+                self.start(ERIN)
+                self.reading(there)
+                self.chat.send("good morning", "")
+                mine = post("m", "good morning", ERIN, pending_post_id=self.chat.posts[-1]["id"])
+                tell = lambda: self.tell(room="today", post=json.dumps(mine))
+                if first == "event":
+                    tell()
+                self.api.resolve("/stream-chat", mine, status=201)
+                if first == "answer":
+                    tell()
+                for _ in range(3):
+                    if any(call[1] == ASKED for call in self.api.calls):
+                        self.api.resolve(ASKED, today | {"posts": [mine]})
+                self.assertEqual(self.said(), ["good morning"], (first, there["room"]))
+                # And it is a message like any other from then on.
+                self.tell(room="today", post=json.dumps(mine | {"message": "changed", "update_at": 11}))
+                self.assertEqual(self.said(), ["changed"])
+                self.chat.react("m", "tada")
+                reacted = mine | {"message": "reacted", "update_at": 12}
+                self.api.resolve("/stream-chat/reaction", reacted)
+                self.assertEqual(self.said(), ["reacted"])
+
     def test_what_is_over_goes_also_where_nothing_can_be_read(self):
         self.reading(DAILY)
         self.over()

@@ -294,8 +294,8 @@ class StreamChat(QObject):
         """Whose messages these are. A chat without a name is the same one once it has got one."""
         was, self._room = self._room, room
         if was:
-            # After a day's chat, an answer about one of its messages can still come.
-            self._gone = {*self._raw} if self._clears else set()
+            self._gone = set()
+            self._since = None if self._since is None else {}
         if was and self._clears:
             # What somebody is writing is for the same people as before.
             self.emptied.emit()
@@ -579,7 +579,7 @@ class StreamChat(QObject):
             self._render(set())
 
     def _change(self, method, path, body, done, failed=None):
-        serial = self._serial
+        serial, room = self._serial, self._room
 
         def answered(data, error, status, _):
             if serial != self._serial:
@@ -591,7 +591,8 @@ class StreamChat(QObject):
                 if failed:
                     failed()
             else:
-                done(data)
+                # What it says of a message in a chat that is over is for nobody any more.
+                done(data if room in ("", self._room) else None)
 
         self._request(method, path, answered, body)
 
