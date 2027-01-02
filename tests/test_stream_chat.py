@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, Signal
+from PySide6.QtCore import QDateTime, QEvent, QLocale, QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtTest import QTest
@@ -32,6 +32,8 @@ else:
 
 CHAT = fixture("stream-chat")
 HANDLE, ROOM = CHAT["handle"], CHAT["room"]
+DAILY = fixture("stream-chat-daily") | {"handle": HANDLE}
+OVER = fixture("event-stream-chat-over") | {"handle": HANDLE}
 ASKED = f"/stream-chat?handle={HANDLE}"
 ERIN, DAVE = "uid-erin", "uid-dave"
 
@@ -345,6 +347,47 @@ class Messages(unittest.TestCase):
         self.chat._raw = {}
         self.tell(room="third", post=json.dumps(post("t", "hello")))
         self.assertEqual((self.said(), closed), (["hello"], [True] * 2))
+
+    def test_a_chat_that_is_deleted_every_day_takes_nothing_of_what_was_being_written(self):
+        closed, emptied = [], []
+        self.chat.closed.connect(lambda: closed.append(True))
+        self.chat.emptied.connect(lambda: emptied.append(True))
+        mine = DAILY["posts"][0]["id"]
+        self.reading(DAILY)
+        at = QDateTime.fromMSecsSinceEpoch(DAILY["clears"]).time()
+        self.assertEqual(self.chat.daily, QLocale().toString(at, QLocale.ShortFormat))
+        self.chat.send("refused", "")
+        self.chat.draft("more")
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.chat.send("better words", mine)
+        closed.clear()
+        self.p.event(PREFIX + "stream_chat", OVER)
+        next_day = DAILY["clears"] + 86_400_000
+        self.api.resolve(ASKED, DAILY | {"room": "", "clears": next_day, "posts": []})
+        self.assertEqual((self.said(), closed, emptied), (["refused"], [], [True]))
+        # The message that was being changed went with the others. Its new words come back.
+        self.chat.draft("")
+        back = []
+        self.chat.reopened.connect(back.append)
+        self.api.resolve("/stream-chat", {"code": "gone"}, "That message is gone.", 404)
+        self.assertEqual((back, self.chat.words(mine)), ([mine], "better words"))
+        # The first message of the day begins the next chat, and the refused one can go there.
+        self.chat.resolvePost(self.chat.posts[0]["id"], True)
+        self.api.resolve("/stream-chat", post("n", "refused", ERIN))
+        self.assertEqual((self.said(), closed, emptied), (["refused"], [], [True]))
+
+    def test_only_a_chat_that_is_deleted_every_day_says_when(self):
+        self.reading()
+        self.assertEqual(self.chat.daily, "")
+        for strange in (-1, 0, "3", None, True, 1.5, 2**80):
+            self.chat.again()
+            self.api.resolve(ASKED, DAILY | {"clears": strange})
+            self.assertEqual(self.chat.daily, "", strange)
+        self.chat.again()
+        self.api.resolve(ASKED, DAILY)
+        self.assertNotEqual(self.chat.daily, "")
+        self.p.player.stop()
+        self.assertEqual(self.chat.daily, "")
 
     def test_nothing_of_it_stays_when_the_stream_ends(self):
         self.reading()
@@ -776,6 +819,48 @@ class Box(OnScreen, unittest.TestCase):
             QTest.keyClick(self.win, Qt.Key_E, Qt.ControlModifier)
             self.wait(400)
             self.assertTrue(self.win.findChild(QObject, "chatExpressions").property("visible"))
+
+        self.run_in(check)
+
+    def test_a_sentence_goes_on_when_the_chat_is_deleted_for_the_day(self):
+        def check():
+            self.play()
+            self.click("streamComposer")
+            theirs = self.chat.posts[-1]["id"]
+            self.type("and then ")
+            self.qml("streamChat.open(streamChat.room.posts[0],streamChat)")
+            self.wait()
+            self.assertTrue(self.qml("streamChat.menuOpen"))
+
+            def over():
+                self.chat._name("a room")
+                self.chat._clears = DAILY["clears"]
+                for row in [*self.chat.posts]:
+                    self.client.plugin.sample_chats.drop("a", row["id"])
+                self.chat._raw = {}
+                self.chat._name("")
+                self.chat._render()
+                self.chat.changed.emit()
+                self.wait(200)
+
+            over()
+            self.assertEqual((self.said(), self.qml("streamChat.menuOpen")), ([], False))
+            self.assertIn(self.chat.daily, self.find("streamChatEmpty").property("explanation"))
+            self.assertEqual(self.focus(), "streamComposer")
+            self.type("we won", Qt.Key_Return)
+            self.assertEqual(self.said(), ["and then we won"])
+            shown, last = self.box("streamChatTimeline"), self.qml("streamChat.lastPlace()")
+            self.assertTrue(shown.top() < last.y() < shown.bottom(), "The new day begins in view")
+            # The same with a message that is being changed.
+            mine = self.chat.posts[-1]["id"]
+            self.assertNotEqual(mine, theirs)
+            self.qml(f"streamChat.edit('{mine}')")
+            self.type(" it")
+            over()
+            self.assertTrue(self.qml("streamChat.orphaned"))
+            self.type("!", Qt.Key_Return)
+            self.assertEqual(self.qml("streamEmoji.message()"), "and then we won it!")
+            self.assertEqual(self.said(), [])
 
         self.run_in(check)
 

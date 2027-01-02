@@ -2,20 +2,22 @@
 
 From Matty Plugin 4.17. Its messages are posts in a channel without members that
 the server makes for that one stream and deletes with everything in it when the
-stream is over. Only the plugin hands them out, so nothing here asks Mattermost
-for them, and nothing of them is kept: not in the encrypted cache, not in the
-outbox and not in the drafts. "Chatting with a stream" in the plugin's
-contract/README.md has the routes, the event and the refusals.
+stream is over, or every day where a stream never is (from 4.18). Only the plugin
+hands them out, so nothing here asks Mattermost for them, and nothing of them is
+kept: not in the encrypted cache, not in the outbox and not in the drafts.
+"Chatting with a stream" in the plugin's contract/README.md has the routes, the
+event and the refusals.
 """
 
 import time
 from urllib.parse import urlencode
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QDateTime, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
 from .formatting import decorate, decorate_people, display, plain_row
+from .free_times import clock
 from .linked_accounts import reaches
 from .server_json import line, loads, number
 from .timeline import TimelineModel
@@ -73,6 +75,7 @@ class StreamChat(QObject):
     restored = Signal(str)  # The server refused this text, and nothing else was begun.
     reopened = Signal(str)  # The server didn't take a change of this message. words() has what it was.
     closed = Signal()  # Another stream, another chat of the same one, or none.
+    emptied = Signal()  # The same stream's next day: every message is gone, and everybody still here.
 
     def __init__(self, client):
         super().__init__(client)
@@ -103,6 +106,7 @@ class StreamChat(QObject):
         self._since = None  # What changed while an answer was under way.
         self._late = set()  # Whose rows are still to be drawn.
         self._asking = self._again = self._missed = self._read = False
+        self._clears = 0  # When all of it is deleted next, where that is every day and the stream goes on.
         self._moderate = self._on = self._own = self._switching = False
         self._wanted = None  # What the reader decided for their own streams, once it is known.
         self._count = 0
@@ -115,8 +119,14 @@ class StreamChat(QObject):
     loading = Property(bool, lambda self: self._on and not self._read and not self._problem, notify=changed)
     problem = Property(str, lambda self: self._problem, notify=changed)
     moderate = Property(bool, lambda self: self._moderate, notify=changed)
+    daily = Property(str, lambda self: self._hour(), notify=changed)
     posts = Property("QVariantList", lambda self: self._posts, notify=timeline)
     model = Property(QObject, lambda self: self._model, constant=True)
+
+    def _hour(self):
+        """The time of day, here, at which a chat that is deleted every day goes. Nothing for any other."""
+        at = QDateTime.fromMSecsSinceEpoch(self._clears).time()
+        return clock(at.hour(), at.minute()) if self._clears else ""
 
     # Which stream it is.
 
@@ -253,7 +263,7 @@ class StreamChat(QObject):
         return PATH + "?" + urlencode({"handle": self._handle, **more})
 
     def _take_all(self, data, posts, since, whole):
-        room = _word(data.get("room"))
+        room, self._clears = _word(data.get("room")), max(0, _number(data.get("clears")))
         if room != self._room:
             self._raw = {}
             self._name(room)
@@ -274,9 +284,14 @@ class StreamChat(QObject):
         """Whose messages these are. A chat without a name is the same one once it has got one."""
         was, self._room = self._room, room
         if was:
+            self._gone = set()
+        if was and self._clears:
+            # What somebody is writing is for the same people as before.
+            self.emptied.emit()
+        elif was:
             # What was written for the last one is not for those who read this one. But a message
             # that is still on its way may be what began it.
-            self._gone, self._edits, self._changing = set(), {}, {}
+            self._edits, self._changing = {}, {}
             self._pending = {key: item for key, item in self._pending.items() if not item["error"]}
             self.closed.emit()
 

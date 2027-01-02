@@ -230,6 +230,7 @@ A live stream has a chat of its own, in a box below the picture. Everybody who w
 
 - The chat begins with the first message and is in no channel list, search or notification, in Matty or in Mattermost. You find it only with the stream.
 - **When the stream ends, the whole chat is deleted**, on the server and in its database as well, and there is no way to get it back. A stream that drops out for a moment keeps its chat. Matty saves nothing of it on this computer.
+- A 24/7 channel never ends. With Matty Plugin 4.18.0 or newer your server's administrator can have its chat deleted once a day instead. The empty box then says at what time, and what you are writing stays in the text field.
 - The × at the top of the box hides it, and the member list is there again. The chat button below the picture brings it back. Matty remembers the choice.
 - In a window narrower than 1080 pixels, the same button shows the chat of the stream in place of the channel. **Back**, Escape or another channel in the list leads back.
 
