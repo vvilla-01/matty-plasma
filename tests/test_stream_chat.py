@@ -463,6 +463,54 @@ class Messages(unittest.TestCase):
         self.api.resolve(ASKED, DAILY | {"room": "", "posts": []})
         self.assertEqual((self.said(), self.chat.loading), ([], False))
 
+    def test_the_first_message_of_the_day_is_there_though_little_is_answered(self):
+        today = DAILY | {"room": "today", "posts": []}
+        self.reading(DAILY)
+        self.chat.send("good morning", "")
+        key = self.chat.posts[-1]["id"]
+        mine = post("m", "good morning", ERIN)
+        self.over()
+        self.tell(room="today", post=json.dumps(mine | {"pending_post_id": key}))
+        self.assertEqual([(p["message"], p["localOnly"]) for p in self.chat.posts], [("good morning", False)])
+        # A read from before it began, and then one that fails.
+        self.api.resolve(ASKED, today | {"room": ""})
+        self.assertEqual(self.said(), ["good morning"])
+        self.api.resolve("/stream-chat", None, "Connection lost", 0)
+        self.api.resolve(ASKED, None, "Connection lost", 0)
+        self.assertEqual([(p["message"], p["localOnly"]) for p in self.chat.posts], [("good morning", False)])
+        self.chat._beat.timeout.emit()
+        self.api.resolve(ASKED, today | {"posts": [mine]})
+        self.assertEqual((self.said(), self.asked()), (["good morning"], []))
+
+    def test_what_began_a_chat_that_is_over_stays_away_too(self):
+        empty = DAILY | {"room": "", "posts": []}
+        self.reading(empty)
+        self.chat.send("good night", "")
+        late = post("m", "good night", ERIN, pending_post_id=self.chat.posts[-1]["id"])
+        self.api.resolve("/stream-chat", late, status=201)
+        # Nobody said yet what that chat is called.
+        self.chat.react("m", "tada")
+        self.tell(room="brief", post=json.dumps(late))
+        self.over(deleted="brief")
+        self.assertEqual(self.said(), [])
+        self.api.resolve("/stream-chat/reaction", late | {"update_at": 2**50})
+        self.assertEqual(self.said(), [])
+        while self.asked():
+            self.api.resolve(ASKED, empty)
+        self.assertEqual(self.said(), [])
+
+    def test_what_was_said_while_another_chat_was_read_is_asked_for(self):
+        self.reading()
+        new = {"handle": HANDLE, "room": "new", "moderate": False}
+        first = post("q", "first", at=20)
+        self.tell(room="new", post=json.dumps(first))
+        self.chat.send("mine", "")
+        mine = post("m", "mine", ERIN, at=21, pending_post_id=self.chat.posts[-1]["id"])
+        self.api.resolve("/stream-chat", mine, status=201)
+        self.api.resolve(ASKED, new | {"posts": [first]})
+        self.api.resolve(ASKED, new | {"posts": [first, mine]})
+        self.assertEqual((self.said(), self.asked()), (["first", "mine"], []))
+
     def test_it_can_be_switched_on_while_somebody_writes(self):
         closed = []
         self.reading(DAILY | {"clears": 0})
